@@ -72,9 +72,8 @@ export function SessionBar({ user, themeChoice, onChooseTheme }: SessionBarProps
     <>
       <MenuTrigger>
         <Button className="user" aria-label={intl.formatMessage(message('user.menu'), { email: user.email })}>
-          <span className="avatar" aria-hidden="true">
-            {user.email.charAt(0).toLocaleUpperCase(intl.locale)}
-          </span>
+          {/* The letter is drawn by the style sheet: as text it would stand before the email, which the name holds (GH #931). */}
+          <span className="avatar" aria-hidden="true" data-initial={user.email.charAt(0).toLocaleUpperCase(intl.locale)} />
           <span className="user-name">{user.email}</span>
           <ChevronUpDown />
         </Button>

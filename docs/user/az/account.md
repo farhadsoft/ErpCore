@@ -10,7 +10,9 @@
 
 - Rol və ya icazə tələb olunmur.
 - Şifrə bərpası yalnız **təsdiqlənmiş** e-poçt ünvanı üçün işləyir.
-- Hesab səhifələrində sürət limiti var: bir ünvan üçün 60 saniyədə 10 sorğu, bir e-poçt üçün 300 saniyədə 5 sorğu (aşağıya baxın). Təsdiq linki `/Account/ConfirmEmail` üçün ayrıca bucket var — 60 saniyədə 10 sorğu (`auth-confirm`, PR #172) — ona görə e-poçt təsdiqi giriş limitini xərcləmir, əksinə də eyni qayda işləyir.
+- Hesab səhifələrində sürət limiti var: bir ünvan üçün 60 saniyədə 10 sorğu (giriş səhifəsində 30), bir e-poçt üçün 300 saniyədə 5 sorğu (aşağıya baxın). Təsdiq linki `/Account/ConfirmEmail` üçün ayrıca bucket var — 60 saniyədə 10 sorğu (`auth-confirm`, PR #172) — ona görə e-poçt təsdiqi giriş limitini xərcləmir, əksinə də eyni qayda işləyir.
+
+**İstifadəçi adı ilə daxil olan işçilərin** e-poçtu yoxdur, ona görə bu addımlar onlar üçün deyil. Şifrəni unudan işçi administratordan **Yeni ilk şifrə** basmasını istəyir (bax [invitations.md](invitations.md#e-poçtu-olmayan-işçilər)). "Şifrəni bərpa et" səhifəsi də bunu yazır.
 
 ## Addımlar
 

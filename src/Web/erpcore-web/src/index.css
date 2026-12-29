@@ -110,6 +110,11 @@ select[aria-invalid='true'],
 textarea[aria-invalid='true'] {
   border-color: var(--error);
 }
+/* A radio button draws no border: the buttons of a refused choice get a red ring, which leaves the focus outline (GH #818). */
+.field-radios:is([aria-invalid='true'], :has([aria-invalid='true'])) input[type='radio'] {
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--error);
+}
 /* A field that cannot be typed into is grey. By attribute, not `:disabled`: a form greyed while it saves would flash. */
 :is(input, select, textarea)[disabled],
 :is(input, textarea)[readonly] {

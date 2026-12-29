@@ -63,6 +63,10 @@ export const listTills = (signal: AbortSignal) => getJson<TillList>('/api/paymen
 export const readTillDay = (warehouseId: string | null | undefined, signal: AbortSignal) =>
   getJson<TillDay>(withQuery('/api/payments/tills/today', warehouseId === null ? { noShop: 'true' } : { warehouseId }), signal)
 
+/** Today in one shop's till, for the end of that shop's day: the server answers a limited member for their own shops only. */
+export const readShopTill = (warehouseId: string, signal: AbortSignal) =>
+  getJson<TillDay>(withQuery('/api/payments/day-totals/till', { warehouseId }), signal)
+
 export const readOpenings = (signal: AbortSignal) => getJson<Openings>('/api/payments/openings', signal)
 
 async function send<T>(method: 'POST' | 'PUT', url: string, body: unknown, idempotencyKey?: string): Promise<T> {

@@ -11,6 +11,7 @@ import { useAsked } from '../documents/useAsked'
 import { useFailureText } from '../documents/useFailureText'
 import { useGoToField } from '../documents/useGoToField'
 import { useLostAnswer } from '../documents/useLostAnswer'
+import { useRefusedLines } from '../documents/useRefusedLines'
 import { MoneyText, useDisplayFormat } from '../i18n/displayFormat'
 import { formatDate } from '../i18n/format'
 import { message, type MessageKey } from '../i18n/locale'
@@ -38,7 +39,7 @@ const EARLIEST = '2000-01-01'
 type Field = 'customerId' | 'number' | 'documentDate' | 'dueDate' | 'amount'
 type Line = { key: number; customerId: string; customerLabel: string; number: string; documentDate: string; dueDate: string; amount: string }
 type LineError = { key: number; field: Field; said: Said }
-/** A refusal of the server names a line; the field it names may be one this form has no box for. */
+/** A refusal of the server names lines; a field it names may be one this form has no box for. */
 type Refused = { key: number; field: string; said: Said }
 
 const emptyLine = (key: number): Line => ({ key, customerId: '', customerLabel: '', number: '', documentDate: '', dueDate: '', amount: '' })
@@ -297,10 +298,11 @@ function EnterDebts({ startDate, currency, keys, focused, onChanged }: EnterProp
   const format = useDisplayFormat()
   const failure = useFailureText()
   const lostAnswer = useLostAnswer()
+  const refusedLines = useRefusedLines()
   const label = (key: MessageKey) => intl.formatMessage(message(key))
   const next = useRef(1)
   const [lines, setLines] = useState<Line[]>(() => [emptyLine(0)])
-  const [refused, setRefused] = useState<Refused | null>(null)
+  const [refused, setRefused] = useState<Refused[]>([])
   const [summary, setSummary] = useState<Said | null>(null)
   const [busy, setBusy] = useState(false)
   const entry = useRef<HTMLDivElement>(null)
@@ -325,7 +327,7 @@ function EnterDebts({ startDate, currency, keys, focused, onChanged }: EnterProp
 
   const edit = (key: number, change: Partial<Line>) => {
     setLines((current) => current.map((line) => (line.key === key ? { ...line, ...change } : line)))
-    setRefused((current) => (current?.key === key ? null : current))
+    setRefused((current) => current.filter((fault) => fault.key !== key))
   }
 
   const filled = lines.filter((line) => !isBlank(line))
@@ -363,7 +365,7 @@ function EnterDebts({ startDate, currency, keys, focused, onChanged }: EnterProp
   const sending = filled.length > 0 ? filled : lines.slice(0, 1)
   // All of them at once, after a press; each goes when its value is corrected.
   const asked = useAsked(sending.flatMap(check).map((fault) => ({ ...fault, id: `${fault.key}:${fault.field}` })))
-  const faults: (Refused & { id: string })[] = [...asked.left, ...(refused ? [{ ...refused, id: 'refused' }] : [])]
+  const faults: (Refused & { id: string })[] = [...asked.left, ...refused.map((fault) => ({ ...fault, id: `refused:${fault.key}:${fault.field}` }))]
   const goTo = useGoToField(entry, busy)
 
   /** The line and whose debt it is: the number on screen, the customer and the old document's number. */
@@ -377,7 +379,7 @@ function EnterDebts({ startDate, currency, keys, focused, onChanged }: EnterProp
   async function save() {
     // The lines are on their way: a second press must not send them again.
     if (busy) return
-    setRefused(null)
+    setRefused([])
     setSummary(null)
     if (!asked.ask()) {
       const [first] = sending.flatMap(check)
@@ -402,12 +404,11 @@ function EnterDebts({ startDate, currency, keys, focused, onChanged }: EnterProp
       const closed = cause instanceof ProblemError && cause.code === 'identity.period_closed'
       const said = lost ?? (closed ? { text: label('opening.debt.closed') } : failure(cause))
       // The server names a refused line by its place among the ones sent.
-      const named = cause instanceof ProblemError ? Object.keys(cause.errors) : []
-      const at = named.map((path) => /^\/?lines\/(\d+)\/(\w+)$/.exec(path)).find((match) => match !== null)
-      const line = at ? sending[Number(at[1])] : undefined
-      if (!lost && line && at) {
-        setRefused({ key: line.key, field: at[2], said })
-        goTo(line.key, at[2])
+      const named = lost ? [] : refusedLines(cause, said)
+      const wrong = named.flatMap(({ index, ...fault }) => (sending[index] ? [{ ...fault, key: sending[index].key }] : []))
+      if (wrong.length > 0) {
+        setRefused(wrong)
+        goTo(wrong[0].key, wrong[0].field)
       } else setSummary(said)
       // It may be recorded after all: the list is read again.
       if (lost) onChanged(null)
@@ -542,7 +543,7 @@ function EnterDebts({ startDate, currency, keys, focused, onChanged }: EnterProp
                       disabled={lines.length === 1}
                       onClick={() => {
                         setLines((current) => current.filter((other) => other.key !== line.key))
-                        setRefused(null)
+                        setRefused([])
                         setSummary(null)
                       }}
                     >

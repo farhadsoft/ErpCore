@@ -56,7 +56,7 @@ public sealed class PostingRulesTests(PostgresFixture postgres) : IAsyncLifetime
     [Fact]
     public async Task Ordering_is_per_series_year_so_a_december_document_can_follow_a_january_one()
     {
-        var setup = await SetupAsync();
+        var setup = await SetupAsync(received: "2025-12-01");
         var (december, _) = await DraftAsync(setup, issueDate: "2025-12-30");
         Assert.Equal("FV/2025/0001", (await _sales.PostAndReadAsync(december)).GetProperty("number").GetString());
 
@@ -114,7 +114,27 @@ public sealed class PostingRulesTests(PostgresFixture postgres) : IAsyncLifetime
         var refused = await _sales.PostAsync(tooLate);
 
         Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
-        Assert.Equal("sales.sale_date_out_of_range", await SalesHarness.CodeOf(refused));
+        var body = await refused.Content.ReadFromJsonAsync<JsonElement>(Ct);
+        Assert.Equal("sales.sale_date_out_of_range", body.GetProperty("code").GetString());
+        // What was written, against what is allowed, and the field it is in (decision 174).
+        Assert.Equal("2027-01-28", body.GetProperty("saleDate").GetString());
+        Assert.Equal("2026-11-28", body.GetProperty("issueDate").GetString());
+        Assert.Equal("2027-01-27", body.GetProperty("latestSaleDate").GetString());
+        Assert.True(body.GetProperty("errors").TryGetProperty("/saleDate", out _));
+    }
+
+    [Fact]
+    public async Task An_exemption_basis_that_is_not_accepted_points_at_its_field()
+    {
+        var setup = await SetupAsync();
+
+        var refused = await _sales.DraftInvoiceAsync(
+            setup.Customer, setup.Warehouse, setup.Product, 1m, 20.00m, exemptionBasis: new string('a', 201));
+
+        Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+        var body = await refused.Content.ReadFromJsonAsync<JsonElement>(Ct);
+        Assert.Equal("sales.exemption_basis_invalid", body.GetProperty("code").GetString());
+        Assert.True(body.GetProperty("errors").TryGetProperty("/exemptionBasis", out _));
     }
 
     [Fact]
@@ -155,12 +175,12 @@ public sealed class PostingRulesTests(PostgresFixture postgres) : IAsyncLifetime
     private sealed record Setup(Guid Warehouse, Guid Customer, Guid Product);
 
     /// <summary>The warehouse, customer, product and stock every draft in one test shares.</summary>
-    private async Task<Setup> SetupAsync()
+    private async Task<Setup> SetupAsync(string? received = null)
     {
         var warehouse = await _sales.CreateWarehouseAsync();
         var customer = await _sales.CreateCustomerAsync();
         var product = await _sales.CreateProductAsync();
-        await _sales.ReceiveAsync(warehouse, product, 10m, 10.00m);
+        await _sales.ReceiveAsync(warehouse, product, 10m, 10.00m, received);
         return new Setup(warehouse, customer, product);
     }
 

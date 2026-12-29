@@ -23,11 +23,18 @@ internal static class StarterRoles
     public const string ShopManager = "Shop manager";
 
     /// <summary>
-    /// A cashier's day at the counter (decision 183): sells, takes money, adds a customer, takes goods back with the money and
-    /// writes what the shop's till paid. No report, no sending, no receiving of goods and no undoing of a payment. Returns, refunds
-    /// and expenses are dated today and stay in the own shop for a member limited to it; that is the member's limit, not this role.
+    /// A cashier's day at the counter (decision 183): sells, takes money, adds a customer and takes goods back with the money. It adds
+    /// a customer and changes none (ERPCO-787). No report, no sending, no receiving of goods, no undoing of a payment and no expense:
+    /// whoever writes what the till paid also holds <see cref="ShopExpenses"/> (decision 193). Returns and refunds are dated today and
+    /// stay in the own shop for a member limited to it; that is the member's limit, not this role.
     /// </summary>
     public const string Cashier = "Cashier";
+
+    /// <summary>
+    /// Only the right to write what the own shop's till paid (decision 193). The administrator ticks it beside <see cref="Cashier"/>
+    /// for whom they want.
+    /// </summary>
+    public const string ShopExpenses = "Shop expenses";
 
     private const string AllPermissions = "*";
 
@@ -96,7 +103,7 @@ internal static class StarterRoles
             [
                 MetadataPermissions.DefinitionsRead,
                 PartiesPermissions.Read,
-                PartiesPermissions.Write,
+                PartiesPermissions.AddCustomer,
                 CatalogPermissions.Read,
                 InventoryPermissions.Read,
                 SalesPermissions.Read,
@@ -106,9 +113,9 @@ internal static class StarterRoles
                 PaymentsPermissions.Read,
                 PaymentsPermissions.Write,
                 PaymentsPermissions.Refund,
-                PaymentsPermissions.ShopExpense,
                 IdentityPermissions.EmployeesRead,
             ]),
+        (ShopExpenses, [PaymentsPermissions.ShopExpense]),
         ("Sales", SellerPermissions),
         (ShopManager, [.. SellerPermissions, PaymentsPermissions.ShopExpense]),
         ("Warehouse",

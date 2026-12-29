@@ -169,6 +169,26 @@ export const getUnpaidRetail = (warehouseId: string, signal: AbortSignal) =>
 export const getDayTotals = (date: string, warehouseId: string, signal: AbortSignal) =>
   getJson<DayTotals>(withQuery('/api/payments/day-totals', { date, warehouseId }), signal)
 
+/** What one shop sold on a date and is not paid for; a partly paid invoice stays with what is left (decision 183). */
+export type SoldUnpaid = {
+  date: string
+  /** One sum of what is left per currency. */
+  totals: { amount: string; currency: string }[]
+  invoices: {
+    invoiceId: string
+    number: string
+    customerId: string
+    customerName: string
+    amount: string
+    outstanding: string
+    currency: string
+  }[]
+}
+
+/** An empty `date` is the company's today. */
+export const getSoldUnpaid = (date: string, warehouseId: string, signal: AbortSignal) =>
+  getJson<SoldUnpaid>(withQuery('/api/payments/day-totals/unpaid', { date, warehouseId }), signal)
+
 /** The orders that hold money at the end of a date. */
 export type HeldMoney = { date: string; currency: string; total: string; orders: OrderAmount[] }
 

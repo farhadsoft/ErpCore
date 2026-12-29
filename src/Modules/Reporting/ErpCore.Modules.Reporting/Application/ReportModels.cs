@@ -62,13 +62,19 @@ internal enum StockGrouping
 
 internal sealed record ReceivablesReportQuery(DateOnly AsOf, Guid? CustomerId, int Limit, string? Cursor);
 
-/// <summary>Which tiles of the dashboard the caller may see; the endpoint asks the permissions, the report does not.</summary>
+/// <summary>
+/// Which tiles of the dashboard the caller may see; the endpoint asks the permissions, the report does not. Callers with an equal
+/// query share one answer (<c>SharedDashboard</c>), so everything that changes a figure is in here. <see cref="IncludeDay"/> says that
+/// <see cref="Today"/> is the company's own today and not the end of a past month: only then is there a day to show by shop.
+/// </summary>
 internal sealed record DashboardQuery(
     DateOnly Today,
     bool IncludeSales,
     bool IncludeReceivables,
     bool IncludeStock,
-    bool IncludeStockValue);
+    bool IncludeStockValue,
+    bool IncludeMoney = false,
+    bool IncludeDay = false);
 
 internal sealed record SalesReportView(
     DateOnly From,
@@ -232,6 +238,22 @@ internal sealed record DashboardView(
     decimal? OverdueReceivables,
     decimal? StockValue,
     int? OutOfStockProducts,
-    IReadOnlyList<StockOnTheWayTotal>? StockOnTheWay = null);
+    IReadOnlyList<StockOnTheWayTotal>? StockOnTheWay = null,
+    TopCustomers? Top = null,
+    ShopsDay? Day = null);
+
+/// <summary>The largest customers of the month by sales without VAT, and what the others bought together.</summary>
+internal sealed record TopCustomers(IReadOnlyList<TopCustomer> Rows, int Others, decimal OthersNet, decimal Total);
+
+internal sealed record TopCustomer(Guid Id, string Name, decimal Net);
+
+/// <summary>Today by shop. The sales, with VAT, or the money is null for a reader without the right to it.</summary>
+internal sealed record ShopsDay(IReadOnlyList<ShopDayRow> Rows, decimal? Sales, decimal? Money);
+
+/// <summary>Today by shop without the rest of the dashboard, for a caller who may read both the sales and the money.</summary>
+internal sealed record ShopsDayView(DateOnly Today, string Currency, ShopsDay Day);
+
+/// <summary>One shop's day; a null shop is what was recorded without one.</summary>
+internal sealed record ShopDayRow(Guid? WarehouseId, string? Name, decimal? Sales, decimal? Money);
 
 internal sealed record TrendPoint(string Month, decimal Amount);

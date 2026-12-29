@@ -73,7 +73,7 @@ const api = (answers: Record<string, () => Response> = {}) =>
 const button = (name: string) => screen.queryByRole('button', { name: new RegExp(`^(\\+ )?${name}\\s*(Ins|F9|Del|Ctrl\\+Enter|Ctrl\\+S)?$`) })
 const locked = (name: string) => screen.getByRole('textbox', { name }).matches(':disabled')
 const press = (key: string, more: KeyboardEventInit = {}) => fireEvent.keyDown(document.body, { key, ...more })
-const writes = (server: ReturnType<typeof stubApi>) => server.calls.filter((call) => call.method !== 'GET')
+const writes = (server: ReturnType<typeof stubApi>) => server.calls.filter((call) => call.method !== 'GET' && !call.path.endsWith('/stock-check'))
 
 /** The draft's row in a list, selected, so the actions that need a row are decided. */
 async function selectRow() {

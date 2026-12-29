@@ -5,10 +5,8 @@
 
 const CHOICE = 'erpcore.employee.'
 const ASKED = 'erpcore.employeeAsked.'
-/** How many recently chosen ids are kept, for the row of names on a phone. */
-const RECENT = 3
 
-export type Remembered = { id: string; name: string; recent: string[] }
+export type Remembered = { id: string; name: string }
 
 const listeners = new Set<() => void>()
 /** What storage would not take (blocked, or full): it lasts as long as the page and stands before the stored text. */
@@ -54,17 +52,14 @@ export function parseChoice(stored: string | null): Remembered | null {
   try {
     const value = JSON.parse(stored ?? 'null') as Partial<Remembered> | null
     if (typeof value?.id !== 'string' || typeof value.name !== 'string') return null
-    const recent = Array.isArray(value.recent) ? value.recent.filter((id) => typeof id === 'string') : []
-    return { id: value.id, name: value.name, recent }
+    return { id: value.id, name: value.name }
   } catch {
     return null
   }
 }
 
 export function rememberChoice(owner: string, id: string, name: string): void {
-  const before = parseChoice(storedChoice(owner))?.recent ?? []
-  const recent = [id, ...before.filter((other) => other !== id)].slice(0, RECENT)
-  write(CHOICE + owner, JSON.stringify({ id, name, recent }))
+  write(CHOICE + owner, JSON.stringify({ id, name }))
 }
 
 export const forgetChoice = (owner: string): void => write(CHOICE + owner, null)

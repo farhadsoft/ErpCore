@@ -5,8 +5,9 @@ import { isSaveKey } from '../components/shellKeys'
 import { usePhone } from '../components/usePhone'
 import type { Group } from '../groups/api'
 import { message } from '../i18n/locale'
-import { foldSearch } from './foldSearch'
+import { foldCase, foldSearch } from './foldSearch'
 import { useListPlacement } from './listPlacement'
+import { PriceCell, usePriceColumn, type PriceAt } from './priceColumn'
 import {
   opensByArrow,
   StockCell,
@@ -25,22 +26,47 @@ const MATCH_LIMIT = 100
 
 /**
  * The one entry the typed text means: the only one whose whole name or code it is. A part of a name is not taken even when the
- * search finds one entry: the entry that was meant may not be listed (GH #913).
+ * search finds one entry: the entry that was meant may not be listed (GH #913). In a full page the name with the typed letters
+ * may be one of those left out, so a name that only reads the same is not taken there.
  */
 function onlyMatch(rows: SelectionRow[], typed: string): SelectionRow | undefined {
-  const wanted = foldSearch(typed)
-  const exact = rows.filter((row) => foldSearch(row.label) === wanted || foldSearch(row.cells[0] ?? '') === wanted)
+  const exact = wholeNames(rows, typed)
   return exact.length === 1 ? exact[0] : undefined
+}
+
+/** The entries the typed text is the whole name or code of, the letters as typed first: "Seki" means Seki, although "Şəki" reads the same. */
+function wholeNames(rows: SelectionRow[], typed: string): SelectionRow[] {
+  const asTyped = named(rows, typed, foldCase)
+  return asTyped.length > 0 || rows.length >= MATCH_LIMIT ? asTyped : named(rows, typed, foldSearch)
+}
+
+/** The entries whose whole name or code is the typed text, as `fold` compares them. */
+function named(rows: SelectionRow[], typed: string, fold: (text: string) => string): SelectionRow[] {
+  const wanted = fold(typed)
+  return rows.filter((row) => fold(row.label) === wanted || fold(row.cells[0] ?? '') === wanted)
 }
 
 /**
  * The row Enter takes while a name or code is being typed, highlighted so it is seen: the entry whose whole name or code was
- * typed, else the first one (ERPCO-752). A free text stays as typed, and a list opened without typing highlights nothing.
+ * typed, the upper one of two (GH #1462), else the first one (ERPCO-752). A free text stays as typed, and a list opened without typing highlights nothing.
  */
 function preset(rows: SelectionRow[], typed: string, freeText?: boolean): number {
   if (freeText || typed === '' || rows.length === 0) return -1
-  const exact = onlyMatch(rows, typed)
+  const [exact] = wholeNames(rows, typed)
   return exact ? rows.indexOf(exact) : 0
+}
+
+/**
+ * The rows of the list under the field. A full list may leave out the entry whose whole name or code was typed: it is looked for
+ * and put on top, so the highlighted row is always the one Enter takes (GH #1462).
+ */
+async function quickRows(search: Search, query: string, freeText?: boolean): Promise<SelectionRow[]> {
+  const listed = (await search(query, MAX_OPTIONS)).slice(0, MAX_OPTIONS)
+  const typed = query.trim()
+  if (freeText || typed === '' || listed.length < MAX_OPTIONS || named(listed, typed, foldCase).length > 0) return listed
+  const [exact] = wholeNames(await search(typed, MATCH_LIMIT).catch(() => listed), typed)
+  if (!exact || listed.some((row) => row.id === exact.id)) return listed
+  return [exact, ...listed.slice(0, MAX_OPTIONS - 1)]
 }
 
 /** What a form around the field needs on its input: the id its label points at, and how a refused value is announced. */
@@ -70,6 +96,7 @@ export function LookupField({
   onQueryChange,
   freeText,
   stock,
+  price,
   coversPhone,
   titleName,
 }: {
@@ -96,6 +123,8 @@ export function LookupField({
   freeText?: boolean
   /** The product of a document line: the tick that shows its stock. Needs `quickHead`. */
   stock?: StockChoice
+  /** The product of a sale's line: the price the customer pays. Needs `quickHead`. */
+  price?: PriceAt
   /** On a phone the list under the field has no room: a tap opens the selection window instead. */
   coversPhone?: boolean
   /** What the selection window's title calls the field, where its own name says which line it is on. */
@@ -109,8 +138,6 @@ export function LookupField({
   const [open, setOpen] = useState(false)
   const [found, setFound] = useState<{ query: string; rows: SelectionRow[] } | null>(null)
   const [active, setActive] = useState(-1)
-  // The arrows moved the highlight, so it is the person's own pick.
-  const [moved, setMoved] = useState(false)
   const [dialog, setDialog] = useState(false)
   const [focused, setFocused] = useState(false)
   // The typed text was tried and names no single entry.
@@ -133,13 +160,11 @@ export function LookupField({
     if (!open) return
     let cancelled = false
     const timer = setTimeout(() => {
-      search(query, MAX_OPTIONS).then(
+      quickRows(search, query, freeText).then(
         (rows) => {
           if (cancelled) return
-          const listed = rows.slice(0, MAX_OPTIONS)
-          setFound({ query, rows: listed })
-          setActive(preset(listed, query.trim(), freeText))
-          setMoved(false)
+          setFound({ query, rows })
+          setActive(preset(rows, query.trim(), freeText))
         },
         () => undefined,
       )
@@ -154,6 +179,7 @@ export function LookupField({
   const shown = open && !disabled && options.length > 0
   const highlighted = shown && options[active] ? `${listId}-${options[active].id}` : undefined
   const column = useStockColumn(quickHead ? stock : undefined, options, shown && !dialog)
+  const prices = usePriceColumn(quickHead ? price : undefined, options, shown && !dialog)
   useListPlacement(overlay, shown)
 
   useEffect(() => {
@@ -188,16 +214,6 @@ export function LookupField({
     search(typed, MATCH_LIMIT).then(settle, () => settle([]))
   }
 
-  /** Enter on the highlight the list set itself. A full page may not show the entry that was typed: it comes first (GH #913). */
-  function chooseTypedOr(first: SelectionRow) {
-    const typed = query.trim()
-    const mine = ++attempt.current
-    const settle = (rows: SelectionRow[]) => {
-      if (attempt.current === mine) choose(onlyMatch(rows, typed) ?? first)
-    }
-    search(typed, MATCH_LIMIT).then(settle, () => settle([]))
-  }
-
   function openDialog() {
     openingDialog.current = true
     attempt.current += 1
@@ -214,12 +230,9 @@ export function LookupField({
       if (!open) return setOpen(true)
       const step = event.key === 'ArrowDown' ? 1 : -1
       setActive((index) => Math.max(0, Math.min(options.length - 1, index + step)))
-      setMoved(true)
     } else if (event.key === 'Enter' && shown && options[active]) {
       event.preventDefault()
-      const row = options[active]
-      if (!moved && options.length === MAX_OPTIONS && !onlyMatch(options, query.trim())) chooseTypedOr(row)
-      else choose(row)
+      choose(options[active])
     } else if (
       column?.on &&
       shown &&
@@ -287,6 +300,11 @@ export function LookupField({
           }}
         >
           {row.quick ? row.quick.map((cell, at) => <span key={at}>{cell}</span>) : row.label}
+          {prices && (
+            <span className="stock-cell price-cell">
+              <PriceCell column={prices} row={row} />
+            </span>
+          )}
           {column?.on && (
             <>
               <span className="stock-cell">
@@ -371,20 +389,21 @@ export function LookupField({
           (quickHead ? (
             <div
               ref={overlay as RefObject<HTMLDivElement>}
-              className={column?.on ? 'picker-pop with-stock' : 'picker-pop'}
+              className={['picker-pop', prices && 'with-price', column?.on && 'with-stock'].filter(Boolean).join(' ')}
               onMouseDown={keepFocus}
             >
               <div className="picker-head" aria-hidden="true">
                 {quickHead.map((head, at) => (
                   <span key={at}>{head}</span>
                 ))}
+                {prices && <span className="stock-cell">{prices.heading}</span>}
                 {column?.on && <span className="stock-cell">{column.heading}</span>}
                 {column?.on && <span className="stock-open">{column.moreHeading}</span>}
               </div>
               {list}
               {column && <StockNote column={column} />}
               <div className="picker-foot">
-                {column && <StockTick column={column} tabbable={false} />}
+                {column && !column.always && <StockTick column={column} tabbable={false} />}
                 <div className="selection-hints" aria-hidden="true">
                   {hint('Enter', 'select.hint.choose')}
                   {column?.on && hint('→', column.all ? 'pickStock.byWarehouseHint' : 'pickStock.otherHint')}
@@ -412,6 +431,7 @@ export function LookupField({
           createForm={createForm}
           loadGroups={loadGroups}
           stock={stock}
+          price={price}
           onChoose={(row) => choose(row)}
           onClose={() => setDialog(false)}
         />

@@ -4,9 +4,10 @@ import { useAuth } from '../auth/AuthProvider'
 import { can } from '../auth/session'
 import { ProductActions } from '../catalog/ProductActions'
 import { ProductPrices } from '../catalog/ProductPrices'
+import { useArticleCheck } from '../catalog/useArticleCheck'
 import { defaultVatRate, useVatRates, withVatRateField } from '../catalog/vatRateField'
 import { ConfirmDialog } from '../components/ConfirmDialog'
-import { useDocumentName } from '../components/documentWindows'
+import { useDocumentName, useDocumentWindow } from '../components/documentWindows'
 import { WarningIcon } from '../components/icons'
 import { LeaveDialog } from '../components/LeaveDialog'
 import { MetadataForm } from '../components/MetadataForm'
@@ -20,7 +21,7 @@ import { ProblemError, createRecord, getDefinition, getRecord, updateRecord } fr
 import { pick } from '../metadata/fields'
 import type { EntityDefinition, FieldErrors, RecordView } from '../metadata/types'
 import { useRecordRefusal } from '../metadata/useRecordRefusal'
-import { recordWritePermission } from '../metadata/writePermission'
+import { canAddRecord, definitionToAdd, recordWritePermission } from '../metadata/writePermission'
 import { CardSeries } from '../series/CardSeries'
 import { useCompanyToday } from '../today'
 import { useWindowUnsaved } from '../unsaved'
@@ -70,7 +71,9 @@ export function RecordCard({
   const intl = useIntl()
   const unsavedHere = useWindowUnsaved()
   // Without the right the server asks for, nothing that writes is offered; the host still checks every call (GH #943, GH #894).
-  const canWrite = can(useAuth().user, recordWritePermission(entity))
+  const { user } = useAuth()
+  const canWrite = can(user, recordWritePermission(entity))
+  const canAdd = canAddRecord(user, entity)
   const refusal = useRecordRefusal()
   const [definition, setDefinition] = useState<EntityDefinition | null>(null)
   const [loadError, setLoadError] = useState<{ cause: unknown; of: 'definition' | 'record' } | null>(null)
@@ -106,6 +109,14 @@ export function RecordCard({
   const locale = intl.locale.split('-')[0]
   const storedName = view.kind === 'edit' && typeof view.record.data.name === 'string' ? view.record.data.name : ''
   useDocumentName(view.kind === 'edit' ? view.record.id : id, { party: storedName || undefined, posted: true })
+  const documentWindow = useDocumentWindow()
+  const articles = useArticleCheck({
+    active: entity === 'product',
+    except: view.kind === 'edit' ? view.record.id : undefined,
+    stored: view.kind === 'edit' && typeof view.record.data.article === 'string' ? view.record.data.article : '',
+    refused: '/article' in fieldErrors,
+    onOpen: documentWindow ? (product) => documentWindow.open({ type: 'product', id: product }) : undefined,
+  })
 
   useEffect(() => {
     if (!refocus.current) return
@@ -131,8 +142,9 @@ export function RecordCard({
     getRecord(entity, source, controller.signal).then(
       (record) => {
         if (controller.signal.aborted) return
-        // A copy takes the values with the code left empty (a code is unique).
-        setView(id ? { kind: 'edit', record } : { kind: 'new', initial: { ...record.data, code: '', isActive: true } })
+        // A copy takes the values with the code left empty (a code is unique); a product's article starts empty too (decision 188).
+        const own = entity === 'product' ? { code: '', article: '' } : { code: '' }
+        setView(id ? { kind: 'edit', record } : { kind: 'new', initial: { ...record.data, ...own, isActive: true } })
       },
       (cause: unknown) => !controller.signal.aborted && setLoadError({ cause, of: 'record' }),
     )
@@ -300,8 +312,8 @@ export function RecordCard({
   const form = {
     initial: view.kind === 'edit' ? view.record.data : newInitial,
     fieldErrors,
-    onSubmit: save,
-    busy,
+    onSubmit: (data: Record<string, unknown>, then?: string) => void articles.beforeSave(data.article, () => void save(data, then)),
+    busy: busy || articles.checking,
     locale,
   }
 
@@ -312,7 +324,7 @@ export function RecordCard({
     const record = view.kind === 'edit' ? view.record : null
     const name = record && typeof record.data.name === 'string' ? record.data.name : ''
     return (
-      <section className="records journal product-card">
+      <section className="records journal product-card" {...articles.watch}>
         <div className="journal-heading">
           <h2>{name || intl.formatMessage(message(record ? 'record.title.edit' : 'record.title.new'), { name: pick(definition.label, locale) })}</h2>
           {(!record || typed) && <span className="tag">{intl.formatMessage(message('form.unsaved'))}</span>}
@@ -320,6 +332,7 @@ export function RecordCard({
           <span className="muted">{intl.formatMessage(message('product.catalog'))}</span>
         </div>
         {notices}
+        {articles.dialog}
         <CardSeries key={`series:${record?.id ?? 'new'}`} record={record} unsaved={unsavedHere} onMarked={reload}>
           {(mark, series) => (
             <>
@@ -332,9 +345,10 @@ export function RecordCard({
                 readOnly={!canWrite}
                 onChanged={() => setTyped(true)}
                 extra={{ beside: 'kind', node: mark }}
+                notes={{ article: articles.note }}
                 actions={
                   <ProductActions
-                    busy={busy}
+                    busy={form.busy}
                     readOnly={!canWrite}
                     onCopy={record && canWrite ? () => openCopy(record.id) : undefined}
                     onClose={leave}
@@ -359,15 +373,16 @@ export function RecordCard({
     return (
       <PartnerCard
         role={entity}
-        definition={shownDefinition}
+        definition={record ? shownDefinition : definitionToAdd(shownDefinition, user)}
         record={record}
-        readOnly={!canWrite}
+        readOnly={record ? !canWrite : !canAdd}
+        addsOnly={canAdd && !canWrite}
         formKey={record ? `${record.id}:${record.version}:${saves}` : 'new'}
         form={form}
         notices={notices}
         typed={typed}
         onTyped={() => setTyped(true)}
-        onCopy={record && canWrite ? () => openCopy(record.id) : undefined}
+        onCopy={record && canAdd ? () => openCopy(record.id) : undefined}
         onClose={leave}
         onRoleAdded={() => void reload()}
       />

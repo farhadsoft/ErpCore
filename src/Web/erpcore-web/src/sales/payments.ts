@@ -38,6 +38,14 @@ export async function getReceivable(invoiceId: string, signal?: AbortSignal): Pr
   return (await response.json()) as Receivable
 }
 
+/** What several posted invoices are still owed, in one read; one the member may not see is left out. */
+export async function getReceivables(invoiceIds: readonly string[], signal?: AbortSignal) {
+  const query = new URLSearchParams(invoiceIds.map((id) => ['invoiceId', id]))
+  const response = await apiFetch(`/api/payments/receivables?${query}`, { signal })
+  if (!response.ok) throw await failure(response)
+  return (await response.json()) as (Receivable & { invoiceId: string })[]
+}
+
 /** Takes a payment or a refund recorded by mistake back: the server adds the opposite row and answers it. */
 export async function reverseEntry(
   entry: { id: string; kind?: PaymentKind },

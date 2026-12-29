@@ -94,7 +94,7 @@ describe('the company switch for stock by series', () => {
     open()
     fireEvent.click(await series())
     save()
-    expect(await failure()).toBe('Not saved: Refused')
+    expect(await failure()).toBe('Not saved: Refused (inventory.other)')
   })
 
   it('is not offered by a server that does not have it', async () => {

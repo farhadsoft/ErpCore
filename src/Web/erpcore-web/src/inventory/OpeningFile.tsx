@@ -10,6 +10,7 @@ import { Banner } from '../components/states'
 import { usePhone } from '../components/usePhone'
 import { DocumentHeading, FormButton, useDocumentKeys } from '../documents/DocumentChrome'
 import { EmployeeBar, EmployeeDialogs, EmployeeSelect } from '../employees/EmployeePicker'
+import { pinnedBar } from '../components/pinnedBar'
 import { useEmployeeChoice } from '../employees/useEmployeeChoice'
 import { useDisplayFormat } from '../i18n/displayFormat'
 import { formatDate, formatMoney, formatQuantity } from '../i18n/format'
@@ -35,6 +36,7 @@ import {
 import { FileRows, LoadedDocuments, NotInFile, WarehouseTotals } from './OpeningFileTables'
 import { useOpeningFileText } from './openingFileText'
 import { withTrace } from './withTrace'
+import { useVatWords } from '../sales/useVatWords'
 
 /** The first day the server takes for opening stock. */
 const FIRST_AS_OF = '2000-01-01'
@@ -196,7 +198,8 @@ function FileLoad({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key])
 
-  const text = (id: MessageKey, values?: Record<string, string | number>) => intl.formatMessage(message(id), values)
+  const words = useVatWords()
+  const text = (id: MessageKey, values?: Record<string, string | number>) => intl.formatMessage(message(words(id)), values)
   const count = (value: number) => formatQuantity(String(value), format)
 
   /** What was said about the last file or date is not true of the next one. */
@@ -327,7 +330,7 @@ function FileLoad({
             {text('openingFile.another')}
           </button>
         ) : (
-          <span className="document-primary">
+          <span className="document-primary" ref={pinnedBar}>
             {phone && <EmployeeBar choice={employee} />}
             <FormButton
               text={text('openingFile.load')}

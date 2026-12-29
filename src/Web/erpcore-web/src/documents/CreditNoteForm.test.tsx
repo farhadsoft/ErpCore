@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { saveBlob } from '../download'
 import az from '../locales/az.json'
@@ -258,6 +258,27 @@ describe('a credit note names what it will not take (decision 174)', () => {
     expect(api.sent('POST', CREATE)).toHaveLength(1)
   })
 
+  it('lists every line whose new price is under the limit, by its number on the invoice, and goes to the one clicked', async () => {
+    const low = (line: number, productName: string) => ({ line, code: 'sales.price_below_minimum', productName, lowestPrice: '7.5' })
+    await openCreditNote({
+      'GET /api/sales/invoices/i-1': () => json(200, figures('2', '2')),
+      [`POST ${CREATE}`]: () => json(409, { title: 'Refused.', ...low(0, 'Çatdırılma'), priceLines: [low(0, 'Çatdırılma'), low(1, 'Ayran')] }),
+    })
+    fireEvent.click(screen.getByRole('radio', { name: az['credit.kind.price'] }))
+    type('Yeni qiymət 2', '1')
+    type('Yeni qiymət 3', '1')
+    save()
+
+    const dialog = await screen.findByRole('alertdialog', { name: 'Xəta' })
+    expect(within(dialog).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+      'Sətir 2: «Çatdırılma» üçün ən aşağı qiymətiniz: 7,50.',
+      'Sətir 3: «Ayran» üçün ən aşağı qiymətiniz: 7,50.',
+    ])
+    fireEvent.click(within(dialog).getByRole('button', { name: /^Sətir 3: / }))
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Yeni qiymət 3' })))
+  })
+
   it('leaves the cursor alone when a refusal follows a corrected fault', async () => {
     await openCreditNote({
       'GET /api/sales/invoices/i-1': () => json(200, figures('2', '2')),
@@ -287,6 +308,152 @@ describe('a credit note names what it will not take (decision 174)', () => {
     const dialog = await screen.findByRole('alertdialog', { name: 'Xəta' })
     expect(dialog.textContent).toContain(az['refusal.sales.line_invalid'])
     expect(dialog.textContent).not.toContain('0192')
+  })
+})
+
+describe('a return leads to the money (ERPCO-804)', () => {
+  const PREVIEW = `${CREATE}/preview`
+  const amounts = {
+    currency: 'AZN',
+    net: '1.90',
+    vat: '0.34',
+    gross: '2.24',
+    lines: [{ lineNo: 1, vatPercent: '18', net: '1.90', vat: '0.34', gross: '2.24' }],
+  }
+  const totals = () => document.querySelector('.document-totals')!.textContent!
+
+  it('shows the amounts of what is typed before anything is saved, and none of a wrong line', async () => {
+    const api = await openCreditNote({ [`POST ${PREVIEW}`]: () => json(200, amounts) })
+    expect(totals()).toContain(az['credit.total'])
+    expect(totals()).not.toContain('2,24')
+
+    type('Qaytarılan miqdar 1', '1')
+
+    await waitFor(() => expect(totals()).toContain('2,24'))
+    expect(totals()).toContain('0,34')
+    expect(api.sent('POST', PREVIEW).at(-1)!.body).toMatchObject({ kind: 'return', lines: [{ invoiceLineId: 'l-1', quantity: '1' }] })
+    expect(api.sent('POST', CREATE)).toHaveLength(0)
+
+    type('Qaytarılan miqdar 1', 'x')
+    expect(totals()).not.toContain('2,24')
+  })
+
+  it('starts with the cursor in the first quantity and writes the prices as money', async () => {
+    const priced = posted({ lines: [{ ...goods, unitPrice: '40.0000', currentUnitPrice: '1.9000' }, service] })
+    await openCreditNote({ 'GET /api/sales/invoices/i-1': () => json(200, priced) })
+    const box = screen.getByRole('textbox', { name: 'Qaytarılan miqdar 1' })
+    expect(document.activeElement).toBe(box)
+    const cells = within(box.closest('tr')!).getAllByRole('cell')
+    expect(cells[4].textContent).toMatch(/^40[.,]00$/)
+    expect(cells[6].textContent).toMatch(/^1[.,]90$/)
+  })
+
+  it('writes the quantities without idle zeros', async () => {
+    await openCreditNote()
+    const row = screen.getByRole('textbox', { name: 'Qaytarılan miqdar 1' }).closest('tr')!
+    expect(within(row).getAllByRole('cell')[3].textContent).toBe('2')
+  })
+
+  /** A return draft, posted from its own form; the invoice's money is what `receivable` says. */
+  async function post(receivable: Record<string, string>) {
+    let status: 'draft' | 'posted' = 'draft'
+    stubApi({
+      'GET /api/sales/invoices/c-9': () =>
+        json(200, stored({ ...note, correctsInvoiceId: 'i-1', gross: '2.24', status, number: status === 'posted' ? 'CN/1' : null })),
+      'GET /api/sales/invoices/i-1': () => json(200, invoice),
+      'POST /api/sales/invoices/c-9/post': () => {
+        status = 'posted'
+        return json(200, {})
+      },
+      'GET /api/payments/receivables/i-1': () =>
+        json(200, { invoiceId: 'i-1', currency: 'AZN', gross: '23.60', credited: '2.24', ...receivable }),
+    })
+    const onClose = vi.fn()
+    wrap(<InvoiceForm id="c-9" onClose={onClose} />)
+    await screen.findByRole('heading', { name: az['form.title.creditDraft'] })
+    fireEvent.click(screen.getByRole('button', { name: 'Təsdiqlə və bağla' }))
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Bəli' }))
+    return onClose
+  }
+  const band = () => document.querySelector<HTMLElement>('.refund-band')
+  const words = () => band()!.textContent!.replace(/\s/g, ' ')
+
+  it('stays open when money is to be given back, says how much and gives it with the sum filled in', async () => {
+    const onClose = await post({ paid: '23.60', outstanding: '-2.24', refundable: '2.24' })
+
+    await waitFor(() => expect(band()).not.toBeNull())
+    expect(onClose).not.toHaveBeenCalled()
+    expect(words()).toContain('Demo Müştəri MMC üçün 2,24 ₼ qaytarılmalıdır.')
+    const give = within(band()!).getByRole('button', { name: az['refund.title'] })
+    expect(document.activeElement).toBe(give)
+    expect(give.querySelector('kbd')?.textContent).toBe('Enter')
+
+    fireEvent.click(give)
+    const dialog = await screen.findByRole('dialog', { name: az['refund.title'] })
+    await waitFor(() =>
+      expect(within(dialog).getByRole<HTMLInputElement>('textbox', { name: 'Məbləğ' }).value).toMatch(/^2[.,]24$/),
+    )
+  })
+
+  it('leaves a phone one yellow button while money is owed: the one that gives it', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === 'screen and (max-width: 600px)',
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }))
+    await post({ paid: '23.60', outstanding: '-2.24', refundable: '2.24' })
+
+    await waitFor(() => expect(band()).not.toBeNull())
+    expect(screen.getByRole('button', { name: az['form.action.show.return'] }).classList.contains('primary')).toBe(false)
+  })
+
+  it('closes when the invoice was not paid', async () => {
+    const onClose = await post({ paid: '0.00', outstanding: '21.36', refundable: '0.00' })
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+  })
+
+  const UNDONE = [
+    { id: 'r-1', kind: 'refund', reversedById: 'r-2' },
+    { id: 'r-2', kind: 'refund_undo', reversesId: 'r-1' },
+  ]
+
+  it.each([
+    ['an unpaid invoice', { paid: '0.00', outstanding: '21.36' }, []],
+    ['a debt the return covers whole', { paid: '0.00', outstanding: '0.00' }, []],
+    ['a debt covered whole after a refund was undone', { paid: '0.00', outstanding: '0.00' }, UNDONE],
+  ])('says of %s that the debt went down, with no button', async (_, receivable, rows) => {
+    stubApi({
+      'GET /api/payments/payments': () => json(200, rows),
+      'GET /api/sales/invoices/c-9': () =>
+        json(200, stored({ ...note, correctsInvoiceId: 'i-1', gross: '2.24', status: 'posted', number: 'CN/1' })),
+      'GET /api/payments/receivables/i-1': () =>
+        json(200, { invoiceId: 'i-1', currency: 'AZN', gross: '23.60', credited: '2.24', ...receivable }),
+    })
+    wrap(<InvoiceForm id="c-9" onClose={() => undefined} />)
+
+    await waitFor(() => expect(band()).not.toBeNull())
+    expect(words()).toBe('Müştərinin borcu 2,24 ₼ azaldı.')
+    expect(within(band()!).queryByRole('button')).toBeNull()
+  })
+
+  it('says nothing once a paid sale has been returned and the money given back', async () => {
+    const api = stubApi({
+      'GET /api/sales/invoices/c-9': () =>
+        json(200, stored({ ...note, correctsInvoiceId: 'i-1', gross: '2.24', status: 'posted', number: 'CN/1' })),
+      'GET /api/payments/receivables/i-1': () =>
+        json(200, { invoiceId: 'i-1', currency: 'AZN', gross: '23.60', credited: '23.60', paid: '0.00', outstanding: '0.00' }),
+      'GET /api/payments/payments': () =>
+        json(200, [
+          { id: 'p-9', kind: 'payment' },
+          { id: 'r-1', kind: 'refund' },
+        ]),
+    })
+    wrap(<InvoiceForm id="c-9" onClose={() => undefined} />)
+
+    await waitFor(() => expect(api.sent('GET', '/api/payments/payments')).toHaveLength(1))
+    expect(api.sent('GET', '/api/payments/payments')[0].query.get('invoiceId')).toBe('i-1')
+    await act(async () => {})
+    expect(band()).toBeNull()
   })
 })
 
@@ -330,6 +497,20 @@ describe('a credit note draft', () => {
   })
 })
 
+describe('the print button of a credit note (ERPCO-882)', () => {
+  it.each([
+    ['return', az['form.action.print.return']],
+    ['price', az['form.action.print.credit']],
+  ] as const)('does not call a %s note "the invoice"', async (creditKind, label) => {
+    stubApi({ 'GET /api/sales/invoices/c-9': () => json(200, stored({ ...note, creditKind })) })
+    wrap(<InvoiceForm id="c-9" onClose={() => undefined} />)
+    await screen.findByRole('heading', { name: az['form.title.creditDraft'] })
+
+    expect(screen.getByRole('button', { name: new RegExp(`^${label}`) })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: new RegExp(`^${az['form.action.print']}`) })).toBeNull()
+  })
+})
+
 describe('without the right to lower a price (sales.credit_price)', () => {
   beforeEach(() => {
     permissions.current = ['sales.read', 'sales.write', 'sales.post', 'sales.credit', 'payments.write']
@@ -352,6 +533,17 @@ describe('without the right to lower a price (sales.credit_price)', () => {
     screen.queryByRole('button', { name: az['form.action.postClose'] }),
     screen.queryByRole('button', { name: az['journal.action.post'] }),
   ]
+
+  it.each([
+    [['sales.read', 'sales.write'], 'form.readonly.creditDraft.noRight'],
+    [['sales.read', 'sales.write', 'sales.credit'], 'form.readonly.creditDraft'],
+  ] as const)('on a saved draft tells a member with %s only what they may do (GH #1209)', async (rights, key) => {
+    permissions.current = [...rights]
+
+    await openDraft('return')
+
+    expect(screen.getByText(az[key], { selector: 'p' })).toBeTruthy()
+  })
 
   it('offers no price reduction and sends a return', async () => {
     const api = await openCreditNote({ [`POST ${CREATE}`]: () => json(201, note) })

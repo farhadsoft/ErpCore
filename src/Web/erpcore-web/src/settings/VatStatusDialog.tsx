@@ -5,8 +5,7 @@ import { DocumentDialog } from '../documents/DocumentDialog'
 import { useDisplayFormat } from '../i18n/displayFormat'
 import { formatDate } from '../i18n/format'
 import { message, type MessageKey } from '../i18n/locale'
-import { useProblemTitle } from '../i18n/useProblemTitle'
-import { ProblemError } from '../metadata/api'
+import { useReason } from '../i18n/useProblemTitle'
 import { ActionKeys, answerLost } from '../sales/actionKeys'
 import { FROM_THE_BEGINNING, recordVatStatus, type VatStatus } from './vatApi'
 
@@ -40,7 +39,7 @@ export function VatStatusDialog({
   const intl = useIntl()
   const t = (id: MessageKey, values?: Record<string, string>) => intl.formatMessage(message(id), values)
   const format = useDisplayFormat()
-  const problemTitle = useProblemTitle()
+  const reasonOf = useReason()
   const validation = useFormValidation()
   const [keys] = useState(() => new ActionKeys())
   // The opposite of today's status, taken once: a reload behind the dialog must not change what is chosen.
@@ -66,7 +65,7 @@ export function VatStatusDialog({
         setFailure(`${t('lost.unknown')} ${t('settings.vat.status.lost')}`)
         onUnknown()
       } else {
-        setFailure(cause instanceof ProblemError ? problemTitle(cause) : cause instanceof Error ? cause.message : String(cause))
+        setFailure(reasonOf(cause))
       }
     }
   }

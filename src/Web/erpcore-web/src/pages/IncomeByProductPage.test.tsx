@@ -54,7 +54,7 @@ const report = (over: Partial<IncomeReport> = {}): IncomeReport => ({
 })
 
 /** Every address asked, and the report each of them gets. */
-function stub(answer: (url: URL) => IncomeReport = () => report()) {
+function stub(answer: (url: URL) => IncomeReport | Response = () => report()) {
   const asked: URL[] = []
   vi.stubGlobal(
     'fetch',
@@ -70,7 +70,7 @@ function stub(answer: (url: URL) => IncomeReport = () => report()) {
         ],
       }
       const body = url.pathname === '/api/reporting/income-by-product' ? answer(url) : (bodies[url.pathname] ?? [])
-      return new Response(JSON.stringify(body), { status: 200 })
+      return body instanceof Response ? body : new Response(JSON.stringify(body), { status: 200 })
     }),
   )
   const reports = () => asked.filter((url) => url.pathname === '/api/reporting/income-by-product')
@@ -228,6 +228,30 @@ describe('Income by product', () => {
 
     await waitFor(() => expect(server.reports().length).toBe(before + 1))
     expect(server.last().has('limit')).toBe(false)
+  })
+
+  it.each([
+    ['a server that fails without a word', () => new Response('', { status: 500 })],
+    [
+      'no answer at all',
+      () => {
+        throw new TypeError('Failed to fetch')
+      },
+    ],
+  ])('says in words why the report did not come: %s (GH #1475)', async (_, answer) => {
+    stub(answer)
+    show()
+
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toBe(en['reports.failed'].replace('{reason}', en['problem.noAnswer']) + en['journal.retry'])
+  })
+
+  it('keeps the words of a server that says why', async () => {
+    const refusal = { title: 'The period is too long.', code: 'reporting.period_invalid' }
+    stub(() => new Response(JSON.stringify(refusal), { status: 400, headers: { 'Content-Type': 'application/problem+json' } }))
+    show()
+
+    expect((await screen.findByRole('alert')).textContent).toContain('The period is too long.')
   })
 
   it('asks for the chosen warehouse, on screen and in the downloads', async () => {

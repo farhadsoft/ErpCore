@@ -170,7 +170,7 @@ describe('TopBar user menu', () => {
 
     const button = menuButton()
     expect(button.getAttribute('aria-label')).toBe('Account: leyla@example.az')
-    expect(button.querySelector('.avatar')?.textContent).toBe('L')
+    expect(button.querySelector('.avatar')?.getAttribute('data-initial')).toBe('L')
     expect(button.querySelector('.avatar')?.getAttribute('aria-hidden')).toBe('true')
     expect(button.querySelector('.user-name')?.textContent).toBe('leyla@example.az')
   })

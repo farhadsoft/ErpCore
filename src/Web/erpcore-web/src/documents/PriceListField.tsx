@@ -5,7 +5,7 @@ import { message } from '../i18n/locale'
 import type { PriceListState } from './usePriceList'
 
 /** The header's "Price list" field: the choice, the update button and what the last change did to the lines. */
-export function PriceListField({ prices }: { prices: PriceListState }) {
+export function PriceListField({ prices, invalid }: { prices: PriceListState; invalid?: boolean }) {
   const intl = useIntl()
   const id = useId()
   if (!prices.shown) return null
@@ -17,7 +17,12 @@ export function PriceListField({ prices }: { prices: PriceListState }) {
     <div className="price-list-field">
       <label htmlFor={id}>{label}</label>
       {prices.selectable ? (
-        <select id={id} value={prices.listId} onChange={(event) => prices.choose(event.target.value)}>
+        <select
+          id={id}
+          value={prices.listId}
+          aria-invalid={invalid || undefined}
+          onChange={(event) => prices.choose(event.target.value)}
+        >
           <option value="">{intl.formatMessage(message('priceList.none'))}</option>
           {unlisted && <option value={prices.listId}>{prices.name}</option>}
           {prices.lists.map((list) => (

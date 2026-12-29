@@ -41,7 +41,12 @@ afterEach(() => {
 
 const open = (id: string | null) => wrap(<InvoiceForm id={id} onClose={() => undefined} />)
 const toolbar = () => screen.getByRole('toolbar')
-const inBar = () => within(toolbar()).getAllByRole('button').map((button) => button.firstChild!.textContent)
+/** The buttons of the bar; the sum over them (ERPCO-810) is not one of them. */
+const inBar = () =>
+  within(toolbar())
+    .getAllByRole('button')
+    .filter((button) => !button.closest('.bar-sum'))
+    .map((button) => button.firstChild!.textContent)
 const more = async () => {
   fireEvent.click(within(toolbar()).getByRole('button', { name: 'Daha çox ▾' }))
   return await screen.findByRole('menu')
@@ -186,7 +191,7 @@ describe('the invoice buttons on a phone (GH #820)', () => {
     open('i-1')
     await screen.findByRole('toolbar')
 
-    expect(inBar()).toEqual(['Göstər: Qaimə', 'Daha çox ▾', 'Bağla'])
+    expect(inBar()).toEqual(['Göstər: Qaytarma', 'Daha çox ▾', 'Bağla'])
     const menu = await more()
     expect(items(menu).map((item) => item.name)).toEqual(['Silinməyə işarələ', 'Əsasında yarat', 'Sənəd strukturu', 'Hərəkətlər'])
     expect(items(menu)[1].off).toBe(true)
@@ -217,3 +222,43 @@ describe('the invoice buttons on a phone (GH #820)', () => {
     expect(inBar()).toEqual(all)
   })
 })
+
+describe('the sum in the bar of a sale on a phone (ERPCO-810)', () => {
+  const sum = () => toolbar().querySelector<HTMLElement>('.bar-sum')!
+  const lines = (n: number) => az['form.bar.lines'].replace('{n}', String(n))
+
+  it('says what the totals block says and how many lines there are, and a tap goes to that block', async () => {
+    screenIs(true)
+    stubApi({ 'GET /api/sales/invoices/i-1': () => json(200, stored()) })
+    open('i-1')
+
+    await screen.findByRole('toolbar')
+    const totals = document.querySelector<HTMLElement>('.document-totals')!
+    const scrolled = vi.fn()
+    totals.scrollIntoView = scrolled
+    const amount = sum().querySelector('b')!.textContent!
+    expect(totals.textContent).toContain(amount)
+    expect(sum().textContent).toContain(az['sales.column.total'])
+    expect(sum().textContent).toContain(lines(1))
+
+    fireEvent.click(within(sum()).getByRole('button'))
+    expect(scrolled).toHaveBeenCalledWith({ block: 'end' })
+  })
+
+  it('stands there from the moment the form opens, with no line yet', async () => {
+    screenIs(true)
+    stubApi()
+    open(null)
+
+    expect(sum().textContent).toContain(lines(0))
+  })
+
+  it('is not on a wide screen', async () => {
+    screenIs(false)
+    stubApi()
+    open(null)
+
+    expect(sum()).toBeNull()
+  })
+})
+

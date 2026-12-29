@@ -126,6 +126,12 @@ build=("${COMPOSE[@]}" build)
 if $NO_CACHE; then
   build+=(--no-cache)
 fi
+# One image build at a time on a shared build machine such as the test server (decision 63). macOS has no flock.
+if command -v flock >/dev/null 2>&1; then
+  image_lock="$HOME/.erpcore-image-build.lock"
+  flock -n "$image_lock" true || echo "local-up: waiting for another image build"
+  build=(flock -o "$image_lock" "${build[@]}")
+fi
 "${build[@]}" erpcore-app
 echo "build: $((SECONDS - start))s"
 

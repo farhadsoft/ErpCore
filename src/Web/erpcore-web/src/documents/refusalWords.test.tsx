@@ -58,7 +58,7 @@ async function refusedPost(refusal: () => Response, show = () => void wrap(<Invo
   stubApi({ [`GET ${INVOICE}`]: () => json(200, stored({ lines: [milk] })), [`POST ${INVOICE}/post`]: refusal })
   show()
   fireEvent.click(await screen.findByRole('button', { name: post }))
-  fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: new RegExp(`^${yes}`) }))
+  fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: new RegExp(`^${yes}`) }))
   await waitFor(() => expect(screen.getByRole('alertdialog').querySelector('.confirm-text p')).not.toBeNull())
   await waitFor(() => expect(screen.queryByRole('group')).toBeNull())
 }
@@ -68,7 +68,7 @@ describe('a refusal on a document says the sentence first and keeps code and tra
     await refusedPost(() => shortage(PARENT))
 
     expect(sentence()).toBe('Sənəd təsdiqlənmədi (sətir 1): Süd 1 L (S-1): anbarda kifayət qədər yoxdur. Mövcud: 2 Litr, tələb olunan: 5 Litr.')
-    expect(next()).toBe('Miqdarı azaldın və ya başqa anbar seçin. Mal gəlibsə, əvvəlcə onu anbara mədaxil etmək lazımdır.')
+    expect(next()).toBe('Satış qaralama kimi saxlanılıb. Miqdarı azaldın və ya başqa anbar seçin. Mal gəlibsə, əvvəlcə onu anbara mədaxil etmək lazımdır.')
     expect(reference()).toBe(`Dəstək üçün: inventory.insufficient_stock · ${TRACE}`)
     expect(screen.getByRole('alertdialog').textContent).not.toContain('[')
   })
@@ -77,7 +77,7 @@ describe('a refusal on a document says the sentence first and keeps code and tra
     await refusedPost(() => shortage(PARENT), () => void inEnglish(), 'Post', 'Yes')
 
     expect(sentence()).toBe('The document was not posted (line 1): Not enough stock of Süd 1 L (S-1): 2 Litre available, 5 Litre requested.')
-    expect(next()).toBe('Reduce the quantity or choose another warehouse. If the goods have arrived, receive them into stock first.')
+    expect(next()).toBe('The sale is saved as a draft. Reduce the quantity or choose another warehouse. If the goods have arrived, receive them into stock first.')
     expect(reference()).toBe(`For support: inventory.insufficient_stock · ${TRACE}`)
   })
 
@@ -219,6 +219,59 @@ describe('a too-early issue date says the real cause and the date to use (decisi
   )
 })
 
+describe('a sale refused for several lines names each of them (decision 174)', () => {
+  const unitLines = [
+    { line: 0, productName: 'Süd 1 L', was: 'LTR', now: 'KGM' },
+    { line: 1, productName: 'Çörək', was: 'C62', now: 'KGM' },
+  ]
+  const errors = { '/lines/0/quantity': ['.'], '/lines/1/quantity': ['.'] }
+
+  it('lists every line whose unit changed, with both units, and marks their quantities', async () => {
+    stubApi({
+      [`GET ${INVOICE}`]: () => json(200, stored({ lines: [milk, bread] })),
+      [`POST ${INVOICE}/post`]: () => problem({ code: 'sales.line_unit_stale', errors, unitLines }),
+    })
+    inEnglish()
+    fireEvent.click(await screen.findByRole('button', { name: 'Post' }))
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: /^Yes/ }))
+    await waitFor(() => expect(sentence()).toBe(`The document was not posted: ${en['refusalFacts.sales.line_unit_stale.lead']}`))
+
+    const said = text(screen.getByRole('alertdialog'))
+    expect(said).toContain('Süd 1 L: the unit changed from “Litre” to “Kilogram” after this draft was saved.')
+    expect(said).toContain('Çörək: the unit changed from “Piece” to “Kilogram” after this draft was saved.')
+    expect(screen.getByLabelText('Quantity 1').getAttribute('aria-invalid')).toBe('true')
+    expect(screen.getByLabelText('Quantity 2').getAttribute('aria-invalid')).toBe('true')
+  })
+
+  it('says one changed unit in the sentence itself, with its line', async () => {
+    await refusedPost(
+      () => problem({ code: 'sales.line_unit_stale', errors: { '/lines/0/quantity': ['.'] }, unitLines: [unitLines[0]] }),
+      () => void inEnglish(),
+      'Post',
+      'Yes',
+    )
+
+    expect(sentence()).toBe(
+      'The document was not posted (line 1): Süd 1 L: the unit changed from “Litre” to “Kilogram” after this draft was saved. Check the quantity and save the draft again.',
+    )
+  })
+
+  it('lists every line with a product that is no longer active when a save is refused', async () => {
+    stubApi({
+      [`GET ${INVOICE}`]: () => json(200, stored({ lines: [milk, bread] })),
+      [`PUT ${INVOICE}`]: () => problem({ code: 'sales.product_invalid', errors: { '/lines/0/productId': ['.'], '/lines/1/productId': ['.'] } }),
+    })
+    inEnglish()
+    fireEvent.change(await screen.findByLabelText('Quantity 1'), { target: { value: '3' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(document.body.textContent).toContain(en['lineRefusal.several']))
+    const said = text(document.body)
+    expect(said).toContain('Süd 1 L')
+    expect(said?.split(en['refusal.sales.product_invalid'])).toHaveLength(3)
+  })
+})
+
 describe('a refused credit note names the lines and the other credit note (GH #1440)', () => {
   it('lists every line another note has moved, with its number where the server names one', async () => {
     await refusedPost(
@@ -271,7 +324,7 @@ describe('a member who cannot receive goods is told whom to ask (GH #1139)', () 
     seller()
     await refusedPost(() => shortage(PARENT), () => void inEnglish(), 'Post', 'Yes')
 
-    expect(next()).toBe(advice)
+    expect(next()).toBe(`The sale is saved as a draft. ${advice}`)
   })
 
   it('in the warning before posting', async () => {

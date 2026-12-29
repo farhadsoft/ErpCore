@@ -254,15 +254,44 @@ describe('StudioPage', () => {
   })
 
   it('keeps the add form when the new field is refused', async () => {
-    stubApi({ status: 400, body: { title: 'That name is taken.', code: 'metadata.field_name_reused' } })
+    stubApi({
+      status: 400,
+      body: {
+        title: 'That name is taken.',
+        code: 'metadata.field_name_reused',
+        refusedField: { name: 'x_discount', type: 'string', earlierType: 'number' },
+      },
+    })
     await renderStudio()
 
     fireEvent.click(await previewNewField())
 
-    await screen.findByText('That name is taken.')
+    await screen.findByText(
+      'The name x_discount belonged to a “Number” field before, and records may still hold its values, so it cannot be a “Text” field now. Give the new field another name, or choose the type “Number”.',
+    )
     expect(fieldInput(/Field name/).value).toBe('discount')
     expect(fieldInput(/^Label$/).value).toBe('Discount')
     expect(hasUnsavedChanges()).toBe(true)
+  })
+
+  it('says a name that is too long, or too many decimal places, in the form and sends nothing', async () => {
+    const fetch = stubApi({ status: 201, body: { version: 2 } })
+    await renderStudio()
+
+    type(/Field name/, 'a'.repeat(49))
+    fireEvent.click(screen.getByRole('button', { name: 'Preview change' }))
+    await screen.findByText('The field name is too long: 51 characters with “x_”, and at most 50 fit. Shorten it.')
+
+    type(/Field name/, 'a'.repeat(48))
+    fireEvent.change(screen.getByRole('combobox', { name: 'Type' }), { target: { value: 'number' } })
+    type('Decimal places', '19')
+    fireEvent.click(screen.getByRole('button', { name: 'Preview change' }))
+    await screen.findByText('Precision is a whole number of decimal places, from 0 to 18.')
+    expect(previews(fetch)).toHaveLength(0)
+
+    type('Decimal places', '18')
+    fireEvent.click(screen.getByRole('button', { name: 'Preview change' }))
+    await waitFor(() => expect(previews(fetch)).toHaveLength(1))
   })
 
   it('keeps a half-entered new field when another change is applied', async () => {
@@ -365,15 +394,37 @@ describe('StudioPage: the options of an existing enum field', () => {
 
   it('keeps the edit open and shows the server refusal for an option records hold', async () => {
     const title = "Records hold the option 'blue' of 'x_colour', so it cannot be removed."
-    stubColours({ status: 400, body: { title, code: 'metadata.option_in_use' } })
+    stubColours({ status: 400, body: { title, code: 'metadata.option_in_use', refusedField: { name: 'x_colour', option: 'blue' } } })
     await editColours()
     click('Remove option 2')
     click('Preview options')
     fireEvent.click(await screen.findByRole('button', { name: 'Apply change' }))
 
-    expect((await screen.findByRole('alert')).textContent).toContain(title)
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Records hold the option “blue” of x_colour, so it cannot be removed. Change those records first, or keep the option: press “Cancel” under the options and open them again.',
+    )
     expect(screen.queryByLabelText('Value of option 2')).toBeNull()
     expect(screen.getByLabelText<HTMLInputElement>('Value of option 1').value).toBe('red')
+  })
+
+  it('says what to do when a rollback would take an option records hold', async () => {
+    const { fetch } = stubColours({
+      status: 400,
+      body: { title: 'English', code: 'metadata.option_in_use', refusedField: { name: 'x_colour', option: 'blue' } },
+    })
+    const answer = fetch.getMockImplementation()!
+    const older = { version: 1, basedOn: 0, createdAt: '2026-01-01T00:00:00Z', createdBy: null, active: false }
+    fetch.mockImplementation(async (input, init) =>
+      String(input).includes('/versions')
+        ? new Response(JSON.stringify({ activeVersion: 2, versions: [{ ...older, version: 2, basedOn: 1, active: true }, older] }))
+        : answer(input, init),
+    )
+    await renderStudio()
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Roll back' }))[0])
+
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Records hold the option “blue” of x_colour, so it cannot be removed. To go back to that version, change those records first.',
+    )
   })
 
   it('does not overwrite options that changed since the editor was opened', async () => {

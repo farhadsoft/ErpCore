@@ -26,6 +26,11 @@ internal static class MemberEndpoints
         // The audit log names and filters its entries by user, so its reader gets the addresses without the member list (GH #320).
         group.MapGet("/members/names", NamesAsync).RequirePermission(AuditPermissions.EntriesRead).ScopeRefused();
         group.MapPost("/members/invitations", InviteAsync).RequirePermission(IdentityPermissions.MembersManage).ScopeRefused();
+
+        // Never idempotent: the stored answer would be the password.
+        group.MapPost("/members/workers", CreateWorkerAsync).RequirePermission(IdentityPermissions.MembersManage).ScopeRefused();
+        group.MapPost("/members/{membershipId:guid}/first-password", GiveFirstPasswordAsync).RequirePermission(IdentityPermissions.MembersManage).ScopeRefused();
+        group.MapGet("/members/sign-in-code", SignInCodeAsync).RequirePermission(IdentityPermissions.MembersRead).ScopeRefused();
         group.MapPut("/members/{membershipId:guid}/roles", SetRolesAsync).RequirePermission(IdentityPermissions.MembersManage).ScopeRefused();
         group.MapGet("/members/{membershipId:guid}/scope", GetScopeAsync).RequirePermission(IdentityPermissions.MembersRead).ScopeRefused();
         group.MapPut("/members/{membershipId:guid}/scope", SetScopeAsync).RequirePermission(IdentityPermissions.MembersManage).ScopeRefused();
@@ -60,6 +65,57 @@ internal static class MemberEndpoints
 
         return ToResult(result, created => Results.Created($"/api/identity/members/{created}", new { membershipId = created }));
     }
+
+    private static async Task<IResult> CreateWorkerAsync(
+        [FromBody] WorkerBody body,
+        HttpContext context,
+        [FromServices] IMemberAdmin members)
+    {
+        if (ActingUser(context) is not { } actingUserId)
+        {
+            return Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: "The token does not name a user");
+        }
+
+        MemberSellingLimit? limit = null;
+        if (body.SellingLimit is { } asked)
+        {
+            if (!TryReadLimit(asked, out var read))
+            {
+                return Failure(PercentNotText);
+            }
+
+            limit = read;
+        }
+
+        var result = await members.CreateWorkerAsync(
+            new CreateWorkerRequest(
+                body.PersonName ?? string.Empty,
+                body.UserName ?? string.Empty,
+                body.Roles ?? [],
+                body.RestrictLocations ?? false,
+                body.WarehouseIds,
+                limit),
+            actingUserId,
+            context.RequestAborted);
+
+        context.Response.Headers.CacheControl = "no-store";
+        return ToResult(result, created => Results.Created($"/api/identity/members/{created.MembershipId}", created));
+    }
+
+    private static async Task<IResult> GiveFirstPasswordAsync(Guid membershipId, HttpContext context, [FromServices] IMemberAdmin members)
+    {
+        if (ActingUser(context) is not { } actingUserId)
+        {
+            return Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: "The token does not name a user");
+        }
+
+        var result = await members.GiveFirstPasswordAsync(membershipId, actingUserId, context.RequestAborted);
+        context.Response.Headers.CacheControl = "no-store";
+        return ToResult(result, given => Results.Ok(given));
+    }
+
+    private static async Task<IResult> SignInCodeAsync(HttpContext context, [FromServices] IMemberAdmin members) =>
+        Results.Ok(new SignInCodeResponse(await members.SignInCodeAsync(context.RequestAborted)));
 
     private static async Task<IResult> SetRolesAsync(
         Guid membershipId,
@@ -114,15 +170,21 @@ internal static class MemberEndpoints
         HttpContext context,
         [FromServices] IMemberAdmin members)
     {
-        // A limit without a discount is the strictest one: the price of the list itself is the lowest price.
-        var percent = 0m;
-        if (body.MaxDiscountPercent is { ValueKind: not JsonValueKind.Null } sent
-            && (sent.ValueKind != JsonValueKind.String || !SharedKernel.DecimalText.TryParse(sent.GetString(), out percent)))
-        {
-            return Task.FromResult(Failure(new SharedKernel.Error("identity.max_discount_invalid", "The largest discount is a decimal string.")));
-        }
+        return TryReadLimit(body, out var limit)
+            ? WriteSellingLimitAsync(membershipId, limit, context, members)
+            : Task.FromResult(Failure(PercentNotText));
+    }
 
-        return WriteSellingLimitAsync(membershipId, new MemberSellingLimit(body.PriceListId, percent), context, members);
+    private static readonly SharedKernel.Error PercentNotText = new("identity.max_discount_invalid", "The largest discount is a decimal string.");
+
+    /// <summary>A limit without a discount is the strictest one: the price of the list itself is the lowest price.</summary>
+    private static bool TryReadLimit(SellingLimitBody body, out MemberSellingLimit limit)
+    {
+        var percent = 0m;
+        var read = body.MaxDiscountPercent is not { ValueKind: not JsonValueKind.Null } sent
+            || (sent.ValueKind == JsonValueKind.String && SharedKernel.DecimalText.TryParse(sent.GetString(), out percent));
+        limit = new MemberSellingLimit(body.PriceListId, percent);
+        return read;
     }
 
     private static Task<IResult> LiftSellingLimitAsync(Guid membershipId, HttpContext context, [FromServices] IMemberAdmin members) =>
@@ -194,13 +256,15 @@ internal static class MemberEndpoints
             // A foreign id says nothing about whether it exists: 404, like a missing one.
             "identity.member_not_found" or "identity.invitation_not_found" => StatusCodes.Status404NotFound,
             "identity.member_exists" or "identity.invitation_pending" or "identity.invitation_not_pending" or "identity.invitation_revoked"
-                or "identity.member_has_full_access" => StatusCodes.Status409Conflict,
+                or "identity.member_has_full_access" or "identity.user_name_taken" or "identity.member_disabled"
+                or "identity.worker_limit" or "identity.worker_daily_limit" or "identity.member_changed" => StatusCodes.Status409Conflict,
 
             // Refused because of who the caller is, not because of the request: 403.
             "identity.cannot_grant_unheld_permission" or "identity.cannot_change_own_roles"
                 or "identity.cannot_disable_self" or "identity.cannot_revoke_own_sessions" or "identity.last_admin"
                 or "identity.cannot_manage_higher_member" or "identity.cannot_change_own_scope"
-                or "identity.cannot_change_own_selling_limit" => StatusCodes.Status403Forbidden,
+                or "identity.cannot_change_own_selling_limit" or "identity.cannot_reset_own_password"
+                or "identity.worker_password_not_allowed" => StatusCodes.Status403Forbidden,
 
             // Too many invitation emails from this company, or to this address too soon.
             "identity.invitation_rate_limited" => StatusCodes.Status429TooManyRequests,
@@ -208,10 +272,13 @@ internal static class MemberEndpoints
             _ => StatusCodes.Status400BadRequest,
         };
 
-        return Results.Problem(
-            statusCode: status,
-            title: error.Message,
-            extensions: new Dictionary<string, object?> { ["code"] = error.Code });
+        var extensions = new Dictionary<string, object?> { ["code"] = error.Code };
+        foreach (var (key, value) in error.Extensions ?? new Dictionary<string, object?>())
+        {
+            extensions[key] = value;
+        }
+
+        return Results.Problem(statusCode: status, title: error.Message, extensions: extensions);
     }
 
     internal sealed record InviteBody(
@@ -219,6 +286,16 @@ internal static class MemberEndpoints
         IReadOnlyList<string>? Roles,
         bool? RestrictLocations = null,
         IReadOnlyList<Guid>? WarehouseIds = null);
+
+    internal sealed record WorkerBody(
+        string? PersonName,
+        string? UserName,
+        IReadOnlyList<string>? Roles,
+        bool? RestrictLocations = null,
+        IReadOnlyList<Guid>? WarehouseIds = null,
+        SellingLimitBody? SellingLimit = null);
+
+    internal sealed record SignInCodeResponse(string? Code);
 
     internal sealed record ScopeBody(bool? RestrictLocations, IReadOnlyList<Guid>? WarehouseIds);
 

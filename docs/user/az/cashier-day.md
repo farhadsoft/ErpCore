@@ -6,22 +6,26 @@ Proqramın ünvanı: ....................................... Administratorun tel
 
 ## 1. Proqramı açmaq
 
-Ünvanı brauzerdə açın, **E-poçt** və **Şifrə** yazıb **Daxil ol** basın. Şifrəni dalbadal səhv yazmayın: 5 səhvdən sonra giriş 15 dəqiqə bağlanır.
+Ünvanı brauzerdə açın, **E-poçt və ya istifadəçi adı** və **Şifrə** yazıb **Daxil ol** basın. E-poçtunuz yoxdursa, administratorun verdiyi vərəqdəki istifadəçi adını və ilk şifrəni yazın, sonra öz şifrənizi seçin ([ətraflı](invitations.md#e-poçtu-olmayan-işçilər)). Şifrəni dalbadal səhv yazmayın: 5 səhvdən sonra giriş 15 dəqiqə bağlanır.
+
+Daxil olandan sonra **Əsas** ekranı açılır: **Sat**, **Ödəniş al** və **Günün yekunu** düymələri ([ətraflı](navigation.md#kassirin-əsas-ekranı)).
 
 ## 2. Pulla satış
 
-1. **Satış > Satış sənədləri** açın, **Yarat** basın.
+1. **Əsas** ekranında **Sat** basın (və ya **Satış > Satış sənədləri**, sonra **Yarat**).
 2. **Anbar** xanasında öz mağazanızı seçin. **Müştəri** xanasına mağazanın **pərakəndə alıcısı** özü yazılır. Yazılmırsa, administratora deyin.
 3. **Mallar** bölməsində malı və sayını yazın.
 4. **Təsdiqlə** basın. **Ödəniş qəbzi** pəncərəsi açılır.
 5. **Üsul** seçin: **Nağd**, **Kart** və ya **Bank**. **Məbləğ** hazır yazılıb, onu dəyişməyin.
-6. **Təsdiqlə və ödənişi qeyd et** basın. Xurdanı alıcıya özünüz qaytarın. ErpCore fiskal çek vermir.
+6. **Nağd** alanda **Alınan pul** xanasına alıcının verdiyi pulu yaza bilərsiniz: altında **Qaytarılacaq** (pul azdırsa, **Çatışmır**) göstərilir. Bu xana boş qala bilər və ora yazılan saxlanılmır.
+7. **Təsdiqlə və ödənişi qeyd et** basın. Xurdanı alıcıya özünüz qaytarın. ErpCore fiskal çek vermir.
 
 ## 3. Borcla satış
 
-1. Yeni qaimədə **Müştəri** xanasında alıcının adını seçin. Pərakəndə alıcıya borc verilmir. Ad siyahıda yoxdursa, əvvəlcə **Satış > Müştərilər** bəndində yaradın ([ətraflı](partners.md)).
-2. Malı yazın və **Təsdiqlə** basın. **Borca satış təsdiqlənsin?** soruşulur. **Borca təsdiqlə** basın: qaimə borcda qalır. Alıcı pulu elə indi verirsə, **Təsdiqlə və ödəniş qəbul et** basın.
-3. Alıcı pulu gətirəndə: həmin qaiməni açın, **Əsasında yarat > Ödəniş qəbzi** seçin, üsulu və məbləği yoxlayın, **Yadda saxla** basın.
+1. Yeni qaimədə **Müştəri** xanasında alıcının adını seçin. Pərakəndə alıcıya borc verilmir. Ad siyahıda yoxdursa, əvvəlcə **Satış > Müştərilər** bəndində yaradın ([ətraflı](partners.md)). **Kassir** kredit limiti və qrup yazmır və saxlanmış müştəri kartını dəyişə bilmir.
+2. Malı yazın və **Təsdiqlə** basın. **Borca satış təsdiqlənsin?** soruşulur. Sualda alıcının cəmi nə qədər borclu olacağı və bunun nə qədərinin əvvəlki borc olduğu yazılır. **Borca təsdiqlə** basın: qaimə borcda qalır. Alıcı pulu elə indi verirsə, **Təsdiqlə və ödəniş qəbul et** basın.
+3. Alıcı əvvəlki borcunu vermək istəyirsə, **Əsas** ekranında **Ödəniş al** basıb onu seçin (və ya onun kartında **Ödəniş al** basın) ([ətraflı](old-debts.md#müştərinin-bütün-borcunu-bir-məbləğlə-almaq)).
+4. Alıcı pulu gətirəndə: həmin qaiməni açın, **Əsasında yarat > Ödəniş qəbzi** seçin, üsulu və məbləği yoxlayın, **Yadda saxla** basın. Nağd pul üçün bu pəncərədə də **Alınan pul** xanası var.
 
 ## 4. Malın qaytarılması
 
@@ -32,6 +36,8 @@ Proqramın ünvanı: ....................................... Administratorun tel
 
 ## 5. Kassadan xərc
 
+Xərc yazmaq üçün **Kassir** rolunun yanında **Mağaza xərci** rolu da lazımdır (və ya **Satıcı-menecer**); 0.1.14 versiyasından əvvəl yaradılmış şirkətdə **Kassir** rolu kifayətdir. Bəndi görmürsünüzsə, administratora deyin. Kassada proqrama görə olandan artıq məbləğ yazmaq olmaz: xərcdə də, alıcıya pul qaytaranda da.
+
 1. **Pul vəsaitləri > Xərclər** açın, **+ Xərc yaz** basın.
 2. Pulun nəyə xərcləndiyini seçin, məbləği yazın, **Yadda saxla** basın.
 
@@ -39,14 +45,21 @@ Sahibkara, banka və ya təchizatçıya verilən pulu siz yazmırsınız: admini
 
 ## 6. Axşam: kassanı yoxlamaq
 
-1. **Satış > Ödəniş qəbzləri** açın. **Dövr** düyməsini basın, **Başlanğıc** və **Son** xanalarında bu günü seçin.
-2. **Ödəniş üsulu** "Nağd" olan sətirləri toplayın, qarşısında mənfi işarəsi olanları çıxın. Siyahı bir neçə səhifədirsə, hamısını keçin.\
-   **Siyahının altındakı cəmə baxmayın:** orada kart və bank da var.
-3. Nağd pulu sayın. Kassada olmalıdır:\
-   **səhərki pul + nağd sətirlərin cəmi − bu gün kassadan verilən xərclər**\
-   Ofisin yazdığı xərc (məsələn, əməkhaqqı) **Xərclər** siyahısında görünməyə bilər: onu da çıxın. Kassadan başqa yerə verilən pulu da çıxın, əlavə qoyulanı üstünə gəlin.
-4. Düz gəlmirsə, heç nəyi ikinci dəfə yazmayın, administratora deyin.
-5. Yuxarıda sağda öz adınızı basıb **Çıxış** seçin.
+1. Nağd pulu sayın.
+2. **Əsas** ekranında **Günün yekunu** basın (və ya menyuda **Satış > Günün yekunu**). Bu gün göstərilir. Yuxarıda **Kassa:** və mağazanızın adı yazılır. Bir neçə mağazanız varsa, **Kassa** siyahısından seçin.
+3. **Kassada olmalıdır** hissəsində **İndi** rəqəmini saydığınız pulla tutuşdurun. Orada **Günün əvvəli** və kassanın bugünkü hərəkətləri (satışdan gələn, xərclər və s.) ayrıca yazılır. Ofisin bu kassadan yazdığı xərc (məsələn, əməkhaqqı) da daxildir. Kart və bank pulu daxil deyil.
+4. **Bu gün satılıb, ödənilməyib** siyahısına baxın. Alıcı pulu indi verirsə, sətirdə **Ödəniş qəbul et** basın.
+5. Düz gəlmirsə, heç nəyi ikinci dəfə yazmayın, administratora deyin. Kassadan başqa yerə verilən və ya kassaya əlavə qoyulan pul yazılmayıbsa, fərq onun qədər olur. Kassanın başlanğıc pulu yazılmayıbsa, yalnız qeydə alınmış pul sayılır.
+6. Kassanı kağızla təhvil verirsinizsə, **Çap** basın. Vərəqdə **Sayıldı** yerinə saydığınız pulu, **Fərq** yerinə fərqi əl ilə yazın. Siz **Təhvil verdi**, pulu alan isə **Qəbul etdi** yerində imza atır ([vərəqdə nə var](sales-documents.md#günün-yekunu)).
+7. Yuxarıda sağda öz adınızı basıb **Çıxış** seçin.
+
+### Ekranda necə yoxlamalı
+
+1. Bir mağaza ilə məhdudlaşdırılmış **Kassir** kimi daxil olun və **Günün yekunu** tabını açın. Yalnız öz mağazanız görünür.
+2. O mağazada nağd satış edin. **İndi** rəqəmi satışın məbləği qədər artır.
+3. Adlı müştəriyə yeni qaimə yazın, **Təsdiqlə**, sonra **Borca təsdiqlə** basın. O, **Bu gün satılıb, ödənilməyib** siyahısında görünür.
+4. **Ödəniş qəbul et** basıb ödənişi qeyd edin. Sətir siyahıdan çıxır.
+5. **Çap** basın. A4 vərəqdə mağazanız, **Kassada olmalıdır**, **Sayıldı** və **Fərq** üçün boş yer və iki imza yeri olur.
 
 ## 7. İnternet və ya proqram yoxdursa
 

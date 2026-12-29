@@ -4,7 +4,7 @@ import { IntlProvider } from 'react-intl'
 import { describe, expect, it } from 'vitest'
 import { ForbiddenError } from '../auth/apiFetch'
 import az from '../locales/az.json'
-import { ProblemError } from './api'
+import { ProblemError, readProblem } from './api'
 import { useRecordRefusal } from './useRecordRefusal'
 
 const inAz = ({ children }: { children: ReactNode }) => (
@@ -44,5 +44,75 @@ describe('useRecordRefusal', () => {
     expect(words).toBeTruthy()
     expect(result.current.text(problem)).toBe(words)
     expect(result.current.fields(problem)).toEqual({ '/code': [words] })
+  })
+
+  it.each([
+    [
+      'catalog.code_taken',
+      { holder: { id: 'p-2', code: 'A-1', name: 'Armud', markedForDeletion: true } },
+      'A-1 kodu artıq “Armud” məhsulundadır (silinməyə işarələnib). Başqa kod yazın.',
+    ],
+    [
+      'parties.tax_id_taken',
+      { party: 'Alma MMC', partyActive: false, taxId: '1234567891' },
+      '1234567891 VÖEN-i artıq “Alma MMC” tərəfdaşındadır (aktiv deyil). Nömrəni yoxlayın; eyni şirkətdirsə, onun kartını açın və çatışmayan rolu orada əlavə edin.',
+    ],
+  ])('names who has what %s refuses, over the form and beside the field (decision 174)', async (code, facts, words) => {
+    const { result } = renderHook(() => useRecordRefusal(), { wrapper: inAz })
+    const pointer = code === 'catalog.code_taken' ? '/code' : '/taxId'
+    const body = JSON.stringify({ title: 'Server.', code, errors: { [pointer]: ['Server.'] }, ...facts })
+    const problem = await readProblem(new Response(body, { status: 409, headers: { 'Content-Type': 'application/problem+json' } }))
+
+    expect(result.current.text(problem)).toBe(words)
+    expect(result.current.fields(problem)).toEqual({ [pointer]: [words] })
+  })
+
+  it('words a refused article with the products that have it (decision 188)', () => {
+    const { result } = renderHook(() => useRecordRefusal(), { wrapper: inAz })
+    const said = 'The server’s English words.'
+    const facts = { article: 'AB-1', total: 4, products: [{ id: 'p-2', code: 'A-2', name: 'Armud', markedForDeletion: true }] }
+    const problem = new ProblemError(409, said, 'catalog.article_taken', { '/article': [said] })
+    Object.defineProperty(problem, 'sameArticle', { value: facts })
+    const words = az['record.refusal.catalog.article_taken']
+      .replace('{article}', 'AB-1')
+      .replace('{products}', 'A-2, Armud (silinməyə işarələnib); və daha 3')
+
+    expect(result.current.text(problem)).toBe(words)
+    expect(result.current.fields(problem)).toEqual({ '/article': [words] })
+  })
+
+  it.each([
+    ['catalog.article_taken', '/article', { article: 'AB-1', total: 1 }, az['product.article.takenUnnamed']],
+    ['parties.tax_id_taken', '/taxId', {}, az['record.refusal.parties.tax_id_taken']],
+    ['catalog.code_taken', '/code', {}, az['record.refusal.catalog.code_taken']],
+  ])('words %s without a name when the server names nobody', async (code, pointer, facts, words) => {
+    const { result } = renderHook(() => useRecordRefusal(), { wrapper: inAz })
+    const body = JSON.stringify({ title: 'Server.', code, errors: { [pointer]: ['Server.'] }, ...facts })
+    const problem = await readProblem(new Response(body, { status: 409, headers: { 'Content-Type': 'application/problem+json' } }))
+
+    expect(result.current.text(problem)).toBe(words)
+    expect(result.current.fields(problem)).toEqual({ [pointer]: [words] })
+  })
+
+  it.each([
+    'parties.tax_id_taken_customer',
+    'parties.tax_id_taken_inactive_customer',
+    'parties.tax_id_taken_supplier',
+    'parties.tax_id_taken_inactive_supplier',
+  ])('names who has the tax ID in %s, and keeps the server’s words without a name (ERPCO-787)', (code) => {
+    const { result } = renderHook(() => useRecordRefusal(), { wrapper: inAz })
+    const said = 'The server’s English words.'
+    const refused = (party?: string) =>
+      {
+      const problem = new ProblemError(409, said, code, { '/taxId': [said] })
+      Object.assign(problem, { party })
+      return problem
+    }
+
+    const words = (az as Record<string, string>)[`record.refusal.${code}`].replace('{party}', 'Alma MMC')
+    expect(result.current.text(refused('Alma MMC'))).toBe(words)
+    expect(result.current.fields(refused('Alma MMC'))).toEqual({ '/taxId': [words] })
+    expect(result.current.text(refused())).toBe(said)
+    expect(result.current.fields(refused())).toEqual({ '/taxId': [said] })
   })
 })

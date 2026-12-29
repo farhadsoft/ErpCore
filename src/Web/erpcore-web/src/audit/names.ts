@@ -1,4 +1,5 @@
 import type { IntlShape } from 'react-intl'
+import { foldSearch } from '../documents/foldSearch'
 import en from '../locales/en.json'
 import { message, type MessageKey } from '../i18n/locale'
 
@@ -36,12 +37,17 @@ export function recordTypeLabels(intl: IntlShape): string[] {
   return TYPE_KEYS.map((key) => intl.formatMessage(message(key))).sort((a, b) => a.localeCompare(b, intl.locale))
 }
 
-/** The stored name behind what was typed into the filter: a label the screen shows, or else the text itself. */
+/**
+ * The stored name behind what was typed into the filter: a label the screen shows, or else the text itself. A label typed
+ * without the letters of Azerbaijani counts when only one label reads so (decision 179).
+ */
 export function storedRecordType(intl: IntlShape, typed: string): string {
   const fold = (text: string) => text.toLocaleLowerCase(intl.locale)
+  const alike = TYPE_KEYS.filter((key) => foldSearch(intl.formatMessage(message(key))) === foldSearch(typed))
   const key =
     TYPE_KEYS.find((key) => intl.formatMessage(message(key)) === typed) ??
-    TYPE_KEYS.find((key) => fold(intl.formatMessage(message(key))) === fold(typed))
+    TYPE_KEYS.find((key) => fold(intl.formatMessage(message(key))) === fold(typed)) ??
+    (alike.length === 1 ? alike[0] : undefined)
   if (key) return key.slice(TYPE.length)
 
   const [before, after] = intl.formatMessage(message('audit.recordList'), { entity: '\n' }).split('\n')

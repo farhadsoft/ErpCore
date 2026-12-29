@@ -567,7 +567,7 @@ function Shell() {
               <HomePage
                 userId={user?.userId}
                 tenantId={user?.tenantId ?? undefined}
-                onOpen={(nextSection, nextItem) => open(nextSection, nextItem)}
+                onOpen={openItem}
               />
             )}
           </main>
@@ -609,7 +609,15 @@ function content(
     case 'dashboard':
       return <DashboardPage key={id} onOpen={onOpen} />
     case 'reports':
-      return <ReportsPage key={id} initialTab={dest.tab} userId={userId} tenantId={tenantId} />
+      return (
+        <ReportsPage
+          key={id}
+          initialTab={dest.tab}
+          userId={userId}
+          tenantId={tenantId}
+          onOpenCustomer={(customerId) => onOpen('sales', 'sales.customers', customerId)}
+        />
+      )
     case 'incomeByProduct':
       return <IncomeByProductPage key={id} />
     case 'salesByProduct':
@@ -642,7 +650,9 @@ function content(
     case 'oldPriceSales':
       return <OldPriceSales key={id} />
     case 'payments':
-      return <PaymentsJournal key={id} userId={userId} openItem={onOpen} />
+      return <PaymentsJournal key={openedKey ?? id} userId={userId} openItem={onOpen} initialShop={record?.id} />
+    case 'dayTotal':
+      return <PaymentsJournal key={id} userId={userId} openItem={onOpen} dayTotal />
     case 'movements':
       return <MovementsJournal key={id} />
     case 'warehouses':

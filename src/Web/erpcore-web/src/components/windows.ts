@@ -30,6 +30,8 @@ export const isCard = (type: DocumentType): type is CardType => type === 'custom
 /** What a document window is opened with: a stored document, or a new one. */
 export type DocumentOpening =
   | { type: DocumentType; id: string }
+  /** A receipt or a transfer that is saved and not posted. */
+  | { type: 'receipt' | 'transfer'; id: string; draft: true }
   | { type: 'invoice' | 'priceDocument'; id: null; copyOf?: string }
   | { type: 'order' | DocumentKind | 'count' | 'openingFile'; id: null }
   /** A return being made for an invoice. */

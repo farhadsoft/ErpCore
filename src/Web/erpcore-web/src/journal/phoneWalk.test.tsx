@@ -17,8 +17,8 @@ describe('the second walk on a phone', () => {
 
   it('stands the saved message above the pinned bar', () => {
     const phone = read('../styles/phone.css')
-    // The bar is 62 px tall and 12 px from the foot: the message starts over 74 px.
-    const offset = /\.document \.toast\s*\{\s*inset-block-end: (\d+)px;/.exec(phone)?.[1]
+    // The bar's measured height with its gaps (ERPCO-810); before it is measured, over a bar 62 px tall and 12 px up.
+    const offset = /\.document \.toast\s*\{\s*inset-block-end: var\(--pinned-bar, (\d+)px\);/.exec(phone)?.[1]
     expect(Number(offset)).toBeGreaterThan(74)
   })
 })
@@ -46,7 +46,9 @@ describe('a stock document card on a phone', () => {
       vi.fn(async (input: RequestInfo | URL) =>
         new Response(
           JSON.stringify(
-            String(input).includes('/api/inventory/documents')
+            String(input).includes('/api/inventory/documents/drafts')
+              ? { items: [], nextCursor: null }
+              : String(input).includes('/api/inventory/documents')
               ? { items: [row(1, null), row(2, 'Təcili')], nextCursor: null }
               : [],
           ),

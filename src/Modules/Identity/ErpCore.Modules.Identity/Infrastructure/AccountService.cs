@@ -8,6 +8,7 @@ using ErpCore.Modules.Identity.Application;
 using ErpCore.Modules.Identity.Contracts;
 using ErpCore.Modules.Identity.Domain;
 using ErpCore.SharedKernel;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.WebUtilities;
@@ -39,6 +40,7 @@ internal sealed partial class AccountService(
     IServiceScopeFactory scopes,
     HostSessionRevoker sessions,
     AuthRateLimits limits,
+    IDataProtectionProvider dataProtection,
     IEnumerable<ICompanyCreatedHandler> companyCreated,
     ILogger<AccountService> logger) : IAccountService
 {
@@ -90,6 +92,12 @@ internal sealed partial class AccountService(
             return Failure("identity.invalid_email", $"The email address must have 1 to {MaxEmailLength} characters.");
         }
 
+        // An address has a dot after "@": a name without one is a worker's (SignInNames).
+        if (!SignInNames.IsEmail(emailAddress))
+        {
+            return Failure("identity.invalid_email", "Enter a valid email address.");
+        }
+
         if (request.Password.Length > MaxPasswordLength)
         {
             return Failure("identity.invalid_password", $"The password must have at most {MaxPasswordLength} characters.");
@@ -127,12 +135,12 @@ internal sealed partial class AccountService(
         return Result.Success(tenantId);
     }
 
-    public async Task<Result<Guid>> PasswordSignInAsync(string email, string password, CancellationToken cancellationToken)
+    public async Task<Result<SignedIn>> PasswordSignInAsync(string name, string password, string? rememberedCode, CancellationToken cancellationToken)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(email);
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentNullException.ThrowIfNull(password);
 
-        // Unknown address, locked account and wrong password all get the same answer after the same work (one password hash), so
+        // Unknown address or name, locked account and wrong password all get the same answer after the same work (one password hash), so
         // neither the message nor the time tells a stranger which addresses have an account or which account is locked.
         // Failures are counted in memory per account and client address and per account (AuthRateLimits), not in the user row:
         // a client that used up its own allowance is refused for that account until the window ends, and only failures from
@@ -141,8 +149,8 @@ internal sealed partial class AccountService(
         // The attempt is reserved before the password is checked and counted as a failure only once it failed, so attempts sent
         // at the same moment share the allowance.
         var context = http.HttpContext;
-        var user = await userManager.FindByEmailAsync(email.Trim());
-        var accountKey = user is null ? AuthRateLimits.EmailKey(email) : limits.FailureKey(user.Id.ToString());
+        var (user, counted) = await FindForSignInAsync(name.Trim(), rememberedCode, cancellationToken);
+        var accountKey = user is null ? AuthRateLimits.EmailKey(counted) : limits.FailureKey(user.Id.ToString());
         var clientKey = $"{accountKey}|{(context is null ? AuditNetwork.Unknown : AuthRateLimits.ClientIp(context))}";
         using var attempt = limits.TryReserveSignIn(clientKey, accountKey);
         if (attempt is null)
@@ -155,7 +163,7 @@ internal sealed partial class AccountService(
                 await RecordSessionEventAsync("login_failed", user.Id, reason, cancellationToken);
             }
 
-            return Result.Failure<Guid>(InvalidCredentials);
+            return Result.Failure<SignedIn>(InvalidCredentials);
         }
 
         if (user is null)
@@ -163,7 +171,7 @@ internal sealed partial class AccountService(
             VerifyWithoutEffect(null, password);
             attempt.Fail();
             await UnknownLoginEventAsync(cancellationToken);
-            return Result.Failure<Guid>(InvalidCredentials);
+            return Result.Failure<SignedIn>(InvalidCredentials);
         }
 
         // The sign-in manager's own check answers "not allowed" for an unconfirmed address *before* it looks at the password, which
@@ -173,7 +181,7 @@ internal sealed partial class AccountService(
         {
             VerifyWithoutEffect(user, password);
             await RecordSessionEventAsync("login_failed", user.Id, "identity.locked_out", cancellationToken);
-            return Result.Failure<Guid>(InvalidCredentials);
+            return Result.Failure<SignedIn>(InvalidCredentials);
         }
 
         // An account without a password (an invitation not yet accepted) fails the check without hashing; the same work is spent
@@ -183,28 +191,42 @@ internal sealed partial class AccountService(
             VerifyWithoutEffect(user, password);
         }
 
-        if (!await userManager.CheckPasswordAsync(user, password))
+        // A first password is taken as written on the slip, with or without its hyphens and capitals.
+        var offered = user.MustChangePassword ? WorkerPassword.Canonical(password) : password;
+        if (!await userManager.CheckPasswordAsync(user, offered))
         {
             if (attempt.Fail())
             {
                 await userManager.SetLockoutEndDateAsync(user, DateTimeOffset.UtcNow.Add(userManager.Options.Lockout.DefaultLockoutTimeSpan));
                 await RecordSessionEventAsync("lockout", user.Id, "identity.locked_out", cancellationToken);
-                return Result.Failure<Guid>(InvalidCredentials);
+                return Result.Failure<SignedIn>(InvalidCredentials);
             }
 
             await RecordSessionEventAsync("login_failed", user.Id, "identity.invalid_credentials", cancellationToken);
-            return Result.Failure<Guid>(InvalidCredentials);
+            return Result.Failure<SignedIn>(InvalidCredentials);
         }
 
         await userManager.ResetAccessFailedCountAsync(user);
-        if (!user.EmailConfirmed)
+        if (!user.MaySignIn)
         {
             await RecordSessionEventAsync("login_failed", user.Id, "identity.email_not_confirmed", cancellationToken);
-            return Result.Failure<Guid>(new Error("identity.email_not_confirmed", "Confirm your email address first: the link is in the message you received."));
+            return Result.Failure<SignedIn>(new Error("identity.email_not_confirmed", "Confirm your email address first: the link is in the message you received."));
+        }
+
+        var companyCode = CompanyCodeOf(user);
+        if (user.MustChangePassword)
+        {
+            if (await FirstPasswordExpiredAsync(user, cancellationToken))
+            {
+                await RecordSessionEventAsync("login_failed", user.Id, FirstPasswordExpired.Code, cancellationToken);
+                return Result.Failure<SignedIn>(FirstPasswordExpired);
+            }
+
+            return Result.Success(new SignedIn(user.Id, companyCode, await OwnPasswordTicketAsync(user)));
         }
 
         await signInManager.SignInAsync(user, isPersistent: true);
-        return Result.Success(user.Id);
+        return Result.Success(new SignedIn(user.Id, companyCode, OwnPasswordTicket: null));
     }
 
     public async Task<Result> ConfirmEmailAsync(Guid userId, string? code, CancellationToken cancellationToken)
@@ -669,7 +691,7 @@ internal sealed partial class AccountService(
 
     private static readonly Error InvalidCredentials = new(
         "identity.invalid_credentials",
-        "The email address or the password is not correct, or there were too many attempts. Try again later or reset your password.");
+        "The email, user name or password is not correct, or there were too many attempts. Try again in a while. A worker asks the administrator for a new first password; with an email you can reset your password.");
 
     private static readonly AppUser DummyUser = AppUser.Create("nobody@invalid");
 

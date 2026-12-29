@@ -56,6 +56,10 @@ namespace ErpCore.Modules.Identity.Infrastructure.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("lockout_end");
 
+                    b.Property<bool>("MustChangePassword")
+                        .HasColumnType("boolean")
+                        .HasColumnName("must_change_password");
+
                     b.Property<string>("NormalizedEmail")
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)")
@@ -65,6 +69,14 @@ namespace ErpCore.Modules.Identity.Infrastructure.Migrations
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)")
                         .HasColumnName("normalized_user_name");
+
+                    b.Property<DateTimeOffset?>("PasswordGivenAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("password_given_at");
+
+                    b.Property<Guid?>("PasswordGivenBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("password_given_by");
 
                     b.Property<string>("PasswordHash")
                         .HasColumnType("text")
@@ -91,15 +103,23 @@ namespace ErpCore.Modules.Identity.Infrastructure.Migrations
                         .HasColumnType("character varying(256)")
                         .HasColumnName("user_name");
 
+                    b.Property<Guid?>("WorkerOfTenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("worker_of");
+
                     b.HasKey("Id")
                         .HasName("pk_asp_net_users");
 
                     b.HasIndex("NormalizedEmail")
+                        .IsUnique()
                         .HasDatabaseName("EmailIndex");
 
                     b.HasIndex("NormalizedUserName")
                         .IsUnique()
                         .HasDatabaseName("UserNameIndex");
+
+                    b.HasIndex("WorkerOfTenantId")
+                        .HasDatabaseName("ix_asp_net_users_worker_of");
 
                     b.ToTable("AspNetUsers", "identity");
                 });
@@ -386,6 +406,11 @@ namespace ErpCore.Modules.Identity.Infrastructure.Migrations
                         .HasDefaultValue(24)
                         .HasColumnName("session_lifetime_hours");
 
+                    b.Property<string>("SignInCode")
+                        .HasMaxLength(6)
+                        .HasColumnType("character varying(6)")
+                        .HasColumnName("sign_in_code");
+
                     b.Property<string>("TaxId")
                         .HasMaxLength(50)
                         .HasColumnType("character varying(50)")
@@ -398,6 +423,10 @@ namespace ErpCore.Modules.Identity.Infrastructure.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_tenants");
+
+                    b.HasIndex("SignInCode")
+                        .IsUnique()
+                        .HasDatabaseName("ix_tenants_sign_in_code");
 
                     b.ToTable("tenants", "identity", t =>
                         {
@@ -960,6 +989,15 @@ namespace ErpCore.Modules.Identity.Infrastructure.Migrations
                         .HasDatabaseName("ix_open_iddict_tokens_application_id_status_subject_type");
 
                     b.ToTable("OpenIddictTokens", "identity");
+                });
+
+            modelBuilder.Entity("ErpCore.Modules.Identity.Domain.AppUser", b =>
+                {
+                    b.HasOne("ErpCore.Modules.Identity.Domain.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("WorkerOfTenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_asp_net_users_tenants_worker_of");
                 });
 
             modelBuilder.Entity("ErpCore.Modules.Identity.Domain.Employee", b =>

@@ -33,7 +33,8 @@ internal sealed class MoneyMoveService(
     ILedgerBalanceQuery ledger,
     IDbContextOutbox<PaymentsDbContext> outbox,
     IIdempotencyRecorder idempotency,
-    IDataScope dataScope) : IMoneyMoveService
+    IDataScope dataScope,
+    TillCover cover) : IMoneyMoveService
 {
     /// <summary>The number series of transfers, from the Azerbaijani "pul köçürməsi": PK/2026/0001.</summary>
     internal const string TransferSeries = "PK";
@@ -111,6 +112,7 @@ internal sealed class MoneyMoveService(
             accepted.Value,
             TransferSeries,
             [from, to],
+            paysOut: from,
             input.EmployeeId,
             header => MoneyOut.Transfer(header, from, to),
             Transfer,
@@ -154,6 +156,7 @@ internal sealed class MoneyMoveService(
             accepted.Value,
             OwnerSeries,
             [place],
+            paysOut: input.Direction == OwnerDirections.Out ? place : null,
             input.EmployeeId,
             header => MoneyOut.Owner(header, input.Direction == OwnerDirections.In, place.Method, place.Shop),
             OwnerMoney,
@@ -222,6 +225,7 @@ internal sealed class MoneyMoveService(
         Accepted accepted,
         string series,
         IReadOnlyList<Side> sides,
+        Side? paysOut,
         Guid? employeeId,
         Func<MoveHeader, MoneyOut> build,
         Func<MoneyOut, string, Guid?, TView> view,
@@ -265,6 +269,13 @@ internal sealed class MoneyMoveService(
         if (accepted.Scope.DateRefusal(date, today, PaymentsService.DateNotToday, "/date") is { } backDated)
         {
             return Result.Failure<TView>(backDated);
+        }
+
+        if (paysOut is { } source
+            && await cover.RefusalAsync(
+                source.Method, source.Shop?.Id, accepted.Amount.Amount, accepted.Amount.Currency.Code, cancellationToken) is { } uncovered)
+        {
+            return Result.Failure<TView>(uncovered);
         }
 
         var ensured = await numbers.EnsureAsync(series, series, date.Year, dbTransaction, cancellationToken);

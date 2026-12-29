@@ -24,18 +24,19 @@ Port 8080 must be free. Then open <http://localhost:8080> in Chrome, Edge or Fir
 
 ErpCore is a metadata-driven ERP for small and medium businesses. It is a .NET 10 modular monolith on PostgreSQL 17 with a React web app. Tenants are isolated by PostgreSQL row-level security, documents get gapless numbers, and the ledger is an append-only double-entry journal.
 
-**Status: before 1.0, in active development.** Many business functions work through the API only and have no screen yet. Plugin contracts can change without notice until 1.0.
+**Status: before 1.0, in active development.** Some business functions work through the API only and have no screen yet. Plugin contracts can change without notice until 1.0.
 
 ## What works today
 
 **In the web app** (languages: English and Azerbaijani; the account pages follow the browser language). The full list is in the [changelog](CHANGELOG.md).
 
-- **Accounts and companies:** sign-up, email confirmation, login, password reset, accepting an invitation, company switching. A users-and-roles screen invites people, resends or revokes invitations, changes a member's roles and disables a member.
-- **Catalogs:** customers, suppliers (addresses, contacts), products with groups, and warehouses. Lists have search and CSV/XLSX download.
-- **Sales:** orders, invoices (from an order or from scratch), posting, PDF, credit notes, payment receipts, and marking a draft for deletion.
-- **Warehouse:** goods receipt, goods issue, transfer between warehouses and stock counts.
+- **Accounts and companies:** sign-up, email confirmation, login, password reset, accepting an invitation, company switching. A users-and-roles screen invites people, resends or revokes invitations, changes a member's roles and disables a member. A worker with no email address can be added with a user name and a first password.
+- **Catalogs:** customers, suppliers (addresses, contacts), products with groups, units and warehouses. Lists have search and CSV/XLSX download. Products and customers can be loaded from a file.
+- **Sales:** orders, invoices (from an order or from scratch), posting, PDF, price lists and price setting (also from a file), returns (credit notes) with money back, and marking a draft for deletion.
+- **Money:** taking a payment (also a customer's whole debt), payment receipts and the day total, tills and money transfers, expenses, supplier payments and what you owe suppliers, opening money and old debts. Supplier payments, supplier debts and old debts are only for a company that pays no VAT; customers' old debts only in Azerbaijan and Ukraine.
+- **Warehouse:** goods receipt, goods issue, transfer between warehouses, stock counts and opening stock (also from a file; only in Azerbaijan and Ukraine).
 - **Ledger:** journal entries written by posted documents, trial balance, chart of accounts, account card and a list of posting failures.
-- **Reports:** dashboard, sales, stock balances and receivables, with CSV/XLSX export.
+- **Reports:** dashboard, sales, stock balances and receivables, with CSV/XLSX export. Also sales and income by product, stock movements and transfer differences.
 - **Settings:** company details and logo, number and date formats, VAT rates, negative stock, and the audit log with export.
 - **Studio:** custom fields on customers, suppliers and products, with preview, apply and roll back.
 - **Menu by role:** a member sees only what their permissions allow. The server checks every call whatever the menu shows.
@@ -47,17 +48,16 @@ Screens that are not built yet are not shown in the menu.
 
 - Deleting a sales order.
 - Sending a posted invoice by email.
-- Barcodes.
-- Retrying a posting failure, journal reversal and mapping ledger account roles.
+- Adding barcodes to products.
+- Journal reversal and mapping ledger account roles.
 - A list of all journal entries.
-- Loading products and customers from an XLSX or CSV file (no prices).
 
 **Not usable yet:**
 
 - AI configuration assistant. It is off until the operator configures a model provider; see [the guide](docs/ai-configurator.md).
 - MCP endpoint (`/mcp`): it has one tool, which lists the company's roles.
 - Rules and Importing modules: skeletons.
-- Purchase, cash and bank documents.
+- Purchase documents, supplier orders and returns to suppliers; cash orders, bank accounts and bank statements.
 
 Charts of accounts are included for Azerbaijan, Germany (SKR03), Poland and Ukraine, and industry templates for retail and services. These are data files. They are not a claim of legal or tax compliance for any country.
 

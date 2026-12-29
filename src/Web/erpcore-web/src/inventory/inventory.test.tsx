@@ -89,6 +89,9 @@ function stubApi(answers: Record<string, () => Response | Promise<Response>> = {
       if (method === 'GET' && url.pathname === '/api/inventory/warehouses') return json(200, warehouses)
       // The question before a count is posted asks for unposted documents; there are none unless a test says so.
       if (method === 'POST' && url.pathname === '/api/inventory/counts/unposted-documents') return json(200, { total: 0, documents: [] })
+      // The question before a count is posted reads the warehouse (ERPCO-805): it holds nothing here.
+      if (url.pathname === '/api/metadata/records/product') return json(200, { items: [], nextCursor: null })
+      if (url.pathname === '/api/inventory/stock') return json(200, [])
       return json(404, { title: 'Not stubbed' })
     }),
   )
@@ -225,7 +228,9 @@ describe('stock count form (ERPCO-249)', () => {
     fireEvent.click(button(az['form.action.save']))
 
     const alert = screen.getByRole('alert').textContent
-    for (const part of ['Anbar', 'Məhsul (sətir 1)', `${az['count.counted']} (sətir 1)`]) expect(alert).toContain(part)
+    // An empty line is not counted, so it lacks nothing of its own (ERPCO-805).
+    for (const part of ['Anbar', az['count.nothing'].replace(/\.$/, '')]) expect(alert).toContain(part)
+    expect(alert).not.toContain('(sətir 1)')
     expect(api.sent('POST', COUNTS)).toHaveLength(0)
   })
 
@@ -544,6 +549,7 @@ describe('stock count form (ERPCO-249)', () => {
   })
 
   it('names the row of a refused post by the stored count’s line order, not the order on screen', async () => {
+    // On screen the lines stand by name: Kağız A4 (p-2) over Süd 1 L (p-1).
     const lines = [
       { id: 'l-1', productId: 'p-1', countedQuantity: '7.0000', expectedQuantity: null, difference: null },
       { id: 'l-2', productId: 'p-2', countedQuantity: '1.0000', expectedQuantity: null, difference: null },
@@ -552,21 +558,21 @@ describe('stock count form (ERPCO-249)', () => {
       [`GET ${COUNTS}`]: () => json(200, [summary]),
       [`GET ${COUNTS}/c-1`]: () => json(200, { ...draftCount, version: 1, lines }),
       // The saved count lists its lines by product: here the second one on screen comes first.
-      [`PUT ${COUNTS}/c-1/lines`]: () => json(200, { ...draftCount, version: 2, lines: [lines[1], lines[0]] }),
+      [`PUT ${COUNTS}/c-1/lines`]: () => json(200, { ...draftCount, version: 2, lines }),
       [`POST ${COUNTS}/c-1/post`]: () =>
         json(422, {
           title: "The product 'Kağız A4' is a service and has no stock.",
           code: 'inventory.product_not_stocked',
-          errors: { '/lines/0/productId': ['A service product has no stock.'] },
+          errors: { '/lines/1/productId': ['A service product has no stock.'] },
         }),
     })
     await openStoredCount()
     fireEvent.click(button(az['journal.action.post']))
     await yes()
 
-    expect(await screen.findByRole('button', { name: 'Sətir 2: Kağız A4' })).toBeTruthy()
+    expect(await screen.findByRole('button', { name: 'Sətir 1: Kağız A4' })).toBeTruthy()
     expect(screen.getByRole('alert').textContent).toContain(az['refusal.inventory.product_not_stocked'])
-    expect(bodyRows().map((row) => row.dataset.refused)).toEqual([undefined, 'quantity'])
+    expect(bodyRows().map((row) => row.dataset.refused)).toEqual(['quantity', undefined])
   })
 
   it('asks before leaving unsaved work', async () => {
@@ -624,13 +630,13 @@ describe('warehouse create and edit (ERPCO-249)', () => {
     await openList()
     fireEvent.click(button(az['journal.action.create']))
     type(az['journal.column.code'], 'B')
-    type(az['journal.column.name'], 'Yeni')
+    type(`${az['journal.column.name']} *`, 'Yeni')
 
-    fireEvent.click(button(az['form.action.save']))
+    fireEvent.click(button(az['record.save']))
 
     await screen.findByText(az['form.saved'])
     expect(api.sent('POST', PATH)[0].body).toEqual({ code: 'B', name: 'Yeni', isActive: true, kind: 'warehouse' })
-    expect(screen.getByRole('heading', { name: 'Anbar B' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Yeni' })).toBeTruthy()
     expect(hasUnsavedChanges()).toBe(false)
   })
 
@@ -638,9 +644,9 @@ describe('warehouse create and edit (ERPCO-249)', () => {
     const api = stubApi({ [`PUT ${PATH}/w-1`]: () => json(200, { ...warehouses[0], isActive: false }) })
     await openList()
     fireEvent.click(within(bodyRows()[0]).getByRole('button', { name: 'MAIN' }))
-    fireEvent.click(screen.getByRole('checkbox', { name: az['journal.notActive'] }))
+    fireEvent.click(screen.getByRole('checkbox', { name: az['warehouse.active'] }))
 
-    fireEvent.click(button(az['form.action.save']))
+    fireEvent.click(button(az['record.save']))
 
     await screen.findByText(az['form.saved'])
     expect(api.sent('PUT', `${PATH}/w-1`)[0].body).toEqual({ code: 'MAIN', name: 'Əsas anbar', isActive: false, kind: 'warehouse' })
@@ -660,7 +666,7 @@ describe('warehouse create and edit (ERPCO-249)', () => {
     expect(kind().value).toBe('warehouse')
 
     fireEvent.change(kind(), { target: { value: 'shop' } })
-    fireEvent.click(button(az['form.action.save']))
+    fireEvent.click(button(az['record.save']))
 
     await screen.findByText(az['form.saved'])
     expect(api.sent('PUT', `${PATH}/w-1`)[0].body).toEqual({ code: 'MAIN', name: 'Əsas anbar', isActive: true, kind: 'shop' })
@@ -679,7 +685,7 @@ describe('warehouse create and edit (ERPCO-249)', () => {
     fireEvent.click(within(bodyRows()[0]).getByRole('button', { name: 'MAIN' }))
     fireEvent.change(screen.getByLabelText(az['journal.column.kind']), { target: { value: 'shop' } })
 
-    fireEvent.click(button(az['form.action.save']))
+    fireEvent.click(button(az['record.save']))
 
     const start = az['retail.admin.buyerFailed'].split('{reason}')[0]
     expect((await screen.findByRole('alert')).textContent).toContain(start)
@@ -697,7 +703,7 @@ describe('warehouse create and edit (ERPCO-249)', () => {
     fireEvent.click(within(bodyRows()[0]).getByRole('button', { name: 'MAIN' }))
     fireEvent.change(screen.getByLabelText(az['journal.column.kind']), { target: { value: 'shop' } })
 
-    fireEvent.click(button(az['form.action.save']))
+    fireEvent.click(button(az['record.save']))
 
     await screen.findByText(az['form.saved'])
     expect(screen.getByRole<HTMLInputElement>('checkbox', { name: az['retail.admin.toggle'] }).checked).toBe(true)
@@ -711,12 +717,12 @@ describe('warehouse create and edit (ERPCO-249)', () => {
     await openList()
     fireEvent.click(within(bodyRows()[0]).getByRole('button', { name: 'MAIN' }))
     const fields = () => [
-      screen.getByLabelText(az['journal.column.code']),
-      screen.getByLabelText(az['journal.column.name']),
-      screen.getByRole('checkbox', { name: az['journal.notActive'] }),
+      screen.getByLabelText(`${az['journal.column.code']} *`),
+      screen.getByLabelText(`${az['journal.column.name']} *`),
+      screen.getByRole('checkbox', { name: az['warehouse.active'] }),
     ]
 
-    fireEvent.click(button(az['form.action.save']))
+    fireEvent.click(button(az['record.save']))
 
     expect(fields().map(locked)).toEqual([true, true, true])
 
@@ -728,19 +734,21 @@ describe('warehouse create and edit (ERPCO-249)', () => {
   it('puts the server refusal on the field it names', async () => {
     stubApi({
       [`POST ${PATH}`]: () =>
-        json(409, { title: 'Code taken.', code: 'inventory.warehouse_code_taken', errors: { '/code': ['Already used.'] } }),
+        json(409, { title: 'Code taken.', code: 'inventory.warehouse_code_taken', errors: { '/code': ['Already used.'] }, holder: { code: 'MAIN', name: 'Əsas anbar', isActive: false } }),
     })
     await openList()
     fireEvent.click(button(az['journal.action.create']))
     type(az['journal.column.code'], 'MAIN')
-    type(az['journal.column.name'], 'İkinci')
+    type(`${az['journal.column.name']} *`, 'İkinci')
 
-    fireEvent.click(button(az['form.action.save']))
+    fireEvent.click(button(az['record.save']))
 
     expect((await screen.findByRole('alert')).textContent).toBe(az['warehouse.error.fields'])
     const code = screen.getByLabelText(az['journal.column.code'])
     expect(code.getAttribute('aria-invalid')).toBe('true')
-    expect(document.getElementById(code.getAttribute('aria-describedby')!)?.textContent).toBe('Already used.')
+    expect(document.getElementById(code.getAttribute('aria-describedby')!)?.textContent).toBe(
+      'MAIN kodu artıq “Əsas anbar” anbarındadır (aktiv deyil). Başqa kod yazın.',
+    )
   })
 
   it('names what is missing, asks before leaving unsaved work, and has no accessibility violations', async () => {
@@ -749,15 +757,15 @@ describe('warehouse create and edit (ERPCO-249)', () => {
     expect(await violations()).toEqual([])
     fireEvent.click(button(az['journal.action.create']))
 
-    fireEvent.click(button(az['form.action.save']))
+    fireEvent.click(button(az['record.save']))
     // A new warehouse may leave the code to the program, so only the name is asked for.
-    expect(screen.getByRole('alert').textContent).toBe('Doldurun: Ad')
+    expect(screen.getByRole('alert').textContent).toBe(`${az['journal.column.name']}: ${az['validation.required']}`)
     expect(api.sent('POST', PATH)).toHaveLength(0)
 
     type(az['journal.column.code'], 'B')
-    expect(screen.getByRole('alert').textContent).toBe('Doldurun: Ad')
+    expect(screen.getByRole('alert').textContent).toBe(`${az['journal.column.name']}: ${az['validation.required']}`)
     expect(await violations()).toEqual([])
-    fireEvent.click(button(az['form.back']))
+    fireEvent.click(button(az['product.close']))
     expect(screen.getByRole('alertdialog', { name: az['form.leave.confirm'] })).toBeTruthy()
     fireEvent.click(button(az['form.leave.yes']))
     await waitFor(() => expect(bodyRows()).toHaveLength(2))

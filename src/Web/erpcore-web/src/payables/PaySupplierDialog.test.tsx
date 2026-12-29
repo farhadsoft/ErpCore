@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { IntlProvider } from 'react-intl'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { json, refusal, TODAY } from '../expenses/testing'
@@ -106,7 +106,7 @@ describe('paying a supplier', () => {
 
     expect(text(dialog)).not.toContain(az['supplierPayments.pay.notRecorded'])
     // The field is being typed in, so it shows the number as sent; out of it, in the company's format.
-    fireEvent.blur(amount(dialog))
+    act(() => amount(dialog).blur())
     expect(amount(dialog).value.replace(/\s/g, ' ')).toBe('1 140,00')
   })
 
@@ -142,7 +142,7 @@ describe('paying a supplier', () => {
     submit(dialog)
 
     await waitFor(() => expect(text(dialog.querySelector('.supplier-pay-owed'))).toContain(left.replace('.', ',')))
-    expect(reads.filter((path) => path === '/api/payments/payables/s-1')).toHaveLength(2)
+    await waitFor(() => expect(reads.filter((path) => path === '/api/payments/payables/s-1')).toHaveLength(2))
     await waitFor(() => expect(text(dialog)).toContain(said))
     expect(onChanged).toHaveBeenCalled()
   })

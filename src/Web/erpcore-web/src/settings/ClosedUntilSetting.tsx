@@ -6,9 +6,8 @@ import { ConfirmDialog } from '../components/ConfirmDialog'
 import { useDisplayFormat } from '../i18n/displayFormat'
 import { formatDate } from '../i18n/format'
 import { message, type MessageKey } from '../i18n/locale'
-import { useProblemTitle } from '../i18n/useProblemTitle'
+import { useReason } from '../i18n/useProblemTitle'
 import { listPostingFailures } from '../ledger/api'
-import { ProblemError } from '../metadata/api'
 import { getCalendar, saveClosedUntil } from './api'
 
 /** The day before a `yyyy-MM-dd` day. */
@@ -25,7 +24,7 @@ export function ClosedUntilSetting() {
   const hint = useId()
   const t = (id: MessageKey, values?: Record<string, string | number>) => intl.formatMessage(message(id), values)
   const { user } = useAuth()
-  const problemTitle = useProblemTitle()
+  const reasonOf = useReason()
   const format = useDisplayFormat()
   const [calendar, setCalendar] = useState<{ today: string; closedUntil: string } | null>(null)
   const [draft, setDraft] = useState('')
@@ -62,7 +61,7 @@ export function ClosedUntilSetting() {
 
   function fail(cause: unknown) {
     const forbidden = cause instanceof Error && cause.name === 'ForbiddenError'
-    const reason = cause instanceof ProblemError ? problemTitle(cause) : cause instanceof Error ? cause.message : String(cause)
+    const reason = reasonOf(cause)
     setError(forbidden ? t('settings.forbidden') : t('settings.saveError', { reason }))
   }
 

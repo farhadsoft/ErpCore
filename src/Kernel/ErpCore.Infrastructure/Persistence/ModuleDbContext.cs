@@ -15,6 +15,7 @@ public abstract class ModuleDbContext(DbContextOptions options, string schema) :
     protected sealed override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasDefaultSchema(schema);
+        SearchFunctions.Map(modelBuilder);
         ConfigureModel(modelBuilder);
 
         foreach (var entityType in modelBuilder.Model.GetEntityTypes().Where(e => !e.IsOwned()))

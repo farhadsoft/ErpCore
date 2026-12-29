@@ -45,7 +45,7 @@ export type Priced = {
 }
 
 /**
- * The server's price of the form as it stands (the SPA never computes an amount). An answer is shown only while the form still
+ * The server's price of the form as it stands (the SPA never computes an amount, save the price with VAT shown under a line’s price, decision 197). An answer is shown only while the form still
  * holds what it was asked about, so an edited line never stands beside an older amount.
  */
 export function usePreview(draft: Draft, on: boolean): { priced: Priced | null; payer: boolean | null; failure: Said | null } {

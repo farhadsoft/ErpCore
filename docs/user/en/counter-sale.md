@@ -14,8 +14,8 @@ ErpCore issues no fiscal receipt.
 |---|---|
 | make, stop or bring back a shop's retail buyer | `identity.company.manage` (starter role Admin) |
 | sell at the counter | `sales.write`, `sales.post` and `payments.write` (starter roles Admin, Accountant, Cashier, Sales and Shop manager) |
-| take goods back | `sales.credit` and `sales.post` (the same four starter roles) |
-| give money back | `payments.refund` (the same four starter roles) |
+| take goods back | `sales.credit` and `sales.post` (the same five starter roles) |
+| give money back | `payments.refund` (the same five starter roles) |
 
 ## Make the shop's retail buyer (once for each shop)
 
@@ -49,17 +49,20 @@ The buyer's name follows the company's country: "Pərakəndə alıcı, <shop>" f
 
 1. Open **Sales > Sales documents** and press **Create** (Ins).
 2. Choose the **Warehouse**, your shop. Its retail buyer fills in **Customer** by itself. If the company has only one active warehouse, or you are limited to one, both may already be filled in.
-3. Add the goods on the **Goods** tab. To see what is in the shop, tick **Show stock** where you choose a product (needs `inventory.read`).
+3. Add the goods on the **Goods** tab. Where you choose a product, the list shows its price and what is in the shop (the stock needs `inventory.read`).
 4. Press **Post** or **Post and close** (Ctrl+Enter). Instead of the usual question, the **Payment receipt** window opens.
 5. Check the window:
    - **Customer**, **Till** (the shop; not shown for **Bank**) and **Invoice total**;
    - **Date**: today. You can choose a day from the invoice's date to today. A member limited to some warehouses can use today only.
    - **Method**: **Cash**, **Card** or **Bank**. It starts at **Cash**;
    - **Amount**: already filled in with what is to be paid;
+   - **Money received** (**Cash** only, optional): what the shopper hands over. Under it the window shows the **Change**, or **Short by** when it is too little. This figure is neither sent nor saved (`CashChange.tsx`);
    - **Money taken by**: the employee who takes the money (shown when there is an employee to name).
 6. Press **Post and record payment**, or Ctrl+Enter. Enter alone does nothing, so that a sale is not posted by accident.
 
 Result: the invoice is posted and paid in full, the goods leave the shop's stock, and the money is in the shop's till (cash and card) or in the bank. **Cancel** (Esc) posts nothing and records no money.
+
+**The receipt.** If you posted with **Post** on the invoice, **Print receipt** is offered right away. After **Post and close**, or from the invoice list, print it from **Sales > Payment receipts** ([print a payment receipt](sales-documents.md#print-a-payment-receipt)).
 
 **How the customer box follows the warehouse on an invoice**
 
@@ -77,7 +80,7 @@ Result: the invoice is posted and paid in full, the goods leave the shop's stock
 A named customer can owe for goods from a shop. ErpCore says so before it posts (`PostConfirm.tsx`, `retailPost.ts`, `RetailSale.test.tsx`).
 
 1. On a new invoice choose the shop and the customer, add the goods and press **Post**. You can also select a draft in the invoice list and press **Post**.
-2. The question is **Post a sale on credit?**. It says: "No payment taken. <customer> will owe <amount>."
+2. The question is **Post a sale on credit?**. It says: "No payment taken. <customer> will owe <amount>." If the customer already owes (and you may read payments), it says: "No payment taken. <customer> will owe <sum>, of it <before> from before." Until the earlier debt is read, **Post on credit** is off; if it cannot be read, press **Try again**.
 3. Choose one answer:
    - **Post and take payment**: the invoice is posted and the **Payment receipt** window opens. Press **Save** to record the money, or **Leave it owed**. The invoice is already posted when the window opens.
    - **Post on credit**: the invoice is posted and the customer owes the amount.
@@ -92,14 +95,14 @@ Nothing is posted and no money is recorded when a sale is refused.
 | What happened | What to do |
 |---|---|
 | The amount is less than what is to be paid | Take the whole amount. A retail buyer cannot buy on credit: for a debt, choose a named customer |
-| The amount is more than what is to be paid | Type exactly the amount to pay. Give the change by hand; it is not recorded |
+| The amount is more than what is to be paid | Type exactly the amount to pay. With **Cash**, type what was handed over in **Money received** to see the change. Give the change by hand; it is not recorded |
 | The amount to pay changed while the window was open | The window shows the new amount. Check it and post again |
 | The payment date is before the invoice's date or after today | Choose a day in that range |
 | The payment date is in a closed period | Choose a date in an open period |
 | You may post invoices but not record payments | Ask someone who may, or choose a named customer |
 | The retail buyer belongs to another shop | Press **Use “…”** if it is offered, to take this shop's buyer. Otherwise choose the buyer's warehouse, or another customer on an invoice not made from an order |
 | The retail buyer or its warehouse is switched off | An administrator turns it on again, or choose another customer |
-| Not enough stock | Lower the quantity or bring the goods into the shop, then post again |
+| Not enough stock | Lower the quantity, then post again. If the goods are in the shop but not in stock, ask the warehouse keeper or an administrator to receive them into the shop: a Cashier cannot receive goods |
 | No answer came from the server | Check the invoice list before you try again. Pressing the button again with nothing changed does not record it twice |
 
 Elsewhere in the program:
@@ -115,7 +118,7 @@ Elsewhere in the program:
 
 1. Open **Sales > Sales documents** and open the shopper's invoice. Find it by its number, date and warehouse.
 2. Press **Create based on** and choose **Return (credit note)**.
-3. Choose **Goods return** and type the quantity returned on each line.
+3. Type the quantity returned on each line. The **Type** choice shows only with `sales.credit_price` (Admin and Accountant); if you have it, choose **Goods return**.
 4. Press **Save**, then **Post**. There is no payment window here.
 
 **2. Give the money back**

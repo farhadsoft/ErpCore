@@ -61,7 +61,9 @@ internal sealed partial class StockPostingService
         var openings = await OpeningsAsync(warehouses, cancellationToken);
         var moved = await BooksAsync(warehouses, products, openings, asOf, cancellationToken);
         var counted = await CountedAsync(warehouses, products, asOf, cancellationToken);
-        var expected = await NotReceivedAsync(warehouses, products, asOf, cancellationToken);
+        var expected = (await NotReceivedAsync(warehouses, products, asOf, cancellationToken))
+            .Select(row => (row.Warehouse, row.Product, row.Characteristic))
+            .ToHashSet();
         var opened = await OpenedAsync(openings, products, cancellationToken);
 
         var movedByProduct = moved.ToLookup(sum => (sum.Key.Warehouse, sum.Key.Product), sum => sum.Value);
@@ -292,7 +294,7 @@ internal sealed partial class StockPostingService
     /// there unrecorded. A piece recorded as returned or lost never arrives and is not waited for. Only a transfer whose receiving is
     /// confirmed has pieces on the way; a transfer posted in one step is in the target's book from the day it was sent.
     /// </summary>
-    private async Task<HashSet<(Guid Warehouse, Guid Product, Guid? Characteristic)>> NotReceivedAsync(
+    private async Task<List<(Guid Warehouse, Guid Product, Guid? Characteristic, Guid Document, DateTimeOffset SentAt)>> NotReceivedAsync(
         List<WarehouseId> warehouses,
         List<Guid> asked,
         DateOnly asOf,
@@ -325,6 +327,7 @@ internal sealed partial class StockPostingService
                 movement.ProductId,
                 movement.CharacteristicId,
                 movement.Quantity,
+                movement.OccurredAt,
             })
             .ToListAsync(cancellationToken);
         var closed = await (
@@ -342,8 +345,9 @@ internal sealed partial class StockPostingService
         var target = transfers.ToDictionary(transfer => transfer.Id.Value, transfer => transfer.TargetWarehouseId!.Value.Value);
         return sent
             .Where(movement => -movement.Quantity > gone[movement.Id].Sum())
-            .Select(movement => (target[movement.DocumentId], movement.ProductId, movement.CharacteristicId))
-            .ToHashSet();
+            .Select(movement => (
+                target[movement.DocumentId], movement.ProductId, movement.CharacteristicId, movement.DocumentId, movement.OccurredAt))
+            .ToList();
     }
 
     /// <summary>

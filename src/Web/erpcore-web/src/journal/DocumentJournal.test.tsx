@@ -821,7 +821,7 @@ describe('DocumentJournal', () => {
     )
 
     expect(sentenceOf()).toBe(sentence)
-    expect(part('.problem-next')).toBe(next)
+    expect(part('.problem-next')).toBe(`${locale === 'az' ? az['form.keptAsDraft'] : en['form.keptAsDraft']} ${next}`)
     expect(part('.problem-reference')).toBe(reference)
     expect(screen.getByRole('alertdialog').textContent).not.toContain('[')
     expect(screen.queryByRole('alert')).toBeNull()
@@ -846,7 +846,7 @@ describe('DocumentJournal', () => {
     signedIn.permissions = ['sales.read', 'sales.post']
     await refusedPost({ ...shortage, traceId }, 'en')
 
-    expect(part('.problem-next')).toBe(en['form.availability.next.noReceipt'])
+    expect(part('.problem-next')).toBe(`${en['form.keptAsDraft']} ${en['form.availability.next.noReceipt']}`)
   })
 
   it('names the line a refusal points at, gives no next step for another refusal, and closes on OK', async () => {
@@ -855,7 +855,8 @@ describe('DocumentJournal', () => {
     expect(sentenceOf()).toBe(
       'Sənəd təsdiqlənmədi (sətir 2): Yağ 5W-30: Bu məhsul aktiv deyil və ya silinməyə işarəlidir. Başqa məhsul seçin və ya sətri silin.',
     )
-    expect(part('.problem-next')).toBeUndefined()
+    // No advice of its own: only where the sale stayed.
+    expect(part('.problem-next')).toBe(az['form.keptAsDraft'])
     fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: az['dialog.ok'] }))
     expect(screen.queryByRole('alertdialog')).toBeNull()
   })
@@ -1058,6 +1059,8 @@ describe('DocumentJournal', () => {
     renderPage('en')
 
     expect(await screen.findByRole('heading', { name: en['journal.title.invoice'] })).toBeTruthy()
+    // The heading stands before the rows are read.
+    await screen.findByText('Documents: 2')
     expect(body().getByText(en['sales.status.posted'])).toBeTruthy()
     expect(body().getByText(en['sales.status.draft'])).toBeTruthy()
     expect(screen.getByText('2026-12-01')).toBeTruthy()
@@ -1120,13 +1123,15 @@ describe('the journal pattern (ERPCO-301)', () => {
     stubApi([
       [
         { ...postedInvoice, gross: '0.10' },
-        { ...draft, gross: '0.20' },
+        { ...postedInvoice, id: 'i-4', gross: '0.20' },
+        // A draft is not a sale yet: it is in no total (ERPCO-801).
+        { ...draft, gross: '5.00' },
         { ...postedInvoice, id: 'i-2', gross: '9007199254740993.01', currency: 'EUR' },
         { ...postedInvoice, id: 'i-3', gross: '0.02', currency: 'EUR' },
       ],
     ])
     renderPage()
-    await loaded(4)
+    await loaded(5)
 
     expect(within(document.querySelector('tfoot')!).getByRole('rowheader').textContent).toBe(az['journal.total.page'])
     // 0.10 + 0.20 is 0.30, not 0.30000000000000004; the euros are past what a float holds.
@@ -1243,7 +1248,7 @@ describe('the post question (GH #968)', () => {
 
     await act(async () => answer(json(200, detail())))
 
-    expect(button('journal.confirm.yes').disabled).toBe(false)
+    await waitFor(() => expect(button('journal.confirm.yes').disabled).toBe(false))
     expect(document.activeElement).toBe(button('journal.confirm.no'))
     expect(screen.queryByText('Sətirlər yüklənir…')).toBeNull()
     expect(api.calls.filter(({ url }) => url.pathname === '/api/sales/invoices/d-0001')).toHaveLength(1)
@@ -1338,6 +1343,31 @@ describe('mark for deletion', () => {
     ).toBeTruthy()
   })
 
+  it('names every line under the limit when the mark cannot be taken off', async () => {
+    stubApi([[marked]], {
+      markAnswer: async () =>
+        json(409, {
+          title: 'Refused.',
+          code: 'sales.price_below_minimum',
+          productName: 'Yağ filtri',
+          lowestPrice: '12.5',
+          priceLines: ['Yağ filtri', 'Çay'].map((productName, line) => ({
+            line,
+            code: 'sales.price_below_minimum',
+            productName,
+            lowestPrice: '12.5',
+          })),
+        }),
+    })
+    renderPage()
+    await waitFor(() => expect(states()).toEqual(['marked']))
+    fireEvent.click(document.querySelector('tbody tr')!)
+    fireEvent.click(screen.getByRole('button', { name: 'İşarəni götür' }))
+
+    const said = await screen.findByText(/Sətir 1: «Yağ filtri».*12,50\. Sətir 2: «Çay»/)
+    expect(said.textContent).toContain(az['refusalFacts.sales.price_below_minimum.unmark.several'])
+  })
+
   it('says why a mark was refused', async () => {
     stubApi([[draft]], { markAnswer: async () => json(409, { title: 'The document is posted.' }) })
     renderPage()
@@ -1354,5 +1384,77 @@ describe('mark for deletion', () => {
     await loaded()
     fireEvent.change(screen.getByLabelText(az['journal.filter.status']), { target: { value: 'marked' } })
     await waitFor(() => expect(api.lists().at(-1)!.url.searchParams.get('status')).toBe('marked'))
+  })
+})
+
+describe('the payment column of the sales list (decision 183)', () => {
+  afterEach(() => {
+    cleanup()
+    signedIn.permissions = WRITER
+    vi.unstubAllGlobals()
+    localStorage.clear()
+  })
+
+  const balance = (invoiceId: string, outstanding: string, paid: string) => ({
+    invoiceId,
+    gross: '23.60',
+    credited: '0.00',
+    paid,
+    outstanding,
+    currency: 'AZN',
+  })
+
+  function withBalances(answer: () => Response) {
+    const posted = ['i-1', 'i-2', 'i-3'].map((id, index) => ({ ...postedInvoice, id, number: `FV/${index + 1}` }))
+    const api = stubApi([[...posted, draft]])
+    const others = api.fetch.getMockImplementation()!
+    const asked: string[] = []
+    api.fetch.mockImplementation(async (input, init) => {
+      const url = new URL(String(input), 'http://localhost')
+      if (url.pathname !== '/api/payments/receivables') return others(input, init)
+      asked.push(url.search)
+      return answer()
+    })
+    return asked
+  }
+
+  const cellOf = (number: string) =>
+    screen
+      .getByRole('button', { name: number })
+      .closest('tr')!
+      .querySelector(`td[data-label="${az['journal.column.payment']}"]`)!
+      .textContent!.replace(/\u00a0/g, ' ')
+
+  it('marks each posted row from one read of the page, and says nothing about a draft', async () => {
+    signedIn.permissions = [...WRITER, 'payments.read']
+    const asked = withBalances(() =>
+      json(200, [balance('i-1', '23.60', '0.00'), balance('i-2', '13.60', '10.00'), balance('i-3', '0.00', '23.60')]),
+    )
+    renderPage()
+
+    await screen.findByText(az['payment.state.paid'])
+    expect(cellOf('FV/1')).toBe(az['payment.state.unpaid'])
+    expect(cellOf('FV/2')).toBe('Qalıq 13,60 ₼')
+    expect(cellOf('FV/3')).toBe(az['payment.state.paid'])
+    expect(document.querySelectorAll(`td[data-label="${az['journal.column.payment']}"]`)[3].textContent).toBe(az['sales.missing'])
+    expect(asked).toEqual(['?invoiceId=i-1&invoiceId=i-2&invoiceId=i-3'])
+  })
+
+  it('says the marks could not be read, and marks no row', async () => {
+    signedIn.permissions = [...WRITER, 'payments.read']
+    withBalances(() => json(500, { title: 'Broken.' }))
+    renderPage()
+
+    await screen.findByText(az['payment.state.unreadable'])
+    expect(cellOf('FV/1')).toBe(az['sales.missing'])
+  })
+
+  it('has no column and asks nothing without the right to read money', async () => {
+    const asked = withBalances(() => json(200, []))
+    renderPage()
+    await screen.findByRole('button', { name: 'FV/1' })
+
+    expect(screen.queryByRole('columnheader', { name: az['journal.column.payment'] })).toBeNull()
+    expect(asked).toEqual([])
   })
 })

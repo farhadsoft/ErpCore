@@ -215,3 +215,55 @@ describe('the supplier of a receipt (GH #81)', () => {
     expect((await axe.run(document.body, { rules: { 'color-contrast': { enabled: false } } })).violations).toEqual([])
   })
 })
+
+describe('a receipt on a phone (ERPCO-810)', () => {
+  beforeEach(() =>
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === 'screen and (max-width: 600px)',
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    })),
+  )
+  const sum = () => document.querySelector<HTMLElement>('.document-primary > .bar-sum')!
+  const lines = (n: number) => az['form.bar.lines'].replace('{n}', String(n))
+  const notes = () => document.querySelector<HTMLDetailsElement>('.filling-notes')
+
+  it('keeps the amount and the number of lines in the bar', () => {
+    form('receipt')
+    expect(sum().textContent).toContain(lines(0))
+    fill('receipt')
+
+    expect(sum().textContent).toContain(az['form.totals.net'])
+    expect(sum().querySelector('b')!.textContent).toMatch(/20[.,]00/)
+    expect(sum().textContent).toContain(lines(1))
+  })
+
+  it('says only the number of lines to a member who may not see the cost', () => {
+    auth.permissions = ['inventory.write', 'inventory.post']
+    form('receipt')
+    fill('receipt')
+
+    expect(sum().textContent).toBe(lines(1))
+  })
+
+  it('folds the notes over the fields into one closed line that says how many there are', () => {
+    form('receipt')
+
+    const folded = notes()!
+    expect(folded.open).toBe(false)
+    const paragraphs = folded.querySelectorAll(':scope > p')
+    // The opening-stock note, the unit cost, the supplier and the comment.
+    expect(paragraphs).toHaveLength(4)
+    expect(folded.querySelector('summary')!.textContent).toBe(az['form.howTo'].replace('{n}', '4'))
+  })
+
+  it('leaves a wide screen with its paragraphs and no sum', () => {
+    vi.unstubAllGlobals()
+    form('receipt')
+
+    expect(notes()).toBeNull()
+    expect(sum()).toBeNull()
+    expect(screen.getByText(az['posting.unitCost.hint'])).toBeTruthy()
+  })
+})
+

@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Npgsql;
 
 namespace ErpCore.IntegrationTests.Sales;
 
@@ -101,6 +102,88 @@ public sealed class OrderLineRangeTests(PostgresFixture postgres) : IAsyncLifeti
         await AssertNamedAsync(await _sales.PutJsonAsync(path, Lines(version, unread)), "sales.amount_format", unreadFields);
 
         Assert.Equal(before, await _sales.Client.GetStringAsync(path, Ct));
+    }
+
+    [Fact]
+    public async Task An_order_over_500_lines_is_refused_before_any_product_is_looked_up()
+    {
+        // No line names a product of the company, so an answer about the number of lines came before any look-up.
+        var unknown = Long(501, () => Guid.NewGuid());
+        await AssertTooLongAsync(await _sales.PostJsonAsync("/api/sales/orders", unknown));
+
+        var created = await _sales.PostJsonAsync("/api/sales/orders", Long(500, () => _product));
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var order = await created.Content.ReadFromJsonAsync<JsonElement>(Ct);
+        var path = $"/api/sales/orders/{order.GetProperty("id").GetGuid()}";
+
+        await AssertTooLongAsync(await _sales.PutJsonAsync(path, Long(501, () => Guid.NewGuid(), order.GetProperty("version").GetInt32())));
+    }
+
+    [Fact]
+    public async Task A_saved_order_over_500_lines_can_still_be_read_and_closed()
+    {
+        var warehouse = await _sales.CreateWarehouseAsync();
+        var created = await _sales.PostJsonAsync("/api/sales/orders", Long(500, () => _product));
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var id = (await created.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetGuid();
+        var path = $"/api/sales/orders/{id}";
+
+        // The 501st line, as a version without the limit saved it.
+        await using (var owner = await TestDatabase.OpenOwnerConnectionAsync(_sales.Handler.OwnerConnectionString, Ct))
+        {
+            await using var insert = new NpgsqlCommand(
+                """
+                INSERT INTO sales.order_lines
+                SELECT (jsonb_populate_record(line, jsonb_build_object('id', gen_random_uuid(), 'line_no', line.line_no + 1))).*
+                FROM sales.order_lines line WHERE order_id = @order ORDER BY line_no DESC LIMIT 1
+                """,
+                owner);
+            insert.Parameters.AddWithValue("order", id);
+            Assert.Equal(1, await insert.ExecuteNonQueryAsync(Ct));
+        }
+
+        var read = await _sales.Client.GetFromJsonAsync<JsonElement>(path, Ct);
+        var lines = read.GetProperty("lines").EnumerateArray().Select(line => line.GetProperty("id").GetGuid()).ToList();
+        Assert.Equal(501, lines.Count);
+
+        Assert.Equal(HttpStatusCode.OK, (await _sales.PostJsonAsync($"{path}/mark-for-deletion", new { })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await _sales.PostJsonAsync($"{path}/unmark-for-deletion", new { })).StatusCode);
+
+        // All of it at once is more than one invoice holds; in two parts the whole order is invoiced.
+        await AssertTooLongAsync(await _sales.PostJsonAsync(
+            $"{path}/invoice", new { issueDate = _sales.Today, warehouseId = warehouse }));
+        foreach (var part in lines.Chunk(500))
+        {
+            var invoiced = await _sales.PostJsonAsync($"{path}/invoice", new
+            {
+                issueDate = _sales.Today,
+                warehouseId = warehouse,
+                lines = part.Select(line => new { orderLineId = line, quantity = "1" }),
+            });
+            Assert.True(invoiced.StatusCode == HttpStatusCode.Created, await invoiced.Content.ReadAsStringAsync(Ct));
+        }
+
+        Assert.Equal("invoiced", (await _sales.Client.GetFromJsonAsync<JsonElement>(path, Ct)).GetProperty("status").GetString());
+    }
+
+    private object Long(int count, Func<Guid> product, int? version = null) => new
+    {
+        customerId = _customer,
+        orderDate = "2026-11-28",
+        version,
+        lines = Enumerable.Range(0, count)
+            .Select(_ => new { productId = product(), quantity = "1", unitPrice = "1.00", discountPercent = "0" })
+            .ToArray(),
+    };
+
+    /// <summary>The refusal names the limit and says what to do (decision 174).</summary>
+    private static async Task AssertTooLongAsync(HttpResponseMessage response)
+    {
+        Assert.Equal((HttpStatusCode.BadRequest, "sales.too_many_lines"), (response.StatusCode, await SalesHarness.CodeOf(response)));
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>(Ct);
+        Assert.Equal(
+            "A document has at most 500 lines: split it into two documents.",
+            Assert.Single(problem.GetProperty("errors").GetProperty("/lines").EnumerateArray()).GetString());
     }
 
     private static async Task AssertNamedAsync(HttpResponseMessage response, string code, params string[] pointers)

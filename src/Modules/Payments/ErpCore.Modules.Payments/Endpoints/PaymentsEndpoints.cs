@@ -32,9 +32,14 @@ internal static class PaymentsEndpoints
                     (date, dated) = (sent, true);
                 }
 
-                if (!DecimalText.TryParseAmount(body.Amount, out var amount) || !dated)
+                if (!DecimalText.TryParseAmount(body.Amount, out var amount))
                 {
-                    return PaymentsProblems.Failure(PaymentInput.FormatInvalid);
+                    return PaymentsProblems.Failure(dated ? PaymentInput.AmountUnreadable : PaymentInput.AmountAndDateUnreadable);
+                }
+
+                if (!dated)
+                {
+                    return PaymentsProblems.Failure(PaymentInput.DateUnreadable);
                 }
 
                 var result = await payments.RecordAsync(new PaymentInput(body.InvoiceId, date, body.Method, amount, body.WarehouseId, body.EmployeeId, body.OpeningDebtId), cancellationToken);
@@ -165,9 +170,9 @@ internal static class PaymentsEndpoints
                 return result.IsSuccess ? Results.Ok(Response(result.Value)) : PaymentsProblems.Failure(result.Error!);
             })
             .RequirePermission(PaymentsPermissions.Read)
-            .ScopeRefused()
+            .ScopeFiltered()
             .WithSummary("Reads the money recorded for one date, by method and by person")
-            .WithDescription("`date` (yyyy-MM-dd, 2000 to 2100) is the company's today when left out; `warehouseId` keeps one till, and without it the whole company counts. Per method, `in` and `back` are what was recorded, `undone` the undos dated that day with their signed amount, and `result` is in less back plus undone. `people` splits the same money by who recorded it and the till. `otherDate` lists rows entered during that day but dated another one; no total counts them. The `kind` of a row is the payment list's. Money of a customer order counts on the day it was taken or given back. `paidFromAdvances` lists what invoices used of each order's money that day, less what was taken back (then negative); no total counts it, and `warehouseId` keeps the orders of that warehouse. This is not the cash in the drawer: there is no opening balance and there are no expenses.");
+            .WithDescription("`date` (yyyy-MM-dd, 2000 to 2100) is the company's today when left out; `warehouseId` keeps one till, and without it the whole company counts. Per method, `in` and `back` are what was recorded, `undone` the undos dated that day with their signed amount, and `result` is in less back plus undone. `people` splits the same money by who recorded it and the till. `otherDate` lists rows entered during that day but dated another one; no total counts them. The `kind` of a row is the payment list's. Money of a customer order counts on the day it was taken or given back. `paidFromAdvances` lists what invoices used of each order's money that day, less what was taken back (then negative); no total counts it, and `warehouseId` keeps the orders of that warehouse. This is not the cash in the drawer: there is no opening balance and there are no expenses. A member limited to locations names one of their own in `warehouseId`, else 403 access.out_of_scope. Such a member gets a null `orderId`, `orderNumber` and `customerId` on the row of a customer order of another location; the amount still counts.");
 
         group.MapGet("/unpaid-retail", async (
                 Guid? warehouseId,
@@ -388,8 +393,12 @@ internal static class PaymentsProblems
                 or "payments.opening_debt_not_found" => StatusCodes.Status404NotFound,
             "payments.not_reversible" => StatusCodes.Status422UnprocessableEntity,
             "payments.exceeds_outstanding"
+                or "payments.exceeds_customer_debt"
+                or "payments.retail_buyer_by_invoice"
+                or "payments.customer_bank_not_here"
                 or "payments.retail_buyer_full_amount_required"
                 or "payments.exceeds_overpaid"
+                or TillCover.Code
                 or "payments.cash_above_taken"
                 or "payments.refund_later_document"
                 or "payments.refund_date_early"

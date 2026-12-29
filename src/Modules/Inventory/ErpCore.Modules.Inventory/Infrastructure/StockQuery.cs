@@ -10,9 +10,11 @@ namespace ErpCore.Modules.Inventory.Infrastructure;
 
 /// <summary>
 /// The balances readers ask for. <see cref="GetBalanceAsync"/> is the current balance row; <see cref="AsOfAsync"/> is the report's:
-/// the movements up to a date, summed, which is the same number by the costing invariant and correct for a past date.
+/// the movements up to a date, summed, or the kept balances without the movements after it (<see cref="KeptBalances"/> decides), which
+/// is the same number by the costing invariant and correct for a past date.
 /// </summary>
-internal sealed class StockQuery(InventoryDbContext db, ITenantProfileQuery profiles, IProductCharacteristics characteristics)
+internal sealed class StockQuery(
+    InventoryDbContext db, ITenantProfileQuery profiles, IProductCharacteristics characteristics, KeptBalances kept)
     : IStockQuery
 {
     public async Task<StockBalanceDto> GetBalanceAsync(Guid warehouseId, Guid productId, CancellationToken cancellationToken)
@@ -31,7 +33,13 @@ internal sealed class StockQuery(InventoryDbContext db, ITenantProfileQuery prof
             new Money(state.TotalCost, currency));
     }
 
-    public async Task<StockAsOfReport> AsOfAsync(DateOnly asOf, CancellationToken cancellationToken)
+    public Task<StockAsOfReport> AsOfAsync(DateOnly asOf, CancellationToken cancellationToken) =>
+        AsOfAsync(asOf, byProduct: false, cancellationToken);
+
+    public Task<StockAsOfReport> AsOfByProductAsync(DateOnly asOf, CancellationToken cancellationToken) =>
+        AsOfAsync(asOf, byProduct: true, cancellationToken);
+
+    private async Task<StockAsOfReport> AsOfAsync(DateOnly asOf, bool byProduct, CancellationToken cancellationToken)
     {
         // Plan I: bound a report read so a runaway query is cancelled, not left holding a connection.
         db.Database.SetCommandTimeout(TimeSpan.FromSeconds(60));
@@ -43,24 +51,26 @@ internal sealed class StockQuery(InventoryDbContext db, ITenantProfileQuery prof
             ? await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, cancellationToken)
             : null;
 
-        var movements = MovementsUpTo(asOf);
-
-        var totals = await movements
-            .GroupBy(movement => new { movement.WarehouseId, movement.ProductId })
-            .Select(group => new
-            {
-                group.Key.WarehouseId,
-                group.Key.ProductId,
-                Quantity = group.Sum(movement => movement.Quantity),
-                Value = group.Sum(movement => movement.TotalCost),
-            })
-            .ToListAsync(cancellationToken);
-
-        var rows = new List<StockAsOfRow>(totals.Count);
-        foreach (var total in totals)
-        {
-            rows.Add(new StockAsOfRow(total.WarehouseId.Value, total.ProductId, total.Quantity, new Money(total.Value, currency)));
-        }
+        var fromBalances = kept.Reach(asOf);
+        var amounts = Amounts(asOf, fromBalances);
+        var rows = byProduct
+            ? (await amounts
+                .GroupBy(amount => amount.ProductId)
+                .Select(group => new { ProductId = group.Key, Quantity = group.Sum(amount => amount.Quantity), Value = group.Sum(amount => amount.Value) })
+                .ToListAsync(cancellationToken))
+                .ConvertAll(total => new StockAsOfRow(null, total.ProductId, total.Quantity, new Money(total.Value, currency)))
+            : (await amounts
+                .GroupBy(amount => new { amount.WarehouseId, amount.ProductId })
+                .Select(group => new
+                {
+                    group.Key.WarehouseId,
+                    group.Key.ProductId,
+                    Quantity = group.Sum(amount => amount.Quantity),
+                    Value = group.Sum(amount => amount.Value),
+                })
+                .ToListAsync(cancellationToken))
+                .ConvertAll(total => new StockAsOfRow(
+                    total.WarehouseId.Value, total.ProductId, total.Quantity, new Money(total.Value, currency)));
 
         // Sent and not yet arrived: in no warehouse's rows, still the company's. The sent movement took the cost out and nothing has
         // put it back, so it is added to the value.
@@ -68,19 +78,23 @@ internal sealed class StockQuery(InventoryDbContext db, ITenantProfileQuery prof
         var onTheWayValue = onTheWay.Sum(row => row.Value.Amount);
 
         // What of the rows is of a series or not New: every writer puts on the movement what it puts on the part of the balance, so
-        // the movements up to the date split a past date as well. New is stored as no state on a movement.
-        var apart = await movements
-            .Where(movement => movement.StateId != null || movement.CharacteristicId != null)
-            .GroupBy(movement => new { movement.WarehouseId, movement.ProductId, movement.CharacteristicId, movement.StateId })
+        // either of the two splits a past date as well.
+        var newState = kept.NewState;
+        var apart = (await ApartAmounts(asOf, fromBalances, newState)
+            .GroupBy(part => new { part.WarehouseId, part.ProductId, part.CharacteristicId, part.StateId })
             .Select(group => new
             {
                 group.Key.WarehouseId,
                 group.Key.ProductId,
                 group.Key.CharacteristicId,
                 group.Key.StateId,
-                Quantity = group.Sum(movement => movement.Quantity),
+                Quantity = group.Sum(part => part.Quantity),
             })
-            .ToListAsync(cancellationToken);
+            .Where(part => part.Quantity != 0m)
+            .ToListAsync(cancellationToken))
+            .ConvertAll(part => (
+                part.WarehouseId, part.ProductId, part.CharacteristicId,
+                StateId: part.StateId == newState ? (StockStateId?)null : part.StateId, part.Quantity));
         var name = await StockPartNames.LoadAsync(
             db,
             characteristics,
@@ -88,7 +102,6 @@ internal sealed class StockQuery(InventoryDbContext db, ITenantProfileQuery prof
                 .Concat(onTheWayApart.Select(part => (part.CharacteristicId, part.StateId)))],
             cancellationToken);
         var parts = apart
-            .Where(part => part.Quantity != 0m)
             .Select(part => new StockAsOfPart(
                 part.WarehouseId.Value, part.ProductId, name(part.CharacteristicId, part.StateId, part.Quantity)))
             .ToList();
@@ -184,6 +197,17 @@ internal sealed class StockQuery(InventoryDbContext db, ITenantProfileQuery prof
             .Where(state => state.CanBeSold)
             .Select(state => (StockStateId?) state.Id)
             .ToListAsync(cancellationToken);
+        var (value, outOfStock) = kept.Reach(asOf)
+            ? await SummaryFromBalancesAsync(asOf, sellable, cancellationToken)
+            : await SummaryFromMovementsAsync(asOf, sellable, cancellationToken);
+
+        var (onTheWay, _) = await OnTheWayAsync(asOf, currency, cancellationToken);
+        return new StockSummary(new Money(value + onTheWay.Sum(row => row.Value.Amount), currency), outOfStock, onTheWay);
+    }
+
+    private async Task<(decimal Value, int OutOfStock)> SummaryFromMovementsAsync(
+        DateOnly asOf, List<StockStateId?> sellable, CancellationToken cancellationToken)
+    {
         var totals = await MovementsUpTo(asOf)
             .GroupBy(movement => movement.ProductId)
             .Select(product => new
@@ -201,12 +225,34 @@ internal sealed class StockQuery(InventoryDbContext db, ITenantProfileQuery prof
                 OutOfStock = company.Count(product => product.Sellable <= 0m),
             })
             .SingleOrDefaultAsync(cancellationToken);
+        return (totals?.Value ?? 0m, totals?.OutOfStock ?? 0);
+    }
 
-        var (onTheWay, _) = await OnTheWayAsync(asOf, currency, cancellationToken);
-        return new StockSummary(
-            new Money((totals?.Value ?? 0m) + onTheWay.Sum(row => row.Value.Amount), currency),
-            totals?.OutOfStock ?? 0,
-            onTheWay);
+    private async Task<(decimal Value, int OutOfStock)> SummaryFromBalancesAsync(
+        DateOnly asOf, List<StockStateId?> sellable, CancellationToken cancellationToken)
+    {
+        var newState = kept.NewState;
+        var value = await Amounts(asOf, fromBalances: true).SumAsync(amount => amount.Value, cancellationToken);
+        var notSellable = ApartAmounts(asOf, fromBalances: true, newState)
+            .Where(part => part.StateId != newState && !sellable.Contains(part.StateId))
+            .Select(part => new { part.ProductId, Quantity = -part.Quantity });
+        var empty = await Amounts(asOf, fromBalances: true)
+            .Select(amount => new { amount.ProductId, amount.Quantity })
+            .Concat(notSellable)
+            .GroupBy(amount => amount.ProductId)
+            .Where(product => product.Sum(amount => amount.Quantity) <= 0m)
+            .Select(product => product.Key)
+            .ToArrayAsync(cancellationToken);
+        if (empty.Length == 0)
+        {
+            return (value, 0);
+        }
+
+        // Out of stock is what moved and is gone. A balance is there too for a product that first moved after the date, or that was only
+        // counted at nothing.
+        var outOfStock = await db.Database.SqlQuery<Guid>($"SELECT unnest({empty}) AS \"Value\"")
+            .CountAsync(product => MovementsUpTo(asOf).Any(movement => movement.ProductId == product), cancellationToken);
+        return (value, outOfStock);
     }
 
     /// <summary>
@@ -218,6 +264,83 @@ internal sealed class StockQuery(InventoryDbContext db, ITenantProfileQuery prof
         var cutoff = new DateTimeOffset(asOf.AddDays(1).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
         return db.Movements.AsNoTracking().Where(movement => movement.MovementDate <= asOf
             || (movement.MovementDate == null && movement.OccurredAt < cutoff));
+    }
+
+    /// <summary>The movements <see cref="MovementsUpTo"/> leaves out: every movement is in exactly one of the two.</summary>
+    private IQueryable<StockMovement> MovementsAfter(DateOnly asOf)
+    {
+        var cutoff = new DateTimeOffset(asOf.AddDays(1).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+        return db.Movements.AsNoTracking().Where(movement => movement.MovementDate > asOf
+            || (movement.MovementDate == null && movement.OccurredAt >= cutoff));
+    }
+
+    /// <summary>What adds up to the stock at the end of <paramref name="asOf"/>: every movement until then, or the balances less every movement since.</summary>
+    private IQueryable<StockAmount> Amounts(DateOnly asOf, bool fromBalances) => fromBalances
+        ? db.Balances.AsNoTracking()
+            .Select(balance => new StockAmount
+            {
+                WarehouseId = balance.WarehouseId, ProductId = balance.ProductId, Quantity = balance.Quantity, Value = balance.TotalCost,
+            })
+            .Concat(MovementsAfter(asOf).Select(movement => new StockAmount
+            {
+                WarehouseId = movement.WarehouseId, ProductId = movement.ProductId, Quantity = -movement.Quantity, Value = -movement.TotalCost,
+            }))
+        : MovementsUpTo(asOf).Select(movement => new StockAmount
+        {
+            WarehouseId = movement.WarehouseId, ProductId = movement.ProductId, Quantity = movement.Quantity, Value = movement.TotalCost,
+        });
+
+    /// <summary>
+    /// The same for the goods of a series or not New. New is no state on a movement and <paramref name="newState"/> on a part of a
+    /// balance; here it is <paramref name="newState"/> in both.
+    /// </summary>
+    private IQueryable<ApartAmount> ApartAmounts(DateOnly asOf, bool fromBalances, StockStateId newState)
+    {
+        var movements = (fromBalances ? MovementsAfter(asOf) : MovementsUpTo(asOf))
+            .Where(movement => movement.StateId != null || movement.CharacteristicId != null);
+        return fromBalances
+            ? db.BalanceParts.AsNoTracking()
+                .Where(part => part.StateId != newState || part.CharacteristicId != null)
+                .Select(part => new ApartAmount
+                {
+                    WarehouseId = part.WarehouseId, ProductId = part.ProductId, CharacteristicId = part.CharacteristicId,
+                    StateId = part.StateId, Quantity = part.Quantity,
+                })
+                .Concat(movements.Select(movement => new ApartAmount
+                {
+                    WarehouseId = movement.WarehouseId, ProductId = movement.ProductId, CharacteristicId = movement.CharacteristicId,
+                    StateId = movement.StateId ?? newState, Quantity = -movement.Quantity,
+                }))
+            : movements.Select(movement => new ApartAmount
+            {
+                WarehouseId = movement.WarehouseId, ProductId = movement.ProductId, CharacteristicId = movement.CharacteristicId,
+                StateId = movement.StateId ?? newState, Quantity = movement.Quantity,
+            });
+    }
+
+    /// <summary>One amount of a sum of stock.</summary>
+    private sealed class StockAmount
+    {
+        public WarehouseId WarehouseId { get; init; }
+
+        public Guid ProductId { get; init; }
+
+        public decimal Quantity { get; init; }
+
+        public decimal Value { get; init; }
+    }
+
+    private sealed class ApartAmount
+    {
+        public WarehouseId WarehouseId { get; init; }
+
+        public Guid ProductId { get; init; }
+
+        public Guid? CharacteristicId { get; init; }
+
+        public StockStateId StateId { get; init; }
+
+        public decimal Quantity { get; init; }
     }
 
     /// <summary>

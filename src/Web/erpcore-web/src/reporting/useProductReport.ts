@@ -46,7 +46,7 @@ export function useProductReport<R extends AnyPage>(
   const warehouses = useWarehouses()
   const [shown, setShown] = useState<Shown<R> | null>(null)
   const [more, setMore] = useState<'idle' | 'loading' | 'failed'>('idle')
-  const [error, setError] = useState<{ forbidden: boolean; reason: string; cause: unknown } | null>(null)
+  const [error, setError] = useState<{ forbidden: boolean; cause: unknown } | null>(null)
   // Which request has been answered: until it is the one asked, the screen says the report is on its way.
   const [answered, setAnswered] = useState('')
   // How many lines are on screen, for a window shown again: it reads as many, not only the first page.
@@ -90,7 +90,7 @@ export function useProductReport<R extends AnyPage>(
       (cause: unknown) => {
         if (abort.signal.aborted) return
         setAnswered(asked)
-        setError({ forbidden: cause instanceof ForbiddenError, reason: cause instanceof Error ? cause.message : String(cause), cause })
+        setError({ forbidden: cause instanceof ForbiddenError, cause })
       },
     )
     return () => abort.abort()

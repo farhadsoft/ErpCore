@@ -1,32 +1,39 @@
 import { useState } from 'react'
 import { useIntl } from 'react-intl'
+import { useAuth } from '../auth/AuthProvider'
 import { SectionIcon } from '../components/icons'
 import { FirstDayCard } from '../home/FirstDayCard'
+import { TodayCard } from '../home/TodayCard'
 import { MOST_USED_LIMIT, mostUsed, pinnedWith, readUsage, saveUsage } from '../home/mostUsed'
 import { useDisplayFormat } from '../i18n/displayFormat'
 import { formatDate } from '../i18n/format'
 import { message, type MessageKey } from '../i18n/locale'
-import { firstLiveItem } from '../navigation'
+import { firstLiveItem, isCashier } from '../navigation'
 import { useNavigation } from '../useNavigation'
 import { EmptyState } from '../components/states'
 import { useCompanyToday } from '../today'
+import { CashierHome } from './CashierHome'
 
 /** The screens "Most used" suggests while it is empty: sales documents, customers and the key figures. */
 const START_HERE = ['sales.documents', 'sales.customers', 'reports.dashboard']
 
-/**
- * "Əsas" (UI redesign v1, Home.dc.html): every section with its functions, and the user's most used screens. No figures: those
- * are under Hesabatlar > Göstəricilər.
- */
-export function HomePage({
-  userId,
-  tenantId,
-  onOpen,
-}: {
+type HomeProps = {
   userId?: string
   tenantId?: string
-  onOpen: (sectionId: string, itemId: string) => void
-}) {
+  onOpen: (sectionId: string, itemId: string, recordId?: string) => void
+}
+
+/** Home: the cashier's own first screen (GH #1640), everyone else's the sections of the program. */
+export function HomePage(props: HomeProps) {
+  const { user } = useAuth()
+  return isCashier(user) ? <CashierHome onOpen={props.onOpen} /> : <SectionsHome {...props} />
+}
+
+/**
+ * "Əsas" (UI redesign v1, Home.dc.html): every section with its functions, and the user's most used screens. The only
+ * figures are today's; the others are under Hesabatlar > Göstəricilər.
+ */
+function SectionsHome({ userId, tenantId, onOpen }: HomeProps) {
   const intl = useIntl()
   const t = (key: MessageKey, values?: Record<string, string | number>) => intl.formatMessage(message(key), values)
   const format = useDisplayFormat()
@@ -81,6 +88,7 @@ export function HomePage({
         <span className="home-date">{formatDate(today, format)}</span>
       </div>
       <FirstDayCard userId={userId} tenantId={tenantId} today={today} items={items} onOpen={onOpen} />
+      <TodayCard onOpen={onOpen} />
       <div className="home-columns">
         <div className="home-sections">
           {sections.map((section, index) => (

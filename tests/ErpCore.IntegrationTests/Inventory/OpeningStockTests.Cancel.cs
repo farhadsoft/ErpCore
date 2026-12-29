@@ -205,10 +205,10 @@ public sealed partial class OpeningStockTests
         Assert.Equal(
             HttpStatusCode.Created,
             (await _company.PostJsonAsync("/api/inventory/issues", new { warehouseId = warehouse, lines = new[] { new { productId = issued, quantity = "1" } } })).StatusCode);
-        await _company.ReceiveAsync(warehouse, received, 1m, 10.00m);
+        await _company.ReceiveAsync(warehouse, received, 1m, 10.00m, _company.Today);
 
         // The same product moving in another warehouse blocks nothing.
-        await _company.ReceiveAsync(other, untouched, 1m, 10.00m);
+        await _company.ReceiveAsync(other, untouched, 1m, 10.00m, _company.Today);
 
         var before = await StockSnapshotAsync();
         var refused = await CancelAsync(document);
@@ -222,6 +222,11 @@ public sealed partial class OpeningStockTests
         Assert.Equal(
             ["P-1", "P-3"],
             body.GetProperty("products").EnumerateArray().Select(product => product.GetProperty("productCode").GetString()!));
+
+        // What moved each, not the opening itself.
+        Assert.Equal(
+            ["issue", "receipt"],
+            body.GetProperty("products").EnumerateArray().Select(product => Assert.Single(Named(product)).Split(' ')[0]));
         Assert.Equal(before, await StockSnapshotAsync());
     }
 

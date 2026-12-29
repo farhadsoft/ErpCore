@@ -31,6 +31,13 @@ function press(target: HTMLInputElement, at = target.value.length) {
   fireEvent.mouseUp(target)
 }
 
+/** Another window is used for a moment: the box loses the focus and gets it back, and stays the page's active element throughout. */
+function leaveWindowAndReturn(target: HTMLInputElement) {
+  fireEvent.blur(target)
+  expect(document.activeElement).toBe(target)
+  fireEvent.focus(target)
+}
+
 /** Keys pressed one by one: each replaces what is selected, or goes where the cursor is. */
 function type(target: HTMLInputElement, text: string) {
   for (const key of text) {
@@ -94,5 +101,40 @@ describe('a number box that already has a value', () => {
     type(box(), '5')
 
     expect(box().value).toBe('150')
+  })
+
+  it('goes on with a half-typed number after another window was used', () => {
+    render(<Box label="Price" start="10" />)
+
+    tabTo(box())
+    type(box(), '25')
+    leaveWindowAndReturn(box())
+    type(box(), '7')
+
+    expect(box().value).toBe('257')
+  })
+})
+
+describe('a value that arrives while the empty box is in use', () => {
+  const field = (value: string) => <DecimalInput label="Price" value={value} show={show} onChange={() => undefined} />
+
+  it('is replaced by what is typed next', () => {
+    const { rerender } = render(field(''))
+    tabTo(box())
+
+    rerender(field('12.5'))
+
+    expect(box().value).toBe('12.5')
+    expect([box().selectionStart, box().selectionEnd]).toEqual([0, 4])
+  })
+
+  it('does not disturb a number being typed into the empty box', () => {
+    render(<Box label="Price" start="" />)
+
+    tabTo(box())
+    fireEvent.change(box(), { target: { value: '2' } })
+
+    // The cursor stays after the 2; selected, the next key would replace it.
+    expect([box().selectionStart, box().selectionEnd]).toEqual([1, 1])
   })
 })

@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using ErpCore.IntegrationTests.Auth;
+using ErpCore.IntegrationTests.Payments;
 using ErpCore.IntegrationTests.Sales;
 using ErpCore.SharedKernel;
 
@@ -74,6 +75,31 @@ public sealed class StockDocumentReadTests(PostgresFixture postgres, SharedHost 
         {
             Assert.Equal([id], await IdsAsync($"{Documents}?kind={kind}"));
         }
+    }
+
+    [Fact]
+    public async Task The_journal_shows_the_supplier_and_the_sum_of_a_receipt_and_of_nothing_else()
+    {
+        var source = await _company.CreateWarehouseAsync("MAIN");
+        var target = await _company.CreateWarehouseAsync("SHOP");
+        var first = await _company.CreateProductAsync("P-1");
+        var second = await _company.CreateProductAsync("P-2");
+        var supplier = await _company.SupplierAsync("Alfa MMC");
+        var named = await PostAsync("receipts", new { warehouseId = source, supplierId = supplier, lines = new[] { Received(first, "3", "7.3137"), Received(second, "5", "2") } });
+        var unnamed = await PostAsync("receipts", new { warehouseId = source, lines = new[] { Received(first, "1", "4") } });
+        var issue = await PostAsync("issues", new { warehouseId = source, lines = new[] { Moved(first, "3") } });
+        var transfer = await PostAsync("transfers", new { warehouseId = source, targetWarehouseId = target, lines = new[] { Moved(second, "2") } });
+
+        var rows = (await GetAsync(Documents)).GetProperty("items").EnumerateArray().ToDictionary(Id);
+
+        Assert.Equal("Alfa MMC", rows[named].GetProperty("supplierName").GetString());
+        // 21.94 (3 at 7.3137) and 10.00: the value the document itself shows, not one changed by what left the stock later.
+        var lines = Lines(await GetAsync($"{Documents}/{named}"));
+        Assert.Equal(31.94m, StockPostingTests.Amount(rows[named].GetProperty("totalCost").GetProperty("amount")));
+        Assert.Equal(31.94m, lines.Sum(line => line.TotalCost));
+        Assert.Equal("4.00", rows[unnamed].GetProperty("totalCost").GetProperty("amount").GetString());
+        Assert.False(rows[unnamed].TryGetProperty("supplierName", out _));
+        Assert.All([rows[issue], rows[transfer]], row => Assert.False(row.TryGetProperty("totalCost", out _) || row.TryGetProperty("supplierName", out _)));
     }
 
     [Fact]

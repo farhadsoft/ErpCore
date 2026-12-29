@@ -8,7 +8,8 @@ Create and edit customer and supplier records and browse the list. The screensho
 
 ## Prerequisites
 
-- Permissions: `parties.read` to read, `parties.write` to create/edit. Admin, Accountant, Cashier, Sales and Shop manager have both; the Warehouse role has read only.
+- Permissions: `parties.read` to read, `parties.write` to create/edit. Admin, Accountant, Sales and Shop manager have both; the Warehouse role has read only.
+- A **Cashier** can only add a new customer (`parties.add_customer`). The new card has no **Credit limit** and no **Group**; a saved card cannot be changed or marked for deletion by a Cashier, who also adds no address, contact person or supplier. If the tax ID already belongs to another record, the message names it and says who can sort it out.
 - A company must be selected (the company menu in the top bar).
 - For an AZ partner the VÖEN is **10 digits**; for PL the NIP (10 digits with a check digit) is validated, for UA the EDRPOU/РНОКПП, for DE the USt-IdNr.
 
@@ -84,7 +85,7 @@ Where a sales order or an invoice asks for the customer, the selection window (o
 
 ## Search the list
 
-Type in the **Search** box above the list. The list filters as you type, on the server, so all pages are searched. **Search in** picks **All fields** or one text field. `i`, `ı`, `I` and `İ` count as the same letter. **CSV** and **XLSX** download the filtered list. If nothing matches, the list shows "Nothing found.".
+Type in the **Search** box above the list. The list filters as you type, on the server, so all pages are searched. **Search in** picks **All fields** or one text field. `i`, `ı`, `I` and `İ` count as the same letter, and so do `e` and `ə`, `s` and `ş`, `c` and `ç`, `o` and `ö`, `u` and `ü`, `g` and `ğ`: "sefeq" finds "Şəfəq". **CSV** and **XLSX** download the filtered list. If nothing matches, the list shows "Nothing found.".
 
 ## Download the list
 
@@ -107,6 +108,31 @@ Type in the **Search** box above the list. The list filters as you type, on the 
 - A tax ID that belongs to a supplier is refused: add the customer role on the supplier's card (**Add as customer**).
 - If the screen says that loading stopped half way, or gets no clear answer, press **Check the file again** and load the same file: written rows are skipped and the rest are added.
 
+## A customer asks to be removed
+
+ErpCore has no "remove this customer" action. A customer is never deleted, only switched off. You can overwrite the card by hand. Posted invoices and backups keep the old data. This is not legal advice: ask your accountant what must be kept.
+
+Before you start, write down the name, tax ID, e-mail and phone of the customer and of the contact persons. Step 4 needs them.
+
+1. **Close what is open, then check the money.** Keep this order:
+   - Post the customer's draft invoices, or mark them for deletion. After step 3 a saved draft invoice is not posted unless the card is switched on again or the draft is given another customer.
+   - Open **Sales > Customer orders** and choose the customer. For each open order, invoice what is still open and post that invoice, or mark the order for deletion. Before you can mark it, give back money held on it and receive goods on the way. After step 3 an open order cannot be edited or invoiced, but it keeps its goods reserved.
+   - Open **Reports > Receivables** (Admin or Accountant) and choose the customer. The customer should owe nothing and have no **Credit balance**.
+   - Open **Sales > Payment receipts**, tab **Money on orders**: no order of this customer should hold money.
+   - If the partner is also a supplier, check **Purchases > Whom we owe**.
+
+   Do all of this before step 2: after it, these screens show the new name.
+2. **Overwrite the card** (needs `parties.write`; a Cashier cannot). Open **Sales > Customers** and the customer. Change **Name** to something neutral, for example "Removed customer 1". Empty **Tax ID**, **Email**, **Phone** and your company's additional fields that hold personal data. Press **Save**. Under **Contact persons** and **Addresses**, select each row and press **Delete**.
+3. **Switch the card off.** Clear **Active** and press **Save**. Nobody can save a new order or invoice for this customer. The card stays in the list with **Active** blank. A partner that is also a supplier has one shared flag, so the supplier is switched off too.
+4. **Ask your server operator to clean the change history.** The history stores names, e-mails, phones, tax IDs, addresses and document comments as `[personal]`. Other text is stored as typed, for example a reason or a custom field that is not marked as personal. The operator erases it with the old values: [Erasing a data subject](../../self-hosting.md#erasing-a-data-subject-gdpr-art-17). Each value needs at least 5 characters, so a name of four letters or fewer cannot be erased. Give the phone number as it was typed.
+5. **Tell the customer what stays, and note the request.**
+   - Posted invoices and credit notes keep the name, tax ID, e-mail and address as they were at posting. So do their PDF files.
+   - If the partner is also a supplier, posted goods receipts and supplier payments keep the name too.
+   - The list of sent invoices keeps the recipient's e-mail.
+   - Comments and reasons on posted documents stay.
+   - Backups keep the data as it was when they were made. Restoring a backup brings the customer back: repeat steps 2 to 4 after a restore. See [Backup](../../self-hosting.md#backup).
+   - Downloaded CSV and XLSX files and sent e-mails are outside the program. Delete them by hand.
+
 ## Expected result
 
 - Customer and supplier records appear in the list and can be edited.
@@ -119,7 +145,7 @@ Type in the **Search** box above the list. The list filters as you type, on the 
 | Code | Message on screen | Cause and fix |
 |---|---|---|
 | `parties.tax_id_invalid` | "The tax ID is not valid for this country." | The tax ID does not match the country's format. AZ: 10 digits. |
-| `parties.tax_id_taken` (409) | "A party with this tax ID already exists; add the missing role to it instead." | Open the existing partner and add the missing role: [A customer who is also a supplier](#a-customer-who-is-also-a-supplier). |
+| `parties.tax_id_taken` (409) | "The tax ID {code} is already on “{name}”. Check the number; if it is the same company, open its card and add the missing role there." | Open the existing partner and add the missing role: [A customer who is also a supplier](#a-customer-who-is-also-a-supplier). If that partner is not active, the message says "(not active)" after the name. |
 | `parties.group_not_empty` (409) | "The group is not empty: move its subgroups, customers and suppliers out first." | Move them elsewhere, then delete. |
 | `parties.group_cycle` (422) | "A group cannot be moved under itself or its subgroups." | Choose another place. |
 | `parties.group_too_deep` (422) | "Groups go at most 5 levels deep." | Put the group higher up. |

@@ -8,8 +8,9 @@ Proqramın ünvanı: ....................................... Serverə baxan adam
 
 ### 1. Günün yekunu
 
-**Satış > Ödəniş qəbzləri** açın, **Günün yekunu** tabını seçin. Bu gün göstərilir. **Nəticə** sütunu: **Daxil olan** məbləğdən **Alıcıya qaytarılan** çıxılır, **Əks yazılış** isə öz işarəsi ilə hesablanır (alınmış pulun ləğvi azaldır, qaytarmanın ləğvi artırır). Nağd, kart, bank, işçi və kassa üzrə ayrıca görünür.\
-**Bu, kassadakı pul deyil:** kassanı kassir sayır («[Kassirin bir günü](cashier-day.md)» vərəqi).
+**Satış > Günün yekunu** açın. Bu gün göstərilir. **Nəticə** sütunu: **Daxil olan** məbləğdən **Alıcıya qaytarılan** çıxılır, **Əks yazılış** isə öz işarəsi ilə hesablanır (alınmış pulun ləğvi azaldır, qaytarmanın ləğvi artırır). Nağd, kart, bank, işçi və kassa üzrə ayrıca görünür.\
+**Bu, kassadakı pul deyil:** kassanı kassir sayır («[Kassirin bir günü](cashier-day.md)» vərəqi).\
+Bir mağazanın kassasında nə qədər nağd pul olmalı olduğunu görmək üçün **Kassa** siyahısından o mağazanı seçin: **Kassada olmalıdır** hissəsində **İndi** rəqəmi göstərilir (yalnız bu gün üçün). Şirkətdə bir anbar varsa, **Kassa** siyahısı yoxdur: **Pul vəsaitləri > Kassa** açın ([kassa](tills.md)).
 
 ### 2. Ödənilməmiş satış
 

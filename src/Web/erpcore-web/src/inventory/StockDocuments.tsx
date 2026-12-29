@@ -5,9 +5,9 @@ import { useDocuments } from '../components/documentWindows'
 import { NoPermission } from '../components/states'
 import { message } from '../i18n/locale'
 import { StockDocumentsJournal } from '../journal/StockDocumentsJournal'
-import type { DocumentKind } from './api'
+import { keepsDrafts, type DocumentKind } from './api'
 
-/** Mədaxil, Məxaric, Yerdəyişmə and opening stock: the journal. A new document and a posted one have windows of their own. */
+/** Mədaxil, Məxaric, Yerdəyişmə and opening stock: the journal. A new document and a stored one have windows of their own. */
 export function StockDocuments({ kind }: { kind: DocumentKind }) {
   const intl = useIntl()
   const { user } = useAuth()
@@ -26,7 +26,7 @@ export function StockDocuments({ kind }: { kind: DocumentKind }) {
     <StockDocumentsJournal
       kind={kind}
       onCreate={() => documents.open({ type: kind, id: null })}
-      onOpen={(id) => documents.open({ type: kind, id })}
+      onOpen={(id, draft) => documents.open(draft && keepsDrafts(kind) ? { type: kind, id, draft: true } : { type: kind, id })}
       onImport={kind === 'opening' ? () => documents.open({ type: 'openingFile', id: null }) : undefined}
     />
   )

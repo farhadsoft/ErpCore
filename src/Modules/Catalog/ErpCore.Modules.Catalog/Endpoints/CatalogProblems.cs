@@ -19,7 +19,7 @@ internal static class CatalogProblems
         {
             "catalog.not_found" or "catalog.price_not_found" or "catalog.vat_rate_unknown"
                 or "catalog.group_not_found" or "catalog.price_setting.not_found" or "catalog.characteristic_not_found" => StatusCodes.Status404NotFound,
-            "catalog.barcode_taken" or "catalog.code_taken" or "catalog.price_list_name_taken"
+            "catalog.barcode_taken" or "catalog.code_taken" or "catalog.article_taken" or "catalog.article_doubles" or "catalog.price_list_name_taken"
                 or "catalog.vat_default_in_use" or "catalog.vat_last_rate" or "catalog.vat_rate_conflict" or "catalog.vat_not_payer"
                 or "catalog.write_contended" or "catalog.group_not_empty" or "catalog.group_stale"
                 or "catalog.characteristic_value_taken" or "catalog.characteristic_stale" or "catalog.characteristic_in_stock"

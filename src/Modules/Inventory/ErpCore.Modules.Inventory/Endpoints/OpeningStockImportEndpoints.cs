@@ -6,6 +6,7 @@ using ErpCore.Infrastructure.Import;
 using ErpCore.Modules.Identity.Contracts;
 using ErpCore.Modules.Inventory.Application.OpeningFile;
 using ErpCore.Modules.Inventory.Contracts;
+using ErpCore.Modules.Sales.Contracts;
 using ErpCore.SharedKernel;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -28,10 +29,15 @@ internal static class OpeningStockImportEndpoints
                 string? language,
                 ITenantProfileQuery profiles,
                 IOpeningStockImport imports,
+                IVatStatusQuery vatStatus,
+                IClock clock,
                 CancellationToken cancellationToken) =>
                 await profiles.GetCurrentAsync(cancellationToken) is { } company
                     ? ExportWriter.File(OpeningStockTemplate.Write(
-                        company.BaseCurrency, language, await imports.UsesCharacteristicsAsync(cancellationToken)))
+                        company.BaseCurrency,
+                        language,
+                        await imports.UsesCharacteristicsAsync(cancellationToken),
+                        await vatStatus.IsPayerOnAsync(CompanyTime.Today(clock.UtcNow, company.TimeZone), cancellationToken)))
                     : InventoryProblems.Failure(new Error("inventory.tenant_required", "Stock is posted inside a company.")))
             .RequirePermission(InventoryPermissions.Opening)
             .ScopeRefused()
@@ -62,7 +68,7 @@ internal static class OpeningStockImportEndpoints
             .ScopeRefused()
             .WithSummary("Checks a file of opening stock and saves nothing")
             .WithDescription(FileRules
-                + "The answer lists every row as new (to be added), existing (the book holds that quantity; costDiffers says the cost is another one), empty, invalid with its errors, or not booked: not_received (sent here before the date and not taken in before it), more (the book holds more than the file), below_zero, counted (on or after the date), later_opening, no_cost (pieces in the book without a cost), no_value (the row names a value and the book holds the product without one). Each row has the file's quantity, book, toAdd and movedSince (the movements on or after the date), each warehouse their totals, and notInFile the products the book holds and the file does not name (at most 2000 of notInFileCount). A row for which a load would create a series has newCharacteristic. Costs and costDiffers are left out without inventory.cost.read.");
+                + "The answer lists every row as new (to be added), existing (the book holds that quantity; costDiffers says the cost is another one), empty, invalid with its errors, or not booked: not_received (sent here before the date and not taken in before it), more (the book holds more than the file), below_zero, counted (on or after the date), later_opening, no_cost (pieces in the book without a cost), no_value (the row names a value and the book holds the product without one). Each row has the file's quantity, book, toAdd and movedSince (the movements on or after the date), each warehouse their totals, and notInFile the products the book holds and the file does not name (at most 2000 of notInFileCount). A row for which a load would create a series has newCharacteristic. Costs and costDiffers are left out without inventory.cost.read. An error's typed is the start of what the cell holds; without that right it is left out for a cell of the cost column or of a column with no name.");
 
         group.MapPost("/opening-stock/import/apply", async (
                 DateOnly? asOf,

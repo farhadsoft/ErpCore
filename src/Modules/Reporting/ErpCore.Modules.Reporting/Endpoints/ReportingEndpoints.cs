@@ -2,9 +2,11 @@ using System.Text.Json;
 using ErpCore.Infrastructure.Authorization;
 using ErpCore.Infrastructure.Export;
 using ErpCore.Infrastructure.HeavyReads;
+using ErpCore.Infrastructure.Tenancy;
 using ErpCore.Modules.Audit.Contracts;
 using ErpCore.Modules.Identity.Contracts;
 using ErpCore.Modules.Inventory.Contracts;
+using ErpCore.Modules.Payments.Contracts;
 using ErpCore.Modules.Reporting.Application;
 using ErpCore.Modules.Reporting.Contracts;
 using ErpCore.SharedKernel;
@@ -257,30 +259,60 @@ internal static class ReportingEndpoints
                 IAuthorizationService authorization,
                 ITenantProfileQuery profiles,
                 IClock clock,
-                IReportService reports,
+                ISharedDashboard dashboard,
+                ITenantContext tenant,
                 ICostAccess costs,
                 CancellationToken cancellationToken) =>
             {
-                var date = ReportingWire.AsOf(asOf, await profiles.TodayAsync(clock, cancellationToken));
+                var company = tenant.Current ?? throw new InvalidOperationException("The dashboard is read inside a company.");
+                var today = await profiles.TodayAsync(clock, cancellationToken);
+                var date = ReportingWire.AsOf(asOf, today);
                 if (date.IsFailure)
                 {
                     return ReportingProblems.Failure(date.Error!);
                 }
 
                 // A tile the caller may not read is absent, not empty: the dashboard never shows a figure its reader could not open
-                // the report for.
+                // the report for. Readers with an equal query share one answer, so nothing else of the caller may change a figure.
                 var query = new DashboardQuery(
                     date.Value,
                     await authorization.HasPermissionAsync(context.User, ReportingPermissions.SalesReport),
                     await authorization.HasPermissionAsync(context.User, ReportingPermissions.ReceivablesReport),
                     await authorization.HasPermissionAsync(context.User, ReportingPermissions.StockReport),
-                    await costs.CanReadAsync(cancellationToken));
-                var result = await reports.DashboardAsync(query, cancellationToken);
-                return result.IsSuccess ? Results.Ok(ReportingWire.Dashboard(result.Value)) : ReportingProblems.Failure(result.Error!);
+                    await costs.CanReadAsync(cancellationToken),
+                    await authorization.HasPermissionAsync(context.User, PaymentsPermissions.Read),
+                    IncludeDay: date.Value == today);
+                try
+                {
+                    var result = await dashboard.GetAsync(company, query, cancellationToken);
+                    if (result.Error?.Code == HeavyReadMiddleware.Busy)
+                    {
+                        return HeavyReadMiddleware.RefusedAsBusy(context);
+                    }
+
+                    return result.IsSuccess ? Results.Ok(ReportingWire.Dashboard(result.Value)) : ReportingProblems.Failure(result.Error!);
+                }
+                catch (Exception exception) when (HeavyReadMiddleware.OutOfMemory(exception))
+                {
+                    return HeavyReadMiddleware.RefusedAsTooLarge(context, exception);
+                }
             })
-            .HeavyRead()
             .RequirePermission(ReportingPermissions.Dashboard)
             .WithSummary("The home dashboard: sales, receivables and stock, as far as the caller may read them");
+
+        // The start page asks for this each time it is shown: one day, read outside the line the whole dashboard waits in.
+        group.MapGet("/dashboard/day", async (
+                ITenantProfileQuery profiles,
+                IClock clock,
+                IReportService reports,
+                CancellationToken cancellationToken) =>
+            {
+                var result = await reports.ShopsDayAsync(await profiles.TodayAsync(clock, cancellationToken), cancellationToken);
+                return result.IsSuccess ? Results.Ok(ReportingWire.ShopsDay(result.Value)) : ReportingProblems.Failure(result.Error!);
+            })
+            .RequirePermission(ReportingPermissions.SalesReport)
+            .RequirePermission(PaymentsPermissions.Read)
+            .WithSummary("Today by shop: the sales with VAT and the money received, as on the home dashboard");
 
         return group;
     }

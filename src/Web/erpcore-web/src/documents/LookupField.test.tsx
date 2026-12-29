@@ -284,13 +284,103 @@ describe('Enter takes the row the list highlights while typing (ERPCO-752)', () 
     expect(await chosen(change)).toBe('w-1')
   })
 
+  it('shows and highlights the typed entry a full list left out, and Enter takes that row (GH #1462)', async () => {
+    const { field, change } = await typed(many, 'Mağaza 1')
+
+    expect(highlighted()).toBe('Mağaza 1')
+    expect(screen.getAllByRole('option')).toHaveLength(10)
+    fireEvent.keyDown(field, { key: 'Enter' })
+
+    // At once: what is highlighted is taken, nothing is looked up again.
+    expect(change.mock.calls.at(-1)?.[0]).toBe('w-1')
+  })
+
+  it('takes the highlighted row of a full list when no entry has the typed name', async () => {
+    const { field, change } = await typed(many.slice(0, 10), 'Mağaza')
+
+    expect(highlighted()).toBe('Mağaza 10')
+    fireEvent.keyDown(field, { key: 'Enter' })
+
+    expect(change.mock.calls.at(-1)?.[0]).toBe('x-0')
+  })
+
+  it('still lists the rows when the look for the typed entry fails', async () => {
+    const search = (_query: string, limit: number) =>
+      limit > 10 ? Promise.reject(new Error('offline')) : Promise.resolve(many.slice(0, 10))
+    wrap(<LookupField ariaLabel="Anbar" value="" label="" columns={['Ad']} search={search} onChange={vi.fn()} />)
+
+    await type('Mağaza 1')
+
+    expect(highlighted()).toBe('Mağaza 10')
+  })
+
+  it('highlights the upper of two entries with the typed name, not a longer name above them (GH #1462)', async () => {
+    const { field, change } = await typed([row('w-10', 'Mağaza 10'), row('w-1', 'Mağaza 1'), row('w-2', 'Mağaza 1')], 'Mağaza 1')
+
+    expect(highlighted()).toBe('Mağaza 1')
+    fireEvent.keyDown(field, { key: 'Enter' })
+
+    expect(await chosen(change)).toBe('w-1')
+  })
+
   it('takes the row the arrows moved to, on a full list too', async () => {
     const { field, change } = await typed(many, 'Mağaza 1')
 
     fireEvent.keyDown(field, { key: 'ArrowDown' })
     fireEvent.keyDown(field, { key: 'Enter' })
 
-    expect(await chosen(change)).toBe('x-1')
+    expect(await chosen(change)).toBe('x-0')
+  })
+
+  // The server folds the letters of Azerbaijani (decision 179): "seki" lists Şəki and Seki alike.
+  const folding = (rows: ReturnType<typeof row>[]) => () => Promise.resolve(rows)
+
+  it.each([
+    ['the name typed with its own letters', 'Seki', [row('w-s', 'Şəki'), row('w-p', 'Seki')], 'Seki'],
+    ['the only name that reads so without the letters', 'seki', [row('w-1', 'Şəki 2'), row('w-s', 'Şəki')], 'Şəki'],
+    ['the first row when two names read alike', 'seki', [row('w-s', 'Şəki'), row('w-e', 'Şeki')], 'Şəki'],
+  ])('highlights %s', async (_case, text, rows, lit) => {
+    wrap(<LookupField ariaLabel="Anbar" value="" label="" columns={['Ad']} search={folding(rows)} onChange={vi.fn()} />)
+    const field = screen.getByRole<HTMLInputElement>('combobox', { name: 'Anbar' })
+    act(() => field.focus())
+    fireEvent.change(field, { target: { value: text } })
+    await screen.findAllByRole('option')
+
+    expect(highlighted()).toBe(lit)
+  })
+
+  it('takes neither of two names that read alike when the box is left', async () => {
+    const change = vi.fn()
+    wrap(
+      <form>
+        <LookupField ariaLabel="Anbar" value="" label="" columns={['Ad']} search={folding([row('w-s', 'Şəki'), row('w-e', 'Şeki')])} onChange={change} />
+        <button type="button">Təsdiqlə</button>
+      </form>,
+    )
+    await type('seki')
+
+    leave()
+
+    expect(await screen.findByText(/Seçilməyib/)).toBeTruthy()
+    expect(change.mock.calls.filter(([id]) => id)).toEqual([])
+  })
+
+  // 100 rows are a full page: the Seki with these very letters may be among those not fetched.
+  it('takes no name that only reads alike out of a full page', async () => {
+    const change = vi.fn()
+    const rows = [...Array.from({ length: 99 }, (_, n) => row(`x-${n}`, `Şəki ${n}`)), row('w-s', 'Şəki')]
+    wrap(
+      <form>
+        <LookupField ariaLabel="Anbar" value="" label="" columns={['Ad']} search={folding(rows)} onChange={change} />
+        <button type="button">Təsdiqlə</button>
+      </form>,
+    )
+    await type('seki')
+
+    leave()
+
+    expect(await screen.findByText(/Seçilməyib/)).toBeTruthy()
+    expect(change.mock.calls.filter(([id]) => id)).toEqual([])
   })
 
   it('highlights nothing in a box whose text is itself the value', async () => {

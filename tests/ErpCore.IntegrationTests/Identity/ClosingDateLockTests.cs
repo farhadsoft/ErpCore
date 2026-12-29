@@ -286,7 +286,7 @@ public sealed class ClosingDateLockTests(PostgresFixture postgres, SharedHost sh
         var goods = await _company.CreateProductAsync("P-1", vatRate: "18");
 
         // The receipt also imports the chart; its entry is posted by the time this returns, so no handler writes during a test.
-        await _company.TrackedAsync(() => _company.ReceiveAsync(warehouse, goods, 20m, 10m));
+        await _company.TrackedAsync(() => _company.ReceiveAsync(warehouse, goods, 20m, 10m, _company.Today));
         switch (name)
         {
             case "receipt":

@@ -48,7 +48,11 @@ internal sealed record ImportRowReport(
     string? Name,
     string? Key,
     ExistingRecord? Existing,
-    IReadOnlyList<ImportRowError> Errors);
+    IReadOnlyList<ImportRowError> Errors)
+{
+    /// <summary>What to look at in a row that may be loaded all the same.</summary>
+    public IReadOnlyList<ImportRowError> Warnings { get; init; } = [];
+}
 
 /// <summary>
 /// One problem: the field and the column it belongs to (null when it belongs to neither), its code and its text, the broken rules as a
@@ -60,4 +64,7 @@ internal sealed record ImportRowError(
     string Code,
     string Message,
     object? Rules = null,
-    IReadOnlyList<int>? Rows = null);
+    IReadOnlyList<int>? Rows = null,
+    object? Products = null,
+    object? Total = null,
+    object? Article = null);

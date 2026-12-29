@@ -12,15 +12,15 @@ internal sealed class StockSearchQuery(InventoryDbContext db, IDataScope dataSco
     public async Task<IReadOnlyList<StockSearchHit>> ReceiptsAsync(StockSearch search, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(search);
-        var pattern = LikePattern.ContainsFolded(search.Text);
+        var pattern = LikePattern.ContainsSearch(search.Text);
         var suppliers = search.Suppliers.Select(id => (Guid?)id).ToList();
         var documents = (await SeenAsync(StockMovementKinds.Receipt, cancellationToken)).Where(document =>
-            (document.Number != null && EF.Functions.ILike(document.Number.Replace("ı", "i").Replace("İ", "i"), pattern, "\\"))
+            (document.Number != null && EF.Functions.Like(LikePattern.Folded(document.Number), pattern, "\\"))
             || (document.SupplierDocumentNumber != null
-                && EF.Functions.ILike(document.SupplierDocumentNumber.Replace("ı", "i").Replace("İ", "i"), pattern, "\\"))
+                && EF.Functions.Like(LikePattern.Folded(document.SupplierDocumentNumber), pattern, "\\"))
             || suppliers.Contains(document.SupplierId)
             || (document.SupplierName != null
-                && EF.Functions.ILike(document.SupplierName.Replace("ı", "i").Replace("İ", "i"), pattern, "\\")));
+                && EF.Functions.Like(LikePattern.Folded(document.SupplierName), pattern, "\\")));
         return await HitsAsync(documents, search.Limit, cancellationToken);
     }
 
@@ -36,12 +36,12 @@ internal sealed class StockSearchQuery(InventoryDbContext db, IDataScope dataSco
     public async Task<IReadOnlyList<StockSearchHit>> CountsAsync(StockSearch search, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(search);
-        var pattern = LikePattern.ContainsFolded(search.Text);
+        var pattern = LikePattern.ContainsSearch(search.Text);
         var counts = db.Counts.AsNoTracking()
             .Seen(await dataScope.GetAsync(cancellationToken))
             // Posting gives a count its number and its date together.
             .Where(count => count.Number != null && count.DocumentDate != null
-                && EF.Functions.ILike(count.Number.Replace("ı", "i").Replace("İ", "i"), pattern, "\\"));
+                && EF.Functions.Like(LikePattern.Folded(count.Number), pattern, "\\"));
         var found = await counts
             .OrderByDescending(count => count.Id)
             .Take(search.Limit)
@@ -58,9 +58,9 @@ internal sealed class StockSearchQuery(InventoryDbContext db, IDataScope dataSco
     private async Task<IReadOnlyList<StockSearchHit>> NumberedAsync(string kind, StockSearch search, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(search);
-        var pattern = LikePattern.ContainsFolded(search.Text);
+        var pattern = LikePattern.ContainsSearch(search.Text);
         var documents = (await SeenAsync(kind, cancellationToken)).Where(document =>
-            document.Number != null && EF.Functions.ILike(document.Number.Replace("ı", "i").Replace("İ", "i"), pattern, "\\"));
+            document.Number != null && EF.Functions.Like(LikePattern.Folded(document.Number), pattern, "\\"));
         return await HitsAsync(documents, search.Limit, cancellationToken);
     }
 

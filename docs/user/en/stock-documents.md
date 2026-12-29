@@ -14,19 +14,22 @@ Post stock in, out and between warehouses, post a stock count, and know what to 
 
 **Goods receipt**, **Goods issue** and **Warehouse transfer** in the **Warehouse** menu each open a journal of that kind of document.
 
-- Columns: **Status**, **Number**, **Date**, **Warehouse** (a transfer has **From warehouse** and **To warehouse**), **Lines** and **Comment**. The newest date is first. A journal shows 50 documents per page.
+- Columns: **Status**, **Number**, **Date**, **Warehouse** (a transfer has **From warehouse** and **To warehouse**), **Lines**, **Employee** and **Comment**. A goods receipt also shows its **Supplier** and its **Amount without VAT** (**Amount** in a company that pays no VAT), with the total of the page; a cancelled receipt and a draft are not in the total. On a phone the receipt's card and the total say "without VAT" beside the sum. Without the right to see costs there is no amount and no total. The newest date is first. A journal shows 50 documents per page.
 - Filters: **Period** (by the document date) and **Warehouse**. For a transfer the warehouse matches either side.
 - To open a posted document, click its number, double-click the row, or select the row and press Enter or **Open**.
 - **Create** (Ins) starts a new document.
-- There is no **Copy**, **Post**, **Mark for deletion** or **Print** on these journals yet (a posted transfer has its own **Print** button).
+- The drafts of receipts and transfers stand above the posted documents, on the first page, whatever **Period** says. A draft has the mark **Draft**, "—" as its number ("No number yet" on a phone) and the day it was last saved as its date. One not saved for more than a month also says for how many days it has been a draft. Nothing removes a draft by itself.
+- There is no **Copy**, **Post**, **Mark for deletion** or **Print** on these journals yet. A draft has **Post** and **Mark for deletion** in its own window; a posted goods receipt and a posted transfer have their own **Print** button.
 - A document posted before numbering was added shows "—" as its number. An old document whose movements are not all of one kind is in none of the three journals. Use **Stock movements**.
 
 ## Receipt, issue and transfer
 
+On a phone the bar at the foot of the form always shows the number of lines, and on a receipt the **Amount** too (to a member who may see the cost; a tap goes to the last line). The notes over the fields are folded into one line, **How to fill this in**. The chosen employee is one button in the same bar.
+
 1. Open **Warehouse > Goods receipt**, **Goods issue** or **Warehouse transfer**, then press **Create**.
 2. Choose the **Warehouse**. A transfer asks for **From warehouse** and **To warehouse**, which must differ. Only active warehouses are offered.
-3. On each line choose a **Product** (goods only) and enter the **Quantity** (above zero, at most 4 decimals). **Add line** adds more, up to 500 lines. You can also type in a **Warehouse** or **Product** box: a whole name or code is taken when you press Enter or leave the box. A part of a name is not taken: the box is shown empty with "Not chosen: “…”. Pick from the list." The product's code then stands under it, and its unit beside the quantity box.
-4. On a receipt also enter **Unit cost without VAT**, in the company's base currency. An issue or a transfer uses the average cost of the source warehouse.
+3. On each line choose a **Product** (goods only) and enter the **Quantity** (above zero, at most 4 decimals). **Add line** adds more, up to 500 lines. You can also type in a **Warehouse** or **Product** box. While you type, **Enter** takes the highlighted row of the list under it: the one whose whole name or code you typed, otherwise the first. If you leave the box instead, only a whole name or code is taken. A part of a name is not taken then: the box is shown empty with "Not chosen: “…”. Pick from the list." The product's code then stands under it, and its unit beside the quantity box.
+4. On a receipt also enter **Unit cost without VAT**, in the company's base currency. An issue or a transfer uses the average cost of the source warehouse. In a company that pays no VAT the field is called **Unit price (what you paid)**: enter the price as you paid it.
 5. On a receipt also choose the **Supplier**: the form does not post without one. A member who cannot read partners has no such box and posts without a supplier. The **Supplier's document number** (up to 64 characters) is optional. For market purchases, an Admin or Accountant creates one supplier named "Bazar" once under **Purchases > Suppliers**; choose it on such receipts.
 6. A receipt and an issue have a **Comment** (up to 500 characters). Do not enter personal data: the supplier, their number and the comment cannot be changed after posting.
 
@@ -42,11 +45,30 @@ The issue and transfer forms before posting:
 
 ![](../img/stock-documents/05-transfer.png)
 
-There is no **Save** button: these documents have no saved draft. The **Draft** badge only means "not posted yet": if you close the form (it asks first) or reload the page, what you typed is lost.
+A goods issue has no **Save** button: it has no saved draft. If you close its form (it asks first) or reload the page, what you typed is lost. A receipt and a transfer can be saved: see [Save a receipt or a transfer and post it later](#save-a-receipt-or-a-transfer-and-post-it-later).
 
 On a new issue or transfer, **Number** and **Date** read **Given when posted**: the server gives both when it posts the document. On a new goods receipt only the number does; its **Date** is a box you can change (see [Date of a goods receipt](#date-of-a-goods-receipt)).
 
 **Windows and stock.** Each of these documents opens in a window of its own, beside its journal ([navigation](navigation.md)). Where you choose a product, tick **Show stock** to see the quantity in the document's warehouse; for a transfer it is the sending one ([sales documents](sales-documents.md), `documents/stockColumn.tsx`).
+
+## Save a receipt or a transfer and post it later
+
+Press **Save** (Ctrl+S). The document stays open and says "Saved. Not in stock yet." Nothing goes into stock or the accounts until you post it.
+
+- Only the warehouse is needed to save (for a transfer, **From warehouse**). The rest can wait: the supplier, a quantity, a cost. A line with nothing in it is not saved. A line with a quantity or a cost needs its product.
+- To go on, open the draft from the journal. Any member who may write stock can change it, on any device. A member who may only read stock can look at it. The draft keeps the **Employee** it was saved with, also when a colleague opens it, unless you choose another or that name was switched off.
+- **Post** and **Post and close** save what is on screen first, then post. The question before posting is the same. If posting is refused, the draft stays as it was saved.
+- The date of a receipt is not saved. If you choose another day than today, choose it again when you post.
+- **Mark for deletion** marks a draft you do not need. It stays in the journal and cannot be posted. **Unmark** makes it an ordinary draft again.
+- If a colleague saved the draft after you opened it, your save is refused with "The draft was changed meanwhile." What you typed stays on screen; close the window and open the draft again to see theirs. If a colleague posted it, you are told that it is posted.
+- Without the right to see costs, a cost already in the draft reads "A cost is entered". It is kept unless you type another. Such a member sees no sum.
+
+### How to test it in the UI
+
+1. **Goods receipt** > **Create**: choose only the warehouse and one product, press **Save**. **Expected:** "Saved. Not in stock yet."; **Stock movements** has nothing new.
+2. Close the window. **Expected:** the draft is first in the journal, marked **Draft**, and is not in the total of the page.
+3. Open it, enter the supplier, the quantity and the cost, press **Post and close** and **Yes**. **Expected:** the draft is gone and the receipt is in the journal with its number.
+4. Save another draft and press **Mark for deletion**, then **Yes**. **Expected:** **Post** is off and says why.
 
 ## Date of a goods receipt
 
@@ -78,7 +100,7 @@ While the server is working, the toolbar says "Posting… please wait." and the 
 
 **The document was refused.** The message starts "The document was not posted:" and says why. Nothing was posted. Correct the form and press **Post** again. For lack of stock it names the product: "Not enough stock of {name} ({code}): {available} available, {requested} requested." A product without a code has no brackets. This applies unless the company allows negative stock ([settings](settings.md)).
 
-**No clear answer.** This happens when the connection drops, the server fails, or there is no answer within 30 seconds. The message says: "No clear answer from the server, so the document may or may not be posted. Press Post again (this form cannot post it twice) or check the Goods receipt journal."
+**No clear answer.** This happens when the connection drops, the server fails, or there is no answer within 30 seconds. The message says: "No clear answer from the server, so the document may or may not be posted. Press Post again (this form cannot post it twice) or check the Goods receipt journal." On a receipt or transfer not yet saved as a draft, **Save** is then off until you close the form: a draft saved now could enter the same goods twice.
 
 1. Stay on the form.
 2. Check the document's journal in the **Warehouse** menu (**Goods receipt**, **Goods issue** or **Warehouse transfer**), or press **Post** again in the same form. That form cannot post the same document twice.
@@ -121,7 +143,7 @@ Goods on the way are listed in **Warehouse > Goods on the way**.
 - Until anything is recorded (a receipt, a return or a write-off), the sheet has the quantities sent, their total per unit and two signature lines: send it with the goods. When receiving must be confirmed, it also has an empty **Arrived** column.
 - After something is recorded on a two-step transfer, the sheet shows where each quantity went, with the reasons and the history. It has no signature lines and no **Arrived** column.
 
-- The screen you see right after **Post** has no **Print** button, and Ctrl+P there prints the screen, not the sheet. Close it and open the transfer from the journal.
+- After **Post** the form stays open and has **Print** too: the button and Ctrl+P give the same sheet as the transfer opened from the journal.
 - The receive form and the returned-goods form have no **Print** button. A member limited to the receiving warehouse lands on the receive form at once. There, press Ctrl+P or use the browser's print menu.
 
 **The sheet waits for the names.** If you ask for it while the names of the products and warehouses are still loading, the screen says "The names of the products and warehouses are still loading. Printing starts as soon as they are here.", and then prints. If they cannot be loaded, nothing is printed and the screen says "Not printed: the names of the products and warehouses could not be loaded. Check the connection and print again. If it happens again, tell your administrator." Press **Print** to try again. Printing from the browser's own menu does not wait: before the names are there it gives a page with one sentence, not the sheet. If only the company's name, address and phone cannot be read, the sheet prints without them.
@@ -157,11 +179,36 @@ A posted document opens read only, with the note "A posted stock document cannot
 - It shows the number, the date, the warehouse or warehouses, the lines and the comment, if there is one.
 - A receipt also shows its supplier, by the name it had at posting, and the supplier's document number, if they were given. Everyone who can open the receipt sees the supplier's name, including Sales; the cost keeps its own right.
 - It shows the unit cost and **Total cost** of the lines, and the total at the foot. On a receipt the unit cost column is **Unit cost without VAT**; on an issue or a transfer it is **Unit cost**.
-- **Close** returns to the journal. A posted stock document has no **Print**, **Create based on** or **Actions** yet, except **Print** on a transfer.
+- **Close** returns to the journal. A posted stock document has no **Create based on** or **Actions** yet. A goods receipt and a transfer have **Print**; a goods issue does not.
 
 Only members with `inventory.cost.read` see costs, the zero-cost mark and the warnings below (Admin, Accountant, Warehouse). For others, such as Sales, the cost columns are left out.
 
 This hides cost on stock documents, stock movements and their downloads. The values in the stock report and the dashboard's stock value need `inventory.cost.read` too. Cost still shows in the ledger screens and the audit log, to anyone allowed to open them.
+
+## Print a posted goods receipt
+
+Open a posted goods receipt from the **Goods receipt** journal and press **Print**. While the receipt is on screen, **Ctrl+P** (Cmd+P on a Mac) prints the same A4 sheet. Anyone who can open the receipt can print it (`inventory/ReceiptPrint.tsx`, `inventory/StockDocumentView.tsx`).
+
+The sheet has:
+
+- your company's name, address and phone, the number and the date of the receipt;
+- the supplier, if one was recorded, and the warehouse;
+- the lines: number, product (with its series), quantity and unit;
+- the number of lines and one total quantity for each unit;
+- two signature lines, **Handed over by (supplier)** and **Received by (warehouse)**, and the time of printing.
+
+For a member with `inventory.cost.read`, it also has **Price** (the unit cost without VAT), **Amount** and **Total**. For everyone else it has quantities only.
+
+The comment and the supplier's document number are not printed. A cancelled receipt says **Cancelled** and has no signature lines.
+
+After **Post** the form stays open and has **Print** too: the button and Ctrl+P give the same sheet as the receipt opened from the journal. The sheet waits for the names of the products and warehouses, with the same messages as [a transfer's sheet](#transfers-in-two-steps-send-then-receive).
+
+### How to test it in the UI
+
+1. As Admin, post a **Goods receipt** with a supplier and two products in different units. Close it, open it from the journal and press **Print**. **Expected:** an A4 sheet with **Price**, **Amount**, **Total**, one total quantity for each unit and two signature lines.
+2. Close the print dialog and press **Ctrl+P**. **Expected:** the same sheet.
+3. Sign in as a member with the Sales role. **Expected:** the **Warehouse** menu has no **Goods receipt**, so the receipt cannot be opened or printed.
+4. As Admin, [cancel the receipt](cancel-goods-receipt.md) and print it. **Expected:** the sheet says **Cancelled** and has no signature lines.
 
 ## Cost 0
 
@@ -196,9 +243,9 @@ The count list has **Number** and **Date** columns, and a posted count shows bot
 
 ## Not on screen yet
 
-- A saved draft on a receipt, issue or transfer.
+- A saved draft on a goods issue.
 - A comment field on the new transfer form.
-- **Copy**, **Create based on** and **Mark for deletion** for stock documents; **Print** exists only on a transfer.
+- **Copy** and **Create based on** for stock documents, and **Mark for deletion** for a posted one; **Print** exists only on a goods receipt and a transfer.
 
 ## Known limits
 
@@ -206,7 +253,7 @@ The count list has **Number** and **Date** columns, and a posted count shows bot
 
 ## Language note
 
-The quoted texts are the English screen. A few server messages are in English in every language, for example the refusal of a service product on a count.
+The quoted texts are the English screen. A server message with no translation yet is shown in English with a code.
 
 ## Related pages
 

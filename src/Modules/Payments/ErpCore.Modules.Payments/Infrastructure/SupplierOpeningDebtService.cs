@@ -90,11 +90,13 @@ internal sealed class SupplierOpeningDebtService(
             return Refuse(LinesInvalid);
         }
 
+        // Every wrong line is found before the save is refused, so one answer names them all (decision 174).
+        var faults = new LineFaults();
         for (var index = 0; index < lines.Count; index++)
         {
             if (!PaymentsService.IsAmount(lines[index].Amount))
             {
-                return Refuse(OnLine(index, "amount", PaymentsService.AmountInvalid.Code, PaymentsService.AmountInvalid.Message));
+                faults.Add(index, "amount", PaymentsService.AmountInvalid.Code, PaymentsService.AmountInvalid.Message);
             }
         }
 
@@ -133,32 +135,44 @@ internal sealed class SupplierOpeningDebtService(
                 .Select(debt => debt.SupplierId)
                 .ToListAsync(cancellationToken))
             .ToHashSet();
+        var names = new string[lines.Count];
+        for (var index = 0; index < lines.Count; index++)
+        {
+            var supplier = lines[index].SupplierId;
+            var party = await parties.GetAsync(supplier, cancellationToken);
+            if (party is null)
+            {
+                faults.Add(index, "supplierId", SupplierPaymentService.SupplierNotFound.Code, SupplierPaymentService.SupplierNotFound.Message);
+            }
+            else if (!party.IsSupplier || !party.IsActive)
+            {
+                faults.Add(index, "supplierId", "payments.supplier_not_allowed", "Choose a supplier in use.");
+            }
+            else if (!written.Add(supplier))
+            {
+                faults.Add(
+                    index, "supplierId", "payments.supplier_debt_exists", "An opening debt to this supplier is already written. Undo it first.");
+            }
+            else
+            {
+                names[index] = party.Name;
+            }
+        }
+
+        if (faults.Any)
+        {
+            return Refuse(faults.Refusal());
+        }
+
         var rows = new List<SupplierOpeningDebtView>(lines.Count);
         for (var index = 0; index < lines.Count; index++)
         {
             var line = lines[index];
-            var party = await parties.GetAsync(line.SupplierId, cancellationToken);
-            if (party is null)
-            {
-                return Refuse(OnLine(index, "supplierId", SupplierPaymentService.SupplierNotFound.Code, SupplierPaymentService.SupplierNotFound.Message));
-            }
-
-            if (!party.IsSupplier || !party.IsActive)
-            {
-                return Refuse(OnLine(index, "supplierId", "payments.supplier_not_allowed", "Choose a supplier in use."));
-            }
-
-            if (!written.Add(line.SupplierId))
-            {
-                return Refuse(OnLine(
-                    index, "supplierId", "payments.supplier_debt_exists", "An opening debt to this supplier is already written. Undo it first."));
-            }
-
             var amount = new Money(line.Amount, profile.BaseCurrency);
             var debt = SupplierOpeningDebt.Record(tenantId, line.SupplierId, amount, start, clock.UtcNow, actor);
             db.SupplierOpeningDebts.Add(debt);
             await outbox.PublishAsync(new SupplierOpeningDebtRecorded(debt.Id.Value, tenantId, debt.SupplierId, start, amount, actor));
-            rows.Add(View(debt, party.Name, BookStates.Pending));
+            rows.Add(View(debt, names[index], BookStates.Pending));
         }
 
         var saved = new SupplierOpeningDebtsSaved(rows);
@@ -257,12 +271,6 @@ internal sealed class SupplierOpeningDebtService(
                 Message = $"The books are closed until {Text(closing.Until!.Value)}, and opening debts are dated the start date, "
                     + $"{Text(entryDate)}. Move the closing date back first, then close the period again.",
             };
-
-    private static Error OnLine(int index, string field, string code, string message) => new(
-        code,
-        message,
-        new Dictionary<string, IReadOnlyList<string>> { [$"/lines/{index}/{field}"] = [message] },
-        new Dictionary<string, object?> { ["line"] = index + 1 });
 
     private static SupplierOpeningDebtView View(SupplierOpeningDebt debt, string supplierName, string books) => new(
         debt.Id.Value,

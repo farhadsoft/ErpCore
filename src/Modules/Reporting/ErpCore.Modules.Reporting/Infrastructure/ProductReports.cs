@@ -1,3 +1,4 @@
+using ErpCore.Infrastructure.Records;
 using ErpCore.Modules.Catalog.Contracts;
 using ErpCore.Modules.Identity.Contracts;
 using ErpCore.Modules.Inventory.Contracts;
@@ -195,11 +196,11 @@ internal sealed class ProductReports(
         var sums = all;
         if (query.Search is { } search)
         {
-            var needle = ReportService.Fold(search);
+            var needle = LikePattern.FoldSearch(search);
             var scanned = await products.FindByBarcodeAsync(search, cancellationToken);
             rows = [.. rows.Where(row => row.ProductId == scanned
-                || ReportService.Fold(row.Name).Contains(needle, StringComparison.Ordinal)
-                || ReportService.Fold(row.Code).Contains(needle, StringComparison.Ordinal))];
+                || LikePattern.FoldSearch(row.Name).Contains(needle, StringComparison.Ordinal)
+                || LikePattern.FoldSearch(row.Code).Contains(needle, StringComparison.Ordinal))];
             var found = rows.Select(row => row.ProductId).ToHashSet();
             sums = [.. all.Where(sum => found.Contains(sum.ProductId!.Value))];
         }

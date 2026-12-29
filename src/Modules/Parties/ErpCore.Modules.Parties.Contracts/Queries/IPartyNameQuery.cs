@@ -8,7 +8,11 @@ public interface IPartyNameQuery
 {
     /// <summary>
     /// The ids of the parties of the current company, of either role, whose name contains <paramref name="text"/>, case-insensitively
-    /// and with the Azerbaijani ı and İ as i: at most 200, those whose name starts with the text first and then by name, so a party beyond them is not among them.
+    /// also when the text is typed without the letters of Azerbaijani ("sefeq" finds "Şəfəq"): at most 200, those whose name starts
+    /// with the text first and then by name, so a party beyond them is not among them.
     /// </summary>
     Task<IReadOnlyList<Guid>> IdsByNameAsync(string text, CancellationToken cancellationToken);
+
+    /// <summary>The same match with no limit, for a journal's own list, which must not leave a matching document out.</summary>
+    Task<IReadOnlyList<Guid>> EveryIdByNameAsync(string text, CancellationToken cancellationToken);
 }

@@ -7,22 +7,12 @@ import { useDisplayFormat } from '../i18n/displayFormat'
 import { formatMoney, trimZeros } from '../i18n/format'
 import { message, type MessageKey } from '../i18n/locale'
 import { getJson, type PriceList } from '../journal/api'
-import { normalizeDecimal } from '../metadata/fields'
 import { useUnsavedChanges } from '../unsaved'
 import { getSellingLimit, type LimitInput, type Member, type SellingLimit } from './api'
+import { percentOf } from './percentOf'
 
 /** The two refusals that belong to a field of the dialog; every other one is said on the page. */
 export type LimitRefusal = 'identity.max_discount_invalid' | 'identity.price_list_not_found'
-
-const PERCENT = /^\d{1,3}([.,]\d{1,2})?$/
-
-/** A typed percent as sent: the point, no idle zeros, empty as 0; null when it is not 0 to 100 with at most two decimals. */
-function percentOf(typed: string): string | null {
-  const value = typed.trim() || '0'
-  if (!PERCENT.test(value)) return null
-  const wire = trimZeros(normalizeDecimal(value))
-  return Number(wire) <= 100 ? wire : null
-}
 
 /** The lowest price of a product priced 100.00 under this discount, worked in hundredths so that nothing is rounded. */
 function exampleFloor(percent: string): string {

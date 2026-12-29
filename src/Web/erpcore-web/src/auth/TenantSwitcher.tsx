@@ -4,7 +4,8 @@ import { useIntl } from 'react-intl'
 import { LeaveDialog } from '../components/LeaveDialog'
 import { ChevronUpDown } from '../components/icons'
 import { useHoldMenu } from '../components/PhoneMenu'
-import { message } from '../i18n/locale'
+import { message, type MessageKey } from '../i18n/locale'
+import { useReason } from '../i18n/useProblemTitle'
 import { hasUnsavedChanges } from '../unsaved'
 import { ForbiddenError, apiFetch } from './apiFetch'
 import type { SessionUser } from './session'
@@ -26,8 +27,9 @@ interface Tenant {
  */
 export function TenantSwitcher({ user }: { user: SessionUser }) {
   const intl = useIntl()
+  const reasonOf = useReason()
   const [tenants, setTenants] = useState<Tenant[]>([])
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<{ cause: unknown } | { said: MessageKey } | null>(null)
   const [switching, setSwitching] = useState(false)
   // The question on screen. `switched`: the session already works for the new company, so staying means switching back.
   const [asking, setAsking] = useState<{ to: string; switched: boolean } | null>(null)
@@ -52,7 +54,7 @@ export function TenantSwitcher({ user }: { user: SessionUser }) {
         if (!cancelled) setTenants(list)
       })
       .catch((cause: unknown) => {
-        if (!cancelled) setError(cause instanceof Error ? cause.message : String(cause))
+        if (!cancelled) setError({ cause })
       })
 
     return () => {
@@ -81,7 +83,7 @@ export function TenantSwitcher({ user }: { user: SessionUser }) {
       if (!discard && hasUnsavedChanges()) setAsking({ to: tenantId, switched: true })
       else location.reload()
     } catch (cause: unknown) {
-      setError(cause instanceof ForbiddenError ? cause.message : intl.formatMessage(message('shell.company.switchFailed')))
+      setError({ said: cause instanceof ForbiddenError ? 'shell.company.switchForbidden' : 'shell.company.switchFailed' })
       setSwitching(false)
     }
   }
@@ -109,7 +111,13 @@ export function TenantSwitcher({ user }: { user: SessionUser }) {
     setSwitching(false)
   }
 
-  if (error) return <span role="alert" className="error">{error}</span>
+  if (error) {
+    return (
+      <span role="alert" className="error">
+        {'said' in error ? intl.formatMessage(message(error.said)) : reasonOf(error.cause)}
+      </span>
+    )
+  }
   if (tenants.length <= 1) return null
 
   const current = tenants.find((tenant) => tenant.tenantId === user.tenantId)

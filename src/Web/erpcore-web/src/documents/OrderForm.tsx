@@ -48,7 +48,7 @@ import { ReferenceSelect } from './ReferenceSelect'
 import { RetailFix, RetailHint } from './RetailNotes'
 import { useRetailBuyers, useShopChoice } from './useRetailBuyers'
 import { buyerOfShop, retailBuyer } from '../sales/retail'
-import { lineItems, lineSaid } from './lineSaid'
+import { lineItems, lineSaid, priceItems } from './lineSaid'
 import { refusedAt, refusedCells, refusedLine, stillRefused, type Refused, type RefusedCell } from './refusedAt'
 import { useFailureText } from './useFailureText'
 import { refusedMark, withOrderDocuments } from './orderDocuments'
@@ -400,7 +400,7 @@ function OrderEditor({ initial, onClose, onOpenInvoice, onOpenTransfer }: Omit<P
             ? {
                 ...said,
                 text: saveFailure(intl, intl.formatMessage(message('lineRefusal.several'))),
-                items: lineItems(intl, said, cause, cells, sent),
+                items: priceItems(intl, reason, cause, sent)?.map(({ item }) => item) ?? lineItems(intl, said, cause, cells, sent),
                 cells,
               }
             : inSentence(lineSaid(intl, said, cause, at, sent), (text) => saveFailure(intl, text, refusedLine(at))),
@@ -710,7 +710,7 @@ function OrderEditor({ initial, onClose, onOpenInvoice, onOpenTransfer }: Omit<P
               }}
             />
           </label>
-          <PriceListField prices={prices} />
+          <PriceListField prices={prices} invalid={refused.some((one) => one.field === 'priceList')} />
           {currency && (
             <label>
               {intl.formatMessage(message('form.field.currency'))}
@@ -737,6 +737,7 @@ function OrderEditor({ initial, onClose, onOpenInvoice, onOpenTransfer }: Omit<P
           onProduct={prices.productChosen}
           priceHint={prices.hint}
           stockWarehouseId={draft.warehouseId}
+          priceAt={{ listId: draft.priceListId, on: draft.issueDate }}
           series={{ book, warehouseId: draft.warehouseId }}
           moved={movedOfLine ? (index) => movedOfLine[index] ?? null : undefined}
           progress={

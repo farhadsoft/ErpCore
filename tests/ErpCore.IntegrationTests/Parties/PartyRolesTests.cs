@@ -43,6 +43,9 @@ public sealed class PartyRolesTests(PostgresFixture postgres) : IAsyncLifetime, 
         using var problem = JsonDocument.Parse(await duplicate.Content.ReadAsStringAsync(Ct));
         Assert.Equal("parties.tax_id_taken", problem.RootElement.GetProperty("code").GetString());
         Assert.Equal(id, problem.RootElement.GetProperty("existingPartyId").GetGuid());
+        Assert.Equal("Acme", problem.RootElement.GetProperty("party").GetString());
+        Assert.True(problem.RootElement.GetProperty("partyActive").GetBoolean());
+        Assert.Equal("1111111111", problem.RootElement.GetProperty("taxId").GetString());
 
         var granted = await _harness.PostJsonAsync($"/api/parties/{id}/roles", new { role = "supplier" });
         Assert.Equal(HttpStatusCode.OK, granted.StatusCode);

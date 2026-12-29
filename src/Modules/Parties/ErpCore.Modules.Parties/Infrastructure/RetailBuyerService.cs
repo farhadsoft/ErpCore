@@ -40,7 +40,11 @@ internal sealed class RetailBuyerService(
             .Select(party => new RetailBuyerView(party.Id.Value, party.Name, party.RetailWarehouseId!.Value, party.IsActive))
             .ToListAsync(cancellationToken);
 
-    public async Task<Result<RetailBuyerView?>> SetAsync(Guid warehouseId, bool offered, CancellationToken cancellationToken)
+    public Task<Result<RetailBuyerView?>> SetAsync(Guid warehouseId, bool offered, CancellationToken cancellationToken) =>
+        WriteAsync(warehouseId, offered, createOnly: false, cancellationToken);
+
+    private async Task<Result<RetailBuyerView?>> WriteAsync(
+        Guid warehouseId, bool offered, bool createOnly, CancellationToken cancellationToken)
     {
         if (tenant.Current is not { } tenantId)
         {
@@ -57,7 +61,7 @@ internal sealed class RetailBuyerService(
         {
             try
             {
-                if (!await ApplyAsync(tenantId, warehouseId, offered, cancellationToken))
+                if (!await ApplyAsync(tenantId, warehouseId, offered, createOnly, cancellationToken))
                 {
                     return Result.Success<RetailBuyerView?>(null);
                 }
@@ -92,8 +96,9 @@ internal sealed class RetailBuyerService(
             return;
         }
 
-        // A warehouse no longer active gets none: the refusal is the whole answer, and nobody waits for it.
-        await SetAsync(warehouseId, offered: true, cancellationToken);
+        // A warehouse no longer active gets none: the refusal is the whole answer, and nobody waits for it. A record made since
+        // the look above is left as it is, so an admin's "off" is not undone.
+        await WriteAsync(warehouseId, offered: true, createOnly: true, cancellationToken);
     }
 
     public async Task RefreshNameAsync(Guid warehouseId, CancellationToken cancellationToken)
@@ -133,12 +138,13 @@ internal sealed class RetailBuyerService(
     }
 
     /// <summary>One try; false when there is no record and none was asked for.</summary>
-    private async Task<bool> ApplyAsync(TenantId tenantId, Guid warehouseId, bool offered, CancellationToken cancellationToken)
+    private async Task<bool> ApplyAsync(
+        TenantId tenantId, Guid warehouseId, bool offered, bool createOnly, CancellationToken cancellationToken)
     {
         var buyer = await db.Parties.FirstOrDefaultAsync(party => party.RetailWarehouseId == warehouseId, cancellationToken);
         if (buyer is not null)
         {
-            if (buyer.Offer(offered, clock.UtcNow, tenant.UserId))
+            if (!createOnly && buyer.Offer(offered, clock.UtcNow, tenant.UserId))
             {
                 await db.SaveChangesAsync(cancellationToken);
             }

@@ -33,7 +33,7 @@ Azərbaycandakı şirkətdə standart hesabların adları azərbaycancadır, ekr
 - Posting rollarının hansı hesabdan istifadə etdiyi bu ekranda qurulmur (API: `PUT /api/ledger/roles/{role}`).
 - Axtarış, filtr və yükləmə yoxdur.
 - `ledger.manage` olmadan **Yarat** düyməsi göstərilmir və kodlar keçid deyil. Rolunuz dəyişdiriləndən sonra səhifəni yeniləyin.
-- Serverin mesajları (məsələn, kodun artıq istifadə olunması) ingiliscə göstərilir.
+- Rədd edilən yadda saxlama proqramın dilində izah olunur. Proqramda cümləsi olmayan imtina serverin ingiliscə mətnini və kodunu göstərir.
 
 ## Tez-tez rast gəlinən xətalar
 
@@ -41,7 +41,7 @@ Azərbaycandakı şirkətdə standart hesabların adları azərbaycancadır, ekr
 |---|---|
 | "Mühasibat jurnalına baxmaq icazəniz yoxdur." | Rolunuzda `ledger.read` yoxdur. |
 | "Hesabları dəyişməyə icazəniz yoxdur." | Rolunuzda `ledger.manage` yoxdur. |
-| "An account with the code '…' already exists." | Başqa kod yazın. |
+| "… kodu artıq «…» hesabındadır. Başqa kod yazın." | Başqa kod yazın. Ekrandakı siyahı həmin hesabdan köhnədirsə, mesaj adını demir: "… kodlu hesab artıq var. Başqa kod yazın." |
 
 ## Əlaqəli səhifələr
 

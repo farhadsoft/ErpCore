@@ -39,6 +39,48 @@ const sent = (requests: string[]) => requests.filter((request) => /^(PUT|DELETE|
 
 const refusal = (status: number, code: string) => () => json(status, { title: `server says ${code}`, code })
 
+describe('What a seller is left open to do (decision 194)', () => {
+  beforeEach(() => {
+    permissions.current = ['identity.members.manage']
+  })
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+  })
+
+  const PRICE = 'No lowest price: can sell at any price.'
+  const DATES = 'All warehouses: can write documents with an earlier date.'
+  const marks = async (email: string) => {
+    const row = (await screen.findByText(email)).closest('tr')!
+    return [...row.querySelectorAll('.member-open')].map((mark) => mark.textContent)
+  }
+
+  it('marks a seller with no lowest price and one who works in all warehouses, and nobody else', async () => {
+    membersApi(
+      {},
+      { 'm-pending': { restrictLocations: true, warehouseIds: ['w-1'] }, 'm-expired': { status: 'Disabled' } },
+    )
+    renderMembers()
+
+    expect(await marks('sales@example.az')).toEqual([PRICE, DATES])
+    expect(await marks('pending@example.az')).toEqual([PRICE])
+    expect(await marks('admin@example.az')).toEqual([])
+    expect(await marks('expired@example.az')).toEqual([])
+  })
+
+  it('takes the price mark away once a lowest price is set, and marks no member who cannot sell', async () => {
+    membersApi(
+      {},
+      { 'm-pending': { roles: ['Warehouse'] } },
+      { 'm-sales': { priceListId: null, maxDiscountPercent: '0' } },
+    )
+    renderMembers()
+
+    expect(await marks('sales@example.az')).toEqual([DATES])
+    expect(await marks('pending@example.az')).toEqual([])
+  })
+})
+
 describe('Selling limit of a member (ERPCO-687)', () => {
   beforeEach(() => {
     resetUnsavedChanges()
@@ -161,7 +203,10 @@ describe('Selling limit of a member (ERPCO-687)', () => {
     expect(
       await within(dialog).findByText('This price list no longer exists or cannot be chosen. Choose another.'),
     ).toBeTruthy()
-    expect(api.requests().filter((request) => request === 'GET /api/catalog/price-lists')).toHaveLength(2)
+    // The message is drawn first; the second read starts after it.
+    await waitFor(() =>
+      expect(api.requests().filter((request) => request === 'GET /api/catalog/price-lists')).toHaveLength(2),
+    )
   })
 
   it.each([
@@ -181,7 +226,8 @@ describe('Selling limit of a member (ERPCO-687)', () => {
 
     expect((await screen.findByRole('alert')).textContent).toBe(words)
     expect(screen.queryByRole('dialog')).toBeNull()
-    expect(api.lists()).toBeGreaterThan(before)
+    // The alert is drawn first; the list is read again after it.
+    await waitFor(() => expect(api.lists()).toBeGreaterThan(before))
   })
 
   it('waits for the choice of a list when the stored one is gone', async () => {

@@ -41,6 +41,10 @@ public sealed class PermissionGrantMigrationTests(PostgresFixture postgres) : IC
 
     private const string ShopManagerRole = "20261224230500_AddShopManagerRole";
 
+    private const string BeforeCashierNarrowing = "20261227183302_AddWorkerSignIn";
+
+    private const string CashierNarrowing = "20261228100000_NarrowCashierCustomerRight";
+
     private const string ProbeGrantId = "29990101000000_ProbeGrant";
 
     private const string GrantRoleRefusal = "migrations require a role that bypasses row-level security";
@@ -348,6 +352,55 @@ public sealed class PermissionGrantMigrationTests(PostgresFixture postgres) : IC
             Assert.Equal(
                 Sorted([.. tenants.Select(tenant => Entry(tenant, ShopManager, "Created", null, string.Join(", ", expected)))]),
                 await ReadTrailAsync(database, ShopManagerRole));
+        }
+        finally
+        {
+            await DropDatabaseAsync(database);
+        }
+    }
+
+    [Fact]
+    public async Task The_cashier_of_every_existing_company_swaps_writing_parties_for_adding_a_customer_and_leaves_a_trail()
+    {
+        var database = await CreateDatabaseAsync();
+        try
+        {
+            await MigrateEveryModuleAsync(database);
+            await MigrateAsync(database, BeforeCashierNarrowing);
+            var tenants = await SeedCompaniesAsync(database);
+            foreach (var tenant in tenants)
+            {
+                await ExecuteAsync(DatabaseConnection(database), RoleSql(tenant, "Cashier", "parties.write"));
+                await ExecuteAsync(DatabaseConnection(database), RoleSql(tenant, "Own role", "parties.write"));
+                await ExecuteAsync(DatabaseConnection(database), $"""
+                    INSERT INTO identity.tenant_role_permissions (tenant_id, role_id, permission)
+                    SELECT tenant_id, id, 'parties.write' FROM identity.tenant_roles WHERE tenant_id = '{tenant}' AND name = 'Sales'
+                    """);
+            }
+
+            await MigrateAsync(database, CashierNarrowing);
+
+            var granted = await ReadPermissionsAsync(database);
+            foreach (var tenant in tenants)
+            {
+                Assert.Equal(["parties.add_customer"], Permissions(granted, tenant, "Cashier", "parties."));
+                Assert.Equal(["parties.write"], Permissions(granted, tenant, "Sales", "parties."));
+                Assert.Equal(["parties.write"], Permissions(granted, tenant, "Own role", "parties."));
+                Assert.Empty(Permissions(granted, tenant, "Accountant", "parties."));
+            }
+
+            Assert.Equal(
+                Sorted([.. tenants.SelectMany(tenant => new[]
+                {
+                    Entry(tenant, "Cashier", "Created", null, "parties.add_customer"),
+                    Entry(tenant, "Cashier", "Deleted", "parties.write", null),
+                })]),
+                await ReadTrailAsync(database, CashierNarrowing));
+
+            await MigrateAsync(database, BeforeCashierNarrowing);
+
+            var back = await ReadPermissionsAsync(database);
+            Assert.All(tenants, tenant => Assert.Equal(["parties.write"], Permissions(back, tenant, "Cashier", "parties.")));
         }
         finally
         {

@@ -3,6 +3,7 @@ import { useIntl } from 'react-intl'
 import { useDisplayFormat } from '../i18n/displayFormat'
 import { formatQuantity } from '../i18n/format'
 import { message, type MessageKey } from '../i18n/locale'
+import { ProblemError } from '../metadata/api'
 import { getSessionLifetime, saveSessionLifetime, type SessionLifetime } from './api'
 import { SettingsForm } from './SettingsForm'
 import { useSettingsForm } from './useSettingsForm'
@@ -12,7 +13,7 @@ type Draft = { hours: string }
 
 /**
  * The company's absolute session lifetime in hours (GH #725, the screen of GH #6). The bounds are the server's, read with the
- * value: nothing here knows them. A refusal (400) shows the server's own message through the form's save error.
+ * value: nothing here knows them. A refusal (400) names them and what was typed.
  */
 export function SessionTab() {
   const intl = useIntl()
@@ -27,15 +28,25 @@ export function SessionTab() {
   const form = useSettingsForm<Draft>({
     load: async (signal) => read(await getSessionLifetime(signal)),
     persist: async (draft) => {
-      // An empty or non-numeric box is sent as no number, which the server refuses with its own message.
+      // An empty or non-numeric box is sent as no number, which the server refuses.
       await saveSessionLifetime(/^\s*\d+\s*$/.test(draft.hours) ? Number(draft.hours) : Number.NaN)
       // Saved already: if reading it back fails, show what was sent rather than claim the save failed.
       return getSessionLifetime().then(read, () => draft)
     },
   })
 
+  function refused(cause: unknown, sent: Draft): string | null {
+    if (!bounds || !(cause instanceof ProblemError) || cause.code !== 'identity.session_lifetime_invalid') return null
+    const reason = t('settings.session.invalid', {
+      typed: sent.hours.trim(),
+      min: formatQuantity(String(bounds.minHours), format),
+      max: formatQuantity(String(bounds.maxHours), format),
+    })
+    return t('settings.saveError', { reason })
+  }
+
   return (
-    <SettingsForm form={form}>
+    <SettingsForm form={form} refused={refused}>
       {(draft) => (
         <div className="settings-columns">
           <section>

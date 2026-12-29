@@ -94,6 +94,22 @@ public sealed class PaymentsFlowTests(PostgresFixture postgres) : IAsyncLifetime
     }
 
     [Theory]
+    [InlineData("25.9610", true, "payments.amount_format", "/amount")]
+    [InlineData("10.00", false, "payments.date_invalid", "/paymentDate")]
+    [InlineData("25.9610", false, "payments.amount_format", "/amount,/paymentDate")]
+    public async Task A_refusal_names_only_what_is_wrong_the_amount_or_the_date(string amount, bool dated, string code, string fields)
+    {
+        var (invoice, _) = await PostedInvoiceAsync(3m, 20.00m, receive: 10m);
+
+        var refused = await RecordAsync(invoice, amount, "bank", dated ? _sales.TodayPlus(0) : "31.12.2026");
+
+        Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+        var problem = await refused.Content.ReadFromJsonAsync<JsonElement>(Ct);
+        Assert.Equal(code, problem.GetProperty("code").GetString());
+        Assert.Equal(fields, string.Join(',', problem.GetProperty("errors").EnumerateObject().Select(field => field.Name).Order(StringComparer.Ordinal)));
+    }
+
+    [Theory]
     [InlineData("1,000")]
     [InlineData("1,5")]
     [InlineData("1e3")]

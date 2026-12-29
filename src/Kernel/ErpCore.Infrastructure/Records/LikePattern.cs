@@ -1,3 +1,5 @@
+using System.Text;
+
 namespace ErpCore.Infrastructure.Records;
 
 /// <summary>
@@ -6,19 +8,55 @@ namespace ErpCore.Infrastructure.Records;
 /// </summary>
 public static class LikePattern
 {
+    // Decision 179: a name is also found when it is typed without the letters of Azerbaijani. The two strings pair up letter by
+    // letter, and the same pairs fold the typed text here and the column in the database: the two must never differ.
+    internal const string SearchFrom = "ıİIƏəŞşÇçÖöÜüĞğ";
+    internal const string SearchTo = "iiieessccoouugg";
+
     /// <summary>
-    /// Folds the Azerbaijani dotless ı and dotted İ to i, as <c>RecordSql.Matches</c> does: the database pairs I with
-    /// i, never with ı, so a search folds both the text and the column before an <c>ILIKE</c>. A query folds a column with
-    /// <c>column.Replace("ı", "i").Replace("İ", "i")</c>, which EF translates to SQL <c>replace</c>.
+    /// The SQL that folds <paramref name="column"/> for a search, for a stored generated column. It composes the letters first, so a
+    /// name typed as a letter and a separate accent is the same name.
     /// </summary>
-    public static string Fold(string value)
+    public static string SearchSql(string column) => $"lower(translate(normalize({column}), '{SearchFrom}', '{SearchTo}'))";
+
+    /// <summary>
+    /// The pattern for a column folded by <see cref="Folded"/> or <see cref="SearchSql"/>: the typed text folded the same way, then
+    /// matched literally. The query uses <c>LIKE</c>, both sides being in lower case already.
+    /// </summary>
+    public static string ContainsSearch(string value) => Contains(FoldSearch(value));
+
+    /// <summary>The typed text as <see cref="SearchSql"/> folds a column, for comparing two texts here.</summary>
+    public static string SearchKey(string value) => FoldSearch(value);
+
+    /// <summary><see cref="SearchSql"/> inside a LINQ query: <c>LikePattern.Folded(party.Name)</c>. It has no meaning outside one.</summary>
+    public static string Folded(string column) =>
+        throw new InvalidOperationException("LikePattern.Folded is translated to SQL and only runs inside a query.");
+
+    /// <summary>The text as a search compares it: for a list that is already in memory, both sides go through this.</summary>
+    public static string FoldSearch(string value)
     {
         ArgumentNullException.ThrowIfNull(value);
-        return value.Replace('ı', 'i').Replace('İ', 'i');
+        var folded = new StringBuilder(Compose(value));
+        for (var i = 0; i < SearchFrom.Length; i++)
+        {
+            folded.Replace(SearchFrom[i], SearchTo[i]);
+        }
+
+        return folded.ToString().ToLowerInvariant();
     }
 
-    /// <summary>The <see cref="Contains"/> pattern of the <see cref="Fold">folded</see> text.</summary>
-    public static string ContainsFolded(string value) => Contains(Fold(value));
+    // Text that is not valid Unicode cannot be composed; it is searched as it came, and finds nothing, rather than failing.
+    private static string Compose(string value)
+    {
+        try
+        {
+            return value.Normalize(NormalizationForm.FormC);
+        }
+        catch (ArgumentException)
+        {
+            return value;
+        }
+    }
 
     public static string Contains(string value) =>
         "%" + value

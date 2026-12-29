@@ -47,7 +47,8 @@ public sealed class AccountPageLanguageTests(PostgresFixture postgres) : IAsyncL
     }
 
     [Theory]
-    [InlineData("/Account/Login", new[] { "E-poçt", "Şifrə", ">Daxil ol</button>", "Hesab yaradın", "Şifrəni unutmusunuz?", "Təsdiq məktubunu yenidən göndər" })]
+    [InlineData("/Account/Login", new[] { "E-poçt və ya istifadəçi adı", "Şifrə", ">Daxil ol</button>", "Hesab yaradın", "Şifrəni unutmusunuz?", "Təsdiq məktubunu yenidən göndər" })]
+    [InlineData("/Account/OwnPassword", new[] { "Öz şifrənizi seçin", "Bu addım artıq etibarlı deyil. İlk şifrə ilə yenidən daxil olun.", "Daxil olma səhifəsinə qayıt" })]
     [InlineData("/Account/SignUp", new[] { "Şirkət hesabı yaradın", "Şirkətin adı", "Ölkə", "Azərbaycan", "Əsas valyuta", "Şirkət ƏDV ödəyicisidir?", "Bəli", "Xeyr", "VÖEN", "Adınız və soyadınız", "Sənədlərinizə bu ad yazılır.", "E-poçt ünvanınız", "Ən azı 12 simvol: böyük hərf, kiçik hərf, rəqəm və işarə olmalıdır.", "Hesab yarat", "Artıq hesabım var" })]
     [InlineData("/Account/ForgotPassword", new[] { "Şifrəni unutmusunuz?", "E-poçt", "Bərpa keçidi göndər", "Daxil olma səhifəsinə qayıt" })]
     [InlineData("/Account/ResendConfirmation", new[] { "Təsdiq məktubunu yenidən göndər", "Keçidi yenidən göndər", "Daxil olma səhifəsinə qayıt" })]
@@ -86,11 +87,11 @@ public sealed class AccountPageLanguageTests(PostgresFixture postgres) : IAsyncL
             await PostAsync("/Account/Login", Credentials(email, BffHarness.Password)),
             StringComparison.Ordinal);
         Assert.Contains(
-            "E-poçt ünvanı və ya şifrə yanlışdır, ya da həddən artıq cəhd edilib. Sonra yenidən yoxlayın və ya şifrəni sıfırlayın.",
+            "E-poçt, istifadəçi adı və ya şifrə yanlışdır, ya da həddən artıq cəhd edilib. Bir az sonra yenidən yoxlayın. İşçi yeni ilk şifrəni administratordan istəyir; e-poçtla daxil olan şifrəni sıfırlaya bilər.",
             await PostAsync("/Account/Login", Credentials(email, "Wr0ng!Passw0rd#")),
             StringComparison.Ordinal);
         Assert.Contains(
-            "E-poçt ünvanınızı və şifrənizi yazın.",
+            "E-poçt və ya istifadəçi adınızı və şifrənizi yazın.",
             await PostAsync("/Account/Login", Credentials(string.Empty, string.Empty)),
             StringComparison.Ordinal);
         Assert.Contains(

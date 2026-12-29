@@ -5,6 +5,7 @@ import { can } from '../auth/session'
 import { useDisplayFormat } from '../i18n/displayFormat'
 import { formatPercent } from '../i18n/format'
 import { message, type MessageKey } from '../i18n/locale'
+import { useReason } from '../i18n/useProblemTitle'
 import { VAT_CATEGORY_LABELS, type VatRate } from '../journal/api'
 import { listMembers } from '../members/api'
 import { getCompany, listVatRates, setVatRate } from './api'
@@ -58,6 +59,7 @@ export function VatTab() {
   const intl = useIntl()
   const defaultName = useId()
   const t = (id: MessageKey, values?: Record<string, string>) => intl.formatMessage(message(id), values)
+  const reasonOf = useReason()
   const format = useDisplayFormat()
   const form = useSettingsForm<VatRate[]>({ load: listVatRates, persist: saveRates, reloadAfterFailure: true })
   const manages = can(useAuth().user, 'identity.company.manage')
@@ -179,9 +181,7 @@ export function VatTab() {
       ) : (
         <>
           <p role="alert" className="error">
-            {t('settings.loadError', {
-              reason: failure.cause instanceof Error ? failure.cause.message : String(failure.cause),
-            })}
+            {t('settings.loadError', { reason: reasonOf(failure.cause) })}
           </p>
           <button type="button" className="journal-button" onClick={() => setTick((now) => now + 1)}>
             {t('journal.retry')}

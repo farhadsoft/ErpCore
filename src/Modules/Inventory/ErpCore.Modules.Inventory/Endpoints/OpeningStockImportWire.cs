@@ -77,7 +77,7 @@ internal static class OpeningStockImportWire
             row.IsRounded,
             checkedRow.Existing?.DocumentId,
             checkedRow.Existing?.Number,
-            checkedRow.Errors,
+            seesCost ? checkedRow.Errors : [.. checkedRow.Errors.Select(error => error.WithoutCost())],
             isChecked ? DecimalText.Format(checkedRow.Book.Quantity) : null,
             isChecked ? DecimalText.Format(checkedRow.Added) : null,
             isChecked ? DecimalText.Format(checkedRow.Book.MovedSince) : null,

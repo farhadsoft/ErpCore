@@ -44,8 +44,9 @@ public sealed partial class LocationScopeTests(PostgresFixture postgres) : IAsyn
         {
             var (method, route) = (key.Split(' ')[0], key.Split(' ')[1]);
             // A write names the member's own location: a stock write that names none is refused.
-            // All tills together are the company's, so the day of a till names the member's own one.
-            var path = "/api" + Filled(route) + (route == "/payments/tills/today" ? $"?warehouseId={own}" : string.Empty);
+            // All tills together are the company's, so the day of a till or of a shop names the member's own one.
+            var namesShop = route == "/payments/tills/today" || route.StartsWith("/payments/day-totals", StringComparison.Ordinal);
+            var path = "/api" + Filled(route) + (namesShop ? $"?warehouseId={own}" : string.Empty);
             using var response = await SendAsync(member.Browser, method, path, new { warehouseId = own });
             var code = await CodeAsync(response);
             var refused = response.StatusCode == HttpStatusCode.Forbidden && code == DataScopeMiddleware.OutOfScopeCode;

@@ -380,6 +380,40 @@ public sealed class RetailBuyerTests(PostgresFixture postgres, SharedHost host) 
         Assert.Equal((shop, true), (buyer.Warehouse, buyer.Offered));
     }
 
+    [Fact]
+    public async Task The_automatic_buyer_never_switches_on_one_that_was_switched_off_meanwhile()
+    {
+        await using var company = await CompanyAsync();
+        var other = await company.CreateWarehouseAsync("OTHER");
+        var shop = await company.CreateWarehouseAsync("SHOP");
+        var buyer = await OfferAsync(company, other);
+        Assert.Equal(HttpStatusCode.OK, (await company.PutJsonAsync($"{Route}/{other}", new { offered = false })).StatusCode);
+
+        // The shop's switched-off buyer is there but not committed yet: the handler sees none, and its own insert waits on this one.
+        await using var holder = await TestDatabase.OpenOwnerConnectionAsync(postgres.MigrationsConnectionString, Ct);
+        await using var transaction = await holder.BeginTransactionAsync(Ct);
+        await using (var move = new NpgsqlCommand(
+            $"UPDATE parties.parties SET retail_warehouse_id = '{shop}' WHERE id = '{buyer}'", holder, transaction))
+        {
+            Assert.Equal(1, await move.ExecuteNonQueryAsync(Ct));
+        }
+
+        await company.TrackedAsync(async () =>
+        {
+            await KindAsync(company, shop, "shop");
+            await Eventually.UntilAsync(
+                _ => CountAsync(
+                    $"SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND {holder.ProcessID} = ANY(pg_blocking_pids(pid))"),
+                waiting => waiting > 0,
+                "the handler's insert waiting on the other buyer",
+                Ct);
+            await transaction.CommitAsync(Ct);
+        });
+
+        var after = Read(Assert.Single(await ListAsync(company)));
+        Assert.Equal((buyer, shop, false), (after.Id, after.Warehouse, after.Offered));
+    }
+
     private static async Task KindAsync(SalesHarness company, Guid warehouse, string kind)
     {
         var response = await company.PutJsonAsync(

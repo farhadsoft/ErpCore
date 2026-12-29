@@ -1,4 +1,5 @@
 using ErpCore.Infrastructure.Persistence;
+using ErpCore.Infrastructure.Records;
 using ErpCore.Modules.Catalog.Domain;
 using Microsoft.EntityFrameworkCore;
 
@@ -7,6 +8,12 @@ namespace ErpCore.Modules.Catalog.Infrastructure;
 /// <summary>Owns the PostgreSQL schema <c>catalog</c>.</summary>
 internal sealed class CatalogDbContext(DbContextOptions<CatalogDbContext> options) : ModuleDbContext(options, "catalog")
 {
+    /// <summary>A product's code, folded as a search reads it. A stored column the database computes.</summary>
+    internal const string SearchCode = "SearchCode";
+
+    /// <summary>A product's name, folded as a search reads it. A stored column the database computes.</summary>
+    internal const string SearchName = "SearchName";
+
     public DbSet<Product> Products => Set<Product>();
 
     public DbSet<ProductBarcode> Barcodes => Set<ProductBarcode>();
@@ -31,6 +38,8 @@ internal sealed class CatalogDbContext(DbContextOptions<CatalogDbContext> option
 
     public DbSet<PriceSettings> PriceSettings => Set<PriceSettings>();
 
+    public DbSet<ArticleSettings> ArticleSettings => Set<ArticleSettings>();
+
     public DbSet<ProductCardPrice> ProductCardPrices => Set<ProductCardPrice>();
 
     protected override void ConfigureModel(ModelBuilder modelBuilder)
@@ -48,7 +57,23 @@ internal sealed class CatalogDbContext(DbContextOptions<CatalogDbContext> option
             product.Property(entity => entity.VatRateCode).HasMaxLength(8).IsRequired();
             product.Property(entity => entity.Version).IsConcurrencyToken();
             product.Property(entity => entity.Article).HasMaxLength(64);
+            // A stored column and not an index over the expression: under row-level security the planner uses no index on a function.
+            product.Property(entity => entity.ArticleKey).HasComputedColumnSql(LikePattern.SearchSql("article"), stored: true);
+            product.HasIndex(entity => new { entity.TenantId, entity.ArticleKey }).HasDatabaseName("ix_products_tenant_article_key");
             product.Property(entity => entity.HasCharacteristics).HasDefaultValue(false);
+            // Stored, so a search does not fold every row again (decision 179, ERPCO-794).
+            product.Property<string>(SearchCode).HasComputedColumnSql(LikePattern.SearchSql("code"), stored: true);
+            product.Property<string>(SearchName).HasComputedColumnSql(LikePattern.SearchSql("name"), stored: true);
+            // Everything the search box reads, in the order it answers in, so it reads this index alone. Under row-level security
+            // only leakproof comparisons reach an index, and LIKE is not one, so a text-search index would never be used.
+            product.HasIndex(entity => new { entity.TenantId, entity.Code, entity.Id })
+                .IncludeProperties(
+                    nameof(Product.Name),
+                    nameof(Product.IsActive),
+                    nameof(Product.DeletionMarked),
+                    SearchCode,
+                    SearchName)
+                .HasDatabaseName("ix_products_search");
             product.HasIndex(entity => new { entity.TenantId, entity.Code })
                 .IsUnique()
                 .HasDatabaseName("ux_products_tenant_code");
@@ -268,6 +293,14 @@ internal sealed class CatalogDbContext(DbContextOptions<CatalogDbContext> option
             cell.HasIndex(entity => new { entity.LineId, entity.PriceListId })
                 .IsUnique()
                 .HasDatabaseName("ux_price_setting_cells_line_list");
+        });
+
+        modelBuilder.Entity<ArticleSettings>(settings =>
+        {
+            settings.ToTable("article_settings");
+            settings.HasKey(entity => entity.Id);
+            settings.Property(entity => entity.Version).IsConcurrencyToken();
+            settings.HasIndex(entity => entity.TenantId).IsUnique().HasDatabaseName("ux_article_settings_tenant");
         });
 
         modelBuilder.Entity<PriceSettings>(settings =>

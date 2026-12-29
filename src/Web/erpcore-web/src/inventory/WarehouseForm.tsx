@@ -1,11 +1,13 @@
 import { useId, useState, type FormEvent } from 'react'
+import { flushSync } from 'react-dom'
 import { useIntl } from 'react-intl'
+import { ProductActions } from '../catalog/ProductActions'
+import { useFormValidation } from '../components/formValidation'
 import { LeaveDialog } from '../components/LeaveDialog'
 import { WAREHOUSE_KIND_LABELS, WAREHOUSE_KINDS, type Warehouse, type WarehouseKind } from '../journal/api'
 import { message } from '../i18n/locale'
 import { ProblemError } from '../metadata/api'
 import type { FieldErrors } from '../metadata/types'
-import { useAsked } from '../documents/useAsked'
 import { useRetailAdmin } from '../documents/useRetailAdmin'
 import { useRetailBuyers } from '../documents/useRetailBuyers'
 import { offerRetailBuyer } from '../sales/retail'
@@ -35,7 +37,8 @@ export function WarehouseForm({
 }) {
   const intl = useIntl()
   const reason = useInventoryFailure()
-  const errorId = useId()
+  const id = useId()
+  const validation = useFormValidation()
   const [warehouse, setWarehouse] = useState(initial)
   const [draft, setDraft] = useState(() => inputOf(initial))
   const [confirmLeave, setConfirmLeave] = useState(false)
@@ -62,28 +65,16 @@ export function WarehouseForm({
   const codeRule = useWarehouseCodeOff(warehouse === null)
   const codeNeeded = warehouse !== null || codeRule.off
   const codeOffText = intl.formatMessage(message('record.refusal.numbering.code_series_disabled'))
-  const missing = useAsked(
-    (['code', 'name'] as const)
-      .filter((name) => !draft[name].trim() && (name !== 'code' || codeNeeded))
-      .map((id) => ({ id })),
-  )
-  const lacking = missing.left.map(({ id }) => intl.formatMessage(message(`journal.column.${id}`))).join(', ')
-  const lackingText = lacking ? intl.formatMessage(message('form.required'), { fields: lacking }) : null
-  const alert =
-    error ??
-    (lackingText && codeRule.off && missing.left.some(({ id }) => id === 'code') ? `${lackingText}. ${codeOffText}` : lackingText)
 
   function edit(patch: Partial<WarehouseInput>) {
     setNotice(null)
     setDraft((current) => ({ ...current, ...patch }))
   }
 
-  async function onSave(event: FormEvent) {
+  async function onSave(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    setNotice(null)
-    setError(null)
-    setFieldErrors({})
-    if (!missing.ask()) return
+    // The button that sent the form says whether the card stays open; Enter in a box is the first one, which closes.
+    const stay = (event.nativeEvent as SubmitEvent).submitter?.getAttribute('value') === 'stay'
     setBusy(true)
     try {
       const next = await saveWarehouse(warehouse?.id ?? null, draft)
@@ -101,10 +92,16 @@ export function WarehouseForm({
         // The buyer is set by now, so a list that cannot be read again is no failure of it; the tick keeps what was saved.
         setTold(shop)
         setTicked(null)
-        await retail.reload().then(
-          () => setTold(null),
-          () => undefined,
-        )
+        if (stay) {
+          await retail.reload().then(
+            () => setTold(null),
+            () => undefined,
+          )
+        }
+      }
+      if (!stay) {
+        onClose()
+        return
       }
       setNotice(intl.formatMessage(message('form.saved')))
     } catch (cause) {
@@ -119,6 +116,7 @@ export function WarehouseForm({
           ]),
         )
       }
+      if (cause instanceof ProblemError && cause.code === 'inventory.warehouse_code_taken') fields = { '/code': [reason(cause).text] }
       if (cause instanceof ProblemError && cause.code === 'numbering.code_series_disabled') {
         codeRule.turnOff()
         fields = { '/code': [codeOffText] }
@@ -135,54 +133,55 @@ export function WarehouseForm({
     }
   }
 
-  const title = warehouse
-    ? intl.formatMessage(message('warehouse.title'), { code: warehouse.code })
-    : intl.formatMessage(message('warehouse.title.new'))
+  // The saved name, as on the other catalog cards: what is being typed is not the warehouse's name yet.
+  const title = warehouse ? warehouse.name : intl.formatMessage(message('warehouse.title.new'))
 
-  const field = (name: 'code' | 'name', maxLength: number) => {
+  const field = (name: 'code' | 'name', maxLength: number, required: boolean) => {
     const wrong = fieldErrors[`/${name}`]
-    const describedBy = `${errorId}-${name}`
+    const describedBy = `${id}-${name}-error`
     return (
-      <div>
-        <label>
+      <div className="field">
+        <label htmlFor={`${id}-${name}`}>
           {intl.formatMessage(message(`journal.column.${name}`))}
-          <input
-            type="text"
-            autoComplete="off"
-            maxLength={maxLength}
-            value={draft[name]}
-            placeholder={name === 'code' && !codeNeeded ? intl.formatMessage(message('record.code.auto')) : undefined}
-            aria-invalid={wrong ? true : undefined}
-            aria-describedby={wrong ? describedBy : undefined}
-            onChange={(event) => edit({ [name]: event.target.value })}
-          />
+          {required && ' *'}
         </label>
+        <input
+          id={`${id}-${name}`}
+          type="text"
+          autoComplete="off"
+          required={required}
+          maxLength={maxLength}
+          value={draft[name]}
+          placeholder={name === 'code' && !codeNeeded ? intl.formatMessage(message('record.code.auto')) : undefined}
+          aria-invalid={wrong ? true : undefined}
+          aria-describedby={wrong ? describedBy : undefined}
+          onChange={(event) => edit({ [name]: event.target.value })}
+        />
         {wrong && (
-          <p id={describedBy} className="error">
+          <p id={describedBy} className="field-error">
             {wrong.join(' ')}
           </p>
+        )}
+        {/* Why a code is asked for here and nowhere else: the company's rule gives none. */}
+        {name === 'code' && !wrong && warehouse === null && codeRule.off && (
+          <p className="field-warning">{codeOffText}</p>
         )}
       </div>
     )
   }
 
   return (
-    <section className="records document" aria-busy={busy}>
+    <section className="records journal product-card" aria-busy={busy}>
       <div className="journal-heading">
-        <button
-          type="button"
-          className="journal-button"
-          onClick={() => (changed ? setConfirmLeave(true) : onClose())}
-        >
-          {intl.formatMessage(message('form.back'))}
-        </button>
         <h2>{title}</h2>
+        {(!warehouse || changed) && <span className="tag">{intl.formatMessage(message('form.unsaved'))}</span>}
+        <span className="muted">{intl.formatMessage(message('warehouse.catalog'))}</span>
       </div>
 
       {confirmLeave && <LeaveDialog onLeave={onClose} onStay={() => setConfirmLeave(false)} />}
-      {alert && (
+      {error && (
         <p role="alert" className="error">
-          {alert}
+          {error}
         </p>
       )}
       {notice && (
@@ -191,35 +190,46 @@ export function WarehouseForm({
         </p>
       )}
 
-      <form noValidate onSubmit={(event) => void onSave(event)}>
-        {!readOnly && (
-          <div className="journal-toolbar">
-            <button type="submit" className="journal-button" disabled={busy}>
-              {intl.formatMessage(message('form.action.save'))}
-            </button>
-          </div>
-        )}
+      <form
+        className="card-form"
+        {...validation.form((event) => void onSave(event))}
+        // Every press, a refused one too, takes away what the last one said. At once: drawn after the check, the old
+        // message's going would take the red mark the check has just set on the same box.
+        onSubmitCapture={() =>
+          flushSync(() => {
+            setNotice(null)
+            setError(null)
+            setFieldErrors({})
+          })
+        }
+      >
+        <ProductActions busy={busy} readOnly={readOnly} onClose={() => (changed ? setConfirmLeave(true) : onClose())} />
+        {validation.alert}
         {/* Locked while saving: the answer replaces the draft, so anything typed meanwhile would be lost. */}
-        <fieldset className="form-body" disabled={busy || readOnly}>
-          <div className="document-header">
-            {field('code', 32)}
-            {field('name', 200)}
-            <label>
-              {intl.formatMessage(message('journal.column.kind'))}
-              <select value={draft.kind} onChange={(event) => edit({ kind: event.target.value as WarehouseKind })}>
-                {WAREHOUSE_KINDS.map((kind) => (
-                  <option key={kind} value={kind}>
-                    {intl.formatMessage(message(WAREHOUSE_KIND_LABELS[kind]))}
-                  </option>
-                ))}
-              </select>
-            </label>
+        <fieldset disabled={busy || readOnly}>
+          {field('name', 200, true)}
+          {field('code', 32, codeNeeded)}
+          <div className="field">
+            <label htmlFor={`${id}-kind`}>{intl.formatMessage(message('journal.column.kind'))}</label>
+            <select id={`${id}-kind`} value={draft.kind} onChange={(event) => edit({ kind: event.target.value as WarehouseKind })}>
+              {WAREHOUSE_KINDS.map((kind) => (
+                <option key={kind} value={kind}>
+                  {intl.formatMessage(message(WAREHOUSE_KIND_LABELS[kind]))}
+                </option>
+              ))}
+            </select>
           </div>
-          {/* Outside the header grid, whose labels stack their text over the control. */}
-          <label className="journal-toggle">
-            <input type="checkbox" checked={!draft.isActive} onChange={(event) => edit({ isActive: !event.target.checked })} />
-            {intl.formatMessage(message('journal.notActive'))}
-          </label>
+        </fieldset>
+        <fieldset disabled={busy || readOnly}>
+          <div className="field field-inline">
+            <label htmlFor={`${id}-active`}>{intl.formatMessage(message('warehouse.active'))}</label>
+            <input
+              id={`${id}-active`}
+              type="checkbox"
+              checked={draft.isActive}
+              onChange={(event) => edit({ isActive: event.target.checked })}
+            />
+          </div>
           {admin && (
             <>
               {!choosing && (
@@ -235,7 +245,7 @@ export function WarehouseForm({
                   {intl.formatMessage(message('retail.admin.toggle'))}
                 </label>
               )}
-              {shop && !ownBuyer && nameFor(draft.name) && (
+              {shop && !ownBuyer && told === null && nameFor(draft.name) && (
                 <p className="muted">{intl.formatMessage(message('retail.admin.willCreate'), { name: nameFor(draft.name) })}</p>
               )}
             </>

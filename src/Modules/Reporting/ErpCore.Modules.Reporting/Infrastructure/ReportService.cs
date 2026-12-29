@@ -1,3 +1,4 @@
+using ErpCore.Infrastructure.Records;
 using ErpCore.Modules.Catalog.Contracts;
 using ErpCore.Modules.Identity.Contracts;
 using ErpCore.Modules.Inventory.Contracts;
@@ -15,11 +16,12 @@ namespace ErpCore.Modules.Reporting.Infrastructure;
 /// Inventory and Payments, and the ledger's turnover and posted source ids for the reconciliation. It owns no schema and reads no other
 /// module's tables.
 /// </summary>
-internal sealed class ReportService(
+internal sealed partial class ReportService(
     ISalesInvoiceQuery sales,
     IStockQuery stock,
     IWarehouseQuery warehouses,
     IReceivableQuery receivables,
+    IMoneyDayQuery money,
     ILedgerBalanceQuery ledger,
     IPartyQuery parties,
     IProductQuery products,
@@ -27,6 +29,9 @@ internal sealed class ReportService(
     IReservationQuery reservations,
     IClock clock) : IReportService
 {
+    /// <summary>How many customers the home page names.</summary>
+    private const int TopCustomerCount = 5;
+
     internal static readonly Error MixedCurrency = new(
         "reporting.mixed_currency",
         "#18 keeps one base currency per company, so a report never adds two currencies together. One of the documents in this range is in another currency.");
@@ -89,7 +94,10 @@ internal sealed class ReportService(
     public async Task<Result<StockReportView>> StockAsync(StockReportQuery query, CancellationToken cancellationToken)
     {
         var currency = await CurrencyAsync(cancellationToken);
-        var report = await stock.AsOfAsync(query.AsOf, cancellationToken);
+        // Where no warehouse shows, the database adds them up: a row per product, not one per product and warehouse.
+        var report = query is { Grouping: null, WarehouseId: null }
+            ? await stock.AsOfByProductAsync(query.AsOf, cancellationToken)
+            : await stock.AsOfAsync(query.AsOf, cancellationToken);
         if (!string.Equals(report.Value.Currency.Code, currency.Code, StringComparison.Ordinal))
         {
             return Result.Failure<StockReportView>(MixedCurrency);
@@ -98,44 +106,31 @@ internal sealed class ReportService(
         // Reservations are today's state only, so a past date leaves them out; a product reserved but not in stock gets a
         // row with balance and value zero. Orders that name no warehouse sit on the "No warehouse" line (a null warehouse).
         var reserved = query.WithReserved ? await reservations.ReservedAsync(cancellationToken) : [];
-        var source = report.Rows
-            .Select(row => new Holding(row.WarehouseId, row.ProductId, row.Quantity, row.Value.Amount, 0m))
-            .Concat(reserved.Select(row => new Holding(row.WarehouseId, row.ProductId, 0m, 0m, row.Quantity)))
-            .GroupBy(row => (row.WarehouseId, row.ProductId))
-            .Select(group => new Holding(
-                group.Key.WarehouseId,
-                group.Key.ProductId,
-                group.Sum(row => row.Quantity),
-                group.Sum(row => row.Value),
-                group.Sum(row => row.Reserved)))
-            .Where(row => query.WarehouseId is not { } warehouse || row.WarehouseId == warehouse)
-            .ToList();
+        var source = Holdings(report.Rows, reserved, query.WarehouseId);
         // Goods on the way are in no warehouse. Under a warehouse filter those going to it show apart and stay out of its total.
         var onTheWay = report.OnTheWay
             .Where(row => query.WarehouseId is not { } warehouse || row.Key.DestinationWarehouseId == warehouse)
             .ToList();
-        var names = await products.GetNamesAsync(
+        var labels = await products.GetLabelsAsync(
             [.. source.Select(row => row.ProductId).Concat(onTheWay.Select(row => row.Key.ProductId)).Distinct()],
             cancellationToken);
-        string ProductName(Guid id) => names.GetValueOrDefault(id, id.ToString());
+        string ProductName(Guid id) => labels.GetValueOrDefault(id)?.Name ?? id.ToString();
+        string? Unit(Guid id) => labels.GetValueOrDefault(id)?.UnitCode;
         if (!string.IsNullOrWhiteSpace(query.ProductContains))
         {
-            var needle = Fold(query.ProductContains.Trim());
-            bool Matches(Guid product) => Fold(ProductName(product)).Contains(needle, StringComparison.Ordinal);
+            var needle = LikePattern.FoldSearch(query.ProductContains.Trim());
+            bool Matches(Guid product) => LikePattern.FoldSearch(ProductName(product)).Contains(needle, StringComparison.Ordinal);
             source = [.. source.Where(row => Matches(row.ProductId))];
             onTheWay = [.. onTheWay.Where(row => Matches(row.Key.ProductId))];
         }
 
-        var units = await products.GetUnitCodesAsync(
-            [.. source.Select(row => row.ProductId).Concat(onTheWay.Select(row => row.Key.ProductId)).Distinct()],
-            cancellationToken);
-        var apart = await ApartAsync(onTheWay, ProductName, units, cancellationToken);
+        var apart = await ApartAsync(onTheWay, ProductName, Unit, cancellationToken);
         var apartValue = query.WarehouseId is null ? onTheWay.Sum(row => row.Value.Amount) : 0m;
         var check = query is { WithCost: true, WithReconciliation: true } ? await BooksCheckAsync(query.AsOf, cancellationToken) : null;
         var reconciliation = check?.Reconciliation;
         var view = query.Grouping is { } grouping
-            ? await ByWarehouseAsync(query, grouping, report, source, apart, apartValue, ProductName, units, reconciliation, cancellationToken)
-            : ByProductOnly(query, report, source, apart, apartValue, ProductName, units, reconciliation);
+            ? await ByWarehouseAsync(query, grouping, report, source, apart, apartValue, ProductName, Unit, reconciliation, cancellationToken)
+            : ByProductOnly(query, report, source, apart, apartValue, ProductName, Unit, reconciliation);
         view = view with { PartsCheck = check?.PartsCheck };
 
         if (apart.Count > 0)
@@ -228,7 +223,7 @@ internal sealed class ReportService(
     private async Task<List<(string Key, StockRow Row)>> ApartAsync(
         List<StockOnTheWayRow> onTheWay,
         Func<Guid, string> productName,
-        IReadOnlyDictionary<Guid, string> units,
+        Func<Guid, string?> unitCode,
         CancellationToken cancellationToken)
     {
         if (onTheWay.Count == 0)
@@ -255,7 +250,7 @@ internal sealed class ReportService(
                             row.Value.Amount,
                             destination,
                             warehouseNames.GetValueOrDefault(destination, destination.ToString()),
-                            Unit: units.GetValueOrDefault(product),
+                            Unit: unitCode(product),
                             OnTheWay: kind));
                 })
                 .OrderBy(row => row.Key, StringComparer.Ordinal),
@@ -284,6 +279,31 @@ internal sealed class ReportService(
             unit);
     }
 
+    /// <summary>
+    /// Every stock row with what is reserved of it, then the reservations of what is not in stock. The stock rows are already one per
+    /// warehouse and product, so only the reservations are looked up.
+    /// </summary>
+    private static List<Holding> Holdings(
+        IReadOnlyList<StockAsOfRow> rows,
+        IReadOnlyList<ReservationInfo> reserved,
+        Guid? warehouseFilter)
+    {
+        bool Asked(Guid? id) => warehouseFilter is not { } warehouse || id == warehouse;
+        var open = reserved
+            .Where(row => Asked(row.WarehouseId))
+            .GroupBy(row => (row.WarehouseId, row.ProductId))
+            .ToDictionary(group => group.Key, group => group.Sum(row => row.Quantity));
+        var holdings = new List<Holding>(rows.Count + open.Count);
+        foreach (var row in rows.Where(row => Asked(row.WarehouseId)))
+        {
+            open.Remove((row.WarehouseId, row.ProductId), out var quantity);
+            holdings.Add(new Holding(row.WarehouseId, row.ProductId, row.Quantity, row.Value.Amount, quantity));
+        }
+
+        holdings.AddRange(open.Select(row => new Holding(row.Key.WarehouseId, row.Key.ProductId, 0m, 0m, row.Value)));
+        return holdings;
+    }
+
     private static StockReportView ByProductOnly(
         StockReportQuery query,
         StockAsOfReport report,
@@ -291,7 +311,7 @@ internal sealed class ReportService(
         IReadOnlyList<(string Key, StockRow Row)> apart,
         decimal apartValue,
         Func<Guid, string> productName,
-        IReadOnlyDictionary<Guid, string> units,
+        Func<Guid, string?> unitCode,
         ReconciliationView? reconciliation)
     {
         var holdings = source
@@ -313,12 +333,12 @@ internal sealed class ReportService(
                 holding.Quantity,
                 holding.Value,
                 Reserved: query.WithReserved ? holding.Reserved : null,
-                Unit: units.GetValueOrDefault(holding.ProductId))))
+                Unit: unitCode(holding.ProductId))))
             .ToList();
         rows.AddRange(apart);
 
         var page = Page(rows, query.Limit, query.Cursor, row => row.Key);
-        var (unit, shared) = SharedUnit(holdings.Select(holding => units.GetValueOrDefault(holding.ProductId)));
+        var (unit, shared) = SharedUnit(holdings.Select(holding => unitCode(holding.ProductId)));
         decimal? total = shared ? holdings.Sum(holding => holding.Quantity) : null;
         return new StockReportView(
             query.AsOf,
@@ -345,7 +365,7 @@ internal sealed class ReportService(
         IReadOnlyList<(string Key, StockRow Row)> apart,
         decimal apartValue,
         Func<Guid, string> productName,
-        IReadOnlyDictionary<Guid, string> units,
+        Func<Guid, string?> unitCode,
         ReconciliationView? reconciliation,
         CancellationToken cancellationToken)
     {
@@ -358,13 +378,33 @@ internal sealed class ReportService(
 
         // A null warehouse keys as "zzz…", after every hex id, so the "No warehouse" line comes last and the cursor still orders.
         static string WarehouseKey(Guid? id) => id is { } known ? known.ToString("N") : new string('z', 32);
-        string GroupKey(Holding row) => grouping == StockGrouping.Warehouse ? WarehouseKey(row.WarehouseId) : row.ProductId.ToString("N");
         string Key(Holding row) => grouping == StockGrouping.Warehouse
             ? $"{WarehouseKey(row.WarehouseId)}{row.ProductId:N}"
             : $"{row.ProductId:N}{WarehouseKey(row.WarehouseId)}";
 
+        // The order of the keys without writing them: ids compare as their hex digits do.
+        static int CompareIds(Guid? left, Guid? right) => (left, right) switch
+        {
+            ({ } one, { } other) => one.CompareTo(other),
+            (null, null) => 0,
+            (null, _) => 1,
+            _ => -1,
+        };
+        var order = Comparer<Holding>.Create((left, right) =>
+        {
+            var warehouse = CompareIds(left.WarehouseId, right.WarehouseId);
+            var product = left.ProductId.CompareTo(right.ProductId);
+            return grouping == StockGrouping.Warehouse
+                ? warehouse != 0 ? warehouse : product
+                : product != 0 ? product : warehouse;
+        });
+
+        // Only the rows of the page are built, and one more that tells there is a next page: a large company has hundreds of
+        // thousands of them. The subtotals and totals below are over all.
         var rows = held
-            .OrderBy(Key, StringComparer.Ordinal)
+            .Where(row => query.Cursor is not { } cursor || string.CompareOrdinal(Key(row), cursor) > 0)
+            .Order(order)
+            .Take(PageSize(query.Limit) + 1)
             .Select(row => (Key: Key(row), Row: new StockRow(
                 row.ProductId,
                 productName(row.ProductId),
@@ -373,18 +413,18 @@ internal sealed class ReportService(
                 row.WarehouseId,
                 WarehouseName(row.WarehouseId),
                 query.WithReserved ? row.Reserved : null,
-                units.GetValueOrDefault(row.ProductId))))
+                unitCode(row.ProductId))))
             .ToList();
 
         rows.AddRange(apart);
 
         var groups = held
-            .GroupBy(GroupKey)
-            .OrderBy(group => group.Key, StringComparer.Ordinal)
+            .GroupBy(row => grouping == StockGrouping.Warehouse ? row.WarehouseId : row.ProductId)
+            .OrderBy(group => group.Key, Comparer<Guid?>.Create(CompareIds))
             .Select(group =>
             {
                 var first = group.First();
-                var (unit, shared) = SharedUnit(group.Select(row => units.GetValueOrDefault(row.ProductId)));
+                var (unit, shared) = SharedUnit(group.Select(row => unitCode(row.ProductId)));
                 return new StockGroupTotal(
                     grouping == StockGrouping.Warehouse ? first.WarehouseId : first.ProductId,
                     grouping == StockGrouping.Warehouse ? WarehouseName(first.WarehouseId) : productName(first.ProductId),
@@ -396,7 +436,7 @@ internal sealed class ReportService(
             .ToList();
 
         var page = Page(rows, query.Limit, query.Cursor, row => row.Key);
-        var (totalUnit, totalShared) = SharedUnit(held.Select(row => units.GetValueOrDefault(row.ProductId)));
+        var (totalUnit, totalShared) = SharedUnit(held.Select(row => unitCode(row.ProductId)));
         return new StockReportView(
             query.AsOf,
             report.Value.Currency.Code,
@@ -411,54 +451,6 @@ internal sealed class ReportService(
             totalUnit);
     }
 
-    /// <summary>Folds case the way the record search does: the Azerbaijani i, ı, I and İ are one letter.</summary>
-    internal static string Fold(string text) =>
-        text.Replace('İ', 'i').Replace('I', 'i').Replace('ı', 'i').ToLowerInvariant();
-
-    public async Task<Result<ReceivablesReportView>> ReceivablesAsync(
-        ReceivablesReportQuery query,
-        CancellationToken cancellationToken)
-    {
-        var currency = await CurrencyAsync(cancellationToken);
-        var report = await receivables.OpenItemsAsync(query.AsOf, cancellationToken);
-        var documents = await sales.PostedAsync(null, query.AsOf, cancellationToken);
-        if (report.Items.Any(item => !string.Equals(item.Outstanding.Currency.Code, currency.Code, StringComparison.Ordinal))
-            || documents.Any(document => !string.Equals(document.Currency, currency.Code, StringComparison.Ordinal)))
-        {
-            return Result.Failure<ReceivablesReportView>(MixedCurrency);
-        }
-
-        var items = report.Items
-            .Where(item => query.CustomerId is not { } customer || item.CustomerId == customer)
-            .ToList();
-        var names = await parties.GetNamesAsync([.. items.Select(item => item.CustomerId).Distinct()], cancellationToken);
-
-        var rows = items
-            .GroupBy(item => item.CustomerId)
-            .Select(group => CustomerRow(group.Key, names.GetValueOrDefault(group.Key, group.Key.ToString()), group, query.AsOf))
-            .OrderBy(row => row.CustomerId.ToString("N"), StringComparer.Ordinal)
-            .ToList();
-
-        var totals = new ReceivablesTotals(
-            rows.Sum(row => row.Current),
-            rows.Sum(row => row.Days1To30),
-            rows.Sum(row => row.Days31To60),
-            rows.Sum(row => row.Days61To90),
-            rows.Sum(row => row.Over90),
-            rows.Sum(row => row.CreditBalance),
-            rows.Sum(row => row.Total));
-
-        var reconciliation = await ReceivablesReconciliationAsync(query.AsOf, documents, report.Payments, report.Refunds, report.Applications, report.Debts, currency, cancellationToken);
-        var page = Page(rows, query.Limit, query.Cursor, row => row.CustomerId.ToString("N"));
-        return Result.Success(new ReceivablesReportView(
-            query.AsOf,
-            currency.Code,
-            page.Rows,
-            page.NextCursor,
-            totals,
-            reconciliation));
-    }
-
     public async Task<Result<DashboardView>> DashboardAsync(DashboardQuery query, CancellationToken cancellationToken)
     {
         var currency = await CurrencyAsync(cancellationToken);
@@ -470,6 +462,7 @@ internal sealed class ReportService(
         decimal? stockValue = null;
         int? outOfStock = null;
         List<StockOnTheWayTotal>? stockOnTheWay = null;
+        TopCustomers? top = null;
 
         var monthStart = new DateOnly(query.Today.Year, query.Today.Month, 1);
         var monthEnd = monthStart.AddMonths(1).AddDays(-1);
@@ -494,6 +487,7 @@ internal sealed class ReportService(
                         start.ToString("yyyy-MM", System.Globalization.CultureInfo.InvariantCulture),
                         Net(start))),
             ];
+            top = await TopCustomersAsync(monthStart, query.Today, cancellationToken);
         }
 
         if (query.IncludeReceivables)
@@ -532,6 +526,14 @@ internal sealed class ReportService(
             outOfStock = summary.OutOfStockProducts;
         }
 
+        var day = query is { IncludeDay: true } and ({ IncludeSales: true } or { IncludeMoney: true })
+            ? await ShopsDayAsync(
+                query.Today,
+                query.IncludeSales ? await SoldAsync(query.Today, cancellationToken) : null,
+                query.IncludeMoney,
+                cancellationToken)
+            : null;
+
         return Result.Success(new DashboardView(
             query.Today,
             currency.Code,
@@ -542,7 +544,77 @@ internal sealed class ReportService(
             overdue,
             stockValue,
             outOfStock,
-            stockOnTheWay));
+            stockOnTheWay,
+            top,
+            day));
+    }
+
+    public async Task<Result<ShopsDayView>> ShopsDayAsync(DateOnly today, CancellationToken cancellationToken)
+    {
+        var currency = await CurrencyAsync(cancellationToken);
+        var lines = await SoldAsync(today, cancellationToken);
+        return lines.Any(line => !string.Equals(line.Currency, currency.Code, StringComparison.Ordinal))
+            ? Result.Failure<ShopsDayView>(MixedCurrency)
+            : Result.Success(new ShopsDayView(today, currency.Code, await ShopsDayAsync(today, lines, withMoney: true, cancellationToken)));
+    }
+
+    private Task<IReadOnlyList<PostedLineInfo>> SoldAsync(DateOnly day, CancellationToken cancellationToken) =>
+        sales.PostedLinesAsync(day, day, warehouseIds: null, cancellationToken);
+
+    /// <summary>The five largest customers from <paramref name="from"/> to <paramref name="until"/>, added up as the sales report adds them.</summary>
+    private async Task<TopCustomers> TopCustomersAsync(DateOnly from, DateOnly until, CancellationToken cancellationToken)
+    {
+        var customers = (await sales.PostedTotalsAsync(new PostedTotalsQuery(from, until, PostedTotalsBy.Customer), cancellationToken))
+            .GroupBy(sum => sum.CustomerId!.Value)
+            .Select(customer => (Id: customer.Key, Net: customer.Sum(sum => sum.Net)))
+            .OrderByDescending(customer => customer.Net)
+            .ThenBy(customer => customer.Id)
+            .ToList();
+        var largest = customers.Take(TopCustomerCount).ToList();
+        var names = await parties.GetNamesAsync([.. largest.Select(customer => customer.Id)], cancellationToken);
+        var total = customers.Sum(customer => customer.Net);
+        return new TopCustomers(
+            [.. largest.Select(customer => new TopCustomer(customer.Id, names.GetValueOrDefault(customer.Id, customer.Id.ToString()), customer.Net))],
+            customers.Count - largest.Count,
+            total - largest.Sum(customer => customer.Net),
+            total);
+    }
+
+    /// <summary>
+    /// What each shop sold and took on the day, by name, with what names no shop last. The sales carry VAT, so that they stand beside the
+    /// money. A shop with neither is not listed. <paramref name="lines"/> is null for a caller who may not read the sales.
+    /// </summary>
+    private async Task<ShopsDay> ShopsDayAsync(
+        DateOnly day,
+        IReadOnlyList<PostedLineInfo>? lines,
+        bool withMoney,
+        CancellationToken cancellationToken)
+    {
+        var sold = lines?
+            .GroupBy(line => line.WarehouseId ?? Guid.Empty)
+            .ToDictionary(shop => shop.Key, shop => shop.Sum(line => line.Kind == SalesDocumentKinds.CreditNote ? -line.Gross : line.Gross));
+        var taken = withMoney
+            ? (await money.ReceivedByShopAsync(day, cancellationToken))
+                .GroupBy(shop => shop.WarehouseId ?? Guid.Empty)
+                .ToDictionary(shop => shop.Key, shop => shop.Sum(row => row.Amount))
+            : null;
+
+        Guid[] shops = [.. (sold ?? []).Keys.Union((taken ?? []).Keys)];
+        var names = await warehouses.GetNamesAsync([.. shops.Where(shop => shop != Guid.Empty)], cancellationToken);
+        return new ShopsDay(
+            [
+                .. shops
+                    .Select(shop => new ShopDayRow(
+                        shop == Guid.Empty ? null : shop,
+                        shop == Guid.Empty ? null : names.GetValueOrDefault(shop, shop.ToString()),
+                        sold?.GetValueOrDefault(shop),
+                        taken?.GetValueOrDefault(shop)))
+                    .OrderBy(row => row.WarehouseId is null)
+                    .ThenBy(row => row.Name, StringComparer.Ordinal)
+                    .ThenBy(row => row.WarehouseId),
+            ],
+            sold?.Values.Sum(),
+            taken?.Values.Sum());
     }
 
     private async Task<SalesRow[]> ByCustomerAsync(IReadOnlyList<PostedTotalInfo> sums, CancellationToken cancellationToken)
@@ -602,53 +674,6 @@ internal sealed class ReportService(
             [{ } code] => (code, true),
             _ => (null, false),
         };
-    }
-
-    private static ReceivablesRow CustomerRow(Guid customerId, string name, IEnumerable<OpenReceivableItem> items, DateOnly asOf)
-    {
-        decimal current = 0m, days1To30 = 0m, days31To60 = 0m, days61To90 = 0m, over90 = 0m, credit = 0m;
-        foreach (var item in items)
-        {
-            var outstanding = item.Outstanding.Amount;
-            if (outstanding < 0m)
-            {
-                credit += outstanding;
-                continue;
-            }
-
-            // A document posted before the term existed has no due date; it ages from its issue date rather than disappearing or being
-            // called overdue on the day it was issued.
-            var overdueDays = asOf.DayNumber - (item.DueDate ?? item.IssueDate).DayNumber;
-            switch (overdueDays)
-            {
-                case <= 0:
-                    current += outstanding;
-                    break;
-                case <= 30:
-                    days1To30 += outstanding;
-                    break;
-                case <= 60:
-                    days31To60 += outstanding;
-                    break;
-                case <= 90:
-                    days61To90 += outstanding;
-                    break;
-                default:
-                    over90 += outstanding;
-                    break;
-            }
-        }
-
-        return new ReceivablesRow(
-            customerId,
-            name,
-            current,
-            days1To30,
-            days31To60,
-            days61To90,
-            over90,
-            credit,
-            current + days1To30 + days31To60 + days61To90 + over90 + credit);
     }
 
     /// <summary>The posted sales of a period against the ledger's revenue; <paramref name="documents"/> is every posted document of it.</summary>
@@ -732,82 +757,6 @@ internal sealed class ReportService(
             null);
     }
 
-    private async Task<ReconciliationView> ReceivablesReconciliationAsync(
-        DateOnly asOf,
-        IReadOnlyList<PostedDocumentInfo> documents,
-        IReadOnlyList<OpenPayment> payments,
-        IReadOnlyList<OpenRefund> refunds,
-        IReadOnlyList<OpenApplication> applications,
-        IReadOnlyList<OpenDebtRow> debts,
-        Currency currency,
-        CancellationToken cancellationToken)
-    {
-        var postedInvoices = await PostedIdsAsync(LedgerSourceTypes.SalesInvoice, null, asOf, cancellationToken);
-        var postedNotes = await PostedIdsAsync(LedgerSourceTypes.SalesCreditNote, null, asOf, cancellationToken);
-        // A payment, refund or use of advance money taken back is a row of its own with a negative amount, booked under a source type of its own.
-        var postedPayments = await PostedIdsAsync(LedgerSourceTypes.Payment, null, asOf, cancellationToken);
-        postedPayments.UnionWith(await PostedIdsAsync(LedgerSourceTypes.PaymentReversal, null, asOf, cancellationToken));
-        var postedRefunds = await PostedIdsAsync(LedgerSourceTypes.Refund, null, asOf, cancellationToken);
-        postedRefunds.UnionWith(await PostedIdsAsync(LedgerSourceTypes.RefundReversal, null, asOf, cancellationToken));
-        var postedApplications = await PostedIdsAsync(LedgerSourceTypes.AdvanceApplication, null, asOf, cancellationToken);
-        postedApplications.UnionWith(await PostedIdsAsync(LedgerSourceTypes.AdvanceUnapply, null, asOf, cancellationToken));
-        var failed = new HashSet<Guid>(await ledger.FailedSourceIdsAsync(LedgerSourceTypes.SalesInvoice, cancellationToken));
-        failed.UnionWith(await ledger.FailedSourceIdsAsync(LedgerSourceTypes.SalesCreditNote, cancellationToken));
-        var failedPayments = new HashSet<Guid>(await ledger.FailedSourceIdsAsync(LedgerSourceTypes.Payment, cancellationToken));
-        failedPayments.UnionWith(await ledger.FailedSourceIdsAsync(LedgerSourceTypes.PaymentReversal, cancellationToken));
-        var failedRefunds = new HashSet<Guid>(await ledger.FailedSourceIdsAsync(LedgerSourceTypes.Refund, cancellationToken));
-        failedRefunds.UnionWith(await ledger.FailedSourceIdsAsync(LedgerSourceTypes.RefundReversal, cancellationToken));
-        var failedApplications = new HashSet<Guid>(await ledger.FailedSourceIdsAsync(LedgerSourceTypes.AdvanceApplication, cancellationToken));
-        failedApplications.UnionWith(await ledger.FailedSourceIdsAsync(LedgerSourceTypes.AdvanceUnapply, cancellationToken));
-
-        // Old debts have no sales document; the row that takes one back is negative and booked under its own source type.
-        var postedDebts = await PostedIdsAsync(LedgerSourceTypes.OpeningReceivable, null, asOf, cancellationToken);
-        postedDebts.UnionWith(await PostedIdsAsync(LedgerSourceTypes.OpeningReceivableReversal, null, asOf, cancellationToken));
-        var failedDebts = new HashSet<Guid>(await ledger.FailedSourceIdsAsync(LedgerSourceTypes.OpeningReceivable, cancellationToken));
-        failedDebts.UnionWith(await ledger.FailedSourceIdsAsync(LedgerSourceTypes.OpeningReceivableReversal, cancellationToken));
-
-        var invoices = documents.Where(document => document.Kind == SalesDocumentKinds.Invoice).ToList();
-        var notes = documents.Where(document => document.Kind == SalesDocumentKinds.CreditNote).ToList();
-        // A document whose posting is empty — a zero-value service invoice, a transfer — writes no journal entry
-        // (LedgerPostingService.cs:90), so the ledger rightly has no entry for it: it is neither pending nor a difference.
-        // A zero-value goods invoice still posts its cost leg, so it is posted either way.
-        // (Payments, refunds and advances used cannot be zero: Payments records only positive amounts.)
-        var pending = invoices.Count(document => document.Gross != 0m && !postedInvoices.Contains(document.Id) && !failed.Contains(document.Id))
-            + notes.Count(document => document.Gross != 0m && !postedNotes.Contains(document.Id) && !failed.Contains(document.Id))
-            + payments.Count(payment => !postedPayments.Contains(payment.Id) && !failedPayments.Contains(payment.Id))
-            + refunds.Count(refund => !postedRefunds.Contains(refund.Id) && !failedRefunds.Contains(refund.Id))
-            + applications.Count(use => !postedApplications.Contains(use.Id) && !failedApplications.Contains(use.Id))
-            + debts.Count(debt => !postedDebts.Contains(debt.Id) && !failedDebts.Contains(debt.Id));
-
-        // The table's own Total, less what the ledger has not booked yet. The table's rows are invoices up to the date, so a credit
-        // note or money whose invoice is dated later stands in no row, and account 211 holding it must read as a difference.
-        var listed = invoices.Select(document => document.Id).ToHashSet();
-        var subLedger =
-            invoices.Where(document => postedInvoices.Contains(document.Id)).Sum(document => document.Gross)
-            - notes.Where(document => postedNotes.Contains(document.Id)
-                    && document.CorrectsInvoiceId is { } corrected && listed.Contains(corrected))
-                .Sum(document => document.Gross)
-            - payments.Where(payment => postedPayments.Contains(payment.Id)
-                    && (payment.InvoiceId is not { } paidInvoice || listed.Contains(paidInvoice)))
-                .Sum(payment => payment.Amount)
-            - applications.Where(use => postedApplications.Contains(use.Id) && listed.Contains(use.InvoiceId)).Sum(use => use.Amount)
-            + refunds.Where(refund => postedRefunds.Contains(refund.Id) && listed.Contains(refund.InvoiceId)).Sum(refund => refund.Amount)
-            + debts.Where(debt => postedDebts.Contains(debt.Id)).Sum(debt => debt.Amount);
-
-        var turnover = await ledger.TurnoverAsync("receivables", null, asOf, cancellationToken);
-        var ledgerBalance = turnover.Debit - turnover.Credit;
-        return new ReconciliationView(
-            subLedger == ledgerBalance,
-            subLedger,
-            ledgerBalance,
-            subLedger - ledgerBalance,
-            pending,
-            await ledger.UnresolvedFailureCountAsync(cancellationToken),
-            0m,
-            currency.Code,
-            null);
-    }
-
     private async Task<HashSet<Guid>> PostedIdsAsync(
         string sourceType,
         DateOnly? from,
@@ -815,13 +764,15 @@ internal sealed class ReportService(
         CancellationToken cancellationToken) =>
         [.. await ledger.PostedSourceIdsAsync(sourceType, from, until, cancellationToken)];
 
+    private static int PageSize(int limit) => Math.Clamp(limit, 1, ReportingLimits.ExportRows);
+
     /// <summary>
     /// Keyset paging over the whole result: <paramref name="rows"/> is every group, the page starts after <paramref name="cursor"/>, and
     /// the totals the caller carries are always over the whole set.
     /// </summary>
     private static Paged<T> Page<T>(IReadOnlyList<T> rows, int limit, string? cursor, Func<T, string> key)
     {
-        var take = Math.Clamp(limit, 1, ReportingLimits.ExportRows);
+        var take = PageSize(limit);
         var remaining = cursor is null
             ? rows
             : [.. rows.Where(row => string.CompareOrdinal(key(row), cursor) > 0)];

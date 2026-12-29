@@ -42,14 +42,22 @@ internal static class OpeningDebtEndpoints
                 }
 
                 var lines = new List<OpeningDebtLine>(body.Lines?.Count ?? 0);
-                foreach (var line in body.Lines ?? [])
+                var unread = new LineFaults();
+                for (var index = 0; index < body.Lines?.Count; index++)
                 {
-                    if (line is null || !DecimalText.TryParseAmount(line.Amount, out var amount))
+                    if (body.Lines[index] is { } line && DecimalText.TryParseAmount(line.Amount, out var amount))
                     {
-                        return PaymentsProblems.Failure(AmountFormat(lines.Count));
+                        lines.Add(new OpeningDebtLine(line.CustomerId, line.Number, line.DocumentDate, amount, line.DueDate));
                     }
+                    else if (unread.Count < LineFaults.MostUnread)
+                    {
+                        unread.Add(index, "amount", "payments.amount_format", "An amount is a decimal string with at most two decimals.");
+                    }
+                }
 
-                    lines.Add(new OpeningDebtLine(line.CustomerId, line.Number, line.DocumentDate, amount, line.DueDate));
+                if (unread.Any)
+                {
+                    return PaymentsProblems.Failure(unread.Refusal());
                 }
 
                 var result = await debts.RecordAsync(lines, cancellationToken);
@@ -59,7 +67,7 @@ internal static class OpeningDebtEndpoints
             .ScopeRefused()
             .Idempotent<OpeningDebtsSaved>("payments", Saved)
             .WithSummary("Records what customers already owed on the company's start date")
-            .WithDescription("Needs an `Idempotency-Key` header. `lines` holds 1 to 100 debts, saved all or none: `customerId`, the old document `number` (up to 64 characters), `documentDate` before the start date, an optional `dueDate` not before it, and the unpaid `amount` above zero. Each is booked on the start date, receivables against opening balances; sales figures do not change. A refusal of one line has `line` (from 1). Only for a company in Azerbaijan or Ukraine that is not a VAT payer on the start date and today (409 `payments.old_debts_country_unsupported`, `payments.old_debts_vat_payer`), that has set its start date (`payments.start_date_missing`); 400 `identity.period_closed` while the start date is in the closed period, 409 `payments.opening_debt_duplicate` for a number already written for the customer, and 409 `payments.retail_buyer_no_debt` for the retail buyer of a shop.");
+            .WithDescription("Needs an `Idempotency-Key` header. `lines` holds 1 to 100 debts, saved all or none: `customerId`, the old document `number` (up to 64 characters), `documentDate` before the start date, an optional `dueDate` not before it, and the unpaid `amount` above zero. Each is booked on the start date, receivables against opening balances; sales figures do not change. A refusal of lines has `line` (from 1) of the first wrong one and an `errors` pointer for each wrong field; with more than one fault, `lineFaults` lists their `line`, `field` and `code`. Only for a company in Azerbaijan or Ukraine that is not a VAT payer on the start date and today (409 `payments.old_debts_country_unsupported`, `payments.old_debts_vat_payer`), that has set its start date (`payments.start_date_missing`); 400 `identity.period_closed` while the start date is in the closed period, 409 `payments.opening_debt_duplicate` for a number already written for the customer, and 409 `payments.retail_buyer_no_debt` for the retail buyer of a shop.");
 
         group.MapPost("/opening-debts/{id:guid}/reverse", async (
                 Guid id,
@@ -83,17 +91,6 @@ internal static class OpeningDebtEndpoints
             .WithDescription("Needs an `Idempotency-Key` header. Adds a second row with the opposite amount and the same entry date, whatever today is; then the debt can be typed again. `reason` is 1 to 500 characters on one line and stays for good, so it should name no person. Refused with 409 while the debt is not in the books, and with 400 `identity.period_closed` while its date is in the closed period.");
 
         return group;
-    }
-
-    /// <summary>Names the line, as every other refusal of one line does.</summary>
-    private static Error AmountFormat(int index)
-    {
-        const string Message = "An amount is a decimal string with at most two decimals.";
-        return new Error(
-            "payments.amount_format",
-            Message,
-            new Dictionary<string, IReadOnlyList<string>> { [$"/lines/{index}/amount"] = [Message] },
-            new Dictionary<string, object?> { ["line"] = index + 1 });
     }
 
     /// <summary>The answer to a saving; the idempotency key stores exactly this, inside the same transaction.</summary>

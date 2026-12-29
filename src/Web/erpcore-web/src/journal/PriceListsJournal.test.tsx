@@ -58,7 +58,10 @@ const rows = () => Array.from(document.querySelectorAll('tbody tr')).map((row) =
 const createButton = () => screen.queryByRole('button', { name: az['journal.action.create'] })
 
 async function openDialog() {
-  fireEvent.click(await screen.findByRole('button', { name: az['journal.action.create'] }))
+  const create = await screen.findByRole('button', { name: az['journal.action.create'] })
+  // Nothing is added while the list is still being read.
+  await waitFor(() => expect(document.querySelector('.journal')?.getAttribute('aria-busy')).toBe('false'))
+  fireEvent.click(create)
   const dialog = screen.getByRole('dialog')
   return {
     dialog,
@@ -92,6 +95,19 @@ describe('creating price lists on screen (GH #775 PR A)', () => {
     expect(await screen.findByText(az['journal.empty.rows'])).not.toBeNull()
     expect(createButton()).toBeNull()
     expect(screen.queryByRole('button', { name: new RegExp(az['state.empty.create']) })).toBeNull()
+  })
+
+  it('keeps + Yarat off until the lists are read, and on failure says why (GH #1583)', async () => {
+    let answer: (response: Response) => void = () => undefined
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((resolve) => (answer = resolve))))
+    show()
+
+    const create = await screen.findByRole<HTMLButtonElement>('button', { name: az['journal.action.create'] })
+    expect(create.disabled).toBe(true)
+    answer(json({ title: 'Broken' }, 500))
+
+    await waitFor(() => expect(createButton()!.getAttribute('aria-disabled')).toBe('true'))
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 
   it('adds another list with an empty name and the default off, and shows it', async () => {

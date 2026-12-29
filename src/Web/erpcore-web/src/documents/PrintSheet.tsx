@@ -18,18 +18,20 @@ type SheetProps = {
   /** The paper's number, or null for a document that has none. */
   number: string | null
   date: string
+  /** The time of day, beside the date at the top and not in the footer. */
+  time?: string
   company: CompanyHead
   children: ReactNode
 }
 
 /** An A4 sheet: the screen shows none of it, and print shows nothing else. Every page says which paper it is, and `n / m`. */
-export function PrintSheet({ className, title, number, date, company, children }: SheetProps) {
+export function PrintSheet({ className, title, number, date, time, company, children }: SheetProps) {
   // The page's own rules are in the page only while the sheet is, so a report or a PDF prints as before.
   const page = `@page { size: A4; margin: 15mm 15mm 18mm; background: white; @bottom-right { content: ${cssString(`${number ?? `${title} · ${date}`} · `)} counter(page) " / " counter(pages); font: 8pt "Liberation Sans", Arial, sans-serif; vertical-align: top; padding-top: 4mm; } }`
   return createPortal(
     <div className={`print-sheet ${className}`}>
       <style>{page}</style>
-      <PrintHead title={title} number={number} date={date} company={company} />
+      <PrintHead title={title} number={number} date={time ? `${date} ${time}` : date} company={company} />
       {children}
     </div>,
     window.document.body,

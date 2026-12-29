@@ -1,6 +1,7 @@
 import { useCallback, useState, type KeyboardEvent } from 'react'
 import { useIntl } from 'react-intl'
 import { ProblemText } from '../components/ProblemText'
+import { usePhone } from '../components/usePhone'
 import { EmployeeSelect } from '../employees/EmployeePicker'
 import type { EmployeeChoice } from '../employees/useEmployeeChoice'
 import { MoneyText, useDisplayFormat } from '../i18n/displayFormat'
@@ -12,7 +13,7 @@ import { normalizeDecimal } from '../metadata/fields'
 import type { PaymentMethod } from '../sales/payments'
 import type { PostPayment } from '../sales/retail'
 import { useCompanyToday, useOwnDayOnly } from '../today'
-import { CashChange } from './CashChange'
+import { CashChange, changeBack } from './CashChange'
 import { DecimalInput } from './DecimalInput'
 import { DocumentDialog } from './DocumentDialog'
 import { priceMoney } from '../catalog/priceText'
@@ -23,6 +24,8 @@ const ZERO = /^-?0*(\.0*)?$/
 
 /** A refusal that is about the money, so the window keeps it; `toPay` is the figure the server holds now. */
 export type PayRefusal = { said: Said; toPay?: string }
+
+export type Change = { amount: string; currency: string }
 
 /**
  * The payment taken as a retail invoice is posted (ERPCO-512): the shop's buyer owes nothing, so the whole amount is taken here.
@@ -56,8 +59,8 @@ export function RetailPayDialog({
   note: MessageKey
   employee: EmployeeChoice
   warehouseId: string
-  /** Null once the screen has dealt with the answer. */
-  onPost: (payment: PostPayment) => Promise<PayRefusal | null>
+  /** Null once the screen has dealt with the answer. `change` is what the buyer is to get back, when there is some. */
+  onPost: (payment: PostPayment, change?: Change) => Promise<PayRefusal | null>
   onClose: () => void
 }) {
   const intl = useIntl()
@@ -69,10 +72,17 @@ export function RetailPayDialog({
   const [method, setMethod] = useState<PaymentMethod>('cash')
   const [due, setDue] = useState(toPay)
   const [amount, setAmount] = useState(toPay ?? total)
+  const [received, setReceived] = useState('')
   const [error, setError] = useState<Said | null>(null)
   const [busy, setBusy] = useState(false)
-  // The keys are heard from inside, and no field is focused: a phone would open its keyboard, and Enter on a button would post.
-  const takeFocus = useCallback((node: HTMLDivElement | null) => node?.focus(), [])
+  // The keys are heard from inside. At a desk the cursor waits in "money received", where plain Enter does nothing; on a phone
+  // no field is focused, its keyboard would open. Never a button: Enter on it would post.
+  const phone = usePhone()
+  const [atDesk] = useState(!phone)
+  const takeFocus = useCallback(
+    (node: HTMLDivElement | null) => (atDesk ? (node?.querySelector<HTMLElement>('.cash-received input') ?? node) : node)?.focus(),
+    [atDesk],
+  )
 
   const typed = normalizeDecimal(amount.trim())
   const apart = due === null || !typed ? null : addDecimals([typed, `-${due}`])
@@ -89,7 +99,9 @@ export function RetailPayDialog({
     }
     setError(null)
     setBusy(true)
-    const refused = await onPost({ method, amount: typed, date })
+    const back = method === 'cash' ? changeBack(received, typed) : null
+    const change = back !== null && above(back) ? { amount: back, currency } : undefined
+    const refused = await onPost({ method, amount: typed, date }, change)
     if (!refused) return
     if (refused.toPay !== undefined) {
       setDue(refused.toPay)
@@ -188,7 +200,9 @@ export function RetailPayDialog({
               })}
             </p>
           )}
-          {method === 'cash' && <CashChange amount={typed} currency={currency} />}
+          {method === 'cash' && (
+            <CashChange amount={typed} currency={currency} received={received} onReceived={setReceived} />
+          )}
           <EmployeeSelect choice={employee} warehouseId={warehouseId} label="retail.pay.takenBy" />
         </div>
         <p className="dialog-note under">{label(note)}</p>

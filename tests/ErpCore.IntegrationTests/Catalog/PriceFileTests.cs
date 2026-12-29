@@ -112,6 +112,10 @@ public sealed class PriceFileTests(PostgresFixture postgres, SharedHost host) : 
             ],
             refused.Json.GetProperty("rows").EnumerateArray().SelectMany(row => row.GetProperty("errors").EnumerateArray()
                 .Select(error => $"{row.GetProperty("row").GetInt32()} {error.GetProperty("code").GetString()}")));
+        Assert.Equal(
+            ["A", "NOPE", "1.00001", "GONE", "A"],
+            refused.Json.GetProperty("rows").EnumerateArray().SelectMany(row => row.GetProperty("errors").EnumerateArray()
+                .Select(error => error.GetProperty("typed").GetString())));
         Assert.Equal(0, await DocumentsAsync(Admin));
     }
 
@@ -148,6 +152,12 @@ public sealed class PriceFileTests(PostgresFixture postgres, SharedHost host) : 
         var refused = await LoadAsync(without, Csv("Kod,Cost\r\nA,1\r\n"), "csv");
         Assert.Equal((HttpStatusCode.BadRequest, "metadata.import_header_invalid"), (refused.Status, refused.Code));
         Assert.Equal(0, await DocumentsAsync(Admin));
+
+        // A cell under no column name could hold a cost.
+        var stray = Csv("Kod,Sales\r\nA,1,98765\r\n");
+        Assert.DoesNotContain("98765", (await LoadAsync(without, stray, "csv")).Body, StringComparison.Ordinal);
+        Assert.Contains("\"typed\":\"98765\"", (await LoadAsync(with, stray, "csv")).Body, StringComparison.Ordinal);
+
         var loaded = await LoadAsync(with, Csv("Kod,Cost\r\nA,1\r\n"), "csv");
         Assert.True(loaded.Status == HttpStatusCode.Created, loaded.Body);
     }

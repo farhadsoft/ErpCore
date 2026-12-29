@@ -148,12 +148,11 @@ describe('money on orders', () => {
     expect(lines(await held())[0][0]).toBe('ZAM/2026/0001')
   })
 
-  it('stays for a member limited to some shops, who has no day total, and says whose orders these are', async () => {
+  it('stays for a member limited to some shops and says whose orders these are', async () => {
     limited.value = true
     api()
     show('dayTotal.tabHeld')
     await held()
-    expect(screen.queryByRole('tab', { name: az['dayTotal.tab'] })).toBeNull()
     expect(screen.getByText(az['held.ownShops'])).toBeTruthy()
   })
 

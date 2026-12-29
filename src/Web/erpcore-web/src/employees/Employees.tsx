@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react'
 import { useIntl } from 'react-intl'
-import { ForbiddenError } from '../auth/apiFetch'
 import { useAuth } from '../auth/AuthProvider'
 import { can, isLimited } from '../auth/session'
 import { useShellKey } from '../components/shellKeys'
 import { EmptyState } from '../components/states'
 import { useWindowState } from '../components/windowContext'
 import { message, type MessageKey } from '../i18n/locale'
+import { useReason } from '../i18n/useProblemTitle'
 import { useWarehouses } from '../inventory/useWarehouses'
 import { listMembers, type Member } from '../members/api'
 import { listEmployees, type Employee } from './api'
@@ -24,11 +24,12 @@ export function Employees() {
   const [employees, setEmployees] = useState<Employee[] | null>(null)
   // Empty for someone who may not read the users: the logins are then not shown, and cannot be changed by mistake.
   const [members, setMembers] = useState<Member[]>([])
-  const [loadError, setLoadError] = useState<string | null>(null)
+  const [loadError, setLoadError] = useState<{ cause: unknown } | null>(null)
   const [version, setVersion] = useState(0)
   const [open, setOpen] = useState<{ employee: Employee | null } | null>(null)
   const [saved, setSaved] = useState(false)
 
+  const reasonOf = useReason()
   const text = (id: MessageKey) => intl.formatMessage(message(id))
 
   useEffect(() => {
@@ -41,7 +42,7 @@ export function Employees() {
       },
       (cause: unknown) => {
         if (abort.signal.aborted) return
-        setLoadError(cause instanceof ForbiddenError || cause instanceof Error ? cause.message : String(cause))
+        setLoadError({ cause })
       },
     )
     listMembers(abort.signal).then(
@@ -83,7 +84,7 @@ export function Employees() {
       {saved && <p role="status">{text('form.saved')}</p>}
       {loadError && (
         <p role="alert" className="error">
-          <span>{loadError}</span>
+          <span>{reasonOf(loadError.cause)}</span>
           <button type="button" className="inline-action" onClick={() => setVersion(version + 1)}>
             {text('journal.retry')}
           </button>
@@ -163,6 +164,7 @@ export function Employees() {
           employee={open.employee}
           warehouses={warehouses}
           members={members}
+          others={(employees ?? []).filter((other) => other.id !== open.employee?.id)}
           onClose={() => setOpen(null)}
           onSaved={() => {
             setOpen(null)

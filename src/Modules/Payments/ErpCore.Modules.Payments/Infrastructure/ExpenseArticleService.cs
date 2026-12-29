@@ -112,7 +112,12 @@ internal sealed class ExpenseArticleService(PaymentsDbContext db, ITenantContext
     /// Gives the company the articles every company has, if it lacks one. Two first uses at once wait for each other here, so the second
     /// finds what the first added. Joins the caller's transaction when there is one, and then its caller commits.
     /// </summary>
-    public async Task AddBuiltInsAsync(CancellationToken cancellationToken)
+    public Task AddBuiltInsAsync(CancellationToken cancellationToken) => AddMissingAsync(newCompany: false, cancellationToken);
+
+    /// <summary>The five as sign-up gives them, some open to shops (<see cref="ExpenseArticle.IsOpenInANewCompany"/>).</summary>
+    public Task AddForNewCompanyAsync(CancellationToken cancellationToken) => AddMissingAsync(newCompany: true, cancellationToken);
+
+    private async Task AddMissingAsync(bool newCompany, CancellationToken cancellationToken)
     {
         // The usual case, and it takes no lock.
         var codes = ExpenseCategories.All.ToList();
@@ -131,7 +136,8 @@ internal sealed class ExpenseArticleService(PaymentsDbContext db, ITenantContext
 
         var present = await db.ExpenseArticles.Select(article => article.Code).ToListAsync(cancellationToken);
         var now = clock.UtcNow;
-        db.ExpenseArticles.AddRange(codes.Except(present).Select(code => ExpenseArticle.BuiltIn(company, code, now)));
+        db.ExpenseArticles.AddRange(codes.Except(present).Select(
+            code => ExpenseArticle.BuiltIn(company, code, now, forShops: newCompany && ExpenseArticle.IsOpenInANewCompany(code))));
         await db.SaveChangesAsync(cancellationToken);
         if (own is not null)
         {

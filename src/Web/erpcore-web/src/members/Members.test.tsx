@@ -23,7 +23,10 @@ function renderMembers(locale: 'az' | 'en' = 'en') {
 }
 
 /** The table row of one address. */
-const row = async (email: string) => (await screen.findByRole('cell', { name: email })).closest('tr') as HTMLTableRowElement
+// The name cell starts with the address; a seller's cell goes on with what is left open (decision 194).
+const named = (email: string) => new RegExp(`^${email}`)
+const row = async (email: string) =>
+  (await screen.findByRole('cell', { name: named(email) })).closest('tr') as HTMLTableRowElement
 
 describe('Members (GH #139)', () => {
   beforeEach(() => {
@@ -119,7 +122,7 @@ describe('Members (GH #139)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Invite' }))
 
     const alert = await screen.findByRole('alert')
-    expect(within(alert).getByText('This address already has a pending invitation. Use Resend to send it again.')).toBeTruthy()
+    expect(within(alert).getByText('“Pending@Example.az” already has a pending invitation. Use Resend to send it again.')).toBeTruthy()
     expect(address.value).toBe('Pending@Example.az')
 
     fireEvent.click(within(alert).getByRole('button', { name: 'Resend the invitation to pending@example.az' }))
@@ -146,6 +149,8 @@ describe('Members (GH #139)', () => {
     await waitFor(() => expect(api.puts()).toHaveLength(1))
     expect(api.puts()[0].body).toEqual({ roles: ['Sales', 'Warehouse'] })
 
+    // Nothing is sent while the roles are still being saved.
+    await waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name: az['members.invite.send'] }).disabled).toBe(false))
     fireEvent.change(screen.getByLabelText(az['members.invite.email']), { target: { value: 'new@example.az' } })
     fireEvent.click(screen.getByRole('checkbox', { name: az['members.role.admin'] }))
     fireEvent.click(screen.getByRole('button', { name: az['members.invite.send'] }))
@@ -167,7 +172,7 @@ describe('Members (GH #139)', () => {
     fireEvent.change(await screen.findByLabelText('E-poçt ünvanı'), { target: { value: 'pending@example.az' } })
     fireEvent.click(screen.getByRole('button', { name: 'Dəvət et' }))
 
-    expect(await screen.findByText(az['members.error.pending'])).toBeTruthy()
+    expect(await screen.findByText(az['members.error.pending'].replace('{email}', 'pending@example.az'))).toBeTruthy()
     expect(within(await row('pending@example.az')).getByText('Dəvət gözləyir')).toBeTruthy()
   })
 
@@ -213,7 +218,7 @@ describe('Members (GH #139)', () => {
     renderMembers()
 
     const other = await row('sales@example.az')
-    expect(within(other).getByRole('button', { name: 'Change the roles of sales@example.az' })).toBeTruthy()
+    expect(within(other).getByRole('button', { name: 'Change roles: sales@example.az' })).toBeTruthy()
     expect(within(other).getByRole('button', { name: 'Disable sales@example.az' })).toBeTruthy()
     // Neither your own membership nor an invitation.
     expect(within(await row('admin@example.az')).queryByRole('button')).toBeNull()
@@ -224,7 +229,7 @@ describe('Members (GH #139)', () => {
     const api = membersApi()
     renderMembers()
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Change the roles of sales@example.az' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Change roles: sales@example.az' }))
     const dialog = screen.getByRole('dialog')
     expect(within(dialog).getByRole('checkbox', { name: 'Sales' })).toHaveProperty('checked', true)
     expect(within(dialog).getByRole('button', { name: 'Save' })).toHaveProperty('disabled', true)
@@ -257,7 +262,7 @@ describe('Members (GH #139)', () => {
     const api = membersApi()
     renderMembers()
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Change the roles of sales@example.az' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Change roles: sales@example.az' }))
     fireEvent.click(screen.getByRole('checkbox', { name: 'Warehouse' }))
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }))
     fireEvent.click(screen.getByRole('button', { name: 'Leave' }))
@@ -318,7 +323,7 @@ describe('Members (GH #139)', () => {
     })
     renderMembers()
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Change the roles of store@example.az' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Change roles: store@example.az' }))
 
     const offered = within(screen.getByRole('dialog')).getAllByRole('checkbox')
     expect(offered.map((box) => [box.closest('label')?.textContent, (box as HTMLInputElement).disabled])).toEqual([
@@ -342,7 +347,7 @@ describe('Members (GH #139)', () => {
     })
     renderMembers()
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Change the roles of store@example.az' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Change roles: store@example.az' }))
     const dialog = screen.getByRole('dialog')
     const save = within(dialog).getByRole('button', { name: 'Save' })
     fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Sales' }))
@@ -383,14 +388,14 @@ describe('Members (GH #139)', () => {
     expect(api.requests().filter((request) => request.startsWith('PUT') || request.startsWith('POST'))).toEqual([])
   })
 
-  it('shows the host\'s refusal when a user whose list says yes is refused (the host stays authoritative)', async () => {
+  it('says the missing right when a user whose list says yes is refused (the host stays authoritative)', async () => {
     membersApi({ disable: () => json(403, { title: 'Access denied' }) })
     renderMembers()
 
     fireEvent.click(await screen.findByRole('button', { name: 'Disable sales@example.az' }))
     fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Disable' }))
 
-    expect(await screen.findByText('Access denied')).toBeTruthy()
+    expect(await screen.findByText(en['inventory.forbidden'])).toBeTruthy()
   })
 
   it('keeps disable but offers no role change to a manager who may not read roles', async () => {
@@ -398,14 +403,14 @@ describe('Members (GH #139)', () => {
     renderMembers()
 
     expect(await screen.findByRole('button', { name: 'Disable sales@example.az' })).toBeTruthy()
-    expect(screen.queryByRole('button', { name: /Change the roles/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Change roles/ })).toBeNull()
   })
 
   it('narrows the list by status and by address', async () => {
     membersApi()
     renderMembers()
     await row('pending@example.az')
-    const shown = (email: string) => screen.queryByRole('cell', { name: email }) !== null
+    const shown = (email: string) => screen.queryByRole('cell', { name: named(email) }) !== null
 
     fireEvent.change(screen.getByRole('combobox', { name: en['journal.column.status'] }), { target: { value: 'expired' } })
     expect([shown('expired@example.az'), shown('pending@example.az')]).toEqual([true, false])
@@ -432,7 +437,7 @@ describe('Members (GH #139)', () => {
     membersApi()
     renderMembers()
     const other = await row('sales@example.az')
-    await within(other).findByRole('button', { name: 'Change the roles of sales@example.az' })
+    await within(other).findByRole('button', { name: 'Change roles: sales@example.az' })
 
     other.focus()
     fireEvent.keyDown(other, { key: 'F2' })

@@ -19,6 +19,11 @@ public sealed class OpeningFileTests
     [InlineData("Anbar,Kod,Miqdar,Maya dəyəri (ƏDV-siz),Ad")]
     [InlineData("Склад,Код,Кількість,Собівартість (без ПДВ),Назва")]
     [InlineData("Magazyn,Kod,Ilość,Koszt jednostkowy (bez VAT),Nazwa")]
+    // The template of a company that pays no VAT (decision 195).
+    [InlineData("Warehouse,Code,Quantity,Unit price (what you paid),Name")]
+    [InlineData("Anbar,Kod,Miqdar,Vahidin qiyməti (ödədiyiniz),Ad")]
+    [InlineData("Склад,Код,Кількість,Ціна за одиницю (яку ви сплатили),Назва")]
+    [InlineData("Magazyn,Kod,Ilość,Cena jednostkowa (zapłacona),Nazwa")]
     public void A_header_is_read_in_every_interface_language(string header)
     {
         var row = Assert.Single(Rows($"{header}\nMAIN,P-1,5,\"10,5\",Cable"));
@@ -72,6 +77,39 @@ public sealed class OpeningFileTests
     [InlineData("MAIN,P-1,1,1,x", "metadata.import_cell_without_header")]
     public void A_row_that_cannot_be_loaded_says_why(string row, string code) =>
         Assert.Equal(code, Assert.Single(Assert.Single(Rows($"{Header}\n{row}")).Errors).Code);
+
+    [Theory]
+    [InlineData("OTHER,P-1,1,1", "OTHER", "OTHER")]
+    [InlineData("MAIN,WORK,1,1", "WORK", "WORK")]
+    [InlineData("MAIN,P-1,five,1", "five", "five")]
+    [InlineData("MAIN,P-1,1,ten", "ten", null)]
+    [InlineData("MAIN,P-1,1,1,x", "x", null)]
+    [InlineData(",P-1,1,1", null, null)]
+    public void A_row_error_says_what_the_cell_holds_and_no_cost_to_a_caller_without_the_right(string row, string? typed, string? withoutCost)
+    {
+        var error = Assert.Single(Assert.Single(Rows($"{Header}\n{row}")).Errors);
+
+        Assert.Equal((typed, withoutCost), (error.Typed, error.WithoutCost().Typed));
+    }
+
+    [Fact]
+    public void A_cost_of_zero_is_sent_back_only_with_the_right()
+    {
+        var error = Assert.Single(Checked("5,0", OpeningBook.Nothing).Errors);
+
+        Assert.Equal(("0", null), (error.Typed, error.WithoutCost().Typed));
+    }
+
+    [Fact]
+    public void A_long_cell_is_cut_and_a_control_character_becomes_a_space()
+    {
+        Assert.Equal(new string('a', 50) + "…", ImportCellRules.Typed(new string('a', 51)));
+
+        // A pair is not cut in two.
+        Assert.Equal(new string('a', 49) + "…", ImportCellRules.Typed(new string('a', 49) + "\U0001F600"));
+        Assert.Equal("a b", ImportCellRules.Typed("a\tb"));
+        Assert.Null(ImportCellRules.Typed(""));
+    }
 
     [Fact]
     public void A_product_twice_in_a_warehouse_is_wrong_in_every_row_that_has_it()

@@ -38,12 +38,16 @@ public sealed class PartiesModule : IModule
             provider.GetRequiredService<ITenantContext>(),
             provider.GetRequiredService<IClock>(),
             provider.GetRequiredService<IDbContextOutbox<PartiesDbContext>>(),
+            provider.GetRequiredService<ITenantAccessResolver>(),
+            provider.GetRequiredService<TenantContext>(),
             customer: true));
         services.AddScoped<IRecordProvider>(provider => new PartyRecordProvider(
             provider.GetRequiredService<PartiesDbContext>(),
             provider.GetRequiredService<ITenantContext>(),
             provider.GetRequiredService<IClock>(),
             provider.GetRequiredService<IDbContextOutbox<PartiesDbContext>>(),
+            provider.GetRequiredService<ITenantAccessResolver>(),
+            provider.GetRequiredService<TenantContext>(),
             customer: false));
     }
 

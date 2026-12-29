@@ -2,11 +2,12 @@ import { useCallback, useEffect, useState } from 'react'
 import { useIntl } from 'react-intl'
 import { useAuth } from '../auth/AuthProvider'
 import { can } from '../auth/session'
-import { useVatRates, withVatRateNames } from '../catalog/vatRateField'
+import { useVatRates, withoutVatRate, withVatRateNames } from '../catalog/vatRateField'
 import { useDocuments } from '../components/documentWindows'
 import { UploadIcon } from '../components/icons'
 import { ListExportLinks } from '../components/ListExportLinks'
 import { RecordList } from '../components/RecordList'
+import { usePhone } from '../components/usePhone'
 import { useShownAgain } from '../components/windowContext'
 import type { CardType } from '../components/windows'
 import { groupPath } from '../groups/api'
@@ -20,8 +21,9 @@ import { MarkConfirm } from '../journal/MarkConfirm'
 import { getDefinition, setProductDeletionMark } from '../metadata/api'
 import type { EntityDefinition } from '../metadata/types'
 import { useRecordRefusal } from '../metadata/useRecordRefusal'
-import { recordWritePermission } from '../metadata/writePermission'
+import { canAddRecord, recordWritePermission } from '../metadata/writePermission'
 import { recordExport } from '../reporting/api'
+import { useVatPayerToday } from '../sales/useVatPayerToday'
 
 /** What was refused; it is worded when it is shown. `during` is the sentence a refused action puts around the reason. */
 type Refused = { cause: unknown; during?: MessageKey }
@@ -33,7 +35,10 @@ export function EntityPage({ entity }: { entity: string }) {
   // The menu leads here for the entities that have cards only.
   const card = entity as CardType
   // Without the right the server asks for, nothing that writes is offered; the host still checks every call (GH #943, GH #894).
-  const canWrite = can(useAuth().user, recordWritePermission(entity))
+  const { user } = useAuth()
+  const canWrite = can(user, recordWritePermission(entity))
+  // A narrower right adds a record without changing any.
+  const canAdd = canAddRecord(user, entity)
   const refusal = useRecordRefusal()
   const [definition, setDefinition] = useState<EntityDefinition | null>(null)
   const [loadError, setLoadError] = useState<Refused | null>(null)
@@ -53,6 +58,8 @@ export function EntityPage({ entity }: { entity: string }) {
   const displayFormat = useDisplayFormat()
   // The product list names each VAT rate (GH #914).
   const vatRates = useVatRates(entity === 'product')
+  const payer = useVatPayerToday(entity === 'product')
+  const phone = usePhone()
   // A group deleted here or elsewhere leaves the list on All.
   const group = tree.groups.some((candidate) => candidate.id === browsed) ? browsed : null
 
@@ -115,8 +122,8 @@ export function EntityPage({ entity }: { entity: string }) {
 
   const selectFirst = intl.formatMessage(message('journal.reason.select'))
   const actions: JournalActions = {
-    create: canWrite ? { kind: 'live', onClick: startNew } : undefined,
-    copy: !canWrite ? undefined : selectedId ? { kind: 'live', onClick: () => copy(selectedId) } : { kind: 'off', reason: selectFirst },
+    create: canAdd ? { kind: 'live', onClick: startNew } : undefined,
+    copy: !canAdd ? undefined : selectedId ? { kind: 'live', onClick: () => copy(selectedId) } : { kind: 'off', reason: selectFirst },
     open: selectedId ? { kind: 'live', onClick: () => open(selectedId) } : { kind: 'off', reason: selectFirst },
     // Only a product carries the deletion mark.
     markDeleted:
@@ -165,6 +172,15 @@ export function EntityPage({ entity }: { entity: string }) {
       )}
     </>
   )
+  const listed =
+    entity !== 'product'
+      ? definition
+      : payer === false
+        ? withoutVatRate(definition)
+        : Array.isArray(vatRates)
+          ? withVatRateNames(definition, vatRates, displayFormat)
+          : definition
+
   return (
     <>
       {banner && (
@@ -173,7 +189,9 @@ export function EntityPage({ entity }: { entity: string }) {
         </p>
       )}
       <RecordList
-        definition={entity === 'product' && Array.isArray(vatRates) ? withVatRateNames(definition, vatRates, displayFormat) : definition}
+        definition={listed}
+        // The product list opens with the cursor in its search; not on a phone, where the keyboard would cover the list.
+        focusSearch={entity === 'product' && !phone}
         locale={locale}
         toolbar={toolbar}
         selectedId={selectedId}
@@ -182,7 +200,7 @@ export function EntityPage({ entity }: { entity: string }) {
         showMarked={showMarked}
         group={group}
         onOpen={open}
-        onCreate={canWrite ? startNew : undefined}
+        onCreate={canAdd ? startNew : undefined}
         aside={
           treePath && (
             <GroupPanel

@@ -185,6 +185,22 @@ describe('the Sell window', () => {
     expect([tick(dialog, 1).checked, tick(dialog, 2).checked]).toEqual([true, true])
   })
 
+  it('leaves the focus where the user types while a line is corrected', async () => {
+    api(() => order({ lines: [line(1, '10', '4'), line(2, '3', '3')] }), made)
+    await openOrder()
+    const dialog = await sellWindow()
+    enter(dialog, 1, '7')
+    enter(dialog, 2, '0')
+    create(dialog)
+    expect(document.activeElement).toBe(quantity(dialog, 1))
+    // Its note goes with the first character, and the other line is still wrong: the next character must not land there.
+    enter(dialog, 1, '3')
+    expect(document.activeElement).toBe(quantity(dialog, 1))
+    // The next press goes to what is still wrong.
+    create(dialog)
+    expect(document.activeElement).toBe(quantity(dialog, 2))
+  })
+
   it('says under each line what is wrong with its quantity and sends nothing', async () => {
     const server = api(() => order({ lines: [line(1, '10', '4'), line(2, '3', '3')] }), made)
     await openOrder()
@@ -482,6 +498,32 @@ describe('the Sell window', () => {
     expect(quantity(dialog, 2).getAttribute('aria-invalid')).toBe('true')
   })
 
+  it('names every line whose price is under the limit and goes to the one clicked', async () => {
+    const low = (no: number) => ({ line: no - 1, code: 'sales.price_below_minimum', productName: `Mal ${no}`, lowestPrice: '12.5' })
+    api(
+      () => order(),
+      refusedOnce({
+        ...low(1),
+        priceLines: [low(1), low(2)],
+        errors: { '/lines/0/unitPrice': ['Below.'], '/lines/1/unitPrice': ['Below.'] },
+      }),
+    )
+    await openOrder()
+    const dialog = await sellWindow()
+    create(dialog)
+    const alert = await within(dialog).findByRole('alert')
+    const items = within(alert).getAllByRole('button')
+    expect(items).toHaveLength(2)
+    items.forEach((item, index) => {
+      expect(item.textContent).toContain(`«Mal ${index + 1}»: sifarişin qiyməti sizin ən aşağı qiymətinizdən (12,50`)
+      expect(quantity(dialog, index + 1).getAttribute('aria-invalid')).toBe('true')
+    })
+    // The window is at the first wrong line as soon as the refusal is on screen, so a click made then is not undone (GH #1555).
+    expect(document.activeElement).toBe(quantity(dialog, 1))
+    fireEvent.click(items[1])
+    expect(document.activeElement).toBe(quantity(dialog, 2))
+  })
+
   it('marks the line another refusal points at', async () => {
     api(() => order(), refusedOnce({ code: 'sales.lines_invalid', errors: { '/lines/1/quantity': ['Wrong.'] } }))
     await openOrder()
@@ -517,8 +559,7 @@ describe('the Sell window', () => {
     const alert = await within(dialog).findByRole('alert')
     expect(quantity(dialog, 1).getAttribute('aria-invalid')).toBe('true')
     expect(quantity(dialog, 2).getAttribute('aria-invalid')).toBe('true')
-    // The window goes to the first wrong line by itself, just after the refusal is on screen: a click made before that is undone.
-    await waitFor(() => expect(document.activeElement).toBe(quantity(dialog, 1)))
+    expect(document.activeElement).toBe(quantity(dialog, 1))
 
     fireEvent.click(within(alert).getByRole('button', { name: /^Mal 2/ }))
     expect(document.activeElement).toBe(quantity(dialog, 2))

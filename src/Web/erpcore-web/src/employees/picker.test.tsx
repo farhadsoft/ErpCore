@@ -70,10 +70,7 @@ function draftApi(rows: object[] = [aysel, orxan, lale], more: Parameters<typeof
 
 const openInvoice = () => wrap(<InvoiceForm id="i-1" onClose={() => undefined} />)
 const button = (name: string | RegExp) => screen.getByRole('button', { name })
-const bar = () => screen.findByRole('group', { name: az['employee.label'] })
-const nameButton = async (name: string) => within(await bar()).getByRole('button', { name })
-const pressed = async (name: string) => (await nameButton(name)).getAttribute('aria-pressed')
-/** The one line a sale has on a phone: the chosen name, which opens the list. */
+/** The one button a document has on a phone: the chosen name, which opens the list. */
 const lineName = (name: string) => az['employee.folded'].replace('{name}', name)
 const line = (name: string) => screen.findByRole('button', { name: lineName(name) })
 const anyLine = () => screen.queryByRole('button', { name: new RegExp(`^${lineName('')}`) })
@@ -103,15 +100,50 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+describe('a refused name while there is no list of names (GH #1583)', () => {
+  const refusal = () => json(409, { title: 'x', code: 'identity.employee_inactive' })
+
+  async function refusedWith(list: () => Response | Promise<Response>) {
+    rememberChoice(owner, 'e-2', 'Orxan Quliyev')
+    const api = draftApi([], { 'GET /api/identity/employees': list, 'POST /api/sales/invoices/i-1/post': refusal })
+    openInvoice()
+    await screen.findByRole('toolbar')
+    await askToPost()
+    await confirm()
+    return { api, names: within(await screen.findByRole('dialog', { name: az['employee.choose.sale'] })) }
+  }
+
+  it('opens the list before the names have come, and shows them when they do', async () => {
+    const answers: Array<(response: Response) => void> = []
+    const { names } = await refusedWith(() => new Promise<Response>((resolve) => answers.push(resolve)))
+
+    expect(names.getByRole('alert')).toBeTruthy()
+    // The refused name is not sent again.
+    expect(remembered()?.id ?? null).toBeNull()
+    for (const answer of answers) answer(json(200, [aysel, orxan]))
+    expect(await names.findByRole('button', { name: 'Aysel Məmmədova' })).toBeTruthy()
+  })
+
+  it('says the names could not be read, and reads them again on request', async () => {
+    let broken = true
+    const { names } = await refusedWith(() => (broken ? json(500, { title: 'x' }) : json(200, [aysel])))
+
+    const retry = await names.findByRole('button', { name: az['journal.retry'] })
+    broken = false
+    fireEvent.click(retry)
+    expect(await names.findByRole('button', { name: 'Aysel Məmmədova' })).toBeTruthy()
+  })
+})
+
 describe('the employee on a sales invoice (ERPCO-548)', () => {
   it('starts with the signed-in user, stands above the post button, is asked about and is sent', async () => {
     const api = draftApi()
     openInvoice()
 
     const chosen = await line('Aysel Məmmədova')
-    // Inside the bar of the post button, before it, and no row of names (ERPCO-762).
+    // Inside the bar of the post button: the sum, then the name, then the button. No row of names (ERPCO-810).
     const foot = chosen.closest('.document-primary') as HTMLElement
-    expect(foot.firstElementChild).toBe(chosen.parentElement)
+    expect([...foot.children].slice(0, 2)).toEqual([foot.querySelector('.bar-sum'), chosen.parentElement])
     expect(screen.queryByRole('group', { name: az['employee.label'] })).toBeNull()
 
     fireEvent.click(chosen)
@@ -214,7 +246,12 @@ describe('the employee on a sales invoice (ERPCO-548)', () => {
       },
     })
     openInvoice()
-    expect(await line('Orxan Quliyev')).toBeTruthy()
+    // The remembered name stands before the list is read, and a refusal offers other names only once it is.
+    fireEvent.click(await line('Orxan Quliyev'))
+    const names = await screen.findByRole('dialog', { name: az['employee.choose.sale'] })
+    await within(names).findByRole('button', { name: 'Aysel Məmmədova' })
+    fireEvent.keyDown(names, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     await askToPost()
     await confirm()
 
@@ -317,14 +354,17 @@ describe('the other forms (ERPCO-548)', () => {
     fireEvent.change(screen.getByRole('combobox', { name: az['form.field.warehouse'] }), { target: { value: 'w-1' } })
     fireEvent.click(screen.getByLabelText('Məhsul (sətir 1)'))
     fireEvent.change(screen.getByLabelText(`${az['posting.quantity']} (sətir 1)`), { target: { value: '2' } })
-    expect(await pressed('Orxan')).toBe('true')
-    // The row stands inside the bar of the post button, before it, with this warehouse's names; the rest are behind "…".
-    const row = await bar()
-    expect((row.closest('.document-primary') as HTMLElement).firstElementChild).toBe(row)
-    expect(within(row).queryByRole('button', { name: 'Lalə' })).toBeNull()
-    fireEvent.click(await nameButton('Aysel'))
-    expect(await pressed('Aysel')).toBe('true')
-    fireEvent.click(await nameButton('Orxan'))
+    // Inside the bar of the post button: how many lines there are (an issue has no cost before it is posted), then the name.
+    const chosen = await line('Orxan Quliyev')
+    const foot = chosen.closest('.document-primary') as HTMLElement
+    expect(foot.firstElementChild!.textContent).toBe(az['form.bar.lines'].replace('{n}', '1'))
+    // The list has this warehouse's names first; the rest are behind a button.
+    fireEvent.click(chosen)
+    const sheet = within(screen.getByRole('dialog', { name: az['employee.choose'] }))
+    expect(sheet.queryByRole('button', { name: 'Lalə Həsənova' })).toBeNull()
+    fireEvent.click(await sheet.findByRole('button', { name: 'Aysel Məmmədova' }))
+    fireEvent.click(await line('Aysel Məmmədova'))
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Orxan Quliyev' }))
     expect((await askToPost()).getByText('Orxan Quliyev')).toBeTruthy()
     await confirm()
 
@@ -383,13 +423,15 @@ describe('the other forms (ERPCO-548)', () => {
     rememberChoice(owner, 'e-2', 'Orxan Quliyev')
     const count = { id: 'c-1', warehouseId: 'w-1', status: 'draft', lines: [{ productId: 'p-1', countedQuantity: '3.0000' }] }
     const api = draftApi([aysel, orxan], {
+      // The warehouse read of the question (ERPCO-805): nothing there.
+      'GET /api/metadata/records/product': () => json(200, { items: [], nextCursor: null }),
       'GET /api/inventory/counts/c-1': () => json(200, count),
       'PUT /api/inventory/counts/c-1/lines': () => json(200, count),
       'POST /api/inventory/counts/c-1/post': () => json(200, { ...count, status: 'posted', employeeName: 'Orxan Quliyev' }),
     })
     wrap(<CountForm id="c-1" onClose={() => undefined} />)
 
-    expect(await pressed('Orxan')).toBe('true')
+    expect(await line('Orxan Quliyev')).toBeTruthy()
     // "Post" keeps the count on screen, so what it shows afterwards can be read.
     fireEvent.click(within(screen.getByRole('toolbar')).getByRole('button', { name: az['journal.action.post'] }))
     await confirm()

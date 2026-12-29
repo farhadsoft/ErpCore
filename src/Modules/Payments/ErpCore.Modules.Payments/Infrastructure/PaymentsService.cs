@@ -36,7 +36,8 @@ internal sealed class PaymentsService(
     IEmployeeDirectory employees,
     ITenantAccessResolver access,
     TenantContext caller,
-    IPartyQuery parties) : IPaymentsService
+    IPartyQuery parties,
+    TillCover cover) : IPaymentsService
 {
     private const int MaxReasonLength = 500;
 
@@ -71,7 +72,7 @@ internal sealed class PaymentsService(
         "payments.date_invalid",
         $"A day total is of a date from {FirstDayTotalsYear} to {LastDayTotalsYear}.");
 
-    private static readonly Error PaymentNotFound = new("payments.payment_not_found", "This record was not found.");
+    internal static readonly Error PaymentNotFound = new("payments.payment_not_found", "This record was not found.");
 
     private static readonly Error RefundNotFound = new("payments.refund_not_found", "This record was not found.");
 
@@ -130,7 +131,7 @@ internal sealed class PaymentsService(
         var today = CompanyTime.Today(clock.UtcNow, write.TimeZone);
         if ((input.PaymentDate ?? (scope.IsRestricted ? today : null)) is not { } date)
         {
-            return Result.Failure<PaymentView>(PaymentInput.FormatInvalid);
+            return Result.Failure<PaymentView>(PaymentInput.DateUnreadable);
         }
 
         if (ClosedPeriod.Refusal(date, closing, "/paymentDate") is { } closed)
@@ -247,7 +248,7 @@ internal sealed class PaymentsService(
         var closing = await closingDate.LockAsync(transaction.GetDbTransaction(), cancellationToken);
         if (input.PaymentDate is not { } date)
         {
-            return Result.Failure<PaymentView>(PaymentInput.FormatInvalid);
+            return Result.Failure<PaymentView>(PaymentInput.DateUnreadable);
         }
 
         if (ClosedPeriod.Refusal(date, closing, "/paymentDate") is { } closed)
@@ -378,6 +379,11 @@ internal sealed class PaymentsService(
             && !await AuthorizationSetup.HasPermissionAsync(access, caller, PaymentsPermissions.Reverse, cancellationToken))
         {
             return Result.Failure<PaymentView>(CashAboveTaken);
+        }
+
+        if (await cover.RefusalAsync(input.Method, write.Till, input.Amount, write.Currency.Code, cancellationToken) is { } uncovered)
+        {
+            return Result.Failure<PaymentView>(uncovered);
         }
 
         var refund = Refund.Record(
@@ -872,7 +878,14 @@ internal sealed class PaymentsService(
             return Result.Failure<DayTotals>(TenantRequired);
         }
 
-        var asked = AskedDay(date, profile);
+        // A member limited to some shops names one of their own: the money of the other tills is not theirs to read.
+        var scope = await dataScope.GetAsync(cancellationToken);
+        if (scope.IsRestricted && !(warehouseId is { } own && scope.Allows(own)))
+        {
+            return Result.Failure<DayTotals>(OutOfScope);
+        }
+
+        var asked = AskedDay(date, profile, clock.UtcNow);
         if (asked.IsFailure)
         {
             return Result.Failure<DayTotals>(asked.Error!);
@@ -904,9 +917,9 @@ internal sealed class PaymentsService(
         return Result.Success(DayTotals.Of(
             day,
             profile.BaseCurrency.Code,
-            await NamedAsync(NewestFirst(paid, givenBack, await advances.OfDayAsync(day, warehouseId, cancellationToken)), cancellationToken),
+            await NamedAsync(NewestFirst(paid, givenBack, await advances.OfDayAsync(day, warehouseId, scope, cancellationToken)), cancellationToken),
             await NamedAsync(
-                NewestFirst(paidOther, givenBackOther, await advances.EnteredForOtherDaysAsync(day, start, end, warehouseId, cancellationToken)),
+                NewestFirst(paidOther, givenBackOther, await advances.EnteredForOtherDaysAsync(day, start, end, warehouseId, scope, cancellationToken)),
                 cancellationToken),
             await advances.UsedOnAsync(day, warehouseId, cancellationToken)));
     }
@@ -918,7 +931,7 @@ internal sealed class PaymentsService(
             return Result.Failure<HeldMoney>(TenantRequired);
         }
 
-        var asked = AskedDay(date, profile);
+        var asked = AskedDay(date, profile, clock.UtcNow);
         return asked.IsFailure
             ? Result.Failure<HeldMoney>(asked.Error!)
             : Result.Success(new HeldMoney(
@@ -928,9 +941,9 @@ internal sealed class PaymentsService(
     }
 
     /// <summary>The date a day's figures are asked for: the company's today when none is named. The bound also keeps the day after from running past the calendar.</summary>
-    private Result<DateOnly> AskedDay(string? date, TenantProfile profile)
+    internal static Result<DateOnly> AskedDay(string? date, TenantProfile profile, DateTimeOffset now)
     {
-        var day = CompanyTime.Today(clock.UtcNow, profile.TimeZone);
+        var day = CompanyTime.Today(now, profile.TimeZone);
         if (date is not null && !TryParseDate(date, out day))
         {
             return Result.Failure<DateOnly>(DateInvalid);

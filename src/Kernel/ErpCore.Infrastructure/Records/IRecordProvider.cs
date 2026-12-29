@@ -20,6 +20,22 @@ public interface IRecordProvider
     /// <summary>The module permission that writes this entity, for example <c>parties.write</c>.</summary>
     string WritePermission { get; }
 
+    /// <summary>
+    /// A narrower right than <see cref="WritePermission"/> that adds a row and does nothing else, for example
+    /// <c>parties.add_customer</c>; null, the default, when there is none. It goes with <see cref="ReadPermission"/>.
+    /// </summary>
+    string? AddPermission => null;
+
+    /// <summary>
+    /// <see cref="CreateAsync"/> for a caller who holds <see cref="AddPermission"/> and not <see cref="WritePermission"/>: it refuses
+    /// every value that takes the write right, and a refusal says who can do what the caller cannot.
+    /// </summary>
+    Task<Result<RecordSnapshot>> AddAsync(
+        JsonObject data,
+        IReadOnlyCollection<string> personalCustomFields,
+        CancellationToken ct) =>
+        throw new NotSupportedException($"'{Entity}' has no right that only adds.");
+
     /// <summary>The row, or null when it does not exist in the current company.</summary>
     Task<RecordSnapshot?> GetAsync(Guid id, CancellationToken ct);
 
@@ -114,7 +130,15 @@ public sealed record RecordCheck(JsonObject Data, IReadOnlyList<Error> Problems)
 public sealed record RecordMatch(ExistingRecord? Existing, Error? Problem, IReadOnlyList<int> SameRows)
 {
     public static RecordMatch None { get; } = new(null, null, []);
+
+    /// <summary>What else the module says of the row: a warning it may be saved with, or a reason it may not.</summary>
+    public IReadOnlyList<RecordNote> Notes { get; init; } = [];
 }
+
+/// <summary>
+/// One thing a module says of a row of a file: whether it keeps the file from being loaded, and the indexes of the other rows it speaks of.
+/// </summary>
+public sealed record RecordNote(Error Error, bool Refuses, IReadOnlyList<int> Rows);
 
 /// <summary>A record the company already has.</summary>
 public sealed record ExistingRecord(Guid Id, bool IsActive, bool MarkedForDeletion);

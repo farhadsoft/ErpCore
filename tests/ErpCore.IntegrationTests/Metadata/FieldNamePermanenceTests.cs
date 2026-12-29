@@ -42,6 +42,10 @@ public sealed class FieldNamePermanenceTests(PostgresFixture postgres) : IAsyncL
             AddField("x_a", "boolean", 0));
         Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
         Assert.Equal("metadata.field_name_reused", await OverlayVersioningTests.CodeAsync(refused));
+        Assert.Contains(
+            "\"refusedField\":{\"name\":\"x_a\",\"type\":\"boolean\",\"earlierType\":\"number\"}",
+            await refused.Content.ReadAsStringAsync(TestContext.Current.CancellationToken),
+            StringComparison.Ordinal);
 
         // The rolled-back head is version 0, so the change applies on top of the base definition.
         var accepted = await _harness.PostJsonAsync(

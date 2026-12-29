@@ -93,6 +93,9 @@ beforeEach(() => {
         return receive(JSON.parse(String(init?.body)), new Headers(init?.headers).get('Idempotency-Key') ?? '')
       }
       if (url.includes('/open-transfers')) return open(url)
+      // The question before a count is posted reads the warehouse (ERPCO-805): it holds nothing here.
+      if (url.includes('/api/metadata/records/product?')) return json({ items: [], nextCursor: null })
+      if (url.includes('/api/inventory/stock?')) return json([])
       if (url.includes('/unposted-documents')) return json({ total: 0, documents: [] })
       if (url.includes('/warehouses')) return json(warehouses)
       if (url.includes('onTheWay=true')) {

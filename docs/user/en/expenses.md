@@ -12,7 +12,7 @@ Counting a till is not here yet. Paying a supplier is on [Whom we owe](supplier-
 |---|---|
 | Admin | Everything on this page |
 | Accountant | Records expenses and takes them back, in a company created after this screen came. In an older company only Admin can: an upgrade does not give a role a new right |
-| Shop manager, Cashier | Records what the own shop spent today, in cash. Sees today's cash expenses of that shop, [not all of them](#expenses-of-a-shop) |
+| Shop manager, Shop expenses (and Cashier in a company created before version 0.1.14) | Records what the own shop spent today, in cash. Sees today's cash expenses of that shop, [not all of them](#expenses-of-a-shop) |
 | Sales, Warehouse | Do not see expenses |
 
 ## Record an expense
@@ -46,12 +46,12 @@ The button does nothing for a row that is already reversed, for the opposite row
 
 ## Expenses of a shop
 
-A **Shop manager** or a **Cashier** opens the same **Cash and bank > Expenses** and sees only today's cash expenses of the own shop. The list has the articles open to shops, and what the member recorded themselves. An expense the office recorded under another article, such as a salary, is not on it, even when it was paid from that till. The window asks what it was spent on, the amount and a comment. The money is always cash from the own shop's till, dated today. Salaries are never offered.
+A **Shop manager**, or a member with the role **Shop expenses**, opens the same **Cash and bank > Expenses** and sees only today's cash expenses of the own shop. The list has the articles open to shops, and what the member recorded themselves. An expense the office recorded under another article, such as a salary, is not on it, even when it was paid from that till. The window asks what it was spent on, the amount and a comment. The money is always cash from the own shop's till, dated today. Salaries are never offered. A member limited to warehouses cannot write more than the program says is in that till (the message names the till and what it holds); enter a smaller amount or ask the accountant.
 
 For this the Admin does two things:
 
-1. Gives the member the role **Shop manager** or **Cashier** and limits them to their shop, under **Settings > Users and roles** ([several shops](several-shops.md)).
-2. Opens the articles the shops may use, as below.
+1. Gives the member the role **Shop manager**, or ticks **Shop expenses** beside **Cashier**, and limits them to their shop, under **Settings > Users and roles** ([several shops](several-shops.md)). In a company created before version 0.1.14 the role **Cashier** still records shop expenses by itself.
+2. Checks which articles the shops may use, as below. A new company starts with three open.
 
 With no article open to shops, the window says so and **Save** is switched off.
 
@@ -63,6 +63,8 @@ The Admin opens **Cash and bank > Expense articles**. Every company has five: Re
 - Click a name to change it. **Shops may use it** offers the article to shop managers.
 - Switch **In use** off for an article you no longer need. It is not offered for new expenses and can be switched on again. Nothing is deleted.
 - The names of the five cannot be changed.
+
+In a new company **Transport**, **Utilities** and **Other** are open to shops from the first day, so a shop can record what it pays from its till at once. **Rent** and **Salary** are not: the office pays them, and a shop sees only what is open. You can open **Rent**; **Salary** can never be opened. A company signed up before keeps the settings it has.
 
 ## Related pages
 

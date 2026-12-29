@@ -102,6 +102,10 @@ internal sealed class StockBalance : ITenantOwned
     {
     }
 
+    /// <summary>A balance with nothing in it, for a check that reads stock never moved; it is not saved.</summary>
+    public static StockBalance Empty(TenantId tenantId, WarehouseId warehouseId, Guid productId) =>
+        new() { Id = new(Guid.CreateVersion7()), TenantId = tenantId, WarehouseId = warehouseId, ProductId = productId };
+
     public StockBalanceId Id { get; private set; }
 
     public TenantId TenantId { get; private set; }

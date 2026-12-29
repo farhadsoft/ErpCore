@@ -3,23 +3,26 @@ import { useIntl } from 'react-intl'
 import { ForbiddenError } from '../auth/apiFetch'
 import { isSaveKey, useShellKey } from '../components/shellKeys'
 import { message } from '../i18n/locale'
+import { useReason } from '../i18n/useProblemTitle'
 import type { SettingsFormState } from './useSettingsForm'
 import { useFormValidation } from '../components/formValidation'
-
-const reasonOf = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause))
 
 /** What every settings tab shares: loading and failures, the no-permission states, Save (Ctrl+S), Discard and the unsaved note. */
 export function SettingsForm<T>({
   form,
   refused,
+  refusedDetail,
   children,
 }: {
   form: SettingsFormState<T>
-  /** The tab's own words for a refused save it knows; null leaves the general sentence around the server's. */
-  refused?: (cause: unknown) => string | null
+  /** The tab's own words for a refused save it knows, by the draft that was sent; null leaves the sentence of the refusal's code. */
+  refused?: (cause: unknown, sent: T) => string | null
+  /** What a refused save names, shown directly under that sentence. */
+  refusedDetail?: ReactNode
   children: (draft: T) => ReactNode
 }) {
   const intl = useIntl()
+  const reasonOf = useReason()
   const validation = useFormValidation()
   const t = (id: Parameters<typeof message>[0], values?: Record<string, string>) =>
     intl.formatMessage(message(id), values)
@@ -95,9 +98,10 @@ export function SettingsForm<T>({
       )}
       {form.saveFailure && (
         <p role="alert" className="error">
-          {refused?.(form.saveFailure.cause) ?? t('settings.saveError', { reason: reasonOf(form.saveFailure.cause) })}
+          {refused?.(form.saveFailure.cause, form.saveFailure.sent) ?? t('settings.saveError', { reason: reasonOf(form.saveFailure.cause) })}
         </p>
       )}
+      {form.saveFailure && refusedDetail}
       <fieldset className="settings-fields" disabled={form.denied || form.saving}>
         {children(form.draft)}
       </fieldset>

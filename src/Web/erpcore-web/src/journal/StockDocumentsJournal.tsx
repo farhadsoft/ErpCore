@@ -1,19 +1,23 @@
 import { useState } from 'react'
 import { useIntl } from 'react-intl'
-import { useDisplayFormat } from '../i18n/displayFormat'
+import { MoneyText, useDisplayFormat } from '../i18n/displayFormat'
 import { formatDate } from '../i18n/format'
 import { message, type MessageKey } from '../i18n/locale'
-import { listStockDocuments, type DocumentKind, type StockDocumentRow } from '../inventory/api'
+import { keepsDrafts, listStockDocuments, listStockDrafts, type DocumentKind, type StockDocumentRow, type StockDraftRow } from '../inventory/api'
 import { rowMarks } from '../inventory/transit'
+import { usePhone } from '../components/usePhone'
 import { TransitMarks } from '../inventory/TransitMark'
 import { useWarehouses } from '../inventory/useWarehouses'
 import { CommentText } from './CommentText'
 import { PeriodPopover, WarehouseSelect } from './JournalFilters'
 import type { JournalActions } from './JournalToolbar'
 import { JournalView, type JournalColumn } from './JournalView'
+import { PageTotals } from './PageTotals'
 import { ALL_TIME, type PeriodChoice } from './period'
 import { pagerOf, seenCount, useJournal } from './useJournal'
+import { StatusMark, type RowState } from './StatusMark'
 import { ZeroCostNote } from './ZeroCostNote'
+import { useVatPayerToday } from '../sales/useVatPayerToday'
 import { usePeriodRange } from '../today'
 
 const TITLES: Record<DocumentKind, MessageKey> = {
@@ -23,9 +27,29 @@ const TITLES: Record<DocumentKind, MessageKey> = {
   opening: 'nav.item.openingStock',
 }
 
+/** A document, or a saved draft of one: the draft has no number, and its date is that of the last save. */
+type Row = StockDocumentRow & { draft?: StockDraftRow }
+
+const draftRow = (draft: StockDraftRow): Row => ({
+  id: draft.id,
+  kind: draft.kind,
+  number: null,
+  documentDate: draft.savedOn,
+  status: 'draft',
+  warehouseId: draft.warehouseId,
+  targetWarehouseId: draft.targetWarehouseId,
+  comment: null,
+  lineCount: draft.lineCount,
+  hasZeroCost: false,
+  supplierName: draft.supplierName,
+  employeeName: draft.employeeName,
+  totalCost: draft.totalCost ?? undefined,
+  draft,
+})
+
 /**
- * The journal of one kind of stock document. A posted document cannot be changed and the server keeps no draft yet, so it offers
- * only new and open; the other actions of a document journal appear when they work (GH #883, #772).
+ * The journal of one kind of stock document. The drafts of a receipt and a transfer stand above the posted ones, on the first page
+ * (ERPCO-832). It offers only new and open; a draft is changed, posted and marked in its own window (GH #883, #772).
  */
 export function StockDocumentsJournal({
   kind,
@@ -34,7 +58,7 @@ export function StockDocumentsJournal({
   onImport,
 }: {
   kind: DocumentKind
-  onOpen: (id: string) => void
+  onOpen: (id: string, draft: boolean) => void
   onCreate: () => void
   /** Opening stock only: the documents made from a file. */
   onImport?: () => void
@@ -46,27 +70,46 @@ export function StockDocumentsJournal({
   const [warehouseId, setWarehouseId] = useState('')
   const [selected, setSelected] = useState<string | null>(null)
   const range = usePeriodRange(period)
+  const paysVat = useVatPayerToday(kind === 'receipt') !== false
 
-  const journal = useJournal<StockDocumentRow>(
+  const journal = useJournal<Row>(
     JSON.stringify([kind, range, warehouseId]),
-    (cursor, signal) => listStockDocuments(kind, range, warehouseId, cursor, signal),
+    async (cursor, signal) => {
+      // The period is of posted documents: a draft has no date yet, and hiding one would let it be forgotten.
+      const [page, drafts] = await Promise.all([
+        listStockDocuments(kind, range, warehouseId, cursor, signal),
+        cursor === null && keepsDrafts(kind) ? listStockDrafts(kind, warehouseId, signal) : [],
+      ])
+      return { ...page, rows: [...drafts.map(draftRow), ...page.rows] }
+    },
     'journal.forbidden',
   )
 
   const missing = intl.formatMessage(message('sales.missing'))
+  const noNumber = intl.formatMessage(message('stockDraft.noNumber'))
+  const phone = usePhone()
+  const open = (row: Row) => onOpen(row.id, row.draft !== undefined)
+  const stateOf = (row: Row): RowState => (row.cancelledAt ? 'cancelled' : row.draft?.deletionMarked ? 'marked' : row.status)
   const warehouseName = (id: string | null) => warehouses.find((warehouse) => warehouse.id === id)?.name ?? missing
   const current = journal.rows.find((row) => row.id === selected)
   const actions: JournalActions = {
     create: { kind: 'live', onClick: onCreate },
     ...(onImport && { importFile: { kind: 'live' as const, onClick: onImport } }),
     open: current
-      ? { kind: 'live', onClick: () => onOpen(current.id) }
+      ? { kind: 'live', onClick: () => open(current) }
       : { kind: 'off', reason: intl.formatMessage(message('journal.reason.select')) },
   }
 
   // Only where goods are received by the other side (decision 55): elsewhere every transfer is simply posted.
   const transit = journal.rows.some((row) => row.transitState)
-  const columns: JournalColumn<StockDocumentRow>[] = [
+  // The server leaves the sums out for a user who may not see costs: then there is no column and no total.
+  const priced = kind === 'receipt' && journal.rows.some((row) => row.totalCost)
+  // A phone card has no column heading, so the card and the page total say it beside the sum.
+  const withoutVat = priced && paysVat && <span className="muted">{intl.formatMessage(message('dashboard.withoutVat'))}</span>
+  // A receipt's card reads number, supplier, then date and warehouse on one line.
+  const receiptCard = phone && kind === 'receipt'
+  const supplier = { label: 'form.field.supplier' as const, cell: (row: Row) => row.supplierName || missing }
+  const columns: JournalColumn<Row>[] = [
     {
       label: 'journal.column.number',
       // Its own button, so the cost note stays outside the button's name.
@@ -76,26 +119,64 @@ export function StockDocumentsJournal({
           <button
             type="button"
             className="journal-number plain"
+            aria-label={row.draft ? noNumber : undefined}
             onClick={(event) => {
               event.stopPropagation()
               setSelected(row.id)
-              onOpen(row.id)
+              open(row)
             }}
           >
-            {row.number ?? missing}
+            {row.number ?? (row.draft && phone ? noNumber : missing)}
           </button>
+          {row.draft?.old && (
+            <span className="cell-note">{intl.formatMessage(message('stockDraft.age'), { n: row.draft.ageDays })}</span>
+          )}
           {row.hasZeroCost && <ZeroCostNote />}
         </>
       ),
     },
-    { label: 'journal.column.date', cell: (row) => formatDate(row.documentDate, format) },
-    ...(transit ? [{ label: 'journal.column.status' as const, cell: (row: StockDocumentRow) => <TransitMarks marks={rowMarks(row)} /> }] : []),
+    ...(receiptCard
+      ? [
+          supplier,
+          {
+            label: 'journal.column.date' as const,
+            card: 'line' as const,
+            cell: (row: Row) => (
+              <>
+                <span>{`${formatDate(row.documentDate, format)} · ${warehouseName(row.warehouseId)}`}</span>
+                {row.totalCost && withoutVat}
+              </>
+            ),
+          },
+        ]
+      : [{ label: 'journal.column.date' as const, cell: (row: Row) => formatDate(row.documentDate, format) }]),
+    ...(transit ? [{ label: 'journal.column.status' as const, cell: (row: Row) => (row.draft ? <StatusMark state={stateOf(row)} /> : <TransitMarks marks={rowMarks(row)} />) }] : []),
     ...(kind === 'transfer'
       ? [
-          { label: 'posting.from' as const, cell: (row: StockDocumentRow) => warehouseName(row.warehouseId) },
-          { label: 'posting.to' as const, cell: (row: StockDocumentRow) => warehouseName(row.targetWarehouseId) },
+          { label: 'posting.from' as const, cell: (row: Row) => warehouseName(row.warehouseId) },
+          { label: 'posting.to' as const, cell: (row: Row) => warehouseName(row.targetWarehouseId) },
         ]
-      : [{ label: 'journal.column.warehouse' as const, cell: (row: StockDocumentRow) => warehouseName(row.warehouseId) }]),
+      : receiptCard
+        ? []
+        : [{ label: 'journal.column.warehouse' as const, cell: (row: Row) => warehouseName(row.warehouseId) }]),
+    ...(kind === 'receipt' && !receiptCard ? [supplier] : []),
+    ...(priced
+      ? [
+          {
+            // "Without VAT" is a payer's word (decision 195).
+            label: paysVat ? ('journal.column.amountNet' as const) : ('journal.column.amount' as const),
+            numeric: true,
+            cell: (row: Row) => (row.totalCost ? <MoneyText {...row.totalCost} /> : missing),
+            // A cancelled receipt left the stock again and a draft never came into it, so the total counts neither.
+            total: (shown: ReadonlyArray<Row>) => (
+              <>
+                <PageTotals items={shown.flatMap((row) => (row.totalCost && !row.cancelledAt && !row.draft ? [row.totalCost] : []))} />
+                {receiptCard && withoutVat}
+              </>
+            ),
+          },
+        ]
+      : []),
     // A phone card leaves the line count out: alone it is a number with no name (GH #1005).
     { label: 'journal.column.lines', numeric: true, card: 'skip', cell: (row) => row.lineCount },
     { label: 'journal.column.employee', card: 'skip', cell: (row) => row.employeeName || missing },
@@ -105,7 +186,7 @@ export function StockDocumentsJournal({
       : [
           {
             label: 'journal.column.comment' as const,
-            cell: (row: StockDocumentRow) => (row.comment ? <CommentText text={row.comment} /> : missing),
+            cell: (row: Row) => (row.comment ? <CommentText text={row.comment} /> : missing),
           },
         ]),
   ]
@@ -116,7 +197,7 @@ export function StockDocumentsJournal({
       count="journal.count.documents"
       seen={seenCount(journal)}
       actions={actions}
-      selected={current && (current.number ?? `${formatDate(current.documentDate, format)} · ${warehouseName(current.warehouseId)}`)}
+      selected={current && (current.number ?? (current.draft ? noNumber : null) ?? `${formatDate(current.documentDate, format)} · ${warehouseName(current.warehouseId)}`)}
       filters={
         <>
           <PeriodPopover value={period} onChange={setPeriod} />
@@ -131,12 +212,17 @@ export function StockDocumentsJournal({
         transit
           ? undefined
           : {
-              of: (row) => (row.cancelledAt ? 'cancelled' : row.status),
-              legend: kind === 'opening' || kind === 'receipt' ? ['posted', 'cancelled'] : ['posted'],
+              of: stateOf,
+              legend: [
+                'posted',
+                ...(keepsDrafts(kind) ? ['draft' as const] : []),
+                ...(journal.rows.some((row) => stateOf(row) === 'marked') ? ['marked' as const] : []),
+                ...(kind === 'opening' || kind === 'receipt' ? ['cancelled' as const] : []),
+              ],
             }
       }
       empty={kind === 'opening' ? { none: 'openingStock.empty', filtered: 'journal.empty.rowsFiltered' } : undefined}
-      selection={{ key: selected, onSelect: (row) => setSelected(row.id), onOpen: (row) => onOpen(row.id) }}
+      selection={{ key: selected, onSelect: (row) => setSelected(row.id), onOpen: open }}
       loading={journal.loading}
       error={journal.error}
       cause={journal.cause}

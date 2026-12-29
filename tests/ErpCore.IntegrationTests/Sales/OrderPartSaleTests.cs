@@ -495,6 +495,31 @@ public sealed class OrderPartSaleTests(PostgresFixture postgres) : IAsyncLifetim
     }
 
     [Fact]
+    public async Task Every_low_line_is_named_by_its_place_in_the_sale_not_in_the_order()
+    {
+        var other = await _sales.CreateProductAsync("P-2");
+        await ListPriceAsync(100m);
+        await ListPriceAsync(50m, other);
+        var (order, first, second) = await TwoLineOrderAsync(other, 5m, 5m);
+        var seller = await LimitedSellerAsync("10");
+
+        // The order's second line is sent first.
+        var refused = await SellByAsync(
+            seller, order, [new { orderLineId = second, quantity = "1", unitPrice = "44" }, new { orderLineId = first, quantity = "1", unitPrice = "85" }]);
+
+        await RefusedAsync(refused, HttpStatusCode.Conflict, "sales.price_below_minimum");
+        var problem = await refused.Content.ReadFromJsonAsync<JsonElement>(Ct);
+        Assert.Equal(
+            ["/lines/0/unitPrice", "/lines/1/unitPrice"],
+            problem.GetProperty("errors").EnumerateObject().Select(field => field.Name).Order(StringComparer.Ordinal));
+        Assert.Equal(
+            [(0, "P-2", "45"), (1, "P-1", "90")],
+            problem.GetProperty("priceLines").EnumerateArray().Select(line => (
+                line.GetProperty("line").GetInt32(), line.GetProperty("productCode").GetString()!, line.GetProperty("lowestPrice").GetString()!)));
+        Assert.Equal(0, await InvoiceCountAsync(order));
+    }
+
+    [Fact]
     public async Task Upgrading_reopens_an_invoiced_order_that_its_invoices_no_longer_cover()
     {
         var (lowered, loweredLine) = await OrderAsync(10m);
@@ -544,13 +569,13 @@ public sealed class OrderPartSaleTests(PostgresFixture postgres) : IAsyncLifetim
 
     private async Task<int> VersionAsync(Guid order) => (await ReadOrderAsync(order)).GetProperty("version").GetInt32();
 
-    private async Task ListPriceAsync(decimal price)
+    private async Task ListPriceAsync(decimal price, Guid? product = null)
     {
         var standard = (await ReadAsync("/api/catalog/price-lists")).EnumerateArray()
             .Single(list => list.GetProperty("isDefault").GetBoolean()).GetProperty("id").GetGuid();
         var priced = await _sales.PutJsonAsync(
             $"/api/catalog/price-lists/{standard}/items",
-            new { productId = _product, unitPrice = SalesHarness.Text(price), validFrom = _sales.Today });
+            new { productId = product ?? _product, unitPrice = SalesHarness.Text(price), validFrom = _sales.Today });
         Assert.True(priced.IsSuccessStatusCode, await priced.Content.ReadAsStringAsync(Ct));
     }
 

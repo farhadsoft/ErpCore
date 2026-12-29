@@ -4,6 +4,7 @@ import { apiFetch } from '../auth/apiFetch'
 import { useDisplayFormat } from '../i18n/displayFormat'
 import { formatDate } from '../i18n/format'
 import { message } from '../i18n/locale'
+import { useReason } from '../i18n/useProblemTitle'
 import { readJson } from '../metadata/api'
 import type { Section } from '../navigation'
 import { KIND_PLACES, menuPlaces, sectionOf, type SearchKind } from './searchPlaces'
@@ -43,7 +44,7 @@ type SearchResponse = {
 /** One row of the list: a menu place, a record, or "all in the list" of a kind. `recordId` `''` opens the list afresh. */
 type Hit = { key: string; itemId: string; sectionId: string; recordId?: string; title: string; detail: string }
 
-type Answer = { query: string; found: SearchResponse } | { query: string; reason: string }
+type Answer = { query: string; found: SearchResponse } | { query: string; cause: unknown }
 
 /**
  * How long typing has to pause before the server is asked: each request searches many tables. A request still running when the text
@@ -70,6 +71,7 @@ export function SearchBox({
   onOpen: (sectionId: string, itemId: string, recordId?: string) => void
 }) {
   const intl = useIntl()
+  const reasonOf = useReason()
   const format = useDisplayFormat()
   const id = useId()
   const input = useRef<HTMLInputElement>(null)
@@ -91,7 +93,7 @@ export function SearchBox({
         .then(
           (found) => !controller.signal.aborted && setAnswer({ query, found }),
           (cause: unknown) =>
-            !controller.signal.aborted && setAnswer({ query, reason: cause instanceof Error ? cause.message : String(cause) }),
+            !controller.signal.aborted && setAnswer({ query, cause }),
         )
     }, PAUSE)
     return () => {
@@ -103,7 +105,7 @@ export function SearchBox({
   // Only the answer to the text in the box is shown: an older one would offer records the user is no longer asking for.
   const current = answer?.query === query ? answer : null
   const found = current && 'found' in current ? current.found : null
-  const reason = current && 'reason' in current ? current.reason : null
+  const reason = current && 'cause' in current ? reasonOf(current.cause) : null
   const shown = open && query !== ''
 
   const detail = (...parts: (string | null)[]) => parts.filter(Boolean).join(' · ')

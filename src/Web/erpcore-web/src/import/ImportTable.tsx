@@ -43,7 +43,11 @@ export function ImportTable({
   const { columnName, reasons } = useImportText(entity, definition)
   const text = (key: MessageKey) => intl.formatMessage(message(key))
   const order = loaded ? LISTED_AFTER : CHECKED
-  const rows = [...report.rows].sort((a, b) => order.indexOf(a.outcome) - order.indexOf(b.outcome) || a.number - b.number)
+  // Within one outcome the rows with a warning come first: they are what is there to look at.
+  const warned = (row: ImportReport['rows'][number]) => (row.warnings?.length ? 0 : 1)
+  const rows = [...report.rows].sort(
+    (a, b) => order.indexOf(a.outcome) - order.indexOf(b.outcome) || warned(a) - warned(b) || a.number - b.number,
+  )
   const key = { field: entity === 'product' ? 'code' : 'taxId', of: 'key' as const, className: 'import-key' }
   const name = { field: 'name', of: 'name' as const, className: 'import-name' }
   // A product is found by its code, a customer by the name.
@@ -108,7 +112,8 @@ export function ImportTable({
                     ))}
                     <td className="import-reasons">
                       {reasons(row).map((reason, index) => (
-                        <div key={index}>
+                        <div key={index} className={reason.warning ? 'import-warning' : undefined}>
+                          {reason.warning && <WarningIcon />}
                           {reason.column && <b>{reason.column}: </b>}
                           {reason.text}
                         </div>

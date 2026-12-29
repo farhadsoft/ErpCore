@@ -15,9 +15,10 @@ export function ProblemText({ said, onItem }: { said: Said; onItem?: (index: num
     <>
       {said.text}
       {said.items && (
-        <ul>
+        // Spans, not <ul>: this text stands inside paragraphs, where a list element is not allowed (GH #1523).
+        <span className="problem-list" role="list">
           {said.items.map((item, index) => (
-            <li key={index}>
+            <span role="listitem" key={index}>
               {onItem ? (
                 <button type="button" className="link-button" onClick={() => onItem(index)}>
                   {item}
@@ -25,9 +26,9 @@ export function ProblemText({ said, onItem }: { said: Said; onItem?: (index: num
               ) : (
                 item
               )}
-            </li>
+            </span>
           ))}
-        </ul>
+        </span>
       )}
       {said.next && <span className="problem-next">{said.next}</span>}
       {fix && (

@@ -39,7 +39,8 @@ public sealed class ExpenseArticleTests(PostgresFixture postgres, RefundHost hos
     {
         var five = await ListAsync();
         Assert.Equal(Five, five.Select(Code));
-        Assert.All(five, article => Assert.Equal((true, true, false, JsonValueKind.Null), State(article)));
+        Assert.All(five, article => Assert.Equal((true, true, JsonValueKind.Null), (State(article).BuiltIn, State(article).Active, State(article).Name)));
+        Assert.Equal(["transport", "utilities", "other"], five.Where(article => State(article).ForShops).Select(Code));
 
         var tea = await AddAsync("  Çay  ", forShops: true);
         var cleaning = await AddAsync("Cleaning");
@@ -51,9 +52,21 @@ public sealed class ExpenseArticleTests(PostgresFixture postgres, RefundHost hos
         Assert.Equal([.. Five, Code(cleaning), Code(tea)], (await ListAsync()).Select(Code));
     }
 
+    /// <summary>A company made before ERPCO-806 has no rows until its first use, and what it then gets is closed to shops.</summary>
+    [Fact]
+    public async Task A_company_made_earlier_gets_the_five_closed_to_shops()
+    {
+        await ForgetArticlesAsync();
+
+        Assert.All(await ListAsync(), article => Assert.False(State(article).ForShops));
+        Assert.Equal(Five, (await ListAsync()).Select(Code));
+    }
+
     [Fact]
     public async Task Two_first_uses_at_once_leave_five_articles()
     {
+        await ForgetArticlesAsync();
+
         var answers = await TableLockRace.RunBehindAsync(
             postgres.MigrationsConnectionString,
             $"SELECT pg_advisory_xact_lock(hashtext('payments.expense_articles:{Sales.Tenant.Value}'))",
@@ -221,6 +234,14 @@ public sealed class ExpenseArticleTests(PostgresFixture postgres, RefundHost hos
 
     private static IEnumerable<string> Totals(JsonElement list) => list.GetProperty("totals").EnumerateArray().Select(total =>
         $"{total.GetProperty("category").GetString()}/{total.GetProperty("categoryName").GetString()}/{total.GetProperty("amount").GetString()}");
+
+    /// <summary>Leaves the company without articles, as one made before sign-up added them.</summary>
+    private async Task ForgetArticlesAsync()
+    {
+        await using var owner = await TestDatabase.OpenOwnerConnectionAsync(Sales.Handler.OwnerConnectionString, Ct);
+        Assert.Equal(5, await TestDatabase.ExecuteAsync(
+            owner, $"DELETE FROM payments.expense_articles WHERE tenant_id = '{Sales.Tenant.Value}'", Ct));
+    }
 
     private async Task<List<JsonElement>> ListAsync() =>
         [.. (await _company.ReadAsync(Path)).GetProperty("rows").EnumerateArray()];

@@ -11,6 +11,7 @@ import type {
   OpeningWarehouseTotals,
 } from './openingFileApi'
 import { useOpeningFileText } from './openingFileText'
+import { useVatWords } from '../sales/useVatWords'
 
 /* The tables of a checked and of a loaded opening stock file. A server that hides costs sends none, and no cost column shows. */
 
@@ -149,6 +150,7 @@ export function WarehouseTotals({ warehouses, currency }: { warehouses: OpeningW
 /** Every row of the file and what will happen to it. A file holds 2,000 rows, so it is drawn again only when it changes. */
 export const FileRows = memo(function FileRows({ rows, currency }: { rows: OpeningRow[]; currency: string }) {
   const text = useTableText()
+  const words = useVatWords()
   const format = useDisplayFormat()
   const { rowError } = useOpeningFileText()
   const productCell = useProductCell()
@@ -222,7 +224,7 @@ export const FileRows = memo(function FileRows({ rows, currency }: { rows: Openi
             <th className="amount">{text('openingFile.head.book')}</th>
             <th className="amount">{text('openingFile.head.add')}</th>
             <th className="amount">{text('openingFile.head.moved')}</th>
-            {costs && <th className="amount">{text('posting.unitCost')}</th>}
+            {costs && <th className="amount">{text(words('posting.unitCost'))}</th>}
             {costs && <th className="amount">{text('openingFile.head.fileCost')}</th>}
           </tr>
         </thead>
@@ -248,7 +250,7 @@ export const FileRows = memo(function FileRows({ rows, currency }: { rows: Openi
                 {quantity(row.movedSince)}
               </td>
               {costs && (
-                <td className="amount" data-label={text('posting.unitCost')}>
+                <td className="amount" data-label={text(words('posting.unitCost'))}>
                   {row.unitCost ? formatUnitCost(row.unitCost, format) : '—'}
                 </td>
               )}

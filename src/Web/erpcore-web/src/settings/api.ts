@@ -65,7 +65,7 @@ export type SessionLifetime = { hours: number; minHours: number; maxHours: numbe
 export const getSessionLifetime = (signal?: AbortSignal) =>
   getJson<SessionLifetime>('/api/identity/company/session-lifetime', signal)
 
-/** A 400 (`identity.session_lifetime_invalid`) carries the server's own message in its title. */
+/** A 400 (`identity.session_lifetime_invalid`) means the number is outside the bounds or not whole. */
 export async function saveSessionLifetime(hours: number): Promise<void> {
   await put('/api/identity/company/session-lifetime', { hours })
 }

@@ -82,12 +82,44 @@ const set = (field: HTMLElement, value: string) => fireEvent.change(field, { tar
 const give = (dialog: HTMLElement) => within(dialog).getByRole<HTMLButtonElement>('button', { name: 'Pulu qaytar' })
 
 describe('the money-back window', () => {
-  it('shows what is owed back, starts at cash and offers no amount', async () => {
+  it('shows what is owed back, starts at cash with that sum filled in', async () => {
     const { dialog } = await open()
     expect(dialog.querySelector('.dialog-summary-total')?.textContent).toMatch(/^Alıcıya qaytarılmalı59,00/)
     expect(method(dialog).value).toBe('cash')
-    expect(amount(dialog).value).toBe('')
+    expect(amount(dialog).value).toMatch(/^59[.,]00$/)
     expect(dialog.textContent).toContain('ErpCore fiskal çek vermir.')
+  })
+
+  it('puts the cursor on the money button once the sum has arrived, so that Enter gives it back', async () => {
+    const { dialog } = await open()
+    expect(document.activeElement).toBe(give(dialog))
+    cleanup()
+    const none = await open({ receivable: () => json(200, owes({ outstanding: '0.00', refundable: '0.00' })) })
+    expect(document.activeElement).not.toBe(give(none.dialog))
+  })
+
+  it('takes the cursor from nobody who has gone to a field before the sum arrived', async () => {
+    let answer: (response: Response) => void = () => undefined
+    stubApi({
+      [`GET ${RECEIVABLE}`]: () => new Promise<Response>((resolve) => (answer = resolve)),
+      [`GET ${WAREHOUSES}`]: () => json(200, TWO),
+    })
+    wrap(<RefundDialog invoiceId="i-1" warehouseId="w-1" keys={new ActionKeys()} onRefunded={() => undefined} onClose={() => undefined} />)
+    const dialog = await screen.findByRole('dialog', { name: 'Pulu qaytar' })
+    act(() => method(dialog).focus())
+
+    await act(async () => answer(json(200, owes())))
+
+    await waitFor(() => expect(amount(dialog).value).not.toBe(''))
+    expect(document.activeElement).toBe(method(dialog))
+  })
+
+  it('fills in the most that can still be given, and nothing when nothing can', async () => {
+    const some = await open({ receivable: () => json(200, owes({ refundable: '20.00' })) })
+    expect(amount(some.dialog).value).toMatch(/^20[.,]00$/)
+    cleanup()
+    const none = await open({ receivable: () => json(200, owes({ outstanding: '0.00', refundable: '0.00' })) })
+    expect(amount(none.dialog).value).toBe('')
   })
 
   it('shows today for cash, read-only, and sends no date', async () => {
@@ -169,6 +201,7 @@ describe('the money-back window', () => {
 
   it('sends nothing without an amount', async () => {
     const { api, dialog } = await open()
+    set(amount(dialog), '')
     fireEvent.click(give(dialog))
     await within(dialog).findByText('Tarixi və məbləği daxil edin.')
     expect(api.sent('POST', REFUNDS)).toHaveLength(0)

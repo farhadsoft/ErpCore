@@ -61,12 +61,15 @@ type Sent = { path: string; body: unknown; key: string | null }
 let sent: Sent[] = []
 let document_: object = posted
 let answer: () => Response
+/** Set by a test that holds the list of warehouses back. */
+let warehousesHeld: Promise<void> | null = null
 
 beforeEach(() => {
   resetUnsavedChanges()
   auth.permissions = ['*']
   sent = []
   document_ = posted
+  warehousesHeld = null
   localStorage.clear()
   answer = () => json(200, cancelled)
   vi.stubGlobal(
@@ -83,7 +86,10 @@ beforeEach(() => {
       }
       if (pathname === '/api/identity/company') return json(200, { baseCurrency: 'AZN' })
       if (pathname === '/api/identity/members') return json(200, [{ userId: 'u-1', email: 'a@example.com' }])
-      if (pathname === '/api/inventory/warehouses') return json(200, [{ id: 'w-1', code: 'MAIN', name: 'Əsas anbar', isActive: true, version: 1 }])
+      if (pathname === '/api/inventory/warehouses') {
+        await warehousesHeld
+        return json(200, [{ id: 'w-1', code: 'MAIN', name: 'Əsas anbar', isActive: true, version: 1 }])
+      }
       if (pathname === '/api/inventory/documents/d-1') return json(200, document_)
       if (pathname === '/api/inventory/documents') return json(200, { items: [{ ...posted, lineCount: 3 }], nextCursor: null })
       return json(404, { title: 'Not stubbed' })
@@ -109,6 +115,11 @@ const plain = (text: string) => text.replace(/\s+/g, ' ').trim()
 const said = (element: Element) => plain(element.textContent!)
 const fill = (template: string, values: Record<string, string>) =>
   plain(template.replace(/\{(\w+)\}/g, (_, name: string) => values[name]))
+/** The line under a short-stock refusal, with the warehouse by name or without one. */
+const returnFirst = (locale: Language, warehouse?: string) => {
+  const [, named, rest] = /^\{hasName, select, yes \{(.*)\} other \{\}\}(.*)$/.exec(LANGUAGES[locale]['cancelReceipt.returnFirst'])!
+  return warehouse ? named.replace('{warehouse}', warehouse) + rest : rest.trim()
+}
 
 /** Opens the receipt, then the dialog. */
 async function ask(locale: Language = 'az') {
@@ -287,12 +298,20 @@ describe('a refused cancellation', () => {
     ])
     const lead = LANGUAGES[locale]['refusalFacts.inventory.cancel_not_enough_stock.lead']
     expect(said(refusal).split(lead)).toHaveLength(2)
-    // Where the goods are missing from, and what to do about it.
-    const next = LANGUAGES[locale]['cancelReceipt.returnFirst']
-      .replace('{hasName, select, yes {', '')
-      .replace('{warehouse}', 'Əsas anbar')
-      .replace('} other {}}', '')
-    expect(refusal.querySelector('.problem-next')?.textContent).toBe(next)
+    // Where the goods are missing from, and what to do about it. The list of warehouses has its own answer.
+    await waitFor(() => expect(refusal.querySelector('.problem-next')?.textContent).toBe(returnFirst(locale, 'Əsas anbar')))
+  })
+
+  it('names the warehouse when its list answers after the refusal', async () => {
+    let release = () => {}
+    warehousesHeld = new Promise<void>((resolve) => (release = resolve))
+    answer = () => json(409, { title: 'Refused', code: 'inventory.cancel_not_enough_stock', products: lack })
+    const dialog = await send()
+    await waitFor(() => expect(dialog.querySelector('.problem-next')?.textContent).toBe(returnFirst('az')))
+
+    release()
+
+    await waitFor(() => expect(dialog.querySelector('.problem-next')?.textContent).toBe(returnFirst('az', 'Əsas anbar')))
   })
 
   it.each(LOCALES.flatMap((locale) => REFUSALS.map((refusal) => [locale, refusal[0], refusal] as const)))(

@@ -14,38 +14,38 @@ vi.mock('../auth/AuthProvider', () => ({ useAuth: () => ({ user: member.user }) 
 const ENGLISH =
   /\b(dashboard|key|figures|loading|as of|updated|refresh|period|sales|last|month|open|overdue|receivables|stock|value|out of|customers?|share|other|attention|draft|journal|table|chart)\b/i
 
+const top = {
+  rows: [
+    { customerId: 'b', name: 'Beta', net: '600.00' },
+    { customerId: 'e', name: 'Epsilon', net: '120.00' },
+    { customerId: 'a', name: 'Alfa', net: '100.00' },
+    { customerId: 'f', name: 'Zeta', net: '100.00' },
+    { customerId: 'c', name: 'Gamma', net: '50.00' },
+  ],
+  others: 1,
+  othersNet: '30.00',
+  total: '1000.00',
+}
+
 const dashboard = {
   currency: 'AZN',
   today: '2026-12-14',
-  sales: { thisMonth: '10.00', lastMonth: '20.00', trend: [{ month: '2026-12', amount: '10.00' }] },
+  sales: { thisMonth: '10.00', lastMonth: '20.00', trend: [{ month: '2026-12', amount: '10.00' }], top },
   receivables: { open: '5.00', overdue: '1.00' },
   stock: { value: '7.00', outOfStockProducts: 2 },
-}
-
-const customer = (key: string, label: string, net: string) => ({ key, label, net, vat: '0', gross: net, quantity: '1' })
-
-// Six customers in the order of their keys, not of their sales: 100 + 600 + 50 + 30 + 120 + 100 = 1000.
-const salesByCustomer = {
-  currency: 'AZN',
-  from: '2026-12-01',
-  to: '2026-12-14',
-  groupBy: 'customer',
-  rows: [
-    customer('a', 'Alfa', '100.00'),
-    customer('b', 'Beta', '600.00'),
-    customer('c', 'Gamma', '50.00'),
-    customer('d', 'Delta', '30.00'),
-    customer('e', 'Epsilon', '120.00'),
-    customer('f', 'Zeta', '100.00'),
-  ],
-  totals: { net: '1000.00', vat: '0', gross: '1000.00', quantity: '6' },
-  nextCursor: null,
+  day: {
+    sales: '1180.50',
+    money: '900.00',
+    shops: [
+      { warehouseId: 'w1', name: 'Gənclik', sales: '1200.50', money: '700.00' },
+      { warehouseId: null, name: null, sales: '-20.00', money: '200.00' },
+    ],
+  },
 }
 
 /** The API of a member who may read everything, with two draft invoices and no posting error. */
 function answer(url: string): unknown {
   if (url.startsWith('/api/reporting/dashboard')) return dashboard
-  if (url.startsWith('/api/reporting/sales')) return salesByCustomer
   if (url.startsWith('/api/sales/invoices')) return [{ id: '1' }, { id: '2' }]
   return []
 }
@@ -65,6 +65,14 @@ function renderInAzerbaijani(onOpen?: (sectionId: string, itemId: string) => voi
       <DashboardPage onOpen={onOpen} />
     </IntlProvider>,
   )
+}
+
+/** The cells of the table in the card with this heading, its head included. */
+async function rowsUnder(heading: string) {
+  const card = (await screen.findByRole('heading', { level: 3, name: heading })).closest('section')!
+  return within(card)
+    .getAllByRole('row')
+    .map((row) => Array.from(row.children, (cell) => cell.textContent?.replace(/\s/g, ' ')))
 }
 
 describe('DashboardPage: what "out of stock" means with goods states (ERPCO-679)', () => {
@@ -115,7 +123,6 @@ describe('DashboardPage (GH #472)', () => {
     const { container } = renderInAzerbaijani(() => {})
 
     expect(await screen.findByRole('heading', { level: 2, name: 'Əsas göstəricilər' })).toBeTruthy()
-    await screen.findByRole('table')
     await screen.findByText('qaralama qaimə təsdiqlənməyib')
     expect(screen.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent)).toEqual([
       'Satış, dekabr',
@@ -123,6 +130,7 @@ describe('DashboardPage (GH #472)', () => {
       'Açıq debitor borcları',
       'Anbarın dəyəri',
       'Satış, son 12 ay',
+      'Bu gün mağazalar üzrə, AZN',
       'Diqqət tələb edir',
       'Ən böyük müştərilər, dekabr',
     ])
@@ -134,11 +142,8 @@ describe('DashboardPage (GH #472)', () => {
     stubApi()
     renderInAzerbaijani()
 
-    const rows = within(await screen.findByRole('table'))
-      .getAllByRole('row')
-      .slice(1)
-      .map((row) => Array.from(row.children, (cell) => cell.textContent))
-    expect(rows).toEqual([
+    expect(await rowsUnder(az['dashboard.top'].replace('{month}', 'dekabr'))).toEqual([
+      [az['dashboard.top.customer'], az['dashboard.sales'].replace('{currency}', 'AZN'), az['dashboard.top.share']],
       ['Beta', '600,00', '60'],
       ['Epsilon', '120,00', '12'],
       ['Alfa', '100,00', '10'],
@@ -146,6 +151,98 @@ describe('DashboardPage (GH #472)', () => {
       ['Gamma', '50,00', '5'],
       ['Qalan 1 müştəri', '30,00', '3'],
     ])
+  })
+
+  it('reads everything for the page in one request for figures', async () => {
+    const fetch = stubApi()
+    renderInAzerbaijani()
+    await screen.findByText('Beta')
+
+    expect(fetch.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith('/api/reporting/'))).toEqual(['/api/reporting/dashboard'])
+  })
+
+  it('shows what each shop sold and took today', async () => {
+    stubApi()
+    renderInAzerbaijani()
+
+    expect(await rowsUnder('Bu gün mağazalar üzrə, AZN')).toEqual([
+      ['Mağaza', 'ƏDV ilə satış', 'Alınan pul'],
+      ['Gənclik', '1 200,50', '700,00'],
+      ['Mağazasız', '−20,00', '200,00'],
+      ['Cəmi', '1 180,50', '900,00'],
+    ])
+  })
+
+  const NOTE_SALES = 'Satış: bu günün tarixi ilə təsdiqlənmiş qaimələr, qaytarmalar və qiymət azaltmaları çıxılıb, ƏDV ilə.'
+  const NOTE_MONEY = 'Alınan pul: nağd, kart və bank, qaytarılan pul çıxılıb.'
+  const dayCard = async () => (await screen.findByRole('heading', { level: 3, name: 'Bu gün mağazalar üzrə, AZN' })).closest('section')!
+  const withDay = (day: object) => (url: string) =>
+    url.startsWith('/api/reporting/dashboard') ? { ...dashboard, day } : answer(url)
+
+  it('says under the table what is counted, only for the columns shown (ERPCO-809)', async () => {
+    stubApi()
+    renderInAzerbaijani()
+    expect((await dayCard()).querySelector('p')!.textContent).toBe(`${NOTE_SALES} ${NOTE_MONEY}`)
+    cleanup()
+
+    stubApi(withDay({ ...dashboard.day, money: null }))
+    renderInAzerbaijani()
+    expect((await dayCard()).querySelector('p')!.textContent).toBe(NOTE_SALES)
+    cleanup()
+
+    stubApi(withDay({ ...dashboard.day, sales: null }))
+    renderInAzerbaijani()
+    expect((await dayCard()).querySelector('p')!.textContent).toBe(NOTE_MONEY)
+  })
+
+  it('does not speak of VAT to a company that pays none (decision 195)', async () => {
+    stubApi((url) => (url.startsWith('/api/sales/vat-status') ? { isVatPayer: false } : answer(url)))
+    renderInAzerbaijani()
+
+    const card = await dayCard()
+    await waitFor(() => expect(within(card).getAllByRole('columnheader').map((cell) => cell.textContent)).toEqual(['Mağaza', 'Satış', 'Alınan pul']))
+    expect(card.textContent).not.toContain('ƏDV')
+  })
+
+  it("opens a shop's day total by its name, and leads nowhere without a shop or the right to the money", async () => {
+    stubApi()
+    const onOpen = vi.fn()
+    renderInAzerbaijani(onOpen)
+
+    const card = await dayCard()
+    expect(within(card).getAllByRole('button').map((button) => button.textContent)).toEqual(['Gənclik'])
+    fireEvent.click(within(card).getByRole('button', { name: 'Gənclik' }))
+    expect(onOpen).toHaveBeenCalledWith('sales', 'sales.receipts', 'w1')
+    cleanup()
+
+    stubApi(withDay({ ...dashboard.day, money: null }))
+    renderInAzerbaijani(onOpen)
+    expect(within(await dayCard()).queryByRole('button')).toBeNull()
+  })
+
+  it('says that nothing is sold yet, but not to a member who may not read the sales', async () => {
+    stubApi(withDay({ sales: '0', money: '0', shops: [] }))
+    renderInAzerbaijani()
+    const card = await dayCard()
+    expect(within(card).getByText('Bu gün hələ satış yoxdur.')).toBeTruthy()
+    expect(within(card).queryByRole('table')).toBeNull()
+    cleanup()
+
+    stubApi(withDay({ sales: null, money: '0', shops: [] }))
+    renderInAzerbaijani()
+    expect(within(await dayCard()).queryByText('Bu gün hələ satış yoxdur.')).toBeNull()
+  })
+
+  it.each([
+    ['money', ['Mağaza', 'ƏDV ilə satış'], ['Gənclik', '5,00']],
+    ['sales', ['Mağaza', 'Alınan pul'], ['Gənclik', '5,00']],
+  ])('has no column for the %s the member may not read', async (hidden, head, row) => {
+    const shown = { sales: '5.00', money: '5.00', [hidden]: null }
+    const day = { ...shown, shops: [{ warehouseId: 'w1', name: 'Gənclik', ...shown }] }
+    stubApi((url) => (url.startsWith('/api/reporting/dashboard') ? { ...dashboard, day } : answer(url)))
+    renderInAzerbaijani()
+
+    expect(await rowsUnder('Bu gün mağazalar üzrə, AZN')).toEqual([head, row, ['Cəmi', '5,00']])
   })
 
   it('leads from what needs attention to the screen that settles it', async () => {
@@ -211,7 +308,7 @@ describe('DashboardPage (GH #472)', () => {
 
   // A part the member may not read is refused by the server and left out.
   it('leaves out what the member may not read', async () => {
-    stubApi((url) => (url.startsWith('/api/reporting/dashboard') ? { ...dashboard, sales: null } : url.startsWith('/api/sales') ? undefined : []))
+    stubApi((url) => (url.startsWith('/api/reporting/dashboard') ? { ...dashboard, sales: null, day: null } : url.startsWith('/api/sales') ? undefined : []))
     renderInAzerbaijani()
 
     expect(await screen.findByRole('heading', { level: 3, name: 'Diqqət tələb edir' })).toBeTruthy()
@@ -258,7 +355,9 @@ describe('DashboardPage (GH #472)', () => {
   })
 
   it('shows the chart figures as a table', async () => {
-    stubApi((url) => (url.startsWith('/api/reporting/sales') ? undefined : answer(url)))
+    stubApi((url) =>
+      url.startsWith('/api/reporting/dashboard') ? { ...dashboard, sales: { ...dashboard.sales, top: null }, day: null } : answer(url),
+    )
     renderInAzerbaijani()
 
     fireEvent.click(await screen.findByRole('button', { name: 'Cədvəl kimi göstər' }))
@@ -405,28 +504,5 @@ describe('DashboardPage: the figures wait their turn (ERPCO-738)', () => {
     expect((await screen.findByRole('alert')).textContent).toContain(az['dashboard.tooLarge'])
     // Asking again would be refused again (ERPCO-746).
     expect(screen.queryByRole('button', { name: az['journal.retry'] })).toBeNull()
-  })
-
-  it('asks for the top customers only after the figures, also on Refresh', async () => {
-    let release = () => {}
-    let held = false
-    const fetch = stubFigures(() => {
-      const figures = () => new Response(JSON.stringify(dashboard), { status: 200 })
-      if (!held) return figures()
-      return new Promise<Response>((resolve) => {
-        release = () => resolve(figures())
-      })
-    })
-    renderInAzerbaijani()
-    const asked = () => fetch.mock.calls.filter(([input]) => String(input).startsWith('/api/reporting/sales')).length
-    await waitFor(() => expect(asked()).toBe(1))
-
-    held = true
-    fireEvent.click(screen.getByRole('button', { name: az['dashboard.refresh'] }))
-    await new Promise((resolve) => setTimeout(resolve, 20))
-    expect(asked()).toBe(1)
-
-    release()
-    await waitFor(() => expect(asked()).toBe(2))
   })
 })

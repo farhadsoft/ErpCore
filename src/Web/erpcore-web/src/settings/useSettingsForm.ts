@@ -29,7 +29,7 @@ type Options<T> = {
 export function useSettingsForm<T>({ load, persist, reloadAfterFailure = false }: Options<T>) {
   const [values, setValues] = useState<{ saved: T; draft: T } | null>(null)
   const [loadFailure, setLoadFailure] = useState<{ cause: unknown } | null>(null)
-  const [saveFailure, setSaveFailure] = useState<{ cause: unknown } | null>(null)
+  const [saveFailure, setSaveFailure] = useState<{ cause: unknown; sent: T } | null>(null)
   const [denied, setDenied] = useState(false)
   const [saving, setSaving] = useState(false)
   const [justSaved, setJustSaved] = useState(false)
@@ -85,7 +85,7 @@ export function useSettingsForm<T>({ load, persist, reloadAfterFailure = false }
         setDenied(true)
         setValues({ saved, draft: saved })
       } else {
-        setSaveFailure({ cause })
+        setSaveFailure({ cause, sent: draft })
         if (reloadAfterFailure) {
           setReloading(true)
           setTick((now) => now + 1)
@@ -105,6 +105,7 @@ export function useSettingsForm<T>({ load, persist, reloadAfterFailure = false }
     /** Grows with each Discard: a tab keys on it whatever it remembers beside the draft. */
     discards,
     loadFailure,
+    /** Why the last save was refused, and the draft it sent, which the user may have changed since. */
     saveFailure,
     edit,
     discard,

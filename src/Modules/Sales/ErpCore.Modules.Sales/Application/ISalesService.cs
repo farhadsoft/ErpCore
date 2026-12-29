@@ -50,6 +50,15 @@ internal interface ISalesService
     /// </summary>
     Task<Result<InvoiceAvailabilityView>> InvoiceAvailabilityAsync(Guid id, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// What posting this sale would be refused for lack of stock, asked before the money is taken (ERPCO-801): success when the
+    /// goods are there. It writes nothing; posting still checks. <paramref name="input"/> is the sale on screen, saved or not.
+    /// </summary>
+    Task<Result> CheckStockAsync(InvoiceInput input, CancellationToken cancellationToken);
+
+    /// <summary>The same for a stored draft, as its list posts it; the refusal names the draft as posting's does.</summary>
+    Task<Result> CheckStockAsync(Guid id, CancellationToken cancellationToken);
+
     Task<Result<InvoiceView>> CreateInvoiceAsync(InvoiceInput input, CancellationToken cancellationToken);
 
     /// <summary>
@@ -59,6 +68,9 @@ internal interface ISalesService
     Task<Result<InvoicePreview>> PreviewInvoiceAsync(InvoiceInput input, CancellationToken cancellationToken);
 
     Task<Result<InvoiceView>> UpdateInvoiceAsync(Guid id, InvoiceInput input, CancellationToken cancellationToken);
+
+    /// <summary>What a credit note would credit, computed as the create computes it and saved nowhere (ERPCO-804).</summary>
+    Task<Result<InvoicePreview>> PreviewCreditNoteAsync(Guid invoiceId, CreditNoteInput input, CancellationToken cancellationToken);
 
     Task<Result<InvoiceView>> CreateCreditNoteAsync(Guid invoiceId, CreditNoteInput input, CancellationToken cancellationToken);
 
@@ -100,7 +112,9 @@ internal sealed record InvoicePaymentInput(string Method, decimal Amount, DateOn
 internal sealed record PriceLookup(
     string Currency,
     IReadOnlyDictionary<Guid, PriceListPrice> Prices,
-    IReadOnlyDictionary<Guid, decimal>? Lowest = null)
+    IReadOnlyDictionary<Guid, decimal>? Lowest = null,
+    bool VatPayer = false,
+    IReadOnlyDictionary<Guid, decimal>? WithVat = null)
 {
     /// <summary>The ids travel in the address: 100 of them are about 4.7 KB, and Kestrel's request line holds 8 KB.</summary>
     public const int MaxProducts = 100;

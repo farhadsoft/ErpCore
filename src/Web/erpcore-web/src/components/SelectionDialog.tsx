@@ -4,6 +4,8 @@ import { useIntl } from 'react-intl'
 import type { Group } from '../groups/api'
 import { GroupTree } from '../groups/GroupTree'
 import { message } from '../i18n/locale'
+import { useReason } from '../i18n/useProblemTitle'
+import { PriceCell, usePriceColumn, type PriceAt } from '../documents/priceColumn'
 import {
   opensByArrow,
   StockCell,
@@ -34,6 +36,8 @@ export interface SelectionRow {
   service?: boolean
   /** Which of `cells` is the unit: a phone says it beside the quantity instead. */
   unitAt?: number
+  /** A quieter word after one of the cells, "+2 more" for one. */
+  note?: { at: number; text: string }
 }
 
 export type Search = (query: string, limit: number, group?: string) => Promise<SelectionRow[]>
@@ -56,6 +60,8 @@ export function SelectionDialog({
   createForm,
   loadGroups,
   stock,
+  price,
+  tableClass,
   onChoose,
   onClose,
 }: {
@@ -68,10 +74,15 @@ export function SelectionDialog({
   loadGroups?: () => Promise<Group[]>
   /** The product of a document line: the tick that shows its stock. */
   stock?: StockChoice
+  /** The product of a sale's line: the price the customer pays. */
+  price?: PriceAt
+  /** For a list that lays its own rows out, on a phone for one. */
+  tableClass?: string
   onChoose: (row: SelectionRow) => void
   onClose: () => void
 }) {
   const intl = useIntl()
+  const reasonOf = useReason()
   const { shown: onScreen } = useWindowState()
   const listId = useId()
   const [query, setQuery] = useState(initialQuery)
@@ -79,7 +90,7 @@ export function SelectionDialog({
   const [group, setGroup] = useState<string | null>(null)
   // Rows carry the query and group they answer, so Enter right after a change cannot choose a row of the previous search.
   const [found, setFound] = useState<{ query: string; group: string | null; rows: SelectionRow[] } | null>(null)
-  const [failure, setFailure] = useState<string | null>(null)
+  const [failure, setFailure] = useState<{ cause: unknown } | null>(null)
   const [active, setActive] = useState(0)
   const [creating, setCreating] = useState(false)
   const [groupsShown, setGroupsShown] = useState(true)
@@ -117,7 +128,7 @@ export function SelectionDialog({
             setActive(0)
             setFailure(null)
           },
-          (cause: unknown) => !cancelled && setFailure(cause instanceof Error ? cause.message : String(cause)),
+          (cause: unknown) => !cancelled && setFailure({ cause }),
         )
       },
       query === initialQuery ? 0 : SEARCH_DELAY,
@@ -134,6 +145,7 @@ export function SelectionDialog({
   const tree = groups.length > 0 && groupsShown
   const highlighted = current && `${listId}-${current.id}`
   const column = useStockColumn(stock, rows, onScreen && !creating)
+  const prices = usePriceColumn(price, rows, onScreen && !creating)
 
   // The arrows move past what the list shows; Enter must not choose a record that is scrolled out of sight.
   useEffect(() => {
@@ -249,7 +261,7 @@ export function SelectionDialog({
                       onKeyDown={onKeyDown}
                     />
                   </label>
-                  {column && <StockTick column={column} />}
+                  {column && !column.always && <StockTick column={column} />}
                 </div>
                 {column?.on && (
                   <p className="stock-place">
@@ -260,12 +272,20 @@ export function SelectionDialog({
                   {tree && <GroupTree groups={groups} selected={group} onSelect={setGroup} />}
                   {/* A press on a row leaves the focus in the search box, so the arrows keep working after a click. */}
                   <div className="selection-rows" onMouseDown={(event) => event.preventDefault()}>
-                    <table id={listId} role="grid" aria-label={title} className={column?.on ? 'with-stock' : undefined}>
+                    <table
+                      id={listId}
+                      role="grid"
+                      aria-label={title}
+                      className={
+                        [prices && 'with-price', column?.on && 'with-stock', tableClass].filter(Boolean).join(' ') || undefined
+                      }
+                    >
                       <thead>
                         <tr>
                           {columns.map((name) => (
                             <th key={name}>{name}</th>
                           ))}
+                          {prices && <th className="amount">{prices.heading}</th>}
                           {column?.on && <th className="amount">{column.heading}</th>}
                           {column?.on && <th>{column.moreHeading}</th>}
                         </tr>
@@ -288,8 +308,14 @@ export function SelectionDialog({
                                   className={cell === row.label ? 'selection-name' : at === row.unitAt ? 'selection-unit' : undefined}
                                 >
                                   {cell}
+                                  {row.note?.at === at && <span className="selection-note">{row.note.text}</span>}
                                 </td>
                               ))}
+                              {prices && (
+                                <td className="amount price-cell">
+                                  <PriceCell column={prices} row={row} />
+                                </td>
+                              )}
                               {column?.on && (
                                 <td className="amount stock-cell">
                                   <StockCell column={column} row={row} />
@@ -303,7 +329,7 @@ export function SelectionDialog({
                             </tr>
                             {column?.on && column.isOpen(row) && (
                               <tr className="stock-opened">
-                                <td colSpan={row.cells.length + 2}>
+                                <td colSpan={row.cells.length + (prices ? 3 : 2)}>
                                   <StockDetail column={column} row={row} />
                                 </td>
                               </tr>
@@ -316,7 +342,7 @@ export function SelectionDialog({
                 </div>
                 {failure ? (
                   <p role="alert" className="error">
-                    {failure}
+                    {reasonOf(failure.cause)}
                   </p>
                 ) : (
                   found?.rows.length === 0 && <p className="muted">{intl.formatMessage(message('select.empty'))}</p>

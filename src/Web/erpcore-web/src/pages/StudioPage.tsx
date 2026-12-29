@@ -28,9 +28,11 @@ import {
 } from '../studio/patch'
 import { OptionsEditor } from '../studio/OptionsEditor'
 import { ReferenceTarget } from '../studio/ReferenceTarget'
+import { studioRefusal } from '../studio/refusal'
 import { useDisplayFormat } from '../i18n/displayFormat'
 import { formatDateTime } from '../i18n/format'
 import { message, type MessageKey } from '../i18n/locale'
+import { referenceOf, useReason } from '../i18n/useProblemTitle'
 import { isSaveKey, useShellKey } from '../components/shellKeys'
 import { getDefinition, ProblemError } from '../metadata/api'
 import { pick } from '../metadata/fields'
@@ -41,6 +43,10 @@ import { useAuth } from '../auth/AuthProvider'
 import { isLimited } from '../auth/session'
 
 const FIELD_TYPES: FieldType[] = ['string', 'text', 'number', 'money', 'date', 'boolean', 'enum', 'reference']
+
+/** The overlay schema's own limits (`entity-overlay.schema.json`), said here before the server refuses them in schema terms. */
+const MAX_NAME = 50
+const MAX_PRECISION = 18
 
 const NO_OPTIONS: OptionDraft[] = [{ value: '', label: '' }]
 
@@ -131,13 +137,14 @@ interface Props {
 export function StudioPage({ entity, focusAssistant, onAssistantFocused }: Props) {
   const limited = isLimited(useAuth().user)
   const text = useText()
+  const reasonOf = useReason()
   const locale = useIntl().locale.split('-')[0]
   const format = useDisplayFormat()
 
   const [definition, setDefinition] = useState<EntityDefinition | null>(null)
   const [overlay, setOverlay] = useState<OverlayView | null>(null)
   const [versions, setVersions] = useState<OverlayVersions | null>(null)
-  const [loadError, setLoadError] = useState<string | null>(null)
+  const [loadError, setLoadError] = useState<{ cause: unknown } | null>(null)
   const [generation, setGeneration] = useState(0)
   const [pending, setPending] = useState<Pending | null>(null)
   const [banner, setBanner] = useState<string | null>(null)
@@ -173,12 +180,20 @@ export function StudioPage({ entity, focusAssistant, onAssistantFocused }: Props
       })
       .catch((cause: unknown) => {
         if (controller.signal.aborted) return
-        setLoadError(cause instanceof Error ? cause.message : String(cause))
+        setLoadError({ cause })
       })
     return () => controller.abort()
   }, [entity, generation])
 
-  function report(cause: unknown) {
+  /** Why a change was refused: in the Studio's words where the server says which field it was, else as anywhere in the app. */
+  function refusalOf(cause: ProblemError, change: PatchOperation[] | 'rollback'): string {
+    const said = studioRefusal(cause, change, definition?.fields ?? [], overlay?.overlay.customFields ?? [], locale)
+    if (!said) return reasonOf(cause)
+    const types = said.types && { type: typeName(text, said.types.type), earlier: typeName(text, said.types.earlier) }
+    return text(said.id, { ...said.values, ...types }) + referenceOf(cause)
+  }
+
+  function report(cause: unknown, change: PatchOperation[] | 'rollback' = []) {
     if (cause instanceof ProblemError) {
       if (cause.code === 'metadata.overlay_stale') {
         setBanner(null)
@@ -187,12 +202,12 @@ export function StudioPage({ entity, focusAssistant, onAssistantFocused }: Props
         return
       }
 
-      setBanner(cause.message)
+      setBanner(refusalOf(cause, change))
       setStale(false)
       return
     }
 
-    setBanner(cause instanceof Error ? cause.message : String(cause))
+    setBanner(reasonOf(cause))
     setStale(false)
   }
 
@@ -213,7 +228,7 @@ export function StudioPage({ entity, focusAssistant, onAssistantFocused }: Props
       return 'shown'
     } catch (cause) {
       if (mine !== changes.current) return 'superseded'
-      report(cause)
+      report(cause, patch)
       return cause instanceof ProblemError && cause.code === 'metadata.overlay_stale' ? 'stale' : 'refused'
     } finally {
       // The newer change is still loading; it ends the busy state itself.
@@ -235,7 +250,7 @@ export function StudioPage({ entity, focusAssistant, onAssistantFocused }: Props
       setChoosing((current) => (pending.chosen?.draft === JSON.stringify(current) ? null : current))
       setGeneration((value) => value + 1)
     } catch (cause) {
-      report(cause)
+      report(cause, pending.patch)
     } finally {
       setBusy(false)
     }
@@ -261,7 +276,7 @@ export function StudioPage({ entity, focusAssistant, onAssistantFocused }: Props
       setPending(null)
       setGeneration((value) => value + 1)
     } catch (cause) {
-      report(cause)
+      report(cause, 'rollback')
     } finally {
       setBusy(false)
     }
@@ -295,7 +310,7 @@ export function StudioPage({ entity, focusAssistant, onAssistantFocused }: Props
   if (loadError) {
     return (
       <p role="alert" className="error">
-        {loadError}
+        {reasonOf(loadError.cause)}
       </p>
     )
   }
@@ -647,7 +662,7 @@ export function StudioPage({ entity, focusAssistant, onAssistantFocused }: Props
               onProposal={({ patch, baseVersion, rationale, warnings }) =>
                 preview(patch, { baseVersion, ai: { rationale, warnings } })
               }
-              onStale={report}
+              onStale={(cause) => report(cause)}
               onReload={reload}
               focusRequested={focusAssistant}
               onFocused={onAssistantFocused}
@@ -753,7 +768,12 @@ function AddField({
       return
     }
 
-    if (decimal && !/^\d{1,2}$/.test(precision)) {
+    if (name.length > MAX_NAME) {
+      setProblem(text('studio.add.nameTooLong', { max: MAX_NAME, count: name.length }))
+      return
+    }
+
+    if (decimal && (!/^\d{1,2}$/.test(precision) || Number(precision) > MAX_PRECISION)) {
       setProblem(text('studio.add.precision'))
       return
     }

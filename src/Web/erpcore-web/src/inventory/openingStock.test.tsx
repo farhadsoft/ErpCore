@@ -258,12 +258,39 @@ describe('opening stock form', () => {
     expect(plain(document.querySelector('.document-totals')!)).toContain('356')
   })
 
+  it('says in the bar of a phone what the totals block says, not the sum of the finished lines (ERPCO-810)', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === 'screen and (max-width: 600px)',
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }))
+    show(<StockPostingForm kind="opening" onClose={() => {}} />)
+    await fill([
+      ['p-detail', '100', '2'],
+      ['p-oil', '24', ''],
+    ])
+    const bar = () => plain(document.querySelector('.document-primary > .bar-sum b')!)
+    expect(plain(document.querySelector('.document-totals dd')!)).toBe('—')
+    expect(bar()).toBe('—')
+
+    type(unitCost(2), '6.5')
+    expect(bar()).toContain('356')
+  })
+
   it('names every line whose product has already moved in the warehouse', async () => {
     answer = () =>
       json(409, {
         title: 'Stock has moved',
         code: 'inventory.opening_stock_moved',
         errors: { '/lines/0/productId': ['moved'], '/lines/1/productId': ['moved'] },
+        products: [
+          { productId: 'p-detail', documents: [{ kind: 'issue', number: 'MX/2026/0007' }], documentCount: 1 },
+          {
+            productId: 'p-oil',
+            documents: [{ kind: 'invoice', number: 'FV/2026/0003' }, { kind: 'legacy', number: 'OLD-1' }],
+            documentCount: 6,
+          },
+        ],
       })
     show(<StockPostingForm kind="opening" onClose={() => {}} />)
     await fill([
@@ -277,6 +304,8 @@ describe('opening stock form', () => {
     const said = plain(screen.getByRole('alert'))
     expect(said).toContain('Sətir 1: «Detal», «Əsas anbar»')
     expect(said).toContain('Sətir 2: «Yağ filtri», «Əsas anbar»')
+    expect(said).toContain(`Sənədlər: ${az['nav.document.kind.issue']} MX/2026/0007.`)
+    expect(said).toContain(`Sənədlər: ${az['nav.document.kind.invoice']} FV/2026/0003, OLD-1 və daha 4.`)
     expect(screen.getAllByText(az['openingStock.note.moved'])).toHaveLength(2)
   })
 
@@ -423,12 +452,14 @@ describe('opening stock journal and document', () => {
         title: 'Stock has moved',
         code: 'inventory.opening_cancel_moved',
         errors: { '/lines/1/productId': ['moved'] },
+        products: [{ productId: 'p-oil', documents: [{ kind: 'count', number: 'IV/2026/0002' }], documentCount: 1 }],
       })
     await openFirst()
     fireEvent.click(cancelButton()!)
     fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: az['openingStock.cancel'] }))
 
     await waitFor(() => expect(plain(screen.getByRole('alert'))).toContain('Sətir 2: «Yağ filtri», «Əsas anbar»'))
+    expect(plain(screen.getByRole('alert'))).toContain(`Sənədlər: ${az['nav.document.kind.count']} IV/2026/0002.`)
     expect(front().getByText(az['sales.status.posted'])).toBeTruthy()
   })
 

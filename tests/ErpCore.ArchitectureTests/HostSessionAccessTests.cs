@@ -39,7 +39,9 @@ public sealed partial class HostSessionAccessTests
 
     /// <summary>
     /// The user-wide revoke ends a user's sessions in every company, so a company route that reached it would let one company sign a
-    /// user out of all the others (Security T78-15, C4). Only the user's own password reset calls it.
+    /// user out of all the others (Security T78-15, C4). Only the two ways a password is replaced call it: the user's own reset, and
+    /// a new first password for a worker (ERPCO-782), which the service gives only for an account this company made that belongs to
+    /// no other company, so there is no other company to sign them out of.
     /// </summary>
     [Fact]
     public void Only_the_password_reset_ends_a_users_sessions_in_every_company()
@@ -53,7 +55,12 @@ public sealed partial class HostSessionAccessTests
             .Select(file => file.Relative)
             .ToList();
 
-        Assert.Equal(["src/Modules/Identity/ErpCore.Modules.Identity/Infrastructure/AccountService.cs"], callers);
+        Assert.Equal(
+            [
+                "src/Modules/Identity/ErpCore.Modules.Identity/Infrastructure/AccountService.cs",
+                "src/Modules/Identity/ErpCore.Modules.Identity/Infrastructure/MemberAdmin.Workers.cs",
+            ],
+            callers.Order(StringComparer.Ordinal));
     }
 
     [GeneratedRegex(@"\bHostSessions\b|Set\s*<\s*HostSessionTicket\s*>|bff_sessions")]

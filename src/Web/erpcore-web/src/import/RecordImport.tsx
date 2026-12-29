@@ -157,6 +157,8 @@ export function RecordImport({
   const table = step.at === 'preview' || step.at === 'loading' ? step.report : null
   const bad = table?.counts.invalid ?? 0
   const fresh = table?.counts.new ?? 0
+  // Rows that will be loaded and have something to look at first.
+  const warned = table?.rows.filter((row) => row.outcome === 'new' && row.warnings?.length).length ?? 0
   const off: MessageKey | null = !table
     ? null
     : bad > 0
@@ -276,6 +278,12 @@ export function RecordImport({
                     {step.at === 'preview' && step.failure !== undefined && <Problem>{refused(step.failure).join(' ')}</Problem>}
                     <ImportTable entity={entity} definition={definition} report={step.report} loaded={false}>
                       {bad > 0 && <Problem>{text(refusedRows ? 'import.banner.refused' : 'import.banner.bad')}</Problem>}
+                      {warned > 0 && (
+                        <p role="status" className="import-warned">
+                          <WarningIcon />
+                          {text('import.banner.warned', { count: number(warned) })}
+                        </p>
+                      )}
                     </ImportTable>
                   </>
                 )}
@@ -342,6 +350,7 @@ export function RecordImport({
             [text('import.detail.file'), step.file.name],
             [text('import.detail.create'), number(fresh)],
             [text('import.detail.skip'), number(step.report.counts.existing ?? 0)],
+            [text('import.detail.warned'), warned > 0 ? number(warned) : null],
           ]}
           message={text('import.confirm.unchanged')}
           confirmLabel={text('journal.confirm.yes')}

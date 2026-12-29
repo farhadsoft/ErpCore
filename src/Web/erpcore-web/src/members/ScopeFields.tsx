@@ -16,17 +16,22 @@ export const sentScope = (scope: Scope, warehouses: WarehouseName[]): Scope => (
     : [],
 })
 
-/** "All warehouses" or "Only chosen warehouses" with their list; used by the invitation and by the dialog of a member. */
+/**
+ * "All warehouses" or "Only chosen warehouses" with their list; used by the invitation, the new worker and the dialog of a
+ * member. `required` is for those that refuse a choice of no warehouse.
+ */
 export function ScopeFields({
   scope,
   onChange,
   warehouses,
   held = [],
+  required = false,
 }: {
   scope: Scope
   onChange: (scope: Scope) => void
   warehouses: WarehouseName[]
   held?: string[]
+  required?: boolean
 }) {
   const intl = useIntl()
   const name = useId()
@@ -77,7 +82,13 @@ export function ScopeFields({
           </div>
           {chosen === 0 && (
             <p role="note" className="dialog-note">
-              <strong>{text('members.scope.none')}.</strong> {text('members.scope.none.text')}
+              {required ? (
+                <strong>{text('members.scope.chooseOne')}</strong>
+              ) : (
+                <>
+                  <strong>{text('members.scope.none')}.</strong> {text('members.scope.none.text')}
+                </>
+              )}
             </p>
           )}
           <p className="dialog-note">{text('members.scope.effect.closed')}</p>

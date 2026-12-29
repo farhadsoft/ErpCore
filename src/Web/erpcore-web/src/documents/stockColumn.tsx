@@ -23,6 +23,8 @@ export type StockAt = {
   warehouseId: string | null
   /** The quantity already on the line, for a document that takes goods out. */
   needed?: string
+  /** A sale shows the column to everyone who may read stock: there is no tick (ERPCO-808). */
+  always?: boolean
 }
 
 /** `StockAt` with what the signed-in user adds to it. */
@@ -93,10 +95,11 @@ export function useStockColumn(choice: StockChoice | undefined, rows: readonly S
   const intl = useIntl()
   const { visit } = useWindowState()
   const userId = choice?.userId
-  const ticked = useSyncExternalStore(
+  const stored = useSyncExternalStore(
     subscribe,
     useCallback(() => (userId ? isTicked(userId) : false), [userId]),
   )
+  const ticked = choice?.always === true || stored
   const reading = ticked && showing && choice !== undefined && choice.warehouseId !== ''
   const wanted = reading ? rows.filter((row) => !row.service).map((row) => row.id).join(',') : ''
   const [read, setRead] = useState<{ key: string; lines: StockLine[] | null }>()
@@ -112,7 +115,8 @@ export function useStockColumn(choice: StockChoice | undefined, rows: readonly S
     const abort = new AbortController()
     const query = new URLSearchParams(wanted.split(',').map((id) => ['productId', id]))
     getJson<StockLine[]>(`/api/inventory/stock?${query.toString()}`, abort.signal).then(
-      (lines) => !abort.signal.aborted && setRead({ key: wanted, lines }),
+      // An answer that is not a list is a read that failed: the column says "—" and the list stays.
+      (lines) => !abort.signal.aborted && setRead({ key: wanted, lines: Array.isArray(lines) ? lines : null }),
       () => !abort.signal.aborted && setRead({ key: wanted, lines: null }),
     )
     return () => {
@@ -127,7 +131,7 @@ export function useStockColumn(choice: StockChoice | undefined, rows: readonly S
     const abort = new AbortController()
     getJson<Warehouse[]>('/api/inventory/warehouses', abort.signal).then(
       (list) => {
-        if (abort.signal.aborted) return
+        if (abort.signal.aborted || !Array.isArray(list)) return
         namedOn.current = visit
         setWarehouses(list)
       },
@@ -173,6 +177,7 @@ export function useStockColumn(choice: StockChoice | undefined, rows: readonly S
 
   return {
     ticked,
+    always: choice.always === true,
     tick: (next: boolean) => tick(choice.userId, next),
     on,
     all,

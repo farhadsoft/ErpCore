@@ -163,7 +163,7 @@ describe('the product list when kind is not filterable', () => {
     fireEvent.keyDown(screen.getByRole('combobox', { name: product }), { key: 'F4' })
     const dialog = await screen.findByRole('dialog')
 
-    expect(await within(dialog).findByText('Server error')).toBeTruthy()
+    expect(await within(dialog).findByText('Server error (server.error)')).toBeTruthy()
     const listed = fetch.mock.calls.map(([input]) => String(input)).filter((url) => url.includes('/records/product'))
     expect(listed.every((url) => url.includes('where='))).toBe(true)
   })

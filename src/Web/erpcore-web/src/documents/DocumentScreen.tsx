@@ -71,8 +71,8 @@ export function DocumentScreen({ opening, openItem }: Props) {
     case 'transfer':
     case 'opening': {
       const kind = opening.type
-      return opening.id === null ? (
-        <StockPostingForm kind={kind} openItem={openItem} onClose={here.close} />
+      return opening.id === null || 'draft' in opening ? (
+        <StockPostingForm kind={kind} draftId={opening.id} openItem={openItem} onClose={here.close} />
       ) : (
         <StockDocumentView
           kind={kind}

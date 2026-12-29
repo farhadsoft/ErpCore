@@ -385,7 +385,7 @@ public sealed class ProductReportsTests
         public Task<IReadOnlyList<MonthlyNet>> NetByMonthAsync(DateOnly from, DateOnly until, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
-        public Task<IReadOnlyList<InvoiceDebtInfo>> DebtsAsync(DateOnly until, CancellationToken cancellationToken) =>
+        public IAsyncEnumerable<InvoiceDebtInfo> DebtsAsync(DateOnly until, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
         public Task<bool> IsPayerOnAsync(DateOnly onDate, CancellationToken cancellationToken) => Task.FromResult(Payer);
@@ -462,6 +462,9 @@ public sealed class ProductReportsTests
             throw new NotSupportedException();
 
         Task<IReadOnlyList<InvoiceBalanceInfo>> ISalesInvoiceQuery.GetManyAsync(IReadOnlyCollection<Guid> invoiceIds, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task<IReadOnlyList<CustomerInvoiceInfo>> OfCustomerAsync(Guid customerId, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
         public Task<IReadOnlySet<Guid>> InWarehousesAsync(

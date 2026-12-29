@@ -64,7 +64,7 @@ public sealed class InvoiceCostVisibilityTests(PostgresFixture postgres, Permiss
                 Admin,
                 HttpMethod.Post,
                 "/api/inventory/receipts",
-                new { warehouseId = warehouse, lines = new[] { new { productId = product, quantity = "10", unitCost = ReceiptPrice } } });
+                new { warehouseId = warehouse, documentDate = "2026-01-01", lines = new[] { new { productId = product, quantity = "10", unitCost = ReceiptPrice } } });
 
             object[] lines = [new { productId = product, quantity = "1", unitPrice = "50.00", discountPercent = "0" }];
             var invoiceBody = new { customerId = customer, issueDate = Day, warehouseId = warehouse, lines };

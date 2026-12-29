@@ -301,6 +301,19 @@ public sealed class SupplierPaymentTests(PostgresFixture postgres, RefundHost ho
             Assert.Equal(2, problem.GetProperty("line").GetInt32());
         }
 
+        // Several wrong lines are named in one answer, the amount of one with the supplier of another.
+        var many = await ProblemAsync(
+            sales.OweAsync((fine, "0.00"), (supplier, "10.00"), (Guid.CreateVersion7(), "10.00")),
+            HttpStatusCode.BadRequest,
+            "payments.amount_invalid");
+        Assert.Equal(
+            ["1 amount payments.amount_invalid", "2 supplierId payments.supplier_not_allowed", "3 supplierId payments.supplier_not_found"],
+            many.GetProperty("lineFaults").EnumerateArray().Select(fault =>
+                $"{fault.GetProperty("line").GetInt32()} {fault.GetProperty("field").GetString()} {fault.GetProperty("code").GetString()}"));
+        Assert.Equal(
+            ["/lines/0/amount", "/lines/1/supplierId", "/lines/2/supplierId"],
+            many.GetProperty("errors").EnumerateObject().Select(pointer => pointer.Name));
+
         // One refused line leaves the others unwritten too.
         Assert.Empty(await OpeningsAsync(company));
     }
@@ -406,11 +419,12 @@ public sealed class SupplierPaymentTests(PostgresFixture postgres, RefundHost ho
         await sales.BoughtAsync(company.Shop, company.Product, supplier, "250.00", Text(Today.AddDays(-3)));
         await sales.TrackedAsync(async () =>
         {
+            // The sale is dated ten days back, so it comes before the count: goods counted since cannot leave on an earlier date.
+            await company.CreditAsync(await company.InvoiceAsync(), 2, Today);
             var count = await CreatedAsync(sales.PostJsonAsync(
                 "/api/inventory/counts", new { warehouseId = company.Shop, lines = new[] { new { productId = company.Product, countedQuantity = "90" } } }));
             var posted = await sales.PostJsonAsync($"/api/inventory/counts/{count.GetProperty("id").GetGuid()}/post", new { });
             Assert.True(posted.StatusCode == HttpStatusCode.OK, await posted.Content.ReadAsStringAsync(Ct));
-            await company.CreditAsync(await company.InvoiceAsync(), 2, Today);
         });
         await sales.AssertOwedAsBookedAsync("1250.00");
 

@@ -50,7 +50,20 @@ async function said(body: object, locale: keyof typeof catalogs = 'en', company:
 
 const BELOW = { code: 'sales.price_below_minimum' as const, productName: 'Yağ filtri', lowestPrice: '7.125' }
 
+const TILL = { code: 'payments.till_not_enough' as const, shopName: 'Sədərək', amount: '999999.00', currency: 'AZN', available: '137.12' }
+
 describe('a price refusal in the app language', () => {
+  it('says what the till holds when the server told it, and only that it is not enough otherwise', async () => {
+    const told = await said(TILL, 'az')
+    expect(told).toContain('Sədərək: kassada')
+    expect(told).toContain('137,12')
+
+    const hidden = await said({ ...TILL, available: undefined }, 'az')
+    expect(hidden).toContain('Sədərək: kassada')
+    expect(hidden).toContain('yoxdur')
+    expect(hidden).not.toContain('137')
+  })
+
   it('says the product and the lowest price a limited member may sell it at, with every decimal', async () => {
     const two: DisplayFormat = { ...presetOf('az'), money: { ...presetOf('az').money, decimals: 2 } }
 
@@ -58,6 +71,14 @@ describe('a price refusal in the app language', () => {
     expect(await said(BELOW)).toBe('Your lowest price for “Yağ filtri” is 7.125.')
     // Without the price the plain sentence stands.
     expect(await said({ ...BELOW, lowestPrice: undefined })).toBe(en['refusal.sales.price_below_minimum'])
+  })
+
+  it('keeps the one sentence when a listed line is not well formed', async () => {
+    const lines = [{ ...BELOW, line: 0 }, { ...MISSING, line: 1 }]
+    expect(await said({ ...BELOW, priceLines: lines })).toBe(en['lineRefusal.several'])
+    for (const broken of [{ ...MISSING, line: -1 }, { ...MISSING, line: 1, on: 'x' }, null]) {
+      expect(await said({ ...BELOW, priceLines: [lines[0], broken] })).toBe('Your lowest price for “Yağ filtri” is 7.125.')
+    }
   })
 
   it('says which product, price list and price, in en and az', async () => {
@@ -149,6 +170,23 @@ describe('a counter sale refusal in the app language', () => {
     }
   })
 
+  it('names the switched-off customer of a saved draft and what can be done about it', async () => {
+    const code = 'sales.invoice_customer_off'
+
+    expect(await said({ code, customerName: NAME, fromOrder: false })).toBe(
+      `“${NAME}” is switched off. Choose another customer and save the draft, or turn “${NAME}” on again and post it.`,
+    )
+    expect(await said({ code, customerName: NAME, fromOrder: true })).toBe(
+      `“${NAME}” is switched off. The invoice keeps the order’s customer: turn “${NAME}” on again, or ask an administrator to, then post it.`,
+    )
+    for (const locale of ['az', 'en', 'uk', 'pl'] as const) {
+      for (const fromOrder of [false, true]) {
+        expect(await said({ code, customerName: NAME, fromOrder }, locale), locale).toContain(NAME)
+      }
+      expect(await said({ code }, locale), locale).toBe(catalogs[locale][`refusal.${code}`])
+    }
+  })
+
   it('says which days a payment may carry, or the one day there is', async () => {
     const code = 'sales.retail_payment_date_invalid'
 
@@ -161,3 +199,132 @@ describe('a counter sale refusal in the app language', () => {
   })
 })
 
+describe('a sales refusal that names what was typed against what is allowed (GH #1446)', () => {
+  const az: DisplayFormat = presetOf('az')
+  const LATE = { code: 'sales.sale_date_out_of_range', saleDate: '2027-01-28', issueDate: '2026-11-28', latestSaleDate: '2027-01-27' }
+  const MONEY = { code: 'sales.price_list_currency', listCurrency: 'EUR', baseCurrency: 'PLN' }
+
+  it('says the sale date, the document date and the latest day allowed, as the company writes dates', async () => {
+    const text = await said(LATE, 'en', az)
+
+    expect(text).toContain('28.01.2027')
+    expect(text).toContain('28.11.2026')
+    expect(text).toContain('27.01.2027')
+  })
+
+  it('says the currency of the price list and of the documents', async () => {
+    expect(await said(MONEY)).toBe(
+      "The chosen price list is in EUR, and the company's documents are in PLN. Choose another price list.",
+    )
+  })
+
+  it.each(Object.keys(catalogs) as (keyof typeof catalogs)[])('keeps every value in %s', async (locale) => {
+    const late = await said(LATE, locale, az)
+    const money = await said(MONEY, locale)
+
+    for (const value of ['28.01.2027', '28.11.2026', '27.01.2027']) expect(late).toContain(value)
+    for (const value of ['EUR', 'PLN']) expect(money).toContain(value)
+  })
+
+  it('says the plain sentence when a value is missing', async () => {
+    expect(await said({ ...LATE, latestSaleDate: undefined })).toBe(en['refusal.sales.sale_date_out_of_range'])
+    expect(await said({ ...MONEY, listCurrency: '<b>' })).toBe(en['refusal.sales.price_list_currency'])
+  })
+})
+
+describe('a sale refused for its earlier date (GH #889)', () => {
+  const GOODS = { productCode: 'P-1', productName: 'Yağ filtri', characteristic: null, issueDate: '2026-12-20', creditNote: false }
+  const COUNTED = { ...GOODS, code: 'inventory.sold_before_count', countedOn: '2026-12-22', countedToday: false }
+  const OPENED = { ...GOODS, code: 'inventory.sold_before_opening', openedOn: '2026-12-23' }
+  const SHORT = {
+    ...GOODS,
+    code: 'inventory.short_on_date',
+    available: '2',
+    requested: '5',
+    missing: '3',
+    onDate: '2026-12-21',
+    enoughFrom: '2026-12-24',
+    state: null,
+    newState: false,
+    receiptByDate: true,
+  }
+
+  it('names the product, both dates and what to do', async () => {
+    expect(await said(COUNTED)).toBe(
+      'P-1 Yağ filtri was counted on 2026-12-22, so it cannot leave stock on 2026-12-20. Date the invoice later than the count; today is always allowed.',
+    )
+    expect(await said({ ...COUNTED, creditNote: true })).toContain('Create a new credit note dated later than the count')
+    expect(await said(OPENED)).toBe(
+      'P-1 Yağ filtri has opening stock from 2026-12-23, so it cannot leave stock on 2026-12-20. Date the invoice 2026-12-23 or later.',
+    )
+    expect(await said({ ...OPENED, creditNote: true })).toContain('Create a new credit note dated 2026-12-23 or later')
+  })
+
+  it('says what is missing on which day, with every way out', async () => {
+    const lead = 'P-1 Yağ filtri: on 2026-12-21 there were 2 in stock, 5 needed, 3 missing. '
+    expect(await said(SHORT)).toBe(`${lead}Date the invoice 2026-12-24 or later, or lower the quantity to 2.`)
+    expect(await said({ ...SHORT, enoughFrom: null })).toBe(
+      `${lead}Lower the quantity to 2, or first enter the missing goods with a receipt dated 2026-12-20 or earlier.`,
+    )
+    expect(await said({ ...SHORT, available: '0', missing: '5' })).toContain('or remove the line.')
+    expect(await said({ ...SHORT, available: '-1', missing: '6', enoughFrom: null })).toContain(
+      'First enter the goods with a receipt dated 2026-12-20 or earlier, or remove the line.',
+    )
+  })
+
+  it('names no receipt date before the start of the records', async () => {
+    const early = { ...SHORT, enoughFrom: null, receiptByDate: false }
+
+    expect(await said(early)).toContain(
+      'Lower the quantity to 2, or first enter the missing goods with a receipt and date the invoice on its date or later.',
+    )
+    expect(await said({ ...early, available: '0', missing: '5' })).toContain(
+      'First enter the goods with a receipt and date the invoice on its date or later, or remove the line.',
+    )
+    for (const locale of ['az', 'pl', 'uk'] as const) {
+      expect(await said(early, locale)).not.toBe(await said({ ...early, receiptByDate: true }, locale))
+    }
+  })
+
+  it('names the series and the goods state', async () => {
+    const text = await said({ ...SHORT, characteristic: 'L-7', state: 'New', newState: true }, 'az')
+
+    expect(text).toContain('L-7')
+    expect(text).toContain(`“${az['settings.inventory.states.new']}”`)
+    expect(await said({ ...SHORT, state: 'Zədəli' })).toContain(', state “Zədəli”')
+  })
+
+  it('lists every refused line', async () => {
+    const dateFaults = [{ ...SHORT, line: 0 }, { ...COUNTED, line: 1 }]
+
+    expect(await said({ ...SHORT, dateFaults })).toBe(en['lineRefusal.several'])
+  })
+
+  it.each(Object.keys(catalogs) as (keyof typeof catalogs)[])('keeps every value in %s', async (locale) => {
+    for (const creditNote of [false, true]) {
+      for (const [body, values] of [
+        [COUNTED, ['P-1', 'Yağ filtri', '22.12.2026', '20.12.2026']],
+        [OPENED, ['P-1', 'Yağ filtri', '23.12.2026', '20.12.2026']],
+      ] as const) {
+        const text = await said({ ...body, creditNote }, locale, presetOf('az'))
+        for (const value of values) expect(text).toContain(value)
+      }
+    }
+    for (const enoughFrom of ['2026-12-24', null]) {
+      const text = await said({ ...SHORT, enoughFrom }, locale, presetOf('az'))
+      for (const value of ['P-1', 'Yağ filtri', '21.12.2026', enoughFrom ? '24.12.2026' : '20.12.2026']) expect(text).toContain(value)
+    }
+  })
+
+  it('names today alone when the goods were counted today', async () => {
+    const today = { ...COUNTED, countedToday: true }
+
+    expect(await said(today)).toMatch(/Date the invoice today\.$/)
+    expect(await said({ ...today, creditNote: true })).toContain('Create a new credit note dated today and mark')
+  })
+
+  it('says the plain sentence when a value is missing', async () => {
+    expect(await said({ ...SHORT, onDate: undefined })).toBe(en['refusal.inventory.short_on_date'])
+    expect(await said({ ...COUNTED, creditNote: undefined })).toBe(en['refusal.inventory.sold_before_count'])
+  })
+})

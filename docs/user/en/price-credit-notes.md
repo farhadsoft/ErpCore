@@ -11,6 +11,8 @@ Lowering a price on a posted invoice, with no goods coming back, needs its own p
 | Admin | yes | yes |
 | Accountant | yes | yes |
 | Sales | yes | no |
+| Shop manager | yes | no |
+| Cashier | yes | no |
 | Warehouse | no | no |
 
 Creating and posting need the same permission. Posting also needs the usual permission to post.
@@ -37,7 +39,7 @@ A role of your own that can read sales documents but has no credit note right:
 1. On a posted invoice, **Create based on** has no credit note item, for goods or for services. No form opens, so nothing is refused on save.
 2. The posted invoice shows this notice: "A posted document cannot be changed; correct it with a credit note. An accountant or an administrator can create one."
 
-The **Sales** role (the till), and anyone else who may make credit notes but not price ones:
+The **Sales**, **Shop manager** and **Cashier** roles, and anyone else who may make credit notes but not price ones:
 
 - makes goods returns only;
 - is not offered a credit note on an invoice of services only;

@@ -167,6 +167,15 @@ public sealed class PriceFileReaderTests
         Assert.Equal((3, "metadata.import_cell_without_header"), (row.Errors[0].Column, row.Errors[0].Code));
     }
 
+    [Fact]
+    public void A_refused_cell_is_sent_back_and_one_under_no_column_name_only_with_the_cost_right()
+    {
+        var row = Assert.Single(Read(["Kod", "Sales"], ["A", "abc", "7"]).Value.Rows);
+
+        Assert.Equal(["abc", "7"], row.Errors.Select(error => error.Typed));
+        Assert.Equal(["abc", null], row.Errors.Select(error => error.WithoutCost().Typed));
+    }
+
     private static ImportCell Text(string text) => new(ImportCellKind.Text, text);
 
     private static ImportSheet Sheet(string[] header, params ImportRow[] rows) => new([.. header.Select(Text)], rows);

@@ -6,7 +6,7 @@ Başqa bir şirkətdən gələn dəvəti qəbul etmək: ya ilk şifrənizi qurar
 
 **Dil qeydi:** hesab səhifələrinin hər birinin aşağısında öz **Azərbaycanca / English** seçimi var. Seçiminiz bu brauzerdə yadda qalır; seçim edənə qədər brauzer Azərbaycan dilini ingilis dilindən üstün tutursa səhifələr Azərbaycan dilində, əks halda ingilis dilində açılır. Tətbiqin **EN / AZ** [dil seçimi](navigation.md) bu səhifələri dəyişmir. Aşağıda hər yazı ingiliscə verilib, yanında Azərbaycan dilində qarşılığı. Şəkillər Azərbaycan dilindəki ekranı göstərir.
 
-**Dəvət göndərmək:** bunu Administrator **Tənzimləmələr > İstifadəçilər və rollar** ekranında edir: e-poçt ünvanını yazın, rolları işarələyin və **Dəvət et** düyməsini (və ya Ctrl+Enter) sıxın. Siyahını yuxarıda statusa görə süzmək və ya e-poçt üzrə axtarmaq olar. Siyahıda gözləyən hər dəvətin bitmə vaxtı (şirkətin saat qurşağında) və vaxtının bitib-bitmədiyi görünür. **Yenidən göndər** yeni bitmə vaxtı olan yeni keçid göndərir, əvvəlki keçid işləməz olur; **Ləğv et** təsdiqdən sonra dəvəti geri götürür. Gözləyən dəvəti olan ünvana təkrar dəvət rədd edilir və onun üçün **Yenidən göndər** düyməsi göstərilir. Göndərmə məhduddur: susmaya görə bir şirkət 24 saatda 50 ünvana məktub göndərə bilər, eyni ünvana isə 60 dəqiqədə bir dəfə (**Yenidən göndər** də daxil). Limit aşıldıqda sorğu rədd edilir (`429`, `identity.invitation_rate_limited`) və heç nə göndərilmir. Hər iki rəqəmi serverin operatoru dəyişə bilər. Dəvət məktubunun özü Azərbaycan dilindədir, bitmə vaxtı Bakı vaxtı ilə yazılır.
+**Dəvət göndərmək:** bunu Administrator **Tənzimləmələr > İstifadəçilər və rollar** ekranında edir: e-poçt ünvanını yazın, rolları işarələyin və **Dəvət et** düyməsini (və ya Ctrl+Enter) sıxın. Siyahını yuxarıda statusa görə süzmək və ya e-poçt, ad üzrə axtarmaq olar. E-poçtu olmayan işçi dəvət edilmir: [onu özünüz yaradırsınız](#e-poçtu-olmayan-işçilər). Siyahıda gözləyən hər dəvətin bitmə vaxtı (şirkətin saat qurşağında) və vaxtının bitib-bitmədiyi görünür. **Yenidən göndər** yeni bitmə vaxtı olan yeni keçid göndərir, əvvəlki keçid işləməz olur; **Ləğv et** təsdiqdən sonra dəvəti geri götürür. Gözləyən dəvəti olan ünvana təkrar dəvət rədd edilir və onun üçün **Yenidən göndər** düyməsi göstərilir. Göndərmə məhduddur: susmaya görə bir şirkət 24 saatda 50 ünvana məktub göndərə bilər, eyni ünvana isə 60 dəqiqədə bir dəfə (**Yenidən göndər** də daxil). Limit aşıldıqda sorğu rədd edilir (`429`, `identity.invitation_rate_limited`) və heç nə göndərilmir. Hər iki rəqəmi serverin operatoru dəyişə bilər. Dəvət məktubunun özü Azərbaycan dilindədir, bitmə vaxtı Bakı vaxtı ilə yazılır.
 
 **Üzvün rolları və girişi:** Administrator həmin ekranda aktiv üzvün sətrində **Rolları dəyiş** düyməsini (və ya F2) sıxır, rolları işarələyir və **Yadda saxla** düyməsini sıxır; yeni siyahı köhnəni əvəz edir. Administrator yalnız icazələri özündə də olan rolları verə bilər. **Rolları dəyiş** pəncərəsində qalan rollar söndürülmüş görünür, səbəbi ilə: "Bu rolu vermək üçün sizin icazəniz çatmır."; üzvdə belə rol artıq varsa, onun işarəsini götürmək olar. **Deaktiv et** təsdiqdən sonra üzvün şirkətə girişini bağlayır; deaktiv edilmiş üzvü yenidən aktiv etmək hələ mümkün deyil. Öz sətrinizdə bu düymələr görünmür və şirkətdə həmişə ən azı bir aktiv administrator qalır.
 
@@ -66,13 +66,28 @@ Qeyd: şifrəsi olan istifadəçi dəvət linkindən istifadə edə bilməz — 
 **Tənzimləmələr > İstifadəçilər və rollar** açın. Siyahını `identity.members.read` icazəsi ilə görürsünüz; dəvət etmək və üzvləri dəyişmək üçün `identity.members.manage` lazımdır (`IdentityPermissions.cs`). Birincisi yoxdursa, ekranda "Bu şirkətin üzvlərini görmək üçün icazəniz yoxdur." yazılır.
 
 1. Yuxarıdakı **İstifadəçi dəvət et** qutusunda e-poçt ünvanı, rollar və **Dəvət et** (Ctrl+Enter) var. Qutu yalnız üzvləri idarə edə və rolları oxuya bilən istifadəçiyə göstərilir.
-2. Siyahının sütunları: **E-poçt**, **Rollar**, **Anbarlar** ([üzvü anbarlarla məhdudlaşdırmaq](several-shops.md)), **Satış limiti** ([aşağıda](#üzvün-satış-limiti)), **Vəziyyət**, **Dəvətin bitmə vaxtı** və **Əməliyyatlar**. Üzvləri idarə edə bilmirsinizsə, **Əməliyyatlar** sütunu yoxdur. Siyahıda ad və son giriş vaxtı yoxdur, e-poçt ünvanı göstərilir.
+2. Siyahının sütunları: **İstifadəçi**, **Rollar**, **Anbarlar** ([üzvü anbarlarla məhdudlaşdırmaq](several-shops.md)), **Satış limiti** ([aşağıda](#üzvün-satış-limiti)), **Vəziyyət**, **Dəvətin bitmə vaxtı** və **Əməliyyatlar**. Üzvləri idarə edə bilmirsinizsə, **Əməliyyatlar** sütunu yoxdur. Siyahıda son giriş vaxtı yoxdur. E-poçtla daxil olanın ünvanı, işçinin isə istifadəçi adı və adı göstərilir.
 3. Status **Aktiv**, **Dəvət gözləyir**, **Dəvətin vaxtı bitib**, **Deaktiv edilib** və ya **Dəvət ləğv edilib** olur, hərəsinin öz işarəsi var. Siyahının altındakı izah gözləyən və deaktiv statusların mənasını verir.
-4. **Vəziyyət** və **E-poçt üzrə axtar** yüklənmiş siyahını seçdikcə və ya yazdıqca süzür. Yanındakı say göstərilən sətirlərin və bütün aktiv üzvlərin sayıdır ("5 yazı · 3 aktiv"). Uyğun sətir yoxdursa, "Bu filtrlərə uyğun istifadəçi yoxdur." yazılır.
+4. **Vəziyyət** və **E-poçt və ya ad üzrə axtar** yüklənmiş siyahını seçdikcə və ya yazdıqca süzür. Yanındakı say göstərilən sətirlərin və bütün aktiv üzvlərin sayıdır ("5 yazı · 3 aktiv"). Uyğun sətir yoxdursa, "Bu filtrlərə uyğun istifadəçi yoxdur." yazılır.
 5. Yuxarı və aşağı ox düymələri sətirlər arasında keçir. **F2** seçilmiş sətirdə **Rolları dəyiş** pəncərəsini açır (başqa aktiv üzv üçün).
 6. Öz aktiv sətrinizdə "Öz girişiniz burada dəyişdirilmir" yazılır.
 
 Deaktiv edilmiş üzvü yenidən aktiv etmək üçün düymə yoxdur.
+
+### E-poçtu olmayan işçilər
+
+E-poçtu olmayan satıcı və ya anbardar istifadəçi adı ilə daxil olur. Ad `kassir1@482915` kimidir: `@`-dan sonrakı 6 rəqəm şirkətinizin daxil olma kodudur və başlığın altında yazılır (ilk işçi yaradılandan sonra).
+
+1. **Yeni işçi** düyməsini sıxın. Düymə üzvləri idarə edə və rolları oxuya bilən istifadəçiyə göstərilir.
+2. **Ad və soyad**, **İstifadəçi adı** (3–32 simvol: a–z, rəqəm, nöqtə, alt xətt, tire), rollar və anbarları yazın. Əvvəlcədən **Kassir** işarələnir; yalnız Kassir rolu varsa, **Yalnız seçilmiş anbarlar** seçilmiş olur, şirkətdə cəmi bir aktiv anbar varsa, o da əvvəlcədən işarələnir. İstifadəçiləri və ya şirkəti idarə edən rollar e-poçtsuz işçiyə verilmir. İşarələnən rol sata bilirsə, ən aşağı qiyməti seçin: qiymət növü və ən böyük endirimlə **Qiymət həddi**, ya da **Həddi yoxdur**. Heç biri əvvəlcədən seçilmir.
+3. **İşçini yarat** sıxın. İlk şifrə **yalnız bu pəncərədə** göstərilir. **Vərəqi çap et** sıxın və vərəqi işçiyə verin. Pəncərəni **Bağla** ilə bağlayandan sonra şifrəni bir daha görmək olmur.
+4. İşçi vərəqdəki ünvanı açır, istifadəçi adı ilə ilk şifrəni yazır və dərhal öz şifrəsini seçir (ən azı 10 simvol; içində adı olmasın, hamının bildiyi sadə şifrə olmasın). İlk şifrə bir dəfə işləyir və verildiyi gündən sonra 7 gün etibarlıdır.
+
+Daxil olma səhifəsi kompüterdə şirkət kodunu xatırlayır, ona görə növbəti dəfə `kassir1` yazmaq kifayətdir. Səhifədəki **Kodu unut** bunu ləğv edir.
+
+İşçi şifrəsini unudubsa və ya vaxtı bitibsə, sətrində **Yeni ilk şifrə** sıxın. Köhnə şifrə dərhal işləmir və açıq girişlər bağlanır. Düymə yalnız bunu etməyə icazəniz olan sətirdə görünür. Deaktiv edilmiş işçi geri qaytarılmır: yenidən işləyirsə, başqa istifadəçi adı ilə yeni işçi yaradın.
+
+Bir şirkətdə ən çox 200 aktiv işçi ola bilər və bir gündə ən çox 30 işçi yaradılır.
 
 ### Üzvün satış limiti
 

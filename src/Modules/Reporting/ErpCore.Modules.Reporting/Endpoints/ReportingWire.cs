@@ -155,6 +155,9 @@ internal static class ReportingWire
     /// <summary>A stock value, or null for a caller who may not read costs.</summary>
     private static string? Cost(decimal? value) => value is { } cost ? DecimalText.Amount(cost) : null;
 
+    /// <summary>An amount, or null for a caller who may not read it.</summary>
+    private static string? Optional(decimal? value) => value is { } amount ? DecimalText.Amount(amount) : null;
+
     /// <summary>A quantity, or null when the report has none: reserved on a past date, or a sum of different units.</summary>
     private static string? Quantity(decimal? value) => value is { } quantity ? DecimalText.Format(quantity) : null;
 
@@ -221,6 +224,15 @@ internal static class ReportingWire
                 thisMonth = view.SalesThisMonth is { } current ? DecimalText.Amount(current) : null,
                 lastMonth = view.SalesLastMonth is { } previous ? DecimalText.Amount(previous) : null,
                 trend = view.SalesTrend?.Select(point => new { month = point.Month, amount = DecimalText.Amount(point.Amount) }),
+                top = view.Top is not { } top
+                    ? null
+                    : new
+                    {
+                        rows = top.Rows.Select(row => new { customerId = row.Id, name = row.Name, net = DecimalText.Amount(row.Net) }),
+                        others = top.Others,
+                        othersNet = DecimalText.Amount(top.OthersNet),
+                        total = DecimalText.Amount(top.Total),
+                    },
             },
         receivables = view.OpenReceivables is null && view.OverdueReceivables is null
             ? null
@@ -237,6 +249,27 @@ internal static class ReportingWire
                 outOfStockProducts = view.OutOfStockProducts,
                 onTheWay = (view.StockOnTheWay ?? []).Select(OnTheWay),
             },
+        day = view.Day is { } day ? Day(day) : null,
+    };
+
+    public static object ShopsDay(ShopsDayView view) => new
+    {
+        today = Date(view.Today),
+        currency = view.Currency,
+        day = Day(view.Day),
+    };
+
+    private static object Day(ShopsDay day) => new
+    {
+        sales = Optional(day.Sales),
+        money = Optional(day.Money),
+        shops = day.Rows.Select(row => new
+        {
+            warehouseId = row.WarehouseId,
+            name = row.Name,
+            sales = Optional(row.Sales),
+            money = Optional(row.Money),
+        }),
     };
 
     public static object ProductSales(ProductSalesView view) => new

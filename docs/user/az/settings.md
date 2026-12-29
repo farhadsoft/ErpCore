@@ -1,4 +1,4 @@
-# Tənzimləmələr: şirkət, hüquqi rekvizitlər, formatlar, vergi, anbar və sessiyalar
+# Tənzimləmələr: şirkət, hüquqi rekvizitlər, formatlar, vergi, anbar, məhsullar və sessiyalar
 
 ## Təyinatı
 
@@ -14,11 +14,12 @@
 | **Vergi** | `catalog.read` | `catalog.vat.manage` | Administrator |
 | **Vergi**, ƏDV qeydiyyatı | hər üzv statusu görür | `identity.company.manage` | Administrator |
 | **Anbar tənzimləmələri** | `inventory.settings.manage` | `inventory.settings.manage` | Administrator (Mühasib rolunda icazə var, amma bu səhifəni açan menyu bəndi yoxdur) |
+| **Məhsullar** | `catalog.read` | `catalog.settings.manage` | Administrator |
 | **Sessiyalar** | `identity.company.manage` | `identity.company.manage` | Administrator |
 
 ## Addımlar
 
-1. Bölmələr zolağında **Tənzimləmələr**-i açın. Alt menyuda **Şirkət** və ya **Formatlar** seçin (hər bənd yalnız müvafiq idarəetmə icazəsi olanda görünür). Səhifədə altıya qədər tab var: **Şirkət**, **Hüquqi rekvizitlər**, **Formatlar**, **Vergi**, **Anbar tənzimləmələri** və **Sessiyalar**. Hüquqi rekvizitlər, Vergi, Anbar tənzimləmələri və Sessiyaların ayrıca menyu bəndi yoxdur; Sessiyalar tabı yalnız `identity.company.manage` icazəsi olan üzvə görünür.
+1. Bölmələr zolağında **Tənzimləmələr**-i açın. Alt menyuda **Şirkət** və ya **Formatlar** seçin (hər bənd yalnız müvafiq idarəetmə icazəsi olanda görünür). Səhifədə səkkizə qədər tab var: **Şirkət**, **Hüquqi rekvizitlər**, **Formatlar**, **Vergi**, **Anbar tənzimləmələri**, **Qiymətlər** (bax [set-prices.md](set-prices.md)), **Məhsullar** və **Sessiyalar**. Hüquqi rekvizitlər, Vergi, Anbar tənzimləmələri, Qiymətlər, Məhsullar və Sessiyaların ayrıca menyu bəndi yoxdur; Sessiyalar tabı yalnız `identity.company.manage` icazəsi olan üzvə görünür.
 2. Bir tabın sahələrini dəyişin. "Yadda saxlanmamış dəyişikliklər var." görünür.
 3. Tabın yuxarısında **Yadda saxla** (və ya Ctrl+S) basın. **Dəyişiklikləri ləğv et** saxlanmış dəyərləri qaytarır. Hər tab ayrıca yadda saxlanır. Yadda saxlanmamış dəyişikliklə parametrlər tabını dəyişsəniz və ya pəncərəni bağlasanız, əvvəlcə soruşulur; başqa ekrana keçəndə pəncərə qoyduğunuz kimi qalır.
 
@@ -30,7 +31,7 @@ Sahələr iki qrupdadır: **Şirkət** (**Ad**, məcburidir, **VÖEN** və **Əs
 
 ### Hüquqi rekvizitlər
 
-**Hüquqi şəxs** qrupunda **Hüquqi forma** (ən çox 50 simvol) və **İkinci vergi nömrəsi** (ən çox 20), **Bank** qrupunda **IBAN** və **Şirkət e-qaimə tərtib edir** seçimi (yeni şirkətdə işarəlidir) var. IBAN saxlanarkən yoxlanılır; boşluqlar silinir, hərflər böyük olur. İmtina mesajı ingiliscədir. Bu dəyərlər hələ heç bir sənəddə çap olunmur.
+**Hüquqi şəxs** qrupunda **Hüquqi forma** (ən çox 50 simvol) və **İkinci vergi nömrəsi** (ən çox 20), **Bank** qrupunda **IBAN** və **Şirkət e-qaimə tərtib edir** seçimi (yeni şirkətdə işarəlidir) var. IBAN saxlanarkən yoxlanılır; boşluqlar silinir, hərflər böyük olur. IBAN rədd edildikdə mesaj yazdığınızı göstərir: "Yadda saxlanmadı: IBAN düzgün deyil: … Onu bankın sənədi ilə hərf-hərf tutuşdurun." Bu dəyərlər hələ heç bir sənəddə çap olunmur.
 
 ### Formatlar
 
@@ -58,13 +59,19 @@ Qanuni ƏDV dərəcələrinin cədvəli (**Təklif olunur**, **Dərəcə**, **Ad
 
 **Yerdəyişmələr** başlığı altında **Qəbulu təsdiqləmək tələb olunsun** seçimi var. Yandırılıbsa, göndərilən mal qarşı anbar qəbul edənədək yolda olur və satılmır ([iki addımlı yerdəyişmə](stock-documents.md#yerdəyişmə-iki-addımla-göndərmə-və-qəbul)). Yolda yerdəyişmə varsa, seçimin altında onların sayı yazılır.
 
+### Məhsullar
+
+**Artikul** başlığı altında bir seçim var: **Artikul təkrarlanmasın**. İlkin olaraq söndürülüdür. Söndürülü olanda təkrar artikul haqqında yalnız xəbərdarlıq edilir. Yandırılanda eyni artikul ikinci məhsula yazılmır: nə kartda, nə fayldan, nə də API ilə. Böyük-kiçik hərf, kənardakı boşluqlar və Azərbaycan hərflərinin fərqi (ə və e, ş və s) nəzərə alınmır; silinməyə işarələnmiş məhsullar da sayılır.
+
+Hər hansı artikul birdən çox məhsulda olarkən ayar yandırılmır. Ekran belə artikulların sayını yazır, onları məhsullara keçidlərlə göstərir və ayar söndürülü qalır. Ən çox 100 artikul və hər birinin 10 məhsulu göstərilir, sonra göstərilməyənlərin sayı yazılır. Ətraflı: [products.md](products.md#təkrarlanan-artikul).
+
 ### Sessiyalar
 
-Bir sahə var: **Sessiyanın müddəti (saat)**. Daxil olma, istifadəçi nə qədər aktiv olsa da, bu qədər saatdan sonra başa çatır və istifadəçi yenidən daxil olur. Altındakı izah serverin qəbul etdiyi ən kiçik və ən böyük ədədi göstərir (hazırda 1 – 720). Bu hüdudlardan kənar ədəd və ya tam ədəd olmayan mətn serverin mesajı ilə rədd edilir, yazdığınız qalır. Dəyişiklik bu şirkətə daxil olmuş hər kəsə dərhal tətbiq olunur.
+Bir sahə var: **Sessiyanın müddəti (saat)**. Daxil olma, istifadəçi nə qədər aktiv olsa da, bu qədər saatdan sonra başa çatır və istifadəçi yenidən daxil olur. Altındakı izah serverin qəbul etdiyi ən kiçik və ən böyük ədədi göstərir (hazırda 1 – 720). Bu hüdudlardan kənar ədəd və ya tam ədəd olmayan mətn rədd edilir, yazdığınız qalır: "Yadda saxlanmadı: «…» qəbul olunmur. 1 ilə 720 arasında tam saat yazın." Dəyişiklik bu şirkətə daxil olmuş hər kəsə dərhal tətbiq olunur.
 
 ### İşçilər
 
-**Tənzimləmələr > İşçilər** ayrıca ekrandır: şirkətdə işləyən şəxslər. **+ İşçi əlavə et** (Ins) **Ad**, **Mağaza və ya anbar** (və ya bütün mağazalar), **Proqrama girişi (istəyə görə)** (şəxsin öz hesabı; ortaq telefonun hesabı deyil) və **Aktiv** soruşur. Şəxs haqqında yalnız ad saxlanılır. İşçi silinmir: əvəzinə **Aktiv** işarəsini götürün. Təsdiqlənmiş satış qaiməsi, kredit qaiməsi və anbar sənədi onu edən işçini saxlayır. Ekranlar işçi soruşmur: server daxil olmuş şəxsin öz işçi qeydini (ilk istifadədə yaradılır) və ya API-də `employeeId` ilə göstərilən işçini yazır (bax: [API əlavəsi](api-appendix.md)).
+**Tənzimləmələr > İşçilər** ayrıca ekrandır: şirkətdə işləyən şəxslər. **+ İşçi əlavə et** (Ins) **Ad**, **Mağaza və ya anbar** (və ya bütün mağazalar), **Proqrama girişi (istəyə görə)** (şəxsin öz hesabı; ortaq telefonun hesabı deyil) və **Aktiv** soruşur. Şəxs haqqında yalnız ad saxlanılır. İşçi silinmir: əvəzinə **Aktiv** işarəsini götürün. Təsdiqlənmiş satış qaiməsi, kredit qaiməsi və anbar sənədi onu edən işçini saxlayır. Bu sənədlərin təsdiqləndiyi ekranlarda `identity.employees.read` icazəsi olan istifadəçiyə **İşçi** xanası göstərilir: əvvəlcə bu cihazda sonuncu seçilmiş ad, yoxdursa onun öz adı durur, təsdiqləməzdən əvvəl dəyişmək olar. Saxlanmış mədaxil və ya yerdəyişmə qaralaması isə öz adı ilə açılır ([anbar sənədləri](stock-documents.md#mədaxili-və-ya-yerdəyişməni-saxlayıb-sonra-təsdiqləmək)). Telefonda ad təsdiqləmə düyməsinin yanından seçilir. İstifadəçinin hələ işçi qeydi yoxdursa, ekran adını bir dəfə soruşur (**Sonra** da seçmək olar). Ad göndərilməyəndə server daxil olmuş şəxsin öz işçi qeydini yazır (ilk istifadədə yaradılır). API-də işçi `employeeId` ilə göstərilir (bax: [API əlavəsi](api-appendix.md)).
 
 ## Gözlənilən nəticə
 

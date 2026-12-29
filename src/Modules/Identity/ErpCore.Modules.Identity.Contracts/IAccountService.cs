@@ -23,10 +23,30 @@ public interface IAccountService
     Task<Result<TenantId>> SignUpAsync(SignUpRequest request, SignUpLinks links, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Signs the user in to the token server's own session (the cookie behind <c>/connect/authorize</c>) and returns their id.
-    /// Errors: <c>identity.invalid_credentials</c> (also for a locked or throttled account), <c>identity.email_not_confirmed</c>.
+    /// Signs the user in to the token server's own session (the cookie behind <c>/connect/authorize</c>). <paramref name="name"/> is an
+    /// email address or a worker's user name (<see cref="SignInNames"/>); a worker's name without the company code is completed with
+    /// the installation's only company's code, otherwise with <paramref name="rememberedCode"/>.
+    /// <para>
+    /// A worker who still has the first password gets no session: <see cref="SignedIn.OwnPasswordTicket"/> is set instead, for
+    /// <see cref="ChooseOwnPasswordAsync"/>.
+    /// </para>
+    /// Errors: <c>identity.invalid_credentials</c> (also for an unknown name or code and for a locked or throttled account),
+    /// <c>identity.email_not_confirmed</c>, <c>identity.first_password_expired</c> (name and password right).
     /// </summary>
-    Task<Result<Guid>> PasswordSignInAsync(string email, string password, CancellationToken cancellationToken);
+    Task<Result<SignedIn>> PasswordSignInAsync(string name, string password, string? rememberedCode, CancellationToken cancellationToken);
+
+    /// <summary>The company code the sign-in page may say this browser remembers: null on an installation with one company.</summary>
+    Task<string?> RememberedCodeToShowAsync(string? rememberedCode, CancellationToken cancellationToken);
+
+    /// <summary>The user name a ticket is for, null when the ticket is not good any more.</summary>
+    Task<string?> OwnPasswordNameAsync(string? ticket, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Sets a worker's own password in place of the first one and signs them in. A password that may not be used changes nothing and
+    /// every fault comes back at once. Errors: <c>identity.first_password_step_expired</c> (the ticket ran out, or the account changed
+    /// since), <c>identity.worker_disabled</c>.
+    /// </summary>
+    Task<Result<OwnPasswordOutcome>> ChooseOwnPasswordAsync(string? ticket, string newPassword, CancellationToken cancellationToken);
 
     /// <summary>Confirms an email address from a link. An address that is already confirmed is not an error. Errors: <c>identity.invalid_token</c>.</summary>
     Task<Result> ConfirmEmailAsync(Guid userId, string? code, CancellationToken cancellationToken);

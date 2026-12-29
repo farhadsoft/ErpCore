@@ -82,6 +82,129 @@ public sealed class ReportServiceTests
         Assert.True(report.Value.Reconciliation.Matches);
     }
 
+    /// <summary>
+    /// The rows come in no order: a credit note may be read before its invoice. Each customer's debts stand by the days they are late, a
+    /// settled one nowhere, and a note to an invoice dated after the report is no row but a difference with the ledger.
+    /// </summary>
+    [Fact]
+    public async Task Rows_read_in_any_order_age_into_one_balance_per_invoice()
+    {
+        var other = Guid.Parse("0195f000-0000-7000-8000-0000000000c9");
+        var (corrected, overpaid, settled, later) = (Id(1), Id(2), Id(3), Id(4));
+        List<InvoiceDebtInfo> documents =
+        [
+            new(Id(11), corrected, Customer, null, "PLN", -40m),
+            new(Id(12), later, Customer, null, "PLN", -7m),
+            Owes(corrected, Customer, 0, 100m),
+            Owes(overpaid, Customer, 5, 50m),
+            Owes(settled, Customer, 5, 20m),
+            Owes(Id(5), other, 1, 1m),
+            Owes(Id(6), other, 30, 2m),
+            Owes(Id(7), other, 31, 4m),
+            Owes(Id(8), other, 60, 8m),
+            Owes(Id(9), other, 61, 16m),
+            Owes(Id(10), other, 90, 32m),
+            Owes(Id(13), other, 91, 64m),
+        ];
+        var service = Service(
+            posting: [.. documents.Select(document => document.DocumentId)],
+            failures: [],
+            documents: documents,
+            payments:
+            [
+                new ReceivableMoney(Id(21), overpaid, null, 55m), new ReceivableMoney(Id(22), settled, null, 20m),
+                new ReceivableMoney(Id(23), null, Id(31), 10m),
+            ],
+            debts: [new OpeningDebtInfo(Id(31), Id(31), Customer, To.AddDays(-200), "PLN", 300m)],
+            ledger: new FakeLedger([.. documents.Select(document => document.DocumentId)], [], 0m)
+            {
+                Booked =
+                [
+                    (LedgerSourceTypes.Payment, Id(21)), (LedgerSourceTypes.Payment, Id(22)), (LedgerSourceTypes.Payment, Id(23)),
+                    (LedgerSourceTypes.OpeningReceivable, Id(31)),
+                ],
+                Receivables = 465m,
+            });
+
+        var all = (await service.ReceivablesAsync(
+            new ReceivablesReportQuery(To, null, ReportingLimits.PageSize, null), TestContext.Current.CancellationToken)).Value;
+        var one = (await service.ReceivablesAsync(
+            new ReceivablesReportQuery(To, other, ReportingLimits.PageSize, null), TestContext.Current.CancellationToken)).Value;
+
+        var others = new ReceivablesRow(other, "Acme", 0m, 3m, 12m, 48m, 64m, 0m, 127m);
+        Assert.Equal(new ReceivablesRow(Customer, "Acme", 60m, 0m, 0m, 0m, 290m, -5m, 345m), all.Rows.Single(row => row.CustomerId == Customer));
+        Assert.Equal(others, all.Rows.Single(row => row.CustomerId == other));
+        Assert.Equal((472m, 465m, 7m, 0), (
+            all.Reconciliation.SubLedger, all.Reconciliation.Ledger, all.Reconciliation.Difference, all.Reconciliation.PendingPostings));
+        Assert.Equal([others], one.Rows);
+        Assert.Equal(all.Reconciliation, one.Reconciliation);
+
+        static Guid Id(int number) => new($"0195f000-0000-7000-8000-{number:d12}");
+        static InvoiceDebtInfo Owes(Guid invoice, Guid customer, int daysLate, decimal amount) =>
+            new(invoice, invoice, customer, To.AddDays(-daysLate), "PLN", amount);
+    }
+
+    /// <summary>The ledger marks a credit note by its own id: its booked invoice does not make it booked.</summary>
+    [Fact]
+    public async Task A_credit_note_the_ledger_has_not_booked_is_pending_though_its_invoice_is_booked()
+    {
+        var service = Service(
+            posting: [Invoice],
+            failures: [],
+            documents:
+            [
+                new(Invoice, Invoice, Customer, To, "PLN", 100m),
+                new(Guid.Parse("0195f000-0000-7000-8000-0000000000d1"), Invoice, Customer, null, "PLN", -40m),
+            ],
+            ledger: new FakeLedger([Invoice], [], 0m) { Receivables = 100m });
+
+        var report = (await service.ReceivablesAsync(
+            new ReceivablesReportQuery(To, null, ReportingLimits.PageSize, null), TestContext.Current.CancellationToken)).Value;
+
+        Assert.Equal(60m, Assert.Single(report.Rows).Total);
+        Assert.Equal((0m, 1), (report.Reconciliation.Difference, report.Reconciliation.PendingPostings));
+    }
+
+    [Theory]
+    [InlineData("document")]
+    [InlineData("old debt")]
+    public async Task A_row_in_another_currency_refuses_the_receivables(string foreign)
+    {
+        var service = Service(
+            posting: [],
+            failures: [],
+            documents: [new InvoiceDebtInfo(Invoice, Invoice, Customer, To, foreign == "document" ? "EUR" : "PLN", 1m)],
+            debts: [new OpeningDebtInfo(Invoice, Invoice, Customer, To, foreign == "old debt" ? "EUR" : "PLN", 1m)]);
+
+        var report = await service.ReceivablesAsync(
+            new ReceivablesReportQuery(To, null, ReportingLimits.PageSize, null), TestContext.Current.CancellationToken);
+
+        Assert.Equal(ReportService.MixedCurrency, report.Error);
+    }
+
+    /// <summary>The report reads once more before it says that it differs; a real difference is still said, and a match is read once.</summary>
+    [Theory]
+    [InlineData(100, 0, 0, 1)]
+    [InlineData(100, 25, 0, 2)]
+    [InlineData(93, 0, 7, 2)]
+    public async Task A_difference_with_the_ledger_is_said_after_a_second_reading(int ledger, int meanwhile, int difference, int read)
+    {
+        var books = new FakeLedger([Invoice], [], 0m) { Receivables = ledger, BookedMeanwhile = meanwhile };
+        var service = Service(
+            posting: [Invoice],
+            failures: [],
+            documents: [new InvoiceDebtInfo(Invoice, Invoice, Customer, To, "PLN", 100m)],
+            ledger: books);
+
+        var report = await service.ReceivablesAsync(
+            new ReceivablesReportQuery(To, null, ReportingLimits.PageSize, null), TestContext.Current.CancellationToken);
+
+        var reconciliation = report.Value.Reconciliation;
+        Assert.Equal(
+            (difference == 0, (decimal)difference, 100m, read),
+            (reconciliation.Matches, reconciliation.Difference, report.Value.Totals.Total, books.ReceivablesRead));
+    }
+
     [Fact]
     public async Task A_zero_value_invoice_is_not_a_pending_sale()
     {
@@ -107,7 +230,7 @@ public sealed class ReportServiceTests
         var service = Service(
             posting: [],
             failures: [],
-            payments: [new OpenPayment(Paid.Id, Invoice, 123m), new OpenPayment(TakenBack.Id, Invoice, -123m)],
+            payments: [new ReceivableMoney(Paid.Id, Invoice, null, 123m), new ReceivableMoney(TakenBack.Id, Invoice, null, -123m)],
             ledger: new FakeLedger([Invoice], [], 0m) { Booked = booked, Refused = refused, Receivables = receivables });
 
         var report = await service.ReceivablesAsync(
@@ -171,7 +294,7 @@ public sealed class ReportServiceTests
         var service = Service(
             posting: [],
             failures: [],
-            refunds: [new OpenRefund(GivenBack.Id, Invoice, 123m), new OpenRefund(RefundUndone.Id, Invoice, -123m)],
+            refunds: [new ReceivableMoney(GivenBack.Id, Invoice, null, -123m), new ReceivableMoney(RefundUndone.Id, Invoice, null, 123m)],
             ledger: new FakeLedger([Invoice], [], 0m) { Booked = booked, Refused = refused, Receivables = receivables });
 
         var report = await service.ReceivablesAsync(
@@ -247,9 +370,9 @@ public sealed class ReportServiceTests
             failures: [],
             applications:
             [
-                new OpenApplication(Used.Id, Invoice, 100m),
-                .. undone ? new[] { new OpenApplication(UseUndone.Id, Invoice, -100m) } : [],
-                new OpenApplication(elsewhere, Guid.Parse("0195f000-0000-7000-8000-0000000000a9"), 7m),
+                new ReceivableMoney(Used.Id, Invoice, null, 100m),
+                .. undone ? new[] { new ReceivableMoney(UseUndone.Id, Invoice, null, -100m) } : [],
+                new ReceivableMoney(elsewhere, Guid.Parse("0195f000-0000-7000-8000-0000000000a9"), null, 7m),
             ],
             ledger: new FakeLedger([Invoice], [], 0m)
             {
@@ -290,7 +413,7 @@ public sealed class ReportServiceTests
             posting: [],
             failures: [],
             payments: [],
-            debts: [new OpenDebtRow(debt.Id, 250m), .. undone ? new[] { new OpenDebtRow(undo.Id, -250m) } : []],
+            debts: [Debt(debt.Id, 250m), .. undone ? new[] { Debt(undo.Id, -250m) } : []],
             ledger: new FakeLedger([Invoice], [], 0m) { Booked = Rows(booked), Refused = Rows(refused), Receivables = receivables });
 
         var report = await service.ReceivablesAsync(
@@ -301,6 +424,8 @@ public sealed class ReportServiceTests
         Assert.Equal(
             (receivables, 0m, pending, failures),
             (reconciliation.SubLedger, reconciliation.Difference, reconciliation.PendingPostings, reconciliation.UnresolvedFailures));
+
+        OpeningDebtInfo Debt(Guid id, decimal amount) => new(id, debt.Id, Customer, From, "PLN", amount);
 
         List<(string Type, Guid Id)> Rows(string names) =>
             [.. names.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(name => name == "debt" ? debt : undo)];
@@ -399,6 +524,56 @@ public sealed class ReportServiceTests
             return (view.Rows, view.NextCursor);
         });
         Assert.Equal(175m, sales.Sum(row => row.Net));
+    }
+
+    [Theory]
+    [InlineData(nameof(StockGrouping.Warehouse), 1)]
+    [InlineData(nameof(StockGrouping.Warehouse), 7)]
+    [InlineData(nameof(StockGrouping.Product), 1)]
+    [InlineData(nameof(StockGrouping.Product), 7)]
+    public async Task The_pages_of_the_warehouse_breakdown_follow_the_written_keys_with_the_goods_on_the_way_last(string groupedBy, int limit)
+    {
+        // Ids that differ in every byte, high bits included: the page is cut by comparing ids, the cursor by comparing their hex.
+        static Guid Id(int seed) => new(System.Security.Cryptography.SHA256.HashData(BitConverter.GetBytes(seed)).AsSpan(0, 16));
+        var warehouses = Enumerable.Range(1, 5).Select(Id).ToList();
+        var products = Enumerable.Range(100, 6).Select(Id).ToList();
+        var stock = warehouses
+            .SelectMany((warehouse, w) => products.Select((product, p) =>
+                new StockAsOfRow(warehouse, product, w + 1, new Money((w * 10) + p + 1, new Currency("PLN")))))
+            .ToList();
+        ReservationInfo[] reserved = [new(null, products[0], 1m), new(null, products[3], 2m), new(warehouses[2], products[1], 3m), new(warehouses[0], Id(999), 4m)];
+        var service = Service(posting: [], failures: [], stock: stock, reserved: reserved, onTheWay: OnTheRoad);
+        var ct = TestContext.Current.CancellationToken;
+        var grouping = Enum.Parse<StockGrouping>(groupedBy);
+        string Key(Guid? warehouse, Guid product)
+        {
+            var place = warehouse?.ToString("N") ?? new string('z', 32);
+            return grouping == StockGrouping.Warehouse ? $"{place}{product:N}" : $"{product:N}{place}";
+        }
+
+        var expected = stock.Select(row => (row.WarehouseId, row.ProductId))
+            .Concat(reserved.Select(row => (row.WarehouseId, row.ProductId)))
+            .Distinct()
+            .OrderBy(row => Key(row.WarehouseId, row.ProductId), StringComparer.Ordinal)
+            .ToList();
+        var rows = new List<StockRow>();
+        string? cursor = null;
+        do
+        {
+            var view = (await service.StockAsync(new StockReportQuery(To, limit, cursor, grouping, WithReserved: true, WithCost: true), ct)).Value;
+            Assert.InRange(view.Rows.Count, 1, limit);
+            // The subtotals and totals are over every row, whatever the page.
+            Assert.Equal(expected.Select(row => grouping == StockGrouping.Warehouse ? row.WarehouseId : row.ProductId).Distinct(), view.Groups!.Select(group => group.Id));
+            Assert.Equal((stock.Sum(row => row.Quantity), 10m), (view.TotalQuantity, view.TotalReserved));
+            rows.AddRange(view.Rows);
+            cursor = view.NextCursor;
+        }
+        while (cursor is not null && rows.Count < 100);
+
+        Assert.Equal(expected, rows.SkipLast(OnTheRoad.Length).Select(row => (row.WarehouseId, row.ProductId)));
+        Assert.All(rows.TakeLast(OnTheRoad.Length), row => Assert.NotNull(row.OnTheWay));
+        Assert.Equal(3m, Assert.Single(rows, row => row.WarehouseId == warehouses[2] && row.ProductId == products[1]).Reserved);
+        Assert.Equal(10m, rows.Sum(row => row.Reserved ?? 0m));
     }
 
     private static StockOnTheWayRow Travelling(Guid destination, Guid product, decimal quantity, decimal value, bool goingBack = false) =>
@@ -883,6 +1058,67 @@ public sealed class ReportServiceTests
         Assert.Equal((0m, unit), (report.Totals.Quantity, report.Totals.Unit));
     }
 
+    [Fact]
+    public async Task The_home_page_names_the_five_largest_customers_and_adds_up_the_others()
+    {
+        static Guid Buyer(int number) => new(number, 0, 0, new byte[8]);
+        var lines = Enumerable.Range(1, 7).Select(number => Line(Guid.NewGuid(), Buyer(number), number * 10m))
+            .Append(Line(Guid.NewGuid(), Buyer(1), 100m))
+            .Append(PriceChange(5m) with { CustomerId = Buyer(7) })
+            .ToList();
+
+        var home = (await Service(posting: [], failures: [], lines: lines).DashboardAsync(
+            new DashboardQuery(To, true, false, false, false), TestContext.Current.CancellationToken)).Value;
+
+        // 1 bought 110, 7 bought 65 after the credit note, then 60, 50, 40; left are 30 and 20.
+        Assert.Equal(
+            [(Buyer(1), 110m), (Buyer(7), 65m), (Buyer(6), 60m), (Buyer(5), 50m), (Buyer(4), 40m)],
+            home.Top!.Rows.Select(row => (row.Id, row.Net)));
+        Assert.Equal((2, 50m, 375m), (home.Top.Others, home.Top.OthersNet, home.Top.Total));
+        Assert.Null(home.Day);
+    }
+
+    [Fact]
+    public async Task The_home_page_shows_each_shops_day_with_VAT_and_what_has_no_shop_last()
+    {
+        var lines = new[]
+        {
+            Line(Guid.NewGuid(), Customer, 100m),
+            Line(Guid.NewGuid(), Customer, 50m) with { Kind = SalesDocumentKinds.CreditNote },
+            Line(Guid.NewGuid(), Customer, 10m) with { WarehouseId = null },
+        };
+        ShopMoney[] money = [new(null, 1m), new(Guid.Empty, 2m), new(Branch, 30m), new(Main, -4m)];
+        var service = Service(posting: [], failures: [], lines: lines, money: money);
+        var ct = TestContext.Current.CancellationToken;
+
+        var day = (await service.DashboardAsync(new DashboardQuery(To, true, false, false, false, IncludeMoney: true, IncludeDay: true), ct)).Value.Day!;
+        Assert.Equal(
+            [
+                new ShopDayRow(Branch, "Branch", 0m, 30m),
+                new ShopDayRow(Main, "Main", 61.5m, -4m),
+                new ShopDayRow(null, null, 12.3m, 3m),
+            ],
+            day.Rows);
+        Assert.Equal((73.8m, 29m), (day.Sales, day.Money));
+
+        // On its own it is the same day, and a line in another currency is refused as on the dashboard.
+        var alone = (await service.ShopsDayAsync(To, ct)).Value;
+        Assert.Equal((To, day.Sales, day.Money), (alone.Today, alone.Day.Sales, alone.Day.Money));
+        Assert.Equal(day.Rows, alone.Day.Rows);
+        var mixed = Service(posting: [], failures: [], lines: [lines[0] with { Currency = "XXX" }]);
+        Assert.Equal("reporting.mixed_currency", (await mixed.ShopsDayAsync(To, ct)).Error!.Code);
+
+        // Without a right its figures are not there, nor a shop that only they would show.
+        var sales = (await service.DashboardAsync(new DashboardQuery(To, true, false, false, false, IncludeDay: true), ct)).Value.Day!;
+        Assert.Null(sales.Money);
+        Assert.Equal([new ShopDayRow(Main, "Main", 61.5m, null), new ShopDayRow(null, null, 12.3m, null)], sales.Rows);
+        var taken = (await service.DashboardAsync(new DashboardQuery(To, false, false, false, false, IncludeMoney: true, IncludeDay: true), ct)).Value;
+        Assert.Null(taken.Top);
+        Assert.Null(taken.Day!.Sales);
+        Assert.Equal([new ShopDayRow(Branch, "Branch", null, 30m), new ShopDayRow(Main, "Main", null, -4m), new ShopDayRow(null, null, null, 3m)], taken.Day.Rows);
+        Assert.Null((await service.DashboardAsync(new DashboardQuery(To, false, false, true, true, IncludeDay: true), ct)).Value.Day);
+    }
+
     private static ReportService Service(
         IReadOnlyList<Guid> posting,
         IReadOnlyList<Guid> failures,
@@ -890,20 +1126,23 @@ public sealed class ReportServiceTests
         decimal ledgerCredit = 0m,
         IReadOnlyList<StockAsOfRow>? stock = null,
         IReadOnlyList<ReservationInfo>? reserved = null,
-        IReadOnlyList<OpenPayment>? payments = null,
-        IReadOnlyList<OpenRefund>? refunds = null,
-        IReadOnlyList<OpenApplication>? applications = null,
-        IReadOnlyList<OpenDebtRow>? debts = null,
+        IReadOnlyList<ReceivableMoney>? payments = null,
+        IReadOnlyList<ReceivableMoney>? refunds = null,
+        IReadOnlyList<ReceivableMoney>? applications = null,
+        IReadOnlyList<OpeningDebtInfo>? debts = null,
         FakeLedger? ledger = null,
         string? goldUnit = null,
         IReadOnlyList<CountMovement>? counts = null,
         IReadOnlyList<StockOnTheWayRow>? onTheWay = null,
-        FakeStock? stockReads = null) =>
+        FakeStock? stockReads = null,
+        IReadOnlyList<ShopMoney>? money = null,
+        IReadOnlyList<InvoiceDebtInfo>? documents = null) =>
         new(
-            new FakeSales(lines ?? [Line(Invoice, Customer, 100m)], posting),
+            new FakeSales(lines ?? [Line(Invoice, Customer, 100m)], posting) { Documents = documents },
             stockReads ?? new FakeStock(stock ?? [], counts ?? [], onTheWay ?? []),
             new FakeWarehouses(),
             new FakeReceivables(payments ?? [], refunds ?? [], applications ?? [], debts ?? []),
+            new FakeMoney(money ?? []),
             ledger ?? new FakeLedger(posting, failures, ledgerCredit),
             new FakeParties(),
             new FakeProducts(goldUnit),
@@ -923,6 +1162,9 @@ public sealed class ReportServiceTests
     private sealed class FakeSales(IReadOnlyList<PostedLineInfo> lines, IReadOnlyList<Guid> posting) : ISalesInvoiceQuery
     {
         public Task<InvoiceBalanceInfo?> GetAsync(Guid invoiceId, CancellationToken cancellationToken) => Task.FromResult<InvoiceBalanceInfo?>(null);
+
+        public Task<IReadOnlyList<CustomerInvoiceInfo>> OfCustomerAsync(Guid customerId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
 
         public Task<IReadOnlyList<PostedDocumentInfo>> PostedAsync(DateOnly? from, DateOnly? until, CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyList<PostedDocumentInfo>>(
@@ -957,8 +1199,9 @@ public sealed class ReportServiceTests
                 .. lines.Select(line => new MonthlyNet(new DateOnly(line.IssueDate.Year, line.IssueDate.Month, 1), line.Currency, line.Net)),
             ]);
 
-        public Task<IReadOnlyList<InvoiceDebtInfo>> DebtsAsync(DateOnly until, CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
+        public IAsyncEnumerable<InvoiceDebtInfo> DebtsAsync(DateOnly until, CancellationToken cancellationToken) =>
+            (Documents ?? lines.Select(line => new InvoiceDebtInfo(
+                line.InvoiceId, line.InvoiceId, line.CustomerId, line.IssueDate.AddDays(14), line.Currency, line.Gross))).ToAsyncEnumerable();
 
         public Task<IReadOnlyList<InvoiceBalanceInfo>> GetManyAsync(IReadOnlyCollection<Guid> invoiceIds, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
@@ -968,6 +1211,9 @@ public sealed class ReportServiceTests
             throw new NotSupportedException();
 
         public IReadOnlyList<Guid> Posting => posting;
+
+        /// <summary>The documents of the receivables report; null takes them from the lines.</summary>
+        public IReadOnlyList<InvoiceDebtInfo>? Documents { get; init; }
     }
 
     private sealed class FakeLedger(IReadOnlyList<Guid> posting, IReadOnlyList<Guid> failures, decimal credit) : ILedgerBalanceQuery
@@ -979,8 +1225,22 @@ public sealed class ReportServiceTests
 
         public decimal Receivables { get; init; }
 
-        public Task<LedgerTurnover> TurnoverAsync(string role, DateOnly? from, DateOnly? until, CancellationToken cancellationToken) =>
-            Task.FromResult(new LedgerTurnover(role == "receivables" ? Receivables : 0m, role == "revenue" ? credit : 0m, "PLN"));
+        /// <summary>A sale booked while the first report is read: the balance has it, the rows read before do not.</summary>
+        public decimal BookedMeanwhile { get; init; }
+
+        public int ReceivablesRead { get; private set; }
+
+        public Task<LedgerTurnover> TurnoverAsync(string role, DateOnly? from, DateOnly? until, CancellationToken cancellationToken)
+        {
+            var receivables = 0m;
+            if (role == "receivables")
+            {
+                receivables = Receivables + (ReceivablesRead == 0 ? BookedMeanwhile : 0m);
+                ReceivablesRead++;
+            }
+
+            return Task.FromResult(new LedgerTurnover(receivables, role == "revenue" ? credit : 0m, "PLN"));
+        }
 
         public Task<IReadOnlySet<Guid>> PostedSourceIdsAsync(string sourceType, DateOnly? from, DateOnly? until, CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlySet<Guid>>(Of(sourceType, posting, Booked));
@@ -1011,6 +1271,19 @@ public sealed class ReportServiceTests
                 rows,
                 new Money(rows.Sum(row => row.Value.Amount) + onTheWay.Sum(row => row.Value.Amount), new Currency("PLN")),
                 onTheWay));
+
+        public async Task<StockAsOfReport> AsOfByProductAsync(DateOnly asOf, CancellationToken cancellationToken)
+        {
+            var report = await AsOfAsync(asOf, cancellationToken);
+            return report with
+            {
+                Rows = [.. report.Rows.GroupBy(row => row.ProductId).Select(product => new StockAsOfRow(
+                    null,
+                    product.Key,
+                    product.Sum(row => row.Quantity),
+                    new Money(product.Sum(row => row.Value.Amount), new Currency("PLN"))))],
+            };
+        }
 
         public int BooksReads { get; private set; }
 
@@ -1050,17 +1323,30 @@ public sealed class ReportServiceTests
     }
 
     private sealed class FakeReceivables(
-        IReadOnlyList<OpenPayment> payments,
-        IReadOnlyList<OpenRefund> refunds,
-        IReadOnlyList<OpenApplication> applications,
-        IReadOnlyList<OpenDebtRow> debts) : IReceivableQuery
+        IReadOnlyList<ReceivableMoney> payments,
+        IReadOnlyList<ReceivableMoney> refunds,
+        IReadOnlyList<ReceivableMoney> applications,
+        IReadOnlyList<OpeningDebtInfo> debts) : IReceivableQuery
     {
         public Task<ReceivableInfo?> GetAsync(Guid invoiceId, CancellationToken cancellationToken) => Task.FromResult<ReceivableInfo?>(null);
 
-        public Task<ReceivablesAsOfReport> OpenItemsAsync(DateOnly asOf, CancellationToken cancellationToken) =>
-            Task.FromResult(new ReceivablesAsOfReport([], payments, refunds, applications, debts));
+        public IAsyncEnumerable<ReceivableMoney> MoneyAsync(ReceivableMoneyKind kind, DateOnly asOf, CancellationToken cancellationToken) =>
+            (kind switch
+            {
+                ReceivableMoneyKind.Payment => payments,
+                ReceivableMoneyKind.AdvanceUsed => applications,
+                _ => refunds,
+            }).ToAsyncEnumerable();
+
+        public Task<IReadOnlyList<OpeningDebtInfo>> OpeningDebtsAsync(DateOnly asOf, CancellationToken cancellationToken) =>
+            Task.FromResult(debts);
 
         public Task<ReceivableTotals> TotalsAsOfAsync(DateOnly asOf, CancellationToken cancellationToken) => throw new NotSupportedException();
+    }
+
+    private sealed class FakeMoney(IReadOnlyList<ShopMoney> shops) : IMoneyDayQuery
+    {
+        public Task<IReadOnlyList<ShopMoney>> ReceivedByShopAsync(DateOnly day, CancellationToken cancellationToken) => Task.FromResult(shops);
     }
 
     private sealed class FakeParties : IPartyQuery
@@ -1100,8 +1386,13 @@ public sealed class ReportServiceTests
         public Task<IReadOnlyDictionary<Guid, string>> GetUnitCodesAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyDictionary<Guid, string>>(ids.ToDictionary(id => id, id => id == Gold && goldUnit is not null ? goldUnit : "C62"));
 
-        public Task<IReadOnlyDictionary<Guid, ProductLabel>> GetLabelsAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
+        public async Task<IReadOnlyDictionary<Guid, ProductLabel>> GetLabelsAsync(
+            IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken)
+        {
+            var names = await GetNamesAsync(ids, cancellationToken);
+            var units = await GetUnitCodesAsync(ids, cancellationToken);
+            return ids.ToDictionary(id => id, id => new ProductLabel(names[id], "", units[id]));
+        }
 
         public Task<Guid?> FindByBarcodeAsync(string code, CancellationToken cancellationToken) => throw new NotSupportedException();
 

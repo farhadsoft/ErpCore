@@ -127,17 +127,9 @@ internal sealed class OpeningDebtService(
             return Result.Failure<OpeningDebtsSaved>(LinesInvalid);
         }
 
-        var typed = new List<TypedDebt>(lines.Count);
-        for (var index = 0; index < lines.Count; index++)
-        {
-            var read = Read(lines[index], index);
-            if (read.IsFailure)
-            {
-                return Result.Failure<OpeningDebtsSaved>(read.Error!);
-            }
-
-            typed.Add(read.Value);
-        }
+        // Every wrong line is found before the save is refused, so one answer names them all (decision 174).
+        var faults = new LineFaults();
+        var typed = lines.Select((line, index) => Read(line, index, faults)).ToList();
 
         if (await chart.CheckAsync(cancellationToken) is { IsFailure: true } unready)
         {
@@ -166,7 +158,7 @@ internal sealed class OpeningDebtService(
         {
             if (typed[index].DocumentDate >= start)
             {
-                return Result.Failure<OpeningDebtsSaved>(DateInvalid(index));
+                DateInvalid(faults, index);
             }
         }
 
@@ -181,32 +173,27 @@ internal sealed class OpeningDebtService(
         foreach (var customer in customers)
         {
             var party = await parties.GetAsync(customer, cancellationToken);
-            var index = typed.FindIndex(debt => debt.CustomerId == customer);
             if (party is null)
             {
-                return Result.Failure<OpeningDebtsSaved>(
-                    OnLine(index, "customerId", "payments.customer_not_found", "This customer was not found."));
+                OnLinesOf(customer, "payments.customer_not_found", _ => "This customer was not found.");
             }
-
-            // Whoever walked in never owes, offered or not (ERPCO-512). A customer is a shop's retail buyer from its first day or never.
-            if (party.RetailWarehouseId is not null)
+            else if (party.RetailWarehouseId is not null)
             {
-                var refusal = OnLine(
-                    index,
-                    "customerId",
+                // Whoever walked in never owes, offered or not (ERPCO-512). A customer is a shop's retail buyer from its first day or never.
+                OnLinesOf(
+                    customer,
                     "payments.retail_buyer_no_debt",
-                    $"Line {index + 1}, {party.Name}: the retail buyer of a shop never owes. Choose a named customer, or take the line out.");
-                return Result.Failure<OpeningDebtsSaved>(
-                    refusal with { Extensions = new Dictionary<string, object?>(refusal.Extensions!) { ["customerName"] = party.Name } });
+                    index => $"Line {index + 1}, {party.Name}: the retail buyer of a shop never owes. Choose a named customer, or take the line out.",
+                    party.Name);
             }
-
-            if (!party.IsCustomer || !party.IsActive)
+            else if (!party.IsCustomer || !party.IsActive)
             {
-                return Result.Failure<OpeningDebtsSaved>(
-                    OnLine(index, "customerId", "payments.customer_not_allowed", "This customer cannot carry an old debt."));
+                OnLinesOf(customer, "payments.customer_not_allowed", _ => "This customer cannot carry an old debt.");
             }
-
-            names[customer] = party.Name;
+            else
+            {
+                names[customer] = party.Name;
+            }
         }
 
         var written = (await db.StandingDebts()
@@ -217,11 +204,16 @@ internal sealed class OpeningDebtService(
             .ToHashSet();
         for (var index = 0; index < typed.Count; index++)
         {
-            if (!written.Add((typed[index].CustomerId, Fold(typed[index].Number))))
+            var line = typed[index];
+            if (line.Number is { } number && names.ContainsKey(line.CustomerId) && !written.Add((line.CustomerId, Fold(number))))
             {
-                return Result.Failure<OpeningDebtsSaved>(OnLine(
-                    index, "number", "payments.opening_debt_duplicate", "This old number is already written for this customer."));
+                faults.Add(index, "number", "payments.opening_debt_duplicate", "This old number is already written for this customer.");
             }
+        }
+
+        if (faults.Any)
+        {
+            return Result.Failure<OpeningDebtsSaved>(faults.Refusal());
         }
 
         var rows = new List<OpeningDebtView>(typed.Count);
@@ -229,7 +221,7 @@ internal sealed class OpeningDebtService(
         {
             var amount = new Money(line.Amount, profile.BaseCurrency);
             var debt = CustomerOpeningDebt.Record(
-                tenantId, line.CustomerId, line.Number, line.DocumentDate, line.DueDate, amount, start, clock.UtcNow, actor);
+                tenantId, line.CustomerId, line.Number!, line.DocumentDate!.Value, line.DueDate, amount, start, clock.UtcNow, actor);
             db.CustomerOpeningDebts.Add(debt);
             await outbox.PublishAsync(new CustomerOpeningDebtRecorded(
                 debt.Id.Value, tenantId, debt.CustomerId, debt.OldNumber, start, amount, actor));
@@ -242,6 +234,18 @@ internal sealed class OpeningDebtService(
         await idempotency.RecordAsync(db, saved);
         await outbox.SaveChangesAndFlushMessagesAsync(cancellationToken);
         return Result.Success(saved);
+
+        // A customer chosen on several lines is wrong on each of them.
+        void OnLinesOf(Guid customer, string code, Func<int, string> message, string? customerName = null)
+        {
+            for (var index = 0; index < typed.Count; index++)
+            {
+                if (typed[index].CustomerId == customer)
+                {
+                    faults.Add(index, "customerId", code, message(index), customerName);
+                }
+            }
+        }
     }
 
     public async Task<Result<OpeningDebtView>> ReverseAsync(Guid id, string? reason, CancellationToken cancellationToken)
@@ -343,18 +347,25 @@ internal sealed class OpeningDebtService(
         };
     }
 
-    private static Result<TypedDebt> Read(OpeningDebtLine line, int index)
+    /// <summary>One typed line; a field that is wrong is left empty here and said in <paramref name="faults"/>.</summary>
+    private static TypedDebt Read(OpeningDebtLine line, int index, LineFaults faults)
     {
         var number = line.Number?.Trim() ?? string.Empty;
-        if (number.Length is < 1 or > MaxNumberLength || number.EnumerateRunes().Any(Unprintable))
+        var numberWrong = number.Length is < 1 or > MaxNumberLength || number.EnumerateRunes().Any(Unprintable);
+        if (numberWrong)
         {
-            return Result.Failure<TypedDebt>(OnLine(
-                index, "number", "payments.opening_debt_number_invalid", $"Write the old document number (up to {MaxNumberLength} characters)."));
+            faults.Add(
+                index, "number", "payments.opening_debt_number_invalid", $"Write the old document number (up to {MaxNumberLength} characters).");
         }
 
-        if (!PaymentsService.TryParseDate(line.DocumentDate, out var documentDate) || documentDate < Earliest)
+        DateOnly? documentDate = null;
+        if (PaymentsService.TryParseDate(line.DocumentDate, out var document) && document >= Earliest)
         {
-            return Result.Failure<TypedDebt>(DateInvalid(index));
+            documentDate = document;
+        }
+        else
+        {
+            DateInvalid(faults, index);
         }
 
         DateOnly? dueDate = null;
@@ -362,17 +373,20 @@ internal sealed class OpeningDebtService(
         {
             if (!PaymentsService.TryParseDate(line.DueDate, out var due) || due < documentDate)
             {
-                return Result.Failure<TypedDebt>(OnLine(
-                    index, "dueDate", "payments.opening_debt_due_date_invalid", "The due date cannot be before the document date."));
+                faults.Add(index, "dueDate", "payments.opening_debt_due_date_invalid", "The due date cannot be before the document date.");
             }
-
-            dueDate = due;
+            else
+            {
+                dueDate = due;
+            }
         }
 
-        return PaymentsService.IsAmount(line.Amount)
-            ? Result.Success(new TypedDebt(line.CustomerId, number, documentDate, dueDate, line.Amount))
-            : Result.Failure<TypedDebt>(OnLine(
-                index, "amount", "payments.amount_invalid", "An amount is above zero, with at most two decimals."));
+        if (!PaymentsService.IsAmount(line.Amount))
+        {
+            faults.Add(index, "amount", "payments.amount_invalid", "An amount is above zero, with at most two decimals.");
+        }
+
+        return new TypedDebt(line.CustomerId, numberWrong ? null : number, documentDate, dueDate, line.Amount);
     }
 
     // The number goes into journal texts and files, so it carries nothing that breaks a line or turns the reading order around.
@@ -381,16 +395,11 @@ internal sealed class OpeningDebtService(
         Rune.IsControl(character)
         || Rune.GetUnicodeCategory(character) is UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator;
 
-    private static string Fold(string number) => LikePattern.Fold(number).ToUpperInvariant();
+    // Not a search: only ı and İ are one with i here, so "Ş-1" and "S-1" stay two numbers (decision 179 changes what is found).
+    private static string Fold(string number) => number.Replace('ı', 'i').Replace('İ', 'i').ToUpperInvariant();
 
-    private static Error DateInvalid(int index) => OnLine(
-        index, "documentDate", "payments.opening_debt_date_invalid", "The document date must be before the start date.");
-
-    private static Error OnLine(int index, string field, string code, string message) => new(
-        code,
-        message,
-        new Dictionary<string, IReadOnlyList<string>> { [$"/lines/{index}/{field}"] = [message] },
-        new Dictionary<string, object?> { ["line"] = index + 1 });
+    private static void DateInvalid(LineFaults faults, int index) =>
+        faults.Add(index, "documentDate", "payments.opening_debt_date_invalid", "The document date must be before the start date.");
 
     private static OpeningDebtView View(CustomerOpeningDebt debt, string customerName, string books, decimal paid = 0m) => new(
         debt.Id.Value,
@@ -407,5 +416,5 @@ internal sealed class OpeningDebtService(
         debt.ReversesDebtId?.Value,
         books);
 
-    private sealed record TypedDebt(Guid CustomerId, string Number, DateOnly DocumentDate, DateOnly? DueDate, decimal Amount);
+    private sealed record TypedDebt(Guid CustomerId, string? Number, DateOnly? DocumentDate, DateOnly? DueDate, decimal Amount);
 }

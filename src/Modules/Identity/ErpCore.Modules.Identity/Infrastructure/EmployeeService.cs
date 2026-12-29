@@ -127,7 +127,7 @@ internal sealed class EmployeeService(IdentityDbContext db, ITenantContext tenan
         var own = await OwnAsync(userId, cancellationToken);
         if (own is null)
         {
-            var email = await db.Users.Where(user => user.Id == userId).Select(user => user.Email).SingleOrDefaultAsync(cancellationToken);
+            var email = await db.Users.Where(user => user.Id == userId).Select(user => user.Email ?? user.UserName).SingleOrDefaultAsync(cancellationToken);
             if (email is null)
             {
                 return Result.Failure<EmployeeSummary>(EmployeeErrors.NoUser);

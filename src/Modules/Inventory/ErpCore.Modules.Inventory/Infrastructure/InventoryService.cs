@@ -34,7 +34,9 @@ internal sealed class InventoryService(
     IProductCharacteristics characteristics,
     IUnpostedSalesQuery unpostedSales,
     StockCharacteristicUsage characteristicUsage,
-    IEnumerable<ICharacteristicOrderQuery> characteristicOrders) : IInventoryService
+    IEnumerable<ICharacteristicOrderQuery> characteristicOrders,
+    ITenantAccessResolver access,
+    TenantContext caller) : IInventoryService
 {
     private const string WarehouseCodeIndex = "ux_warehouses_tenant_code";
 
@@ -97,11 +99,7 @@ internal sealed class InventoryService(
         }
         catch (DbUpdateException exception) when (Taken(exception))
         {
-            db.ChangeTracker.Clear();
-            return Result.Failure<WarehouseDto>(Field(
-                "inventory.warehouse_code_taken",
-                $"Another warehouse already has the code {warehouse.Code}.",
-                "/code"));
+            return Result.Failure<WarehouseDto>(await CodeTakenAsync(warehouse.Code, cancellationToken));
         }
 
         return Result.Success(View(warehouse));
@@ -206,11 +204,7 @@ internal sealed class InventoryService(
         }
         catch (DbUpdateException exception) when (Taken(exception))
         {
-            db.ChangeTracker.Clear();
-            return Result.Failure<WarehouseDto>(Field(
-                "inventory.warehouse_code_taken",
-                $"Another warehouse already has the code {warehouse.Code}.",
-                "/code"));
+            return Result.Failure<WarehouseDto>(await CodeTakenAsync(warehouse.Code, cancellationToken));
         }
 
         return Result.Success(View(warehouse));
@@ -1200,6 +1194,32 @@ internal sealed class InventoryService(
         return name.Length is 0 or > 200
             ? Field("inventory.warehouse_invalid", "A warehouse name is 1 to 200 characters.", "/name")
             : null;
+    }
+
+    /// <summary>
+    /// The refusal of a code another warehouse has; it names that warehouse (decision 174) to who may read the warehouse list. The
+    /// right to change warehouses does not include it.
+    /// </summary>
+    private async Task<Error> CodeTakenAsync(string code, CancellationToken cancellationToken)
+    {
+        db.ChangeTracker.Clear();
+        var holder = await db.Warehouses.AsNoTracking()
+            .Where(warehouse => warehouse.Code == code)
+            .Select(warehouse => new { warehouse.Code, warehouse.Name, warehouse.IsActive })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        // The holder may have been given another code since the save was refused.
+        if (holder is null
+            || !await AuthorizationSetup.HasPermissionAsync(access, caller, InventoryPermissions.Read, cancellationToken))
+        {
+            return Field("inventory.warehouse_code_taken", $"Another warehouse already has the code {code}.", "/code");
+        }
+
+        var inactive = holder.IsActive ? string.Empty : " (not active)";
+        return Field("inventory.warehouse_code_taken", $"The warehouse \"{holder.Name}\"{inactive} already has the code {code}.", "/code") with
+        {
+            Extensions = new Dictionary<string, object?> { ["holder"] = holder },
+        };
     }
 
     private static bool Taken(DbUpdateException exception) =>

@@ -439,6 +439,12 @@ namespace ErpCore.Modules.Inventory.Infrastructure.Migrations
                         .HasColumnType("character varying(8)")
                         .HasColumnName("transit_state");
 
+                    b.Property<int>("Version")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1)
+                        .HasColumnName("version");
+
                     b.Property<Guid>("WarehouseId")
                         .HasColumnType("uuid")
                         .HasColumnName("warehouse_id");
@@ -479,6 +485,66 @@ namespace ErpCore.Modules.Inventory.Infrastructure.Migrations
                             t.HasCheckConstraint("ck_stock_documents_supplier", "(kind = 'receipt' OR (supplier_id IS NULL AND supplier_document_number IS NULL)) AND (supplier_id IS NULL) = (supplier_name IS NULL)");
 
                             t.HasCheckConstraint("ck_stock_documents_transit", "transit_state IS NULL OR (kind = 'transfer' AND transit_state IN ('open', 'closed'))");
+                        });
+                });
+
+            modelBuilder.Entity("ErpCore.Modules.Inventory.Domain.StockDocumentDraftLine", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Characteristic")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("characteristic");
+
+                    b.Property<Guid?>("CharacteristicId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("characteristic_id");
+
+                    b.Property<Guid>("DocumentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("document_id");
+
+                    b.Property<int>("LineNo")
+                        .HasColumnType("integer")
+                        .HasColumnName("line_no");
+
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("product_id");
+
+                    b.Property<decimal?>("Quantity")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)")
+                        .HasColumnName("quantity");
+
+                    b.Property<Guid?>("StateId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("state_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<decimal?>("UnitCost")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)")
+                        .HasColumnName("unit_cost");
+
+                    b.HasKey("Id")
+                        .HasName("pk_stock_document_draft_lines");
+
+                    b.HasIndex("DocumentId")
+                        .HasDatabaseName("ix_stock_document_draft_lines_document");
+
+                    b.HasIndex("TenantId", "ProductId")
+                        .HasDatabaseName("ix_stock_document_draft_lines_tenant_product");
+
+                    b.ToTable("stock_document_draft_lines", "inventory", t =>
+                        {
+                            t.HasCheckConstraint("ck_stock_document_draft_lines_amounts", "(quantity IS NULL OR quantity >= 0) AND (unit_cost IS NULL OR unit_cost >= 0)");
                         });
                 });
 
@@ -559,6 +625,9 @@ namespace ErpCore.Modules.Inventory.Infrastructure.Migrations
 
                     b.HasIndex("TenantId", "DocumentId")
                         .HasDatabaseName("ix_stock_movements_tenant_document_id");
+
+                    b.HasIndex("TenantId", "MovementDate")
+                        .HasDatabaseName("ix_stock_movements_tenant_movement_date");
 
                     b.HasIndex("TenantId", "OccurredAt")
                         .HasDatabaseName("ix_stock_movements_tenant_occurred_at");
@@ -837,6 +906,16 @@ namespace ErpCore.Modules.Inventory.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_stock_count_lines_stock_counts_stock_count_id");
+                });
+
+            modelBuilder.Entity("ErpCore.Modules.Inventory.Domain.StockDocumentDraftLine", b =>
+                {
+                    b.HasOne("ErpCore.Modules.Inventory.Domain.StockDocument", null)
+                        .WithMany()
+                        .HasForeignKey("DocumentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_stock_document_draft_lines_stock_documents_document_id");
                 });
 
             modelBuilder.Entity("ErpCore.Modules.Inventory.Domain.StockTransferReceipt", b =>

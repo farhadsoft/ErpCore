@@ -15,4 +15,7 @@ internal interface IReportService
     Task<Result<ReceivablesReportView>> ReceivablesAsync(ReceivablesReportQuery query, CancellationToken cancellationToken);
 
     Task<Result<DashboardView>> DashboardAsync(DashboardQuery query, CancellationToken cancellationToken);
+
+    /// <summary>Today by shop as <see cref="DashboardAsync"/> gives it, on its own: it reads one day and none of the other figures.</summary>
+    Task<Result<ShopsDayView>> ShopsDayAsync(DateOnly today, CancellationToken cancellationToken);
 }

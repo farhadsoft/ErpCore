@@ -13,6 +13,8 @@ public sealed partial class LocationScopeTests
 {
     private const string NotFound = "inventory.not_found";
 
+    private const string Drafts = "/api/inventory/documents/drafts";
+
     /// <summary>
     /// A member of warehouse A works with A's documents, counts and movements, and with A's side of a transfer. B's are absent from
     /// lists, pages and files, not found one by one, and refused as the target of a write, which then changes nothing. A new Filtered
@@ -52,6 +54,15 @@ public sealed partial class LocationScopeTests
         await GrantAsync(_harness, company.Client, keeper.Email, [.. every]);
         await RestrictAsync(_harness, keeper.Email, a);
         var member = keeper.Browser;
+
+        // Saved and not posted: A's own to C, B's, and one from B to A, which is B's until it is sent.
+        async Task<Guid> SavedAsync(string kind, Guid warehouse, Guid? target = null) => await CreatedAsync(
+            company.Client,
+            Drafts,
+            new { kind, warehouseId = warehouse, targetWarehouseId = target, lines = new[] { new { productId = product, quantity = "1" } } });
+        var draftA = await SavedAsync("transfer", a, c);
+        var draftB = await SavedAsync("receipt", b);
+        var draftToA = await SavedAsync("transfer", b, a);
 
         // Newest first: what the member of A sees of the documents.
         Guid[] seen = [goingB, comingA, intoA, fromA, receiptA];
@@ -158,6 +169,50 @@ public sealed partial class LocationScopeTests
                 Same("documents by page", paged, seen);
                 await GetsAsync($"/api/inventory/documents?cursor={issueB}", HttpStatusCode.BadRequest, "inventory.request_invalid");
             },
+            ["GET /inventory/documents/drafts"] = async () =>
+            {
+                Same("drafts", (await PageAsync(member, Drafts)).Ids, draftA);
+                Same("drafts of B", (await PageAsync(member, $"{Drafts}?warehouseId={b}")).Ids);
+                Same("drafts to C", (await PageAsync(member, $"{Drafts}?warehouseId={c}")).Ids, draftA);
+            },
+            ["GET /inventory/documents/drafts/{id:guid}"] = async () =>
+            {
+                await GetsAsync($"{Drafts}/{draftA}", HttpStatusCode.OK);
+                await GetsAsync($"{Drafts}/{draftB}", HttpStatusCode.NotFound, NotFound);
+                await GetsAsync($"{Drafts}/{draftToA}", HttpStatusCode.NotFound, NotFound);
+            },
+            ["PUT /inventory/documents/drafts/{id:guid}"] = async () =>
+            {
+                async Task SavesAsync(string what, Guid id, Guid warehouse, HttpStatusCode status, string? code = null) => await AnswersAsync(
+                    $"save draft {what}",
+                    await BffHarness.PutJsonAsync(member, $"{Drafts}/{id}", new { warehouseId = warehouse, version = 1 }),
+                    status,
+                    code);
+
+                await SavesAsync("of the other", draftB, b, HttpStatusCode.NotFound, NotFound);
+                await SavesAsync("of the other into the own", draftB, a, HttpStatusCode.NotFound, NotFound);
+                await SavesAsync("into the other", draftA, b, HttpStatusCode.Forbidden, OutOfScope);
+            },
+            ["POST /inventory/documents/drafts"] = async () =>
+            {
+                await PostsAsync("own draft", Drafts, new { kind = "receipt", warehouseId = a }, HttpStatusCode.Created);
+                await PostsAsync("other's draft", Drafts, new { kind = "receipt", warehouseId = b }, HttpStatusCode.Forbidden, OutOfScope);
+            },
+            ["POST /inventory/documents/drafts/{id:guid}/mark-for-deletion"] = async () =>
+            {
+                await PostsAsync("other", $"{Drafts}/{draftB}/mark-for-deletion", new { }, HttpStatusCode.NotFound, NotFound);
+                await PostsAsync("own", $"{Drafts}/{draftA}/mark-for-deletion", new { }, HttpStatusCode.OK);
+            },
+            ["POST /inventory/documents/drafts/{id:guid}/unmark-for-deletion"] = async () =>
+            {
+                await PostsAsync("other", $"{Drafts}/{draftB}/unmark-for-deletion", new { }, HttpStatusCode.NotFound, NotFound);
+                await PostsAsync("own", $"{Drafts}/{draftA}/unmark-for-deletion", new { }, HttpStatusCode.OK);
+            },
+            ["POST /inventory/documents/drafts/{id:guid}/post"] = async () =>
+            {
+                await PostsAsync("other", $"{Drafts}/{draftToA}/post", new { version = 1 }, HttpStatusCode.NotFound, NotFound);
+                await PostsAsync("own", $"{Drafts}/{draftA}/post", new { version = 3 }, HttpStatusCode.Created);
+            },
             ["GET /inventory/documents/{id:guid}"] = async () =>
             {
                 foreach (var id in seen)
@@ -179,9 +234,10 @@ public sealed partial class LocationScopeTests
                         .Order();
 
                 // B's to C is none of the member's: only what touches their own warehouse is listed.
-                Same("on the way at A", await OnTheWayAsync(a), [.. new[] { comingA, goingB }.Order()]);
+                // draftA was posted above, from A to C.
+                Same("on the way at A", await OnTheWayAsync(a), [.. new[] { comingA, goingB, draftA }.Order()]);
                 Same("on the way at B", await OnTheWayAsync(b), [.. new[] { comingA, goingB }.Order()]);
-                Same("on the way at C", await OnTheWayAsync(c));
+                Same("on the way at C", await OnTheWayAsync(c), draftA);
             },
             ["GET /inventory/movements"] = async () =>
             {

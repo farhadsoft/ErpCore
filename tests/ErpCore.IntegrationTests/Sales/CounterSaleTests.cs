@@ -19,6 +19,8 @@ namespace ErpCore.IntegrationTests.Sales;
 public sealed class CounterSaleTests(PostgresFixture postgres, CounterSaleHost host)
     : IAsyncLifetime, IClassFixture<PostgresFixture>, IClassFixture<CounterSaleHost>
 {
+    private static readonly string[] TillRoles = ["Cashier", "Shop expenses"];
+
     private CounterSaleCompany _company = null!;
 
     private SalesHarness Sales => _company.Sales;
@@ -110,8 +112,9 @@ public sealed class CounterSaleTests(PostgresFixture postgres, CounterSaleHost h
     }
 
     /// <summary>ERPCO-760: the ready role for the cashier is enough for every step of the guide "Kassirin bir günü", for a member
-    /// limited to the own shop: a sale for cash, a sale on debt to a customer added on the spot, a return with the money back and
-    /// an expense from the till. It dates nothing back and undoes no payment.</summary>
+    /// limited to the own shop: a sale for cash, a sale on debt to a customer added on the spot and a return with the money back.
+    /// An expense from the till needs the second ready role, "Shop expenses" (decision 193). It dates nothing back and undoes no
+    /// payment.</summary>
     [Fact]
     public async Task The_cashier_role_is_enough_for_a_day_at_the_counter()
     {
@@ -143,8 +146,7 @@ public sealed class CounterSaleTests(PostgresFixture postgres, CounterSaleHost h
         {
             "/api/inventory/warehouses", $"/api/inventory/stock?productId={_company.Product}&warehouseId={_company.Shop}", "/api/parties/retail-buyers", "/api/metadata/records/customer",
             "/api/metadata/records/product", "/api/metadata/entities/product/schema", "/api/sales/price-lists",
-            "/api/sales/vat-status", "/api/sales/invoices", "/api/payments/payments", "/api/payments/shop-expenses",
-            "/api/payments/shop-expenses/articles",
+            "/api/sales/vat-status", "/api/sales/invoices", "/api/payments/payments",
         })
         {
             var read = await browser.GetAsync(path, Ct);
@@ -173,8 +175,19 @@ public sealed class CounterSaleTests(PostgresFixture postgres, CounterSaleHost h
         await Sales.TrackedAsync(async () => await Made(
             "/api/payments/refunds", new { invoiceId = sale, amount = "25.00", method = "cash" }));
 
-        // An expense from the till.
-        await Made("/api/payments/shop-expenses", new { category = "utilities", amount = "5.00" });
+        // An expense from the till: not the cashier's until the administrator ticks the second role.
+        var expense = new { category = "utilities", amount = "5.00" };
+        Assert.Equal(HttpStatusCode.Forbidden, (await Send("/api/payments/shop-expenses", expense)).StatusCode);
+        var members = await Sales.Client.GetFromJsonAsync<JsonElement>("/api/identity/members", Ct);
+        var membership = members.EnumerateArray().Single(member => member.GetProperty("email").GetString() == cashier.Email).GetProperty("membershipId").GetGuid();
+        var given = await Sales.PutJsonAsync($"/api/identity/members/{membership}/roles", new { roles = TillRoles });
+        Assert.True(given.StatusCode == HttpStatusCode.NoContent, await given.Content.ReadAsStringAsync(Ct));
+        foreach (var path in new[] { "/api/payments/shop-expenses", "/api/payments/shop-expenses/articles" })
+        {
+            Assert.Equal(HttpStatusCode.OK, (await browser.GetAsync(path, Ct)).StatusCode);
+        }
+
+        await Made("/api/payments/shop-expenses", expense);
 
         // Not another day, and no undoing of a payment.
         await RefusedAsync(

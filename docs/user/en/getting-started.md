@@ -44,7 +44,7 @@ An operator can close sign-up (`Identity:SignUp:Enabled=false`). The sign-in pag
 
    The demo setup has no real SMTP: messages are written to the application log and the link is taken from there. In production the email is actually sent. The link must never be shared with anyone. Opening it again after confirmation only shows that the address is confirmed.
 
-5. **Sign in on the login page:** `/Account/Login` (heading "Sign in"). Fill in the "Email" and "Password" fields and press "Sign in". Before you reach the SPA you pass through the `/bff/login` redirect.
+5. **Sign in on the login page:** `/Account/Login` (heading "Sign in"). Fill in the "Email or user name" and "Password" fields and press "Sign in". A worker without email types their user name (see [invitations.md](invitations.md#workers-who-have-no-email)). The screenshot is older: it shows the field as "Email". Before you reach the SPA you pass through the `/bff/login` redirect.
 
    ![](../img/en/getting-started/05-login.png)
 
@@ -60,7 +60,7 @@ An operator can close sign-up (`Identity:SignUp:Enabled=false`). The sign-in pag
 
 - The company is created and you are its first **Admin** user (all permissions).
 - The email is confirmed, sign-in works, and after logging out you can sign in again.
-- The company has six ready-made roles: Admin, Accountant, Cashier, Sales, Shop manager, Warehouse — more about roles on the [navigation](navigation.md) and [not-yet-on-screen](not-yet-on-screen.md) pages.
+- The company has seven ready-made roles: Admin, Accountant, Cashier, Sales, Shop manager, Shop expenses, Warehouse — more about roles on the [navigation](navigation.md) and [not-yet-on-screen](not-yet-on-screen.md) pages.
 
 ## Common errors
 
@@ -77,10 +77,10 @@ The table gives the English texts (in Azerbaijani the account pages show transla
 | `identity.invalid_password` | "The password must have at most 128 characters." or Identity's own message (for example "Passwords must be at least 12 characters.") | The password is shorter than 12 or longer than 128 characters, or lacks an upper-case letter, a lower-case letter, a digit or a symbol. |
 | `identity.email_taken` | (not shown on the page) | The address already exists: the page returns the same "Check your email…" response as for a new account, and a separate email goes to the owner of the existing account. |
 | `identity.email_not_confirmed` | "Confirm your email address first: the link is in the message you received." (on the login page additionally: "You can ask for a new link below.") | The email is not confirmed; request a new link from the [account](account.md) page. |
-| `identity.invalid_credentials` | "The email address or the password is not correct, or there were too many attempts. Try again later or reset your password." | The email or the password is wrong, or there were too many failed attempts. The page gives the same answer in every case. After 5 failed attempts from one device the account cannot be used from that device for 15 minutes; after 20 failed attempts from any devices the account is locked for 15 minutes. Wait, or reset the password. |
+| `identity.invalid_credentials` | "The email, user name or password is not correct, or there were too many attempts. Try again in a while. A worker asks the administrator for a new first password; with an email you can reset your password." | The email, user name or password is wrong, or there were too many failed attempts. The page gives the same answer in every case. After 5 failed attempts from one device the account cannot be used from that device for 15 minutes; after 20 failed attempts from any devices the account is locked for 15 minutes. Wait, or reset the password; a worker who signs in with a user name asks the administrator for a new first password. |
 | `identity.invalid_token` | "The link is not valid any more. Ask for a new one." | The confirmation link has expired or is wrong; request a new one. |
 
-**Rate limit (429):** the account pages allow **10 requests per 60 seconds** per address and **5 requests per 300 seconds** per email. When the limit is reached the page returns "Too many attempts. Try again later." with status 429. Wait a minute.
+**Rate limit (429):** the sign-in page and the page where a worker chooses a password allow **30 requests per 60 seconds** per address; the other account pages allow **10**. There is also a limit of **5 requests per 300 seconds** per email (on the sign-in page: per email or user name from one address). When the limit is reached the page returns "Too many attempts. Try again later." with status 429. Wait a minute.
 
 ## Related pages
 

@@ -32,3 +32,26 @@ describe('a refusal fixed on a settings screen', () => {
     expect(screen.queryByRole('button')).toBeNull()
   })
 })
+
+describe('a refusal with a list of lines, inside a paragraph (GH #1523)', () => {
+  afterEach(() => {
+    cleanup()
+    vi.restoreAllMocks()
+  })
+
+  it('is valid there: React warns of no wrong nesting, and it still reads as a list', () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    render(
+      <IntlProvider locale="en" messages={en}>
+        <p role="alert">
+          <ProblemText said={{ text: 'Not saved.', items: ['Row 1', 'Row 2'] }} />
+        </p>
+      </IntlProvider>,
+    )
+
+    expect(errors).not.toHaveBeenCalled()
+    expect(screen.getByRole('list')).toBeTruthy()
+    expect(screen.getAllByRole('listitem').map((item) => item.textContent)).toEqual(['Row 1', 'Row 2'])
+  })
+})

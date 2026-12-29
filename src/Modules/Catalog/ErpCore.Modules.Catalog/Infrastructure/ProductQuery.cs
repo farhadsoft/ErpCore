@@ -144,11 +144,11 @@ internal sealed class ProductQuery(CatalogDbContext db) : IProductQuery
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
         // Folded as the record lists are, so qızıl finds QIZIL.
-        var pattern = LikePattern.ContainsFolded(text.Trim());
+        var pattern = LikePattern.ContainsSearch(text.Trim());
         return await db.Products
             .AsNoTracking()
-            .Where(product => EF.Functions.ILike(product.Code.Replace("ı", "i").Replace("İ", "i"), pattern, "\\")
-                || EF.Functions.ILike(product.Name.Replace("ı", "i").Replace("İ", "i"), pattern, "\\"))
+            .Where(product => EF.Functions.Like(EF.Property<string>(product, CatalogDbContext.SearchCode), pattern, "\\")
+                || EF.Functions.Like(EF.Property<string>(product, CatalogDbContext.SearchName), pattern, "\\"))
             .OrderBy(product => product.Code)
             .ThenBy(product => product.Id)
             .Take(limit)

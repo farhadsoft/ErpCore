@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { useIntl } from 'react-intl'
 import { MoneyText, useDisplayFormat } from '../i18n/displayFormat'
 import { formatDate, formatMoney } from '../i18n/format'
@@ -33,6 +33,8 @@ type Props = Paid & {
   warehouseId?: string | null
   /** The invoice's number, for a refusal to name it; an old debt carries its own. */
   number?: string | null
+  /** From a list, whose row the window covers: the window then names the customer and the invoice. */
+  customerName?: string | null
   /** The screen's keys: a payment repeated after a lost answer must reuse its key, also after the dialog was closed. */
   keys: ActionKeys
   onPaid: (payment: Payment) => void
@@ -68,7 +70,17 @@ async function readOwed(target: PaymentTarget, customerId: string, signal?: Abor
 }
 
 /** A payment receipt against a posted invoice or an old debt; what is still owed is the server's figure. */
-export function PaymentDialog({ invoiceId, debt, warehouseId, number, keys, onPaid, onClose, afterPost = false }: Props) {
+export function PaymentDialog({
+  invoiceId,
+  debt,
+  warehouseId,
+  number,
+  customerName,
+  keys,
+  onPaid,
+  onClose,
+  afterPost = false,
+}: Props) {
   const intl = useIntl()
   const format = useDisplayFormat()
   const reason = useFailureText()
@@ -81,8 +93,18 @@ export function PaymentDialog({ invoiceId, debt, warehouseId, number, keys, onPa
   const [method, setMethod] = useState<PaymentMethod>('cash')
   const till = useTill(warehouseId, method)
   const [amount, setAmount] = useState('')
+  const [received, setReceived] = useState('')
   const [error, setError] = useState<Said | null>(null)
   const [busy, setBusy] = useState(false)
+  // Enter saves in a window nobody has clicked into yet (GH #1590). The form itself takes the focus and no field does: a phone
+  // would open its keyboard.
+  const takeFocus = useCallback((node: HTMLFormElement | null) => node?.focus(), [])
+
+  function onKeyDown(event: KeyboardEvent<HTMLFormElement>) {
+    if (event.key !== 'Enter' || event.target !== event.currentTarget) return
+    event.preventDefault()
+    if (!event.repeat) event.currentTarget.requestSubmit()
+  }
 
   useEffect(() => {
     const abort = new AbortController()
@@ -174,7 +196,7 @@ export function PaymentDialog({ invoiceId, debt, warehouseId, number, keys, onPa
 
   return (
     <DocumentDialog title={label('payment.title')} onClose={onClose}>
-      <form onSubmit={(event) => void save(event)}>
+      <form ref={takeFocus} tabIndex={-1} className="payment-form" onKeyDown={onKeyDown} onSubmit={(event) => void save(event)}>
         {afterPost && owed && !NOT_OWED.test(owed.outstanding) && (
           <p className="state-banner">
             {intl.formatMessage(message('shopDebt.posted'), {
@@ -197,6 +219,22 @@ export function PaymentDialog({ invoiceId, debt, warehouseId, number, keys, onPa
                     {debt.number} · {formatDate(debt.documentDate, format)}
                   </dd>
                 </div>
+              </>
+            )}
+            {!debt && customerName !== undefined && (
+              <>
+                {customerName && (
+                  <div>
+                    <dt>{label('form.field.customer')}</dt>
+                    <dd>{customerName}</dd>
+                  </div>
+                )}
+                {number && (
+                  <div>
+                    <dt>{label('dayTotal.unpaid.invoice')}</dt>
+                    <dd>{number}</dd>
+                  </div>
+                )}
               </>
             )}
             {owed.figures.map((figure) => (
@@ -238,7 +276,14 @@ export function PaymentDialog({ invoiceId, debt, warehouseId, number, keys, onPa
               onChange={setAmount}
             />
           </label>
-          {method === 'cash' && owed && <CashChange amount={normalizeDecimal(amount.trim())} currency={owed.currency} />}
+          {method === 'cash' && owed && (
+            <CashChange
+              amount={normalizeDecimal(amount.trim())}
+              currency={owed.currency}
+              received={received}
+              onReceived={setReceived}
+            />
+          )}
         </div>
         {error && (
           <p role="alert" className="error">

@@ -167,6 +167,7 @@ describe('Goods states', () => {
     ['inventory.state_stale', 409],
     ['inventory.state_not_found', 404],
     ['inventory.state_invalid', 400],
+    ['inventory.state_in_use', 409],
   ])('words the refusal %s in the app language, not in the server English', async (code, status) => {
     refusal = { status, title: 'Server English.', code }
     open('az', az)

@@ -14,6 +14,8 @@ export type OpeningRowError = {
   message: string
   /** The rows that repeat one another. */
   rows?: number[] | null
+  /** The start of what the cell holds; left out where there is nothing, or the reader may not see it. */
+  typed?: string | null
 }
 
 /**

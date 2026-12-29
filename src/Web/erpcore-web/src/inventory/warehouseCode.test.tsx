@@ -19,10 +19,11 @@ const saved = { id: 'w-9', code: 'ANB-00001', name: 'Gənclik', kind: 'storage',
 const RULE = 'GET /api/inventory/settings/warehouse-code'
 const rule = (enabled: boolean) => () => json(200, { enabled })
 const codeOff = az['record.refusal.numbering.code_series_disabled']
-const codeBox = () => screen.getByRole('textbox', { name: az['journal.column.code'] }) as HTMLInputElement
+// The box is starred only where a code must be typed.
+const codeBox = () => screen.getByRole('textbox', { name: new RegExp(`^${az['journal.column.code']}( \\*)?$`) }) as HTMLInputElement
 const type = (label: string, value: string) =>
-  fireEvent.change(screen.getByRole('textbox', { name: label }), { target: { value } })
-const save = () => fireEvent.click(screen.getByRole('button', { name: az['form.action.save'] }))
+  fireEvent.change(screen.getByRole('textbox', { name: new RegExp(`^${label}( \\*)?$`) }), { target: { value } })
+const save = () => fireEvent.click(screen.getByRole('button', { name: az['record.save'] }))
 
 describe('the code of a new warehouse', () => {
   it('may be left out: the box says the program gives it, and shows it after saving, the retail tick too', async () => {
@@ -56,7 +57,7 @@ describe('the code of a new warehouse', () => {
 
     const alert = await screen.findByRole('alert')
     expect(alert.textContent).toContain(az['journal.column.code'])
-    expect(alert.textContent).toContain(codeOff)
+    expect(screen.getByText(codeOff)).toBeTruthy()
     expect(api.sent('POST', '/api/inventory/warehouses')).toEqual([])
   })
 
@@ -73,7 +74,8 @@ describe('the code of a new warehouse', () => {
     await screen.findByText(codeOff)
     expect(codeBox().getAttribute('aria-invalid')).toBe('true')
     save()
-    expect((await screen.findByRole('alert')).textContent).toContain(codeOff)
+    expect((await screen.findByRole('alert')).textContent).toContain(az['journal.column.code'])
+    expect(screen.getByText(codeOff)).toBeTruthy()
     expect(api.sent('POST', '/api/inventory/warehouses')).toHaveLength(1)
   })
 })

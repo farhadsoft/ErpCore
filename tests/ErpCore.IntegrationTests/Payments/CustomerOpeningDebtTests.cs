@@ -157,6 +157,53 @@ public sealed class CustomerOpeningDebtTests(PostgresFixture postgres, RefundHos
     }
 
     [Fact]
+    public async Task Every_wrong_line_is_named_in_one_answer()
+    {
+        await using var company = await CompanyAsync("debt-many");
+        var customer = await company.CreateCustomerAsync();
+        var unknown = Guid.CreateVersion7();
+        await SavedAsync(company, Line(customer, "OLD-1", "1.00"));
+
+        // Faults read from the line itself, and faults only the company's rows show, all in the same answer.
+        using var refused = await SaveAsync(
+            company.Client,
+            Line(customer, " ", "0.00"),
+            Line(customer, "OK-1", "1.00"),
+            Line(unknown, "N-1", "1.00"),
+            Line(customer, "old-1", "1.00"),
+            Line(customer, "N-2", "1.00", Start),
+            Line(unknown, "N-3", "1.00"));
+
+        Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+        var problem = await refused.Content.ReadFromJsonAsync<JsonElement>(Ct);
+        Assert.Equal(
+            ("payments.opening_debt_number_invalid", 1), (problem.GetProperty("code").GetString(), problem.GetProperty("line").GetInt32()));
+        (int Line, string Field, string Code)[] expected =
+        [
+            (1, "number", "payments.opening_debt_number_invalid"),
+            (1, "amount", "payments.amount_invalid"),
+            (3, "customerId", "payments.customer_not_found"),
+            (4, "number", Duplicate),
+            (5, "documentDate", "payments.opening_debt_date_invalid"),
+            (6, "customerId", "payments.customer_not_found"),
+        ];
+        Assert.Equal(
+            expected,
+            problem.GetProperty("lineFaults").EnumerateArray().Select(fault =>
+                (fault.GetProperty("line").GetInt32(), fault.GetProperty("field").GetString()!, fault.GetProperty("code").GetString()!)));
+        Assert.Equal(
+            expected.Select(fault => $"/lines/{fault.Line - 1}/{fault.Field}"),
+            problem.GetProperty("errors").EnumerateObject().Select(pointer => pointer.Name));
+        Assert.Single(await RowsAsync(company));
+
+        // Amounts that cannot be read at all are named together too.
+        using var unread = await SaveAsync(company.Client, Line(customer, "N-4", "1.001"), Line(customer, "N-5", "x"));
+        var second = await unread.Content.ReadFromJsonAsync<JsonElement>(Ct);
+        Assert.Equal("payments.amount_format", second.GetProperty("code").GetString());
+        Assert.Equal(["/lines/0/amount", "/lines/1/amount"], second.GetProperty("errors").EnumerateObject().Select(pointer => pointer.Name));
+    }
+
+    [Fact]
     public async Task An_old_debt_is_not_written_on_the_retail_buyer_of_a_shop()
     {
         await using var company = await CompanyAsync("debt-retail");

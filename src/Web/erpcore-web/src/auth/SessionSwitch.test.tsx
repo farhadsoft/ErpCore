@@ -47,11 +47,11 @@ async function openForm() {
     </IntlProvider>,
   )
   fireEvent.change(await screen.findByRole('textbox', { name: en['journal.column.code'] }), { target: { value: 'W-9' } })
-  fireEvent.change(screen.getByRole('textbox', { name: en['journal.column.name'] }), { target: { value: 'Anbar 9' } })
+  fireEvent.change(screen.getByRole('textbox', { name: `${en['journal.column.name']} *` }), { target: { value: 'Anbar 9' } })
 }
 
 async function save() {
-  press(en['form.action.save'])
+  press(en['record.save'])
   await settle()
 }
 

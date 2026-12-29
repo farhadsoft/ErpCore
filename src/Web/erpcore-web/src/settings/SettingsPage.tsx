@@ -12,6 +12,7 @@ import { FormatsTab } from './FormatsTab'
 import { InventoryTab } from './InventoryTab'
 import { LegalTab } from './LegalTab'
 import { PricesTab } from './PricesTab'
+import { ProductsTab } from './ProductsTab'
 import { SessionTab } from './SessionTab'
 import { VatTab } from './VatTab'
 
@@ -22,6 +23,7 @@ const TABS: ReadonlyArray<{ id: SettingsTab; label: MessageKey; Panel: () => Rea
   { id: 'tax', label: 'settings.tab.tax', Panel: VatTab },
   { id: 'warehouse', label: 'settings.tab.warehouse', Panel: InventoryTab },
   { id: 'prices', label: 'settings.tab.prices', Panel: PricesTab },
+  { id: 'products', label: 'settings.tab.products', Panel: ProductsTab },
   { id: 'session', label: 'settings.tab.session', Panel: SessionTab },
 ]
 

@@ -88,6 +88,7 @@ function answer(url: URL): unknown {
     return { items: pages[page], nextCursor: page + 1 < pages.length ? String(page + 1) : null }
   }
   if (path === '/api/identity/members') return data.members.map((status) => ({ status }))
+  if (path === '/api/reporting/dashboard/day') return { today: '2026-12-27', currency: 'AZN', day: { sales: '0', money: '0', shops: [] } }
   if (path === '/api/sales/invoices') return Array.from({ length: data.invoices }, () => ({}))
   throw new Error(`not mocked: ${path}`)
 }
@@ -118,7 +119,9 @@ const ticked = async () => (await lines()).map((line) => line.hasAttribute('data
 const line = async (title: string) => (await lines()).find((one) => one.querySelector('.home-first-name')?.textContent === title)!
 /** Home has drawn the company's day, so the card has started whatever it was going to read. */
 const dated = () => waitFor(() => expect(document.querySelector('.home-date')?.textContent).toBeTruthy())
-const reads = () => asked.filter((path) => path !== '/api/identity/company/calendar')
+/** What this list asked for: Home asks for its date, and "Today" above the sections for the day and whether there is VAT. */
+const reads = () =>
+  asked.filter((path) => !['/api/identity/company/calendar', '/api/reporting/dashboard/day', '/api/sales/vat-status'].includes(path))
 
 const ALL = [
   'Şirkətin ünvanını və telefonunu yazın',
@@ -285,7 +288,8 @@ describe('the first-day list on Home (ERPCO-761)', () => {
 
   // The starter Accountant and Warehouse roles draft prices and may not post them.
   it('asks no one to post a price or a sale who may only draft it', async () => {
-    session.permissions = ['catalog.read', 'catalog.write', 'sales.read', 'sales.write']
+    // With the sales report the accountant has: without it, a seller gets the cashier's own Home (GH #1640).
+    session.permissions = ['catalog.read', 'catalog.write', 'sales.read', 'sales.write', 'reporting.sales']
     renderHome()
 
     expect(await names()).toEqual([ALL[2]])
@@ -305,16 +309,17 @@ describe('the first-day list on Home (ERPCO-761)', () => {
   })
 
   it.each([
-    ['a cashier', ['sales.read', 'sales.write', 'sales.post', 'catalog.read', 'inventory.read'], false],
-    ['a member limited to a shop', ['*'], true],
-  ])('shows no list to %s, and reads nothing for it', async (_, permissions, limited) => {
+    // The cashier's own Home reads the warehouses, for the shop's name (GH #1640).
+    ['a cashier', ['sales.read', 'sales.write', 'sales.post', 'catalog.read', 'inventory.read'], false, ['/api/inventory/warehouses']],
+    ['a member limited to a shop', ['*'], true, []],
+  ])('shows no list to %s, and reads nothing for it', async (_, permissions, limited, own) => {
     session.permissions = permissions
     session.restrictLocations = limited
     renderHome()
     await dated()
 
     expect(queryCard()).toBeNull()
-    expect(reads()).toEqual([])
+    await waitFor(() => expect(reads()).toEqual(own))
   })
 
   it('shows no list when a read fails, and does not remember that', async () => {

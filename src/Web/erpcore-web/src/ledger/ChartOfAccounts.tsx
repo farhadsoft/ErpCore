@@ -7,6 +7,7 @@ import { DocumentDialog } from '../documents/DocumentDialog'
 import { foldSearch } from '../documents/foldSearch'
 import { LookupField } from '../documents/LookupField'
 import { message, type MessageKey } from '../i18n/locale'
+import { useReason } from '../i18n/useProblemTitle'
 import { ProblemError } from '../metadata/api'
 import { useUnsavedChanges } from '../unsaved'
 import { ACCOUNT_TYPES, createAccount, listAccounts, updateAccount, type Account, type AccountType } from './api'
@@ -23,11 +24,19 @@ const TYPE_KEYS: Record<AccountType, MessageKey> = {
   expense: 'accounts.type.expense',
 }
 
+/** The field a refused account names, and what to say about it: the server sends one code for all of them. */
+const FIELD_REFUSALS: Partial<Record<string, MessageKey>> = {
+  '/code': 'accounts.refused.code',
+  '/name': 'accounts.refused.name',
+  '/type': 'accounts.refused.type',
+  '/parentCode': 'accounts.refused.parent',
+}
+
 type Loaded = { attempt: number; accounts: Account[]; failure: unknown }
 
 /**
  * The chart of accounts: list, add, rename and deactivate, on the three endpoints the ledger has. Nothing is checked here
- * that the server checks; its refusal is shown as it words it. Which account each posting role uses is not set on this screen.
+ * that the server checks; its refusal is said in the app language, with what was typed. Which account each posting role uses is not set on this screen.
  */
 export function ChartOfAccounts() {
   const intl = useIntl()
@@ -141,6 +150,7 @@ function AccountDialog({
 }) {
   const intl = useIntl()
   const validation = useFormValidation()
+  const reasonOf = useReason()
   const [code, setCode] = useState(account?.code ?? '')
   const [name, setName] = useState(account?.name ?? '')
   const [type, setType] = useState<AccountType>(account?.type ?? 'asset')
@@ -182,15 +192,28 @@ function AccountDialog({
       else await createAccount({ code: code.trim(), name, type, parentCode: parent || null })
       onSaved()
     } catch (cause) {
-      const text =
-        cause instanceof ForbiddenError
-          ? intl.formatMessage(message('accounts.forbiddenChange'))
-          : cause instanceof Error
-            ? cause.message
-            : String(cause)
-      setRefusal({ text, fields: cause instanceof ProblemError ? Object.keys(cause.errors) : [] })
+      setRefusal(refused(cause))
       setBusy(false)
     }
+  }
+
+  function refused(cause: unknown): { text: string; fields: string[] } {
+    if (cause instanceof ForbiddenError) return { text: intl.formatMessage(message('accounts.forbiddenChange')), fields: [] }
+    if (!(cause instanceof ProblemError)) return { text: reasonOf(cause), fields: [] }
+    if (cause.code === 'ledger.code_taken') {
+      const typed = code.trim()
+      // The chart on screen may be older than the account that took the code.
+      const holder = accounts.find((option) => option.code === typed)
+      const text = intl.formatMessage(message('accounts.refused.codeTaken'), {
+        code: typed,
+        hasName: holder ? 'yes' : 'no',
+        name: holder?.name,
+      })
+      return { text, fields: ['/code'] }
+    }
+    const fields = Object.keys(cause.errors)
+    const known = cause.code === 'ledger.account_invalid' ? fields.map((field) => FIELD_REFUSALS[field]).find(Boolean) : undefined
+    return { text: known ? intl.formatMessage(message(known), { code: parent }) : reasonOf(cause), fields }
   }
 
   const invalid = (field: string) => (refusal?.fields.includes(field) ? true : undefined)

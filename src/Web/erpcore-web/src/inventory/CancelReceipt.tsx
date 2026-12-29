@@ -118,7 +118,7 @@ function CancelReceiptDialog({
   const [missing, setMissing] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<Said | null>(null)
-  const [refusal, setRefusal] = useState<Said | null>(null)
+  const [refusal, setRefusal] = useState<{ said: Said; code: string } | null>(null)
   const [stale, setStale] = useState(false)
   const text = (key: MessageKey) => intl.formatMessage(message(key))
 
@@ -131,6 +131,12 @@ function CancelReceiptDialog({
   }))
   const about = [document.number, document.supplierName, formatDate(document.documentDate, format)].filter(Boolean).join(' · ')
   const close = () => onClose(stale || busy)
+  // The goods have left the warehouse: which one, and what to do about it (rule 174). Said on each render, because the
+  // list of warehouses has its own answer and may give the name after the refusal.
+  const next =
+    refusal?.code === 'inventory.cancel_not_enough_stock'
+      ? intl.formatMessage(message('cancelReceipt.returnFirst'), { hasName: warehouse ? 'yes' : 'no', warehouse })
+      : undefined
 
   async function send(event: FormEvent) {
     event.preventDefault()
@@ -148,13 +154,7 @@ function CancelReceiptDialog({
     } catch (cause) {
       const code = cause instanceof ProblemError ? cause.code : undefined
       if (code && FINAL.has(code)) {
-        const said = failure(cause)
-        // The goods have left the warehouse: which one, and what to do about it (rule 174).
-        const next =
-          code === 'inventory.cancel_not_enough_stock'
-            ? intl.formatMessage(message('cancelReceipt.returnFirst'), { hasName: warehouse ? 'yes' : 'no', warehouse })
-            : undefined
-        setRefusal(next ? { ...said, next } : said)
+        setRefusal({ said: failure(cause), code })
         if (code === 'inventory.cancel_already_cancelled') setStale(true)
       } else {
         const lost = answerLost(cause)
@@ -179,7 +179,7 @@ function CancelReceiptDialog({
         {refusal ? (
           <>
             <div role="alert" className="cancel-receipt-refusal">
-              <ProblemText said={refusal} />
+              <ProblemText said={next ? { ...refusal.said, next } : refusal.said} />
             </div>
             <div className="modal-actions">
               <button type="button" className="journal-button primary" autoFocus onClick={close}>

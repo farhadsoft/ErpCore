@@ -72,9 +72,16 @@ public static class AuditCapture
         return records;
     }
 
+    /// <summary>
+    /// What the program writes. A column the database computes from others (the folded search text) is not filled when the trail is
+    /// taken, before the save, and says nothing its source columns do not.
+    /// </summary>
+    private static IEnumerable<PropertyEntry> Written(EntityEntry entry) =>
+        entry.Properties.Where(property => property.Metadata.GetComputedColumnSql() is null);
+
     private static List<AuditFieldChange> Created(EntityEntry entry) =>
     [
-        .. entry.Properties.Select(property =>
+        .. Written(entry).Select(property =>
         {
             var (_, current) = Describe(property, entry.Entity);
             return new AuditFieldChange(property.Metadata.Name, null, current);
@@ -84,7 +91,7 @@ public static class AuditCapture
     /// <summary>A deleted row keeps its last values as the old ones and has no new ones.</summary>
     private static List<AuditFieldChange> Deleted(EntityEntry entry) =>
     [
-        .. entry.Properties.Select(property =>
+        .. Written(entry).Select(property =>
         {
             var (old, _) = Describe(property, entry.Entity);
             return new AuditFieldChange(property.Metadata.Name, old, null);
@@ -94,7 +101,7 @@ public static class AuditCapture
     private static List<AuditFieldChange> Modified(EntityEntry entry)
     {
         var changes = new List<AuditFieldChange>();
-        foreach (var property in entry.Properties.Where(property => property.IsModified))
+        foreach (var property in Written(entry).Where(property => property.IsModified))
         {
             // "Did it change" is decided on the real values, before redaction: a secret's old and new values are both ***.
             if (Equals(property.OriginalValue, property.CurrentValue))

@@ -48,12 +48,20 @@ internal sealed class ExpenseArticle : ITenantOwned
 
     public bool IsBuiltIn => ExpenseCategories.All.Contains(Code);
 
-    public static ExpenseArticle BuiltIn(TenantId tenantId, string code, DateTimeOffset now) => new()
+    /// <summary>
+    /// The ones of the five a shop pays from its till, open to shops from a new company's first day. Rent and salaries are the
+    /// office's to pay and to see, so they stay closed.
+    /// </summary>
+    public static bool IsOpenInANewCompany(string code) =>
+        code is ExpenseCategories.Transport or ExpenseCategories.Utilities or ExpenseCategories.Other;
+
+    public static ExpenseArticle BuiltIn(TenantId tenantId, string code, DateTimeOffset now, bool forShops = false) => new()
     {
         Id = ExpenseArticleId.New(),
         TenantId = tenantId,
         Code = code,
         Active = true,
+        ForShops = forShops,
         CreatedAt = now,
     };
 

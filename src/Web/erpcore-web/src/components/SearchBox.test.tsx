@@ -168,6 +168,16 @@ describe('SearchBox', () => {
     expect(screen.queryAllByRole('option')).toEqual([])
   })
 
+  it('says a lost connection in the language of the screen', async () => {
+    stubSearch(() => Promise.reject(new TypeError('Failed to fetch')))
+    renderBox('az')
+    type('de')
+
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toContain(az['problem.noAnswer'])
+    expect(alert.textContent).not.toContain('fetch')
+  })
+
   it('shows a failed search and searches again on request', async () => {
     let calls = 0
     stubSearch(() => (++calls === 1 ? json(500, { title: 'Boom', code: 'search.failed' }) : json(200, hits)))

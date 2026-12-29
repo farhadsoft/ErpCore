@@ -7,7 +7,9 @@ namespace ErpCore.Infrastructure.RateLimiting;
 
 /// <summary>
 /// The limits that slow down guessing against sign-in and the token server, all fixed windows with no queue:
-/// <c>RateLimiting:Strict</c> per client address (10 per 60 s) for the account pages and the sign-in callback,
+/// <c>RateLimiting:Strict</c> per client address (10 per 60 s) for the account pages,
+/// <c>RateLimiting:SignIn</c> per client address (30 per 60 s) for the pages a sign-in passes and the sign-in callback, higher because
+/// a shop's cashiers share one address and change shifts together,
 /// <c>RateLimiting:Confirm</c> per client address (10 per 60 s) for the confirmation link, in a bucket of its own,
 /// <c>RateLimiting:StrictEmail</c> per email address (5 per 300 s) so one account cannot be attacked from many addresses, and
 /// <c>RateLimiting:Refresh</c> per user (60 per 60 s) for refresh grants. Failed sign-ins are counted twice:
@@ -23,6 +25,7 @@ public sealed class AuthRateLimits : IDisposable
         ArgumentNullException.ThrowIfNull(configuration);
 
         Strict = Read(configuration, "Strict", permitLimit: 10, windowSeconds: 60);
+        SignIn = Read(configuration, "SignIn", permitLimit: 30, windowSeconds: 60);
         Confirm = Read(configuration, "Confirm", permitLimit: 10, windowSeconds: 60);
         StrictEmail = Read(configuration, "StrictEmail", permitLimit: 5, windowSeconds: 300);
         Refresh = Read(configuration, "Refresh", permitLimit: 60, windowSeconds: 60);
@@ -36,6 +39,8 @@ public sealed class AuthRateLimits : IDisposable
     }
 
     public FixedWindowRateLimiterOptions Strict { get; }
+
+    public FixedWindowRateLimiterOptions SignIn { get; }
 
     public FixedWindowRateLimiterOptions Confirm { get; }
 

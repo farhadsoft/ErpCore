@@ -173,7 +173,9 @@ internal static class InventoryEndpoints
             .WithSummary("Lists receipts, issues, transfers and opening stock, latest document date first, in keyset pages")
             .WithDescription("Filters: `kind` (receipt, issue, transfer, opening or legacy), `from` and `to` (yyyy-MM-dd, inclusive, on the document date) and `warehouseId` (either side of a transfer); `onTheWay=true` keeps the transfers that still have goods on the way. A row of a transfer sent in two steps also has transitState, received, differed and open: per line still open, productId, quantity and goingBack. A member limited to locations sees their own documents and the transfers from or to them. "
                 + "Pass `nextCursor` back as `cursor`; `limit` is 1-200 (50 by default). `number` is null on a document older than the numbering. "
-                + "`hasZeroCost` marks a received line at cost 0, or an issued or moved line that cost 0; it is left out without inventory.cost.read. Stock counts have their own list, `/counts`.");
+                + "`hasZeroCost` marks a received line at cost 0, or an issued or moved line that cost 0; it is left out without inventory.cost.read. A goods receipt also has `supplierName`, and `totalCost`: the value its lines brought into stock, without VAT, left out without inventory.cost.read. Stock counts have their own list, `/counts`.");
+
+        MapDrafts(group);
 
         group.MapGet("/transfer-differences", async (
                 DateOnly? from,
@@ -593,6 +595,129 @@ internal static class InventoryEndpoints
                 + "A date after today is inventory.date_in_future, one before 2000-01-01 inventory.date_before_floor, and one on or before the latest posted count of a received product in the warehouse 409 inventory.counted_since. "
                 + "supplierId names who the goods of a receipt came from: an active contact marked as a supplier, else inventory.supplier_unknown, inventory.not_a_supplier or 409 inventory.supplier_inactive; it may be left out. supplierDocumentNumber (at most 64 characters) is the number on the supplier's paper. A receipt and an issue take a comment of at most 500 characters. Neither text holds a control or invisible formatting character. None of the three can be changed after posting. "
                 + "In a company that uses characteristics (a series, say) every line of a product that tracks one has characteristicId (inventory.characteristic_required, inventory.characteristic_not_found); a receipt may give characteristic, the text, instead. A company that does not use them answers 409 inventory.characteristics_off to either. A member limited to locations dates a receipt today: `documentDate` is left out or is the company's today, else 409 inventory.date_not_today.");
+
+    /// <summary>Receipts and transfers that are saved and go on later (ERPCO-807).</summary>
+    private static void MapDrafts(RouteGroupBuilder group)
+    {
+        group.MapGet("/documents/drafts", async (
+                string? kind,
+                Guid? warehouseId,
+                Guid? cursor,
+                int? limit,
+                IStockDocumentService documents,
+                ICostAccess costs,
+                CancellationToken cancellationToken) =>
+            {
+                var result = await documents.ListDraftsAsync(new StockDraftFilter(kind, warehouseId, cursor, limit), cancellationToken);
+                if (result.IsFailure)
+                {
+                    return InventoryProblems.Failure(result.Error!);
+                }
+
+                var seesCost = await costs.CanReadAsync(cancellationToken);
+                return Results.Ok(new
+                {
+                    items = result.Value.Items.Select(row => InventoryWire.DraftRow(row, seesCost)),
+                    nextCursor = result.Value.NextCursor,
+                });
+            })
+            .RequirePermission(InventoryPermissions.Read)
+            .ScopeFiltered()
+            .WithSummary("Lists the receipts and transfers that are saved and not posted, newest first, in keyset pages")
+            .WithDescription("Filters: `kind` (receipt or transfer) and `warehouseId` (either side of a transfer). A draft has no number, moves no stock and is in no other list or report. `savedOn` is the day of the last save, `ageDays` the days since the first one, and `old` is true after 30; nothing removes a draft by itself. Drafts marked for deletion are listed with deletionMarked. `totalCost`, of a receipt, is left out without inventory.cost.read. A member limited to locations sees the drafts of their own warehouses only.");
+
+        group.MapPost("/documents/drafts", async (
+                StockDraftBody body,
+                IStockDocumentService documents,
+                CancellationToken cancellationToken) =>
+            {
+                var input = InventoryWire.ToDraft(body);
+                if (input.IsFailure)
+                {
+                    return InventoryProblems.Failure(input.Error!);
+                }
+
+                var result = await documents.CreateDraftAsync(input.Value, cancellationToken);
+                return result.IsSuccess ? DraftCreated(result.Value) : InventoryProblems.Failure(result.Error!);
+            })
+            .RequirePermission(InventoryPermissions.Write)
+            .ScopeFiltered()
+            .Idempotent<StockDraftView>("inventory", DraftCreated)
+            .WithSummary("Saves a receipt or a transfer to go on with later")
+            .WithDescription("The body is { kind, warehouseId, targetWarehouseId, supplierId, supplierDocumentNumber, comment, employeeId, lines: [{ productId, quantity, unitCost, stateId, characteristicId, characteristic }] }; quantity and unitCost are decimal strings and may be missing. A value no document could hold is refused, and so is a cost or a sum of quantities above 99,999,999, every fault at once: `errors` points at each field and `faults` names the line, the product and the rule. Without employeeId it is the signed-in user's own. An Idempotency-Key header makes a retry replay the same draft.");
+
+        group.MapGet("/documents/drafts/{id:guid}", async (
+                Guid id, IStockDocumentService documents, ICostAccess costs, CancellationToken cancellationToken) =>
+            {
+                var result = await documents.GetDraftAsync(id, cancellationToken);
+                return result.IsSuccess
+                    ? Results.Ok(InventoryWire.Draft(result.Value, await costs.CanReadAsync(cancellationToken)))
+                    : InventoryProblems.Failure(result.Error!);
+            })
+            .RequirePermission(InventoryPermissions.Read)
+            .ScopeFiltered()
+            .WithSummary("Returns a saved receipt or transfer with its lines")
+            .WithDescription("Without inventory.cost.read a line has costTyped and no unitCost. A draft that was posted since answers 409 inventory.draft_posted with its number and documentId.");
+
+        group.MapPut("/documents/drafts/{id:guid}", async (
+                Guid id,
+                StockDraftBody body,
+                IStockDocumentService documents,
+                ICostAccess costs,
+                CancellationToken cancellationToken) =>
+            {
+                var input = InventoryWire.ToDraft(body);
+                if (input.IsFailure)
+                {
+                    return InventoryProblems.Failure(input.Error!);
+                }
+
+                var seesCost = await costs.CanReadAsync(cancellationToken);
+                var result = await documents.SaveDraftAsync(id, input.Value, body.Version, seesCost, cancellationToken);
+                return result.IsSuccess
+                    ? Results.Ok(InventoryWire.Draft(result.Value, seesCost))
+                    : InventoryProblems.Failure(result.Error!);
+            })
+            .RequirePermission(InventoryPermissions.Write)
+            .ScopeFiltered()
+            .WithSummary("Replaces a saved receipt or transfer")
+            .WithDescription("The body of the create with the version that was read; an older one is 409 inventory.draft_stale. The kind cannot change. Every colleague with the right in the same warehouse may go on with a draft. Without inventory.cost.read a line sent back with its id, the same product and no unitCost keeps the cost that was typed.");
+
+        group.MapPost("/documents/drafts/{id:guid}/post", async (
+                Guid id, StockDraftPostBody body, IStockDocumentService documents, CancellationToken cancellationToken) =>
+            {
+                var result = await documents.PostDraftAsync(id, body.Version, body.EmployeeId, body.DocumentDate, cancellationToken);
+                return result.IsSuccess ? Posted(result.Value) : InventoryProblems.Failure(result.Error!);
+            })
+            .RequirePermission(InventoryPermissions.Write)
+            .ScopeFiltered()
+            .Idempotent<StockDocumentView>("inventory", Posted)
+            .WithSummary("Posts a saved receipt or transfer")
+            .WithDescription("The body is { version, employeeId, documentDate }; documentDate is for a receipt only and is the company's today when left out. The number and the date are given now, the document keeps the draft's id, and every rule of POST /receipts or /transfers holds. Whatever is missing on the draft is refused at once: `faults` names each line, its product and the rule. A second post is 409 inventory.draft_posted with the number, an older version 409 inventory.draft_stale, and a draft marked for deletion 409 inventory.draft_marked. Without employeeId it is the signed-in user's own.");
+
+        MapMark("mark-for-deletion", marked: true, "Marks a saved receipt or transfer for deletion", "The draft stays in the list and can still be changed, but is not posted until the mark is taken off. Repeating the call changes nothing; a posted document is 409 inventory.draft_posted.");
+        MapMark("unmark-for-deletion", marked: false, "Takes the deletion mark off a saved receipt or transfer", "Repeating the call changes nothing.");
+
+        void MapMark(string action, bool marked, string summary, string description) =>
+            group.MapPost($"/documents/drafts/{{id:guid}}/{action}", async (
+                    Guid id, IStockDocumentService documents, ICostAccess costs, CancellationToken cancellationToken) =>
+                {
+                    var result = await documents.MarkDraftAsync(id, marked, cancellationToken);
+                    return result.IsSuccess
+                        ? Results.Ok(InventoryWire.Draft(result.Value, await costs.CanReadAsync(cancellationToken)))
+                        : InventoryProblems.Failure(result.Error!);
+                })
+                .RequirePermission(InventoryPermissions.Write)
+                .ScopeFiltered()
+                .WithSummary(summary)
+                .WithDescription(description);
+    }
+
+    /// <summary>The answer to a new draft; creating it records exactly this into its key row, inside its own transaction.</summary>
+    private static IResult DraftCreated(StockDraftView draft) =>
+        new CostAwareResult(
+            StatusCodes.Status201Created,
+            seesCost => Results.Created($"/api/inventory/documents/drafts/{draft.Summary.Id}", InventoryWire.Draft(draft, seesCost)));
 
     /// <summary>The answer to a new count; creating it records exactly this into its key row, inside its own transaction.</summary>
     private static IResult CountCreated(StockCountView count) =>

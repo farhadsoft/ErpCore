@@ -20,6 +20,13 @@ import { isAbove, isNotPositive } from './money'
 
 const NOTHING = /^-?0*(\.0*)?$/
 
+/** What the server says can still be given back to an overpaid buyer; empty when there is nothing. */
+function toGive({ outstanding, refundable }: Receivable): string {
+  if (!outstanding?.startsWith('-') || NOTHING.test(outstanding)) return ''
+  const sum = refundable ?? outstanding.slice(1)
+  return isNotPositive(sum) ? '' : sum
+}
+
 /** Where a refusal is said: under the field it is about, with the figure that bounds it, or at the foot of the window. */
 const AMOUNT_REFUSALS = ['payments.exceeds_overpaid', 'payments.amount_invalid', 'payments.amount_format']
 const DATE_REFUSALS = [
@@ -73,7 +80,12 @@ export function RefundDialog({ invoiceId, warehouseId, number, keys, onRefunded,
   useEffect(() => {
     const abort = new AbortController()
     getReceivable(invoiceId, abort.signal).then(
-      (next) => !abort.signal.aborted && setReceivable(next),
+      (next) => {
+        if (abort.signal.aborted) return
+        setReceivable(next)
+        // The sum to give back is there already (ERPCO-804); what was typed meanwhile stays.
+        setAmount((typed) => typed || toGive(next))
+      },
       (cause: unknown) => {
         if (!abort.signal.aborted) setRefused({ at: 'window', code: '', said: reason(cause) })
       },
@@ -86,6 +98,16 @@ export function RefundDialog({ invoiceId, warehouseId, number, keys, onRefunded,
   useEffect(() => {
     form.current?.querySelector<HTMLElement>('input[aria-invalid="true"]')?.focus()
   }, [refused])
+
+  // Once the sum has arrived, Enter gives it back (ERPCO-804): the cursor goes from the window itself to the button.
+  const placed = useRef(false)
+  useEffect(() => {
+    if (!receivable || placed.current || !form.current) return
+    placed.current = true
+    // Someone who has gone to a field meanwhile keeps their place.
+    if (!toGive(receivable) || !document.activeElement?.contains(form.current)) return
+    form.current.querySelector<HTMLElement>('button[type="submit"]:not(:disabled)')?.focus()
+  }, [receivable])
 
   function changeMethod(next: PaymentMethod) {
     setMethod(next)

@@ -42,6 +42,25 @@ Each saved debt shows the customer, old document number, document date, due date
 - A debt with no due date is never marked **Overdue** here, but the dashboard counts it as overdue from the document date, and the receivables report ages it from that date.
 - The oldest document is first. A debt paid in full is last.
 
+## Take a customer's whole debt as one sum
+
+For the cashier: one figure and one button on the customer's card.
+
+1. Open **Sales > Customers** and choose the customer. **The customer owes** says everything left to pay: the invoices of all shops and the debts from before ErpCore. With no debt it says "No debt." You need to read payments (`payments.read`).
+2. Press **Take payment** (right `payments.write`). In the window **Date** is today and cannot be changed, and **Amount** is filled with everything that can be taken here. Choose **Method**; with several tills, also the **Till**. With cash, type what the customer hands over in **Money received** to see the change.
+3. The table shows which documents the money goes to: the oldest is paid first. Under it is what stays owed.
+4. Press **Take payment**.
+
+**Expected:** "Payment recorded." and the sum on the card goes down. There is **Print receipt**: one receipt, however many documents the money paid. It has the whole sum, under it the documents paid (number and sum) and what the customer still owes. Later the same receipt is printed from any row of that money in **Sales > Payment receipts**. In the books each document gets its own payment, and each is taken back on its own; a payment taken back is left off a receipt printed afterwards.
+
+Limits:
+
+- When part of the debt is not taken here (another shop's invoice, or an invoice of no shop), a member limited to some shops sees only the sum of that part (**Not taken here (its own shop or the office)**) and cannot take it. No document number or shop name is shown.
+- More than can be taken here is not accepted: the window says the most you can type.
+- A member limited to some shops takes cash or card only. The office records a bank transfer.
+- An overpaid invoice is not taken off the sum, and order money no invoice used is not counted.
+- A shop's retail buyer has no such button: its invoices are paid in full, one by one.
+
 ## Take a payment on a debt
 
 You can take the payment in two places. The window is the same.
@@ -52,6 +71,8 @@ You can take the payment in two places. The window is the same.
 4. Press **Save**.
 
 **Expected:** "Payment recorded." The debt shows the new **Paid** and **Left**. A debt paid in full says "Paid in full". The payment is in the payment receipts list under the old document number and the customer, and a cash payment raises the till.
+
+Beside "Payment recorded." there is **Print receipt** ([print a payment receipt](sales-documents.md#print-a-payment-receipt)).
 
 Limits:
 

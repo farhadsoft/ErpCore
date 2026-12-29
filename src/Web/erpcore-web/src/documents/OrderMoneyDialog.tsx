@@ -5,7 +5,7 @@ import { MoneyText, useDisplayFormat } from '../i18n/displayFormat'
 import { formatMoney } from '../i18n/format'
 import { message, type MessageKey } from '../i18n/locale'
 import { inSentence, type Said } from '../i18n/useProblemTitle'
-import { ProblemError } from '../metadata/api'
+import { priceLines, ProblemError } from '../metadata/api'
 import { normalizeDecimal } from '../metadata/fields'
 import type { ActionKeys } from '../sales/actionKeys'
 import { getAdvances, giveBackAdvance, takeAdvance, type OrderAdvances } from '../sales/advances'
@@ -136,7 +136,9 @@ export function OrderMoneyDialog({ kind, orderId, warehouseId, number, money, to
     }
     // The price rule refuses only the first money, and here the way on is another person, not another price.
     const low = problem?.price?.code === 'sales.price_below_minimum' ? problem.price : null
-    const said = low
+    const said = priceLines(cause)
+      ? { ...reason(cause), text: label('order.money.belowFloor.several') }
+      : low
       ? {
           ...reason(cause),
           text: intl.formatMessage(message('order.money.belowFloor'), {

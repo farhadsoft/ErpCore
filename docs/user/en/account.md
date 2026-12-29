@@ -10,7 +10,9 @@ Reset a forgotten password and resend the confirmation email if it never arrived
 
 - No role or permission is required.
 - Password reset works only for a **confirmed** email address.
-- The account pages have a rate limit: 10 requests per 60 seconds per address, 5 requests per 300 seconds per email (see below). The confirmation link `/Account/ConfirmEmail` has its own 10-per-60-seconds bucket (`auth-confirm`, PR #172), so confirming an email never spends the sign-in budget and the other way round.
+- The account pages have a rate limit: 10 requests per 60 seconds per address (the sign-in page: 30), 5 requests per 300 seconds per email (see below). The confirmation link `/Account/ConfirmEmail` has its own 10-per-60-seconds bucket (`auth-confirm`, PR #172), so confirming an email never spends the sign-in budget and the other way round.
+
+**Workers who sign in with a user name** have no email, so these steps are not for them. A worker who forgot the password asks the administrator to press **New first password** (see [invitations.md](invitations.md#workers-who-have-no-email)). The "Reset your password" page says the same.
 
 ## Steps
 

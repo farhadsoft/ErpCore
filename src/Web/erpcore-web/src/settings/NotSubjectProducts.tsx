@@ -4,9 +4,8 @@ import { ConfirmDialog } from '../components/ConfirmDialog'
 import { useDisplayFormat } from '../i18n/displayFormat'
 import { formatPercent } from '../i18n/format'
 import { message, type MessageKey } from '../i18n/locale'
-import { useProblemTitle } from '../i18n/useProblemTitle'
+import { useReason } from '../i18n/useProblemTitle'
 import type { VatRate } from '../journal/api'
-import { ProblemError } from '../metadata/api'
 import { answerLost } from '../sales/actionKeys'
 import { changeVatRate, listNotSubject, type ProductAtNotSubject, type RateChanged } from './vatApi'
 
@@ -44,7 +43,7 @@ export function NotSubjectProducts({ rates, hint }: { rates: VatRate[]; hint?: s
   const intl = useIntl()
   const t = (id: MessageKey, values?: Record<string, string | number>) => intl.formatMessage(message(id), values)
   const format = useDisplayFormat()
-  const problemTitle = useProblemTitle()
+  const reasonOf = useReason()
 
   const [search, setSearch] = useState('')
   const [shown, setShown] = useState<Shown | null>(null)
@@ -63,7 +62,7 @@ export function NotSubjectProducts({ rates, hint }: { rates: VatRate[]; hint?: s
   const generation = useRef(0)
 
   const said = (cause: unknown) =>
-    cause instanceof ProblemError ? problemTitle(cause) : cause instanceof Error ? cause.message : String(cause)
+    reasonOf(cause)
 
   useEffect(() => {
     const abort = new AbortController()

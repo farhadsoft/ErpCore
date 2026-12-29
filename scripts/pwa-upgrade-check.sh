@@ -16,13 +16,23 @@ v2="erpcore:pwa-${suffix}-v2"
 work="$(mktemp -d /tmp/erpcore-pwa.XXXXXX)"
 trap 'rm -rf "$work"; docker image rm -f "$v1" "$v2" >/dev/null 2>&1 || true' EXIT
 
+# One image build at a time on the test server (decision 63). macOS has no flock.
+image_build() {
+  if command -v flock >/dev/null 2>&1; then
+    flock -n "$HOME/.erpcore-image-build.lock" true || echo "pwa: waiting for another image build"
+    flock -o "$HOME/.erpcore-image-build.lock" docker build "$@" >/dev/null
+  else
+    docker build "$@" >/dev/null
+  fi
+}
+
 echo "pwa: building v1"
-docker build -f "$root/deploy/docker/Dockerfile" --build-arg APP_BUILD_ID=v1 -t "$v1" "$root" >/dev/null
+image_build -f "$root/deploy/docker/Dockerfile" --build-arg APP_BUILD_ID=v1 -t "$v1" "$root"
 echo "pwa: booting v1"
 ERPCORE_EXPECT_BUILD=v1 "$root/scripts/smoke-image.sh" "$v1"
 
 echo "pwa: building v2"
-docker build -f "$root/deploy/docker/Dockerfile" --build-arg APP_BUILD_ID=v2 -t "$v2" "$root" >/dev/null
+image_build -f "$root/deploy/docker/Dockerfile" --build-arg APP_BUILD_ID=v2 -t "$v2" "$root"
 echo "pwa: booting v2"
 ERPCORE_EXPECT_BUILD=v2 "$root/scripts/smoke-image.sh" "$v2"
 

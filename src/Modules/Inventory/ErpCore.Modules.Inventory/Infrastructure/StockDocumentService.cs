@@ -43,7 +43,8 @@ internal sealed partial class StockDocumentService(
     IProductCharacteristics characteristics,
     ISalesOrderNumbers salesOrders,
     ISupplierDebtQuery supplierDebts,
-    ILedgerBalanceQuery ledgerBalances) : IStockDocumentService
+    ILedgerBalanceQuery ledgerBalances,
+    IProductQuery products) : IStockDocumentService
 {
     public Task<Result<StockDocumentView>> PostAsync(
         StockPosting posting, Guid? employeeId, IReadOnlyList<string?>? typed, CancellationToken cancellationToken)
@@ -72,7 +73,8 @@ internal sealed partial class StockDocumentService(
         Guid? employeeId,
         DateOnly? asOf,
         IReadOnlyList<string?>? typed,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        (Guid Id, int Version)? draft = null)
     {
         // Asked first: the goods move out of, or into, a location of the member's own; a transfer may go to any other (decision 4).
         var scope = await dataScope.GetAsync(cancellationToken);
@@ -114,7 +116,22 @@ internal sealed partial class StockDocumentService(
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         try
         {
-            var id = StockDocumentId.New();
+            StockDocument? saved = null;
+            if (draft is { } from)
+            {
+                // The company row first, as in every posting, then the draft's: a second press waits here and then reads that it is posted.
+                await closingDate.LockAsync(transaction.GetDbTransaction(), cancellationToken);
+                var locked = await LockDraftAsync(from.Id, from.Version, cancellationToken);
+                if (locked.IsFailure)
+                {
+                    db.ChangeTracker.Clear();
+                    return Result.Failure<StockDocumentView>(locked.Error!);
+                }
+
+                saved = locked.Value;
+            }
+
+            var id = saved?.Id ?? StockDocumentId.New();
             var posted = await stock.PostDocumentAsync(
                 posting,
                 id,
@@ -124,6 +141,7 @@ internal sealed partial class StockDocumentService(
                 cancellationToken);
             if (posted.IsFailure)
             {
+                db.ChangeTracker.Clear();
                 return Result.Failure<StockDocumentView>(posted.Error!);
             }
 
@@ -137,24 +155,34 @@ internal sealed partial class StockDocumentService(
                 employee.Value.Id,
                 employee.Value.Name);
 
-            // The posting refused a request without a company, so there is one here.
-            db.Documents.Add(StockDocument.CreatePosted(
-                id,
-                tenant.Current!.Value,
-                posting.Kind,
-                view.Number,
-                documentDate,
-                new WarehouseId(posting.WarehouseId),
-                posting.Kind == StockMovementKinds.Transfer ? new WarehouseId(posting.TargetWarehouseId!.Value) : null,
-                tenant.UserId,
-                postedAt,
-                employee.Value.Id,
-                employee.Value.Name,
-                posting.SupplierId,
-                supplier.Value,
-                posting.SupplierDocumentNumber,
-                posting.Comment,
-                onTheWay));
+            if (saved is null)
+            {
+                // The posting refused a request without a company, so there is one here.
+                db.Documents.Add(StockDocument.CreatePosted(
+                    id,
+                    tenant.Current!.Value,
+                    posting.Kind,
+                    view.Number,
+                    documentDate,
+                    new WarehouseId(posting.WarehouseId),
+                    posting.Kind == StockMovementKinds.Transfer ? new WarehouseId(posting.TargetWarehouseId!.Value) : null,
+                    tenant.UserId,
+                    postedAt,
+                    employee.Value.Id,
+                    employee.Value.Name,
+                    posting.SupplierId,
+                    supplier.Value,
+                    posting.SupplierDocumentNumber,
+                    posting.Comment,
+                    onTheWay));
+            }
+            else
+            {
+                // The movements are the lines of a posted document.
+                saved.Post(
+                    view.Number, documentDate, tenant.UserId, postedAt, employee.Value.Id, employee.Value.Name, supplier.Value, onTheWay);
+                db.DraftLines.RemoveRange(await db.DraftLines.Where(line => line.DocumentId == id).ToListAsync(cancellationToken));
+            }
 
             foreach (var stockMoved in result.Events)
             {
@@ -608,7 +636,8 @@ internal sealed partial class StockDocumentService(
                 document.DocumentDate < day || (document.DocumentDate == day && document.Id < before));
         }
 
-        // The ids are version-7 GUIDs, so within one day the later document comes first. One row more tells whether a page follows.
+        // The ids are version-7 GUIDs, so within one day the later document comes first; one posted from a draft keeps the draft's id and
+        // stands where it was first saved. One row more tells whether a page follows.
         var take = Math.Clamp(filter.Limit ?? StockDocumentFilter.PageDefault, 1, StockDocumentFilter.PageMax);
         var found = await query
             .OrderByDescending(document => document.DocumentDate)
@@ -625,6 +654,7 @@ internal sealed partial class StockDocumentService(
             {
                 group.Key,
                 All = group.Count(),
+                Cost = group.Sum(movement => movement.TotalCost),
                 // A transfer's lines: a later write-off takes goods out under the same document, as an issue.
                 Sent = group.Count(movement => movement.Kind == StockMovementKinds.Transfer && movement.Quantity < 0m),
                 ZeroUnitCost = group.Count(movement => movement.UnitCost == 0m),
@@ -634,6 +664,9 @@ internal sealed partial class StockDocumentService(
             .ToDictionaryAsync(total => total.Key, cancellationToken);
 
         var transit = await TransitOfAsync(page, cancellationToken);
+        var currency = page.Exists(document => document.Kind == StockMovementKinds.Receipt)
+            ? (await profiles.GetCurrentAsync(cancellationToken))?.BaseCurrency ?? new Currency("XXX")
+            : default;
         var rows = page.Select(document =>
         {
             var total = totals.GetValueOrDefault(document.Id.Value);
@@ -646,7 +679,8 @@ internal sealed partial class StockDocumentService(
                     StockMovementKinds.Transfer => total?.ZeroSent,
                     _ => total?.ZeroOutgoing,
                 }) > 0,
-                transit.GetValueOrDefault(document.Id.Value));
+                transit.GetValueOrDefault(document.Id.Value),
+                document.Kind == StockMovementKinds.Receipt ? new Money(total?.Cost ?? 0m, currency) : null);
         }).ToList();
         return Result.Success(new StockDocumentList(rows, found.Count > take ? page[^1].Id.Value : null));
     }

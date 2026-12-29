@@ -296,12 +296,16 @@ internal static class SalesWire
     public static object Response(PriceLookup lookup) => new
     {
         currency = lookup.Currency,
+        vatPayer = lookup.VatPayer,
         prices = lookup.Prices.Select(price => new
         {
             productId = price.Key,
             // Written as the catalog writes the same price: "10", not "10.0000".
             unitPrice = price.Value.UnitPrice.ToString("0.####", CultureInfo.InvariantCulture),
             validFrom = price.Value.ValidFrom.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            priceWithVat = lookup.WithVat is not null && lookup.WithVat.TryGetValue(price.Key, out var withVat)
+                ? withVat.ToString("0.####", CultureInfo.InvariantCulture)
+                : null,
         }),
         limited = lookup.Lowest is not null,
         lowestPrices = (lookup.Lowest ?? new Dictionary<Guid, decimal>()).Select(price => new

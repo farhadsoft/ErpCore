@@ -158,6 +158,22 @@ describe('the list a document starts with', () => {
     expect(unsaved()).toBeNull()
   })
 
+  it('is the saved one on a reopened invoice, which sends it again', async () => {
+    const named = { priceListId: 'topdan', priceListName: 'Topdan' }
+    const { sent } = api({
+      'GET /api/sales/invoices/i-1': () => json(200, stored(named)),
+      'PUT /api/sales/invoices/i-1': () => json(200, stored(named)),
+    })
+    wrap(<InvoiceForm id="i-1" onClose={() => undefined} />)
+    await waitFor(() => expect(listBox().options).toHaveLength(3))
+
+    expect(listBox().value).toBe('topdan')
+    expect(unsaved()).toBeNull()
+    fireEvent.click(button('Yadda saxla'))
+    await waitFor(() => expect(sent('PUT', '/api/sales/invoices/i-1')).toHaveLength(1))
+    expect(sent('PUT', '/api/sales/invoices/i-1')[0].body).toMatchObject({ priceListId: 'topdan' })
+  })
+
   it('is kept by a copy, with its prices', async () => {
     const { sent } = api({
       'GET /api/sales/invoices/i-1': () => json(200, stored({ priceListId: 'topdan', priceListName: 'Topdan' })),
@@ -359,6 +375,70 @@ describe('after the list or the date changes', () => {
 
     await waitFor(() => expect(sent('GET', pricesOf('satis'))).toHaveLength(2))
     expect(sent('GET', pricesOf('satis')).map((call) => call.query.getAll('productId').length)).toEqual([100, 1])
+  })
+})
+
+describe('a price that could not be read (GH #1064)', () => {
+  const failed = /^Qiymət oxunmadı:/
+  const twoLines = order({
+    priceListId: 'satis',
+    priceListName: 'Satış',
+    lines: [
+      { id: 'ol-1', lineNo: 1, productId: 'p-1', quantity: '1', unitPrice: '10.00', discountPercent: '0' },
+      { id: 'ol-2', lineNo: 2, productId: 'p-2', quantity: '1', unitPrice: '12.00', discountPercent: '0' },
+    ],
+  })
+  /** A lookup that stays open until the test refuses it. */
+  function held() {
+    let refuse: () => void = () => undefined
+    const answer = () => new Promise<Response>((resolve) => (refuse = () => resolve(json(500, { title: 'Boom' }))))
+    return { answer, refuse: () => refuse() }
+  }
+
+  it('is still said after another line’s price was read, until that line has a price', async () => {
+    let asked = 0
+    api({
+      'GET /api/sales/orders/o-1': () => json(200, twoLines),
+      [`GET ${pricesOf('satis')}`]: () => (++asked === 1 ? json(500, { title: 'Boom' }) : answer(['p-1', '8.5'])),
+    })
+    storedOrder()
+    await waitFor(() => expect(listBox().options).toHaveLength(3))
+    choose('p-9', 1)
+    await screen.findByText(failed)
+
+    choose('p-1', 2)
+    await waitFor(() => expect(price(2).value).toBe('8,50'))
+    screen.getByText(failed)
+
+    setPrice('11')
+    expect(screen.queryByText(failed)).toBeNull()
+  })
+
+  const byProduct = () => choose('p-2')
+  const byButton = () => fireEvent.click(button('Qiymətləri yenilə'))
+  const otherList = () => chooseList('topdan')
+  const otherDate = () => fireEvent.change(date(), { target: { value: '2026-12-01' } })
+
+  it.each([
+    ['list', 'a chosen product', otherList, byProduct],
+    ['list', 'the button', otherList, byButton],
+    ['date', 'a chosen product', otherDate, byProduct],
+    ['date', 'the button', otherDate, byButton],
+  ])('is not said when it was asked of an old %s by %s', async (_, _by, move, ask) => {
+    const lookup = held()
+    api({
+      'GET /api/sales/orders/o-1': () => json(200, order({ priceListId: 'satis', priceListName: 'Satış' })),
+      [`GET ${pricesOf('satis')}`]: lookup.answer,
+    })
+    storedOrder()
+    await waitFor(() => expect(listBox().options).toHaveLength(3))
+    ask()
+    move()
+
+    lookup.refuse()
+    await pause()
+
+    expect(screen.queryByText(failed)).toBeNull()
   })
 })
 

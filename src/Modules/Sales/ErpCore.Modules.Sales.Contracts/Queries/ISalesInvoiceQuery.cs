@@ -15,6 +15,12 @@ public interface ISalesInvoiceQuery
     Task<IReadOnlyList<InvoiceBalanceInfo>> GetManyAsync(IReadOnlyCollection<Guid> invoiceIds, CancellationToken cancellationToken);
 
     /// <summary>
+    /// Every posted invoice of one customer with what its posted credit notes took off it, whichever shop sold, in no particular order:
+    /// what the customer's debt is added up from.
+    /// </summary>
+    Task<IReadOnlyList<CustomerInvoiceInfo>> OfCustomerAsync(Guid customerId, CancellationToken cancellationToken);
+
+    /// <summary>
     /// The posted invoices and credit notes whose issue date is in [<paramref name="from"/>, <paramref name="to"/>], oldest first;
     /// either bound null means unbounded. Drafts are never included, because they are not a sale yet.
     /// </summary>
@@ -47,10 +53,11 @@ public interface ISalesInvoiceQuery
     Task<IReadOnlyList<MonthlyNet>> NetByMonthAsync(DateOnly from, DateOnly until, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Every posted invoice issued on or before <paramref name="until"/>, with its credit notes up to that date: what of
-    /// <see cref="PostedAsync"/> a sum of the debts needs, in no order.
+    /// Every posted invoice and credit note issued on or before <paramref name="until"/>, one row each: what of
+    /// <see cref="PostedAsync"/> a sum of the debts needs, in no order. The rows come as they are read, so that a reader who adds them
+    /// up never holds them all.
     /// </summary>
-    Task<IReadOnlyList<InvoiceDebtInfo>> DebtsAsync(DateOnly until, CancellationToken cancellationToken);
+    IAsyncEnumerable<InvoiceDebtInfo> DebtsAsync(DateOnly until, CancellationToken cancellationToken);
 
     /// <summary>
     /// The ids among <paramref name="invoiceIds"/> whose document was issued from one of <paramref name="warehouseIds"/>, asked in
@@ -74,6 +81,18 @@ public sealed record InvoiceBalanceInfo(
     Money Gross,
     Money Credited,
     DateOnly? LatestCreditNoteDate,
+    Guid? WarehouseId);
+
+/// <summary>
+/// One posted invoice of a customer: <see cref="Gross"/> and <see cref="Credited"/> are both positive, and <see cref="WarehouseId"/>
+/// is null when the invoice names no shop.
+/// </summary>
+public sealed record CustomerInvoiceInfo(
+    Guid InvoiceId,
+    string Number,
+    DateOnly IssueDate,
+    Money Gross,
+    Money Credited,
     Guid? WarehouseId);
 
 /// <summary>
@@ -141,8 +160,18 @@ public readonly record struct PostedNetInfo(Guid InvoiceId, string Currency, dec
 /// <summary>The net sold in one month in one currency; <see cref="Month"/> is its first day.</summary>
 public sealed record MonthlyNet(DateOnly Month, string Currency, decimal Net);
 
-/// <summary>What an invoice is owed before any payment: its gross less its credit notes. <see cref="Due"/> is the issue date without a due date.</summary>
-public readonly record struct InvoiceDebtInfo(Guid InvoiceId, DateOnly Due, decimal Owed);
+/// <summary>
+/// One posted document as a part of an invoice's debt. An invoice adds its gross and brings the day its debt is due (the issue date
+/// without one); a credit note takes its gross off the invoice it corrects, so its <see cref="Amount"/> is negative, and
+/// <see cref="Due"/> is null. <see cref="DocumentId"/> is the document's own id, the one the ledger books it under.
+/// </summary>
+public readonly record struct InvoiceDebtInfo(
+    Guid DocumentId,
+    Guid InvoiceId,
+    Guid CustomerId,
+    DateOnly? Due,
+    string Currency,
+    decimal Amount);
 
 /// <summary>
 /// One line of a posted document, as stored at posting (the product's name is the snapshot, not a live reference).

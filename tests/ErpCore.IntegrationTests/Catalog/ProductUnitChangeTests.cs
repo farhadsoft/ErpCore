@@ -64,6 +64,101 @@ public sealed class ProductUnitChangeTests(PostgresFixture postgres, SharedHost 
     }
 
     [Fact]
+    public async Task A_draft_whose_products_changed_their_unit_names_every_such_line_at_once()
+    {
+        var warehouse = await _sales.CreateWarehouseAsync();
+        var customer = await _sales.CreateCustomerAsync();
+        var first = await _sales.CreateProductAsync("U-1");
+        var same = await _sales.CreateProductAsync("U-2");
+        var third = await _sales.CreateProductAsync("U-3");
+        var draft = await CreatedInvoiceAsync(customer, warehouse, first, same, third);
+        Assert.Equal(HttpStatusCode.OK, (await SaveAsync(first, "KGM")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await SaveAsync(third, "LTR")).StatusCode);
+
+        var refused = await _sales.PostJsonAsync($"/api/sales/invoices/{draft}/post", new { });
+
+        using var problem = JsonDocument.Parse(await refused.Content.ReadAsStringAsync(Ct));
+        Assert.Equal("sales.line_unit_stale", problem.RootElement.GetProperty("code").GetString());
+        Assert.Equal(
+            [(0, "C62", "KGM"), (2, "C62", "LTR")],
+            problem.RootElement.GetProperty("unitLines").EnumerateArray().Select(line => (
+                line.GetProperty("line").GetInt32(),
+                line.GetProperty("was").GetString()!,
+                line.GetProperty("now").GetString()!)));
+        Assert.All(
+            problem.RootElement.GetProperty("unitLines").EnumerateArray(),
+            line => Assert.False(string.IsNullOrEmpty(line.GetProperty("productName").GetString())));
+        Assert.Equal(["/lines/0/quantity", "/lines/2/quantity"], Pointers(problem));
+    }
+
+    [Fact]
+    public async Task An_invoice_with_products_no_longer_active_points_at_every_such_line()
+    {
+        var warehouse = await _sales.CreateWarehouseAsync();
+        var customer = await _sales.CreateCustomerAsync();
+        var first = await _sales.CreateProductAsync("R-1");
+        var active = await _sales.CreateProductAsync("R-2");
+        var third = await _sales.CreateProductAsync("R-3");
+        Assert.Equal(HttpStatusCode.OK, (await SaveAsync(first, "C62", isActive: false)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await SaveAsync(third, "C62", isActive: false)).StatusCode);
+
+        var refused = await CreateInvoiceAsync(customer, warehouse, first, active, third);
+
+        using var problem = JsonDocument.Parse(await refused.Content.ReadAsStringAsync(Ct));
+        Assert.Equal("sales.product_invalid", problem.RootElement.GetProperty("code").GetString());
+        Assert.Equal(["/lines/0/productId", "/lines/2/productId"], Pointers(problem));
+    }
+
+    [Fact]
+    public async Task A_warehouse_code_that_is_taken_names_the_warehouse_on_create_and_on_save()
+    {
+        var holder = await _sales.CreateWarehouseAsync("MAIN");
+        var other = await _sales.CreateWarehouseAsync("SHOP");
+
+        await AssertWarehouseTakenAsync(
+            await _sales.PostJsonAsync("/api/inventory/warehouses", new { code = "MAIN", name = "New", isActive = true }), active: true);
+
+        Assert.Equal(
+            HttpStatusCode.OK,
+            (await _sales.PutJsonAsync($"/api/inventory/warehouses/{holder}", new { code = "MAIN", name = "Warehouse MAIN", isActive = false })).StatusCode);
+        await AssertWarehouseTakenAsync(
+            await _sales.PutJsonAsync($"/api/inventory/warehouses/{other}", new { code = "MAIN", name = "Shop", isActive = true }), active: false);
+    }
+
+    private static async Task AssertWarehouseTakenAsync(HttpResponseMessage refused, bool active)
+    {
+        using var problem = JsonDocument.Parse(await refused.Content.ReadAsStringAsync(Ct));
+        Assert.Equal("inventory.warehouse_code_taken", problem.RootElement.GetProperty("code").GetString());
+        var holder = problem.RootElement.GetProperty("holder");
+        Assert.Equal("MAIN", holder.GetProperty("code").GetString());
+        Assert.Equal("Warehouse MAIN", holder.GetProperty("name").GetString());
+        Assert.Equal(active, holder.GetProperty("isActive").GetBoolean());
+        Assert.Equal(["/code"], Pointers(problem));
+    }
+
+    private static IEnumerable<string> Pointers(JsonDocument problem) =>
+        problem.RootElement.GetProperty("errors").EnumerateObject().Select(field => field.Name).Order(StringComparer.Ordinal);
+
+    private async Task<Guid> CreatedInvoiceAsync(Guid customer, Guid warehouse, params Guid[] lines)
+    {
+        var created = await CreateInvoiceAsync(customer, warehouse, lines);
+        Assert.True(created.StatusCode == HttpStatusCode.Created, await created.Content.ReadAsStringAsync(Ct));
+        return (await created.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetGuid();
+    }
+
+    private Task<HttpResponseMessage> CreateInvoiceAsync(Guid customer, Guid warehouse, params Guid[] lines) =>
+        _sales.PostJsonAsync(
+            "/api/sales/invoices",
+            new
+            {
+                customerId = customer,
+                issueDate = "2026-11-28",
+                saleDate = (string?) null,
+                warehouseId = warehouse,
+                lines = lines.Select(product => new { productId = product, quantity = "1", unitPrice = "20.00", discountPercent = "0" }),
+            });
+
+    [Fact]
     public async Task A_product_with_a_receipt_keeps_its_unit_and_saves_with_the_same_one()
     {
         var warehouse = await _sales.CreateWarehouseAsync();
@@ -100,6 +195,25 @@ public sealed class ProductUnitChangeTests(PostgresFixture postgres, SharedHost 
         await AssertRefusedAsync(product);
 
         var emptied = await _sales.PutJsonAsync($"/api/inventory/counts/{count}/lines", Array.Empty<object>());
+        Assert.Equal(HttpStatusCode.OK, emptied.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await SaveAsync(product, "KGM")).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_draft_receipt_keeps_the_unit_until_its_line_is_removed()
+    {
+        var warehouse = await _sales.CreateWarehouseAsync();
+        var product = await _sales.CreateProductAsync();
+        var created = await _sales.PostJsonAsync(
+            "/api/inventory/documents/drafts",
+            new { kind = "receipt", warehouseId = warehouse, lines = new[] { new { productId = product, quantity = "2" } } });
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var draft = (await created.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetGuid();
+
+        await AssertRefusedAsync(product);
+
+        var emptied = await _sales.PutJsonAsync(
+            $"/api/inventory/documents/drafts/{draft}", new { warehouseId = warehouse, version = 1, lines = Array.Empty<object>() });
         Assert.Equal(HttpStatusCode.OK, emptied.StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await SaveAsync(product, "KGM")).StatusCode);
     }
@@ -152,7 +266,7 @@ public sealed class ProductUnitChangeTests(PostgresFixture postgres, SharedHost 
         Assert.Equal("catalog.unit_in_use", await SalesHarness.CodeOf(refused));
     }
 
-    private async Task<HttpResponseMessage> SaveAsync(Guid product, string unit)
+    private async Task<HttpResponseMessage> SaveAsync(Guid product, string unit, bool isActive = true)
     {
         var record = await _sales.Client.GetFromJsonAsync<JsonElement>($"/api/metadata/records/product/{product}", Ct);
         var data = record.GetProperty("data");
@@ -168,7 +282,7 @@ public sealed class ProductUnitChangeTests(PostgresFixture postgres, SharedHost 
                     ["kind"] = data.GetProperty("kind").GetString(),
                     ["unit"] = unit,
                     ["vatRate"] = data.GetProperty("vatRate").GetString(),
-                    ["isActive"] = true,
+                    ["isActive"] = isActive,
                 },
             });
     }

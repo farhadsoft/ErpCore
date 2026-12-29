@@ -26,6 +26,18 @@ public interface IStockService
         StockPosting posting,
         DbTransaction? transaction,
         CancellationToken cancellationToken);
+
+    /// <summary>
+    /// What a sale of <paramref name="lines"/> from the warehouse dated <paramref name="saleDate"/> would be refused for now, as
+    /// <see cref="PostAsync"/> refuses it: what an earlier date does not allow (<c>inventory.short_on_date</c>,
+    /// <c>inventory.sold_before_count</c>, <c>inventory.sold_before_opening</c>), else <c>inventory.insufficient_stock</c>, else
+    /// success. It writes nothing and takes no lock, so a posting after it is still checked.
+    /// </summary>
+    Task<Result> CheckIssueAsync(
+        Guid warehouseId,
+        IReadOnlyList<StockPostingLine> lines,
+        DateOnly saleDate,
+        CancellationToken cancellationToken);
 }
 
 /// <summary>

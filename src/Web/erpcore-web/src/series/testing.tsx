@@ -69,9 +69,15 @@ export function fakeSeries(options: Options = {}) {
         const inSeries = (options.stock ?? STOCK).map(({ productId, warehouseId, quantity }) => ({ productId, warehouseId, quantity }))
         return json(200, options.total ?? inSeries)
       }
+      // The warehouse read of a count's question (ERPCO-805) starts with the products.
+      if (path === '/api/metadata/records/product') {
+        return json(200, { items: [{ id: VOILE, version: 1, data: { code: 'VL', name: 'Voile', unit: 'MTR' } }], nextCursor: null })
+      }
       if (path === '/api/inventory/states') return json(200, options.states ?? [{ isNew: true }])
       if (path === '/api/identity/company/calendar') return json(200, { today: '2026-12-22' })
       if (path === '/api/identity/company') return json(200, { baseCurrency: 'AZN' })
+      // The posted document, read for its paper: no test here prints.
+      if (path === '/api/inventory/documents/d-1') return json(404, { title: 'Not stubbed' })
       return json(200, [])
     }),
   )

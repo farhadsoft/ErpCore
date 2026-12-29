@@ -72,6 +72,45 @@ public sealed class AccountPageSwitchTests(PostgresFixture postgres) : IAsyncLif
             value => value.StartsWith("erpcore.lang.picked=", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData("none", false)] // a bookmark or a typed address
+    [InlineData("cross-site", false)] // a link kept in another site or a mail
+    [InlineData("same-origin", true)] // the switch on the page itself
+    public async Task Only_a_click_on_the_switch_is_a_pick_for_the_app(string site, bool picked)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/Account/Login?lang=az");
+        request.Headers.Add("Sec-Fetch-Site", site);
+
+        var response = await _harness.Client.SendAsync(request, Ct);
+
+        var cookies = response.Headers.GetValues("Set-Cookie").ToList();
+        // The pages speak the language of the address however it was opened (GH #865).
+        Assert.Contains(cookies, value => value.StartsWith("erpcore.lang=az;", StringComparison.Ordinal));
+        Assert.Equal(picked, cookies.Exists(value => value.StartsWith("erpcore.lang.picked=", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public async Task The_answer_to_a_form_is_not_a_pick()
+    {
+        var form = await (await _harness.Client.GetAsync("/Account/ForgotPassword", Ct)).Content.ReadAsStringAsync(Ct);
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/Account/ForgotPassword?lang=az")
+        {
+            Content = new FormUrlEncodedContent(new Dictionary<string, string>
+            {
+                ["Email"] = "nobody@example.com",
+                ["__RequestVerificationToken"] = BffHarness.HiddenValue(form, "__RequestVerificationToken"),
+            }),
+        };
+        request.Headers.Add("Sec-Fetch-Site", "same-origin");
+
+        var response = await _harness.Client.SendAsync(request, Ct);
+
+        Assert.Contains("Keçid göndərildi", await TextAsync(response), StringComparison.Ordinal);
+        Assert.DoesNotContain(
+            response.Headers.TryGetValues("Set-Cookie", out var cookies) ? cookies : [],
+            value => value.StartsWith("erpcore.lang.picked=", StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task A_language_the_pages_do_not_speak_is_ignored()
     {

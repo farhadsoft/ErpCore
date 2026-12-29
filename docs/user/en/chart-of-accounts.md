@@ -33,7 +33,7 @@ For a company in Azerbaijan the standard accounts have Azerbaijani names, also w
 - This screen does not set which account each posting role uses (API: `PUT /api/ledger/roles/{role}`).
 - There is no search, filter or download.
 - Without `ledger.manage` there is no **Create** button and the codes are not links. After your role is changed, reload the page.
-- Server messages, such as a code already in use, are shown in English.
+- A refused save is explained in the language of the program. A refusal the program has no sentence for shows the server's English text with a code.
 
 ## Common errors
 
@@ -41,7 +41,7 @@ For a company in Azerbaijan the standard accounts have Azerbaijani names, also w
 |---|---|
 | "You do not have permission to read the ledger." | Your role lacks `ledger.read`. |
 | "You do not have permission to change accounts." | Your role lacks `ledger.manage`. |
-| "An account with the code '…' already exists." | Use another code. |
+| "The code … already belongs to the account “…”. Enter another code." | Use another code. If the list on your screen is older than that account, the message does not name it: "An account with the code … already exists. Enter another code." |
 
 ## Related pages
 

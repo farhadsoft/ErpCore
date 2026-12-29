@@ -90,6 +90,41 @@ public sealed class SalesPriceListTests(PostgresFixture postgres, SharedHost hos
             Prices(await ReadAsync(await LookUpAsync(list, "2026-12-10", _product, never, later))));
     }
 
+    [Fact]
+    public async Task A_lookup_gives_a_vat_payer_the_price_with_vat_by_each_products_rate()
+    {
+        var list = await CreateListAsync("Retail");
+        var reduced = await _sales.CreateProductAsync("P-2", vatRate: "8");
+        await SetPriceAsync(list, _product, "1.99", "2026-12-01");
+        await SetPriceAsync(list, reduced, "10", "2026-12-01");
+
+        var answer = await ReadAsync(await LookUpAsync(list, "2026-12-10", _product, reduced));
+
+        Assert.True(answer.GetProperty("vatPayer").GetBoolean());
+        Assert.Equal(
+            new Dictionary<Guid, string?> { [_product] = "2.45", [reduced] = "10.8" },
+            WithVat(answer));
+    }
+
+    [Fact]
+    public async Task A_lookup_of_a_company_outside_vat_gives_the_price_alone()
+    {
+        var list = await CreateListAsync("Retail");
+        await SetPriceAsync(list, _product, "10", "2026-12-01");
+        var status = await _sales.PostJsonAsync("/api/sales/vat-statuses", new { effectiveFrom = "2026-01-01", isVatPayer = false });
+        Assert.True(status.IsSuccessStatusCode, await status.Content.ReadAsStringAsync(Ct));
+
+        var answer = await ReadAsync(await LookUpAsync(list, "2026-12-10", _product));
+
+        Assert.False(answer.GetProperty("vatPayer").GetBoolean());
+        Assert.Equal(new Dictionary<Guid, string?> { [_product] = null }, WithVat(answer));
+    }
+
+    private static Dictionary<Guid, string?> WithVat(JsonElement answer) =>
+        answer.GetProperty("prices").EnumerateArray().ToDictionary(
+            price => price.GetProperty("productId").GetGuid(),
+            price => price.GetProperty("priceWithVat").GetString());
+
     [Theory]
     [InlineData("lookup")]
     [InlineData("order create")]
@@ -254,7 +289,11 @@ public sealed class SalesPriceListTests(PostgresFixture postgres, SharedHost hos
                      await PutInvoiceAsync(invoice, list),
                  })
         {
-            await RefusedAsync(response, HttpStatusCode.Conflict, "sales.price_list_currency");
+            var problem = await RefusedAsync(response, HttpStatusCode.Conflict, "sales.price_list_currency");
+            // The two currencies and the field, so the screen can say them (decision 174).
+            Assert.Equal("EUR", problem.GetProperty("listCurrency").GetString());
+            Assert.Equal("PLN", problem.GetProperty("baseCurrency").GetString());
+            Assert.True(problem.GetProperty("errors").TryGetProperty("/priceListId", out _));
         }
     }
 

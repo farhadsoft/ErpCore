@@ -22,7 +22,7 @@ We follow a 90-day coordinated disclosure window, counted from the day we acknow
 
 ## Supported versions
 
-Only the latest release receives security fixes. Until the first release, only the `main` branch is supported.
+Only the latest release receives security fixes.
 
 ## Scope
 

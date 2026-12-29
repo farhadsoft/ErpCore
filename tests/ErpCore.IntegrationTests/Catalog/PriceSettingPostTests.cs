@@ -551,8 +551,13 @@ public sealed class PriceSettingPostTests(PostgresFixture postgres, SharedHost h
         await using var owner = await TestDatabase.OpenOwnerConnectionAsync(postgres.MigrationsConnectionString, Ct);
         await TestDatabase.ExecuteAsync(owner, $"CREATE TEMP TABLE volume_products AS SELECT p.*, g AS n FROM catalog.products p CROSS JOIN generate_series(1, 4999) g WHERE p.id = '{seed}'", Ct);
         await TestDatabase.ExecuteAsync(owner, "UPDATE volume_products SET id = gen_random_uuid(), code = 'V' || n", Ct);
-        await TestDatabase.ExecuteAsync(owner, "ALTER TABLE volume_products DROP COLUMN n", Ct);
-        await TestDatabase.ExecuteAsync(owner, "INSERT INTO catalog.products SELECT * FROM volume_products", Ct);
+        // The database computes some columns itself and takes no value for them, so the copy names the others.
+        var columns = string.Join(", ", await TestDatabase.StringsAsync(
+            owner,
+            "SELECT quote_ident(column_name) FROM information_schema.columns WHERE table_schema = 'catalog' "
+            + "AND table_name = 'products' AND is_generated = 'NEVER' ORDER BY ordinal_position",
+            Ct));
+        await TestDatabase.ExecuteAsync(owner, $"INSERT INTO catalog.products ({columns}) SELECT {columns} FROM volume_products", Ct);
         await TestDatabase.ExecuteAsync(
             owner,
             $"INSERT INTO catalog.price_setting_lines (id, tenant_id, document_id, product_id, row_no) SELECT gen_random_uuid(), '{tenant}', '{draft}', p.id, 1 + row_number() OVER (ORDER BY p.code) FROM catalog.products p WHERE p.tenant_id = '{tenant}' AND p.id <> '{seed}' AND p.code LIKE 'V%'",

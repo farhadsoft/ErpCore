@@ -1,10 +1,10 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { IntlProvider } from 'react-intl'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import az from '../locales/az.json'
 import { hasUnsavedChanges, resetUnsavedChanges } from '../unsaved'
 import { InvoiceForm } from './InvoiceForm'
-import { json, posted, stored } from './testing'
+import { json, posted, refuseFocusBehindDialog, stored } from './testing'
 
 /* Selling at the counter to a shop's retail buyer (ERPCO-512): the buyer follows the shop, the money is taken as the invoice is posted. */
 
@@ -48,10 +48,10 @@ function stubApi(answers: Record<string, () => Response | Promise<Response>>, wa
   return { calls, posts }
 }
 
-const open = (id: string | null) =>
+const open = (id: string | null, onClose: () => void = () => undefined) =>
   render(
     <IntlProvider locale="az" messages={az} defaultLocale="en">
-      <InvoiceForm id={id} onClose={() => undefined} />
+      <InvoiceForm id={id} onClose={onClose} />
     </IntlProvider>,
   )
 
@@ -198,6 +198,7 @@ describe('posting a retail invoice', () => {
         return json(200, {})
       },
       'GET /api/payments/payments': () => json(200, [payment]),
+      'GET /api/payments/payments/pay-1/take': () => json(200, { customerName: null, amount: '0', stillOwed: null, documents: [] }),
       'GET /api/payments/receivables/i-1': () =>
         json(200, { invoiceId: 'i-1', gross: '23.60', credited: '0.00', paid: '23.60', outstanding: '0.00', currency: 'AZN' }),
     })
@@ -211,6 +212,56 @@ describe('posting a retail invoice', () => {
     const copy = document.querySelector('.print-copy')!.textContent
     expect(copy).toContain('INV/2026/000001')
     expect(copy).toContain(NIZAMI)
+  })
+
+  // GH #1590: "post and close" must not take the change and the receipt off the screen with the sale.
+  it('after a sale paid in cash says the change and offers the receipt, and closes when told to', async () => {
+    const focus = refuseFocusBehindDialog()
+    onTestFinished(() => focus.mockRestore())
+    const closed = vi.fn()
+    let sold = false
+    stubApi({
+      'GET /api/sales/invoices/i-1': () => json(200, sold ? retail({ status: 'posted', number: 'INV/2026/000001' }) : retail()),
+      'POST /api/sales/invoices/i-1/post': () => {
+        sold = true
+        return json(200, {})
+      },
+    })
+    open('i-1', closed)
+    const postAndClose = await screen.findByRole('button', { name: az['form.action.postClose'] })
+    await waitFor(() => expect(document.querySelector('.retail-wide')).not.toBeNull())
+    fireEvent.click(postAndClose)
+    const { window_, take } = await paymentWindow()
+    fireEvent.change(within(window_).getByRole('textbox', { name: 'Alınan pul' }), { target: { value: '50' } })
+    fireEvent.click(take)
+
+    expect(await screen.findByRole('button', { name: az['print.receipt.action'] })).toBeTruthy()
+    expect(document.querySelector('.paid-notice')!.textContent).toMatch(/Qaytarılacaq\s+26,40\s₼/)
+    expect(closed).not.toHaveBeenCalled()
+    const notice = document.querySelector<HTMLElement>('.paid-notice')!
+    const done = within(notice).getByRole('button', { name: az['print.receipt.close'] })
+    await waitFor(() => expect(document.activeElement).toBe(done))
+
+    fireEvent.click(done)
+
+    expect(closed).toHaveBeenCalledTimes(1)
+  })
+
+  it('closes at once after a sale paid by card, which has no change to give', async () => {
+    const closed = vi.fn()
+    stubApi({
+      'GET /api/sales/invoices/i-1': () => json(200, retail()),
+      'POST /api/sales/invoices/i-1/post': () => json(200, {}),
+    })
+    open('i-1', closed)
+    const postAndClose = await screen.findByRole('button', { name: az['form.action.postClose'] })
+    await waitFor(() => expect(document.querySelector('.retail-wide')).not.toBeNull())
+    fireEvent.click(postAndClose)
+    const { window_, take } = await paymentWindow()
+    fireEvent.change(window_.querySelector('select')!, { target: { value: 'card' } })
+    fireEvent.click(take)
+
+    await waitFor(() => expect(closed).toHaveBeenCalledTimes(1))
   })
 
   it('takes only the whole amount, and says what was typed and what is to pay', async () => {
@@ -258,6 +309,33 @@ describe('posting a retail invoice', () => {
     fireEvent.keyDown(amount, { key: 'Enter', ctrlKey: true })
     await waitFor(() => expect(api.posts()).toHaveLength(1))
     expect(bodyOf(api.posts()[0])).toEqual({ version: 3, payment: { method: 'cash', amount: '23.60', date: today() } })
+  })
+
+  // ERPCO-882: the next thing typed at a desk is the money the buyer hands over; plain Enter there takes nothing.
+  it.each([
+    ['at a desk', false],
+    ['on a phone', true],
+  ])('%s puts the cursor where it belongs when the money window opens', async (_, phone) => {
+    const api = stubApi({
+      'GET /api/sales/invoices/i-1': () => json(200, retail()),
+      'POST /api/sales/invoices/i-1/post': () => json(200, {}),
+    })
+    open('i-1')
+    const post = await screen.findByRole('button', { name: az['journal.action.post'] })
+    await waitFor(() => expect(document.querySelector('.retail-wide')).not.toBeNull())
+    // The window reads the width when it opens; the form behind it stays as drawn at a desk, so its button is the same.
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: phone && query === 'screen and (max-width: 600px)',
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }))
+    fireEvent.click(post)
+    const { window_ } = await paymentWindow()
+    const received = within(window_).getByRole('textbox', { name: 'Alınan pul' })
+
+    await waitFor(() => expect(document.activeElement).toBe(phone ? window_.querySelector('.retail-pay') : received))
+    fireEvent.keyDown(document.activeElement!, { key: 'Enter' })
+    expect(api.posts()).toHaveLength(0)
   })
 
   it('takes what the server says is to pay on an invoice made from an order', async () => {
@@ -373,7 +451,7 @@ describe('posting a retail invoice', () => {
       'POST /api/sales/invoices/i-1/post': () => json(409, { title: 'Refused.', code: 'sales.retail_buyer_full_payment_required' }),
     })
     await pressPost()
-    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: az['journal.confirm.yes'] }))
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: az['journal.confirm.yes'] }))
 
     await waitFor(() => expect(document.body.textContent).toContain(az['retail.noPaymentRight']))
     expect(bodyOf(api.posts()[0])).toEqual({ version: 3 })
@@ -385,7 +463,7 @@ describe('posting a retail invoice', () => {
       'POST /api/sales/invoices/i-1/post': () => json(409, { title: 'Refused.', code: 'sales.retail_buyer_other_shop' }),
     })
     await pressPost()
-    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: az['journal.confirm.yes'] }))
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: az['journal.confirm.yes'] }))
 
     fireEvent.click(await screen.findByRole('button', { name: az['retail.use'].replace('{name}', NIZAMI) }))
 
@@ -434,6 +512,8 @@ describe('a retail invoice whose payment was taken back', () => {
 describe('a shop’s sale on credit', () => {
   const owes = () => az['shopDebt.banner'].replace('{customer}', 'Demo Müştəri MMC')
   const receivable = () => json(200, { currency: 'AZN', gross: '23.60', paid: '0.00', credited: '0.00', outstanding: '23.60' })
+  const oldDebt = (total: string) => () => json(200, { currency: 'AZN', total, here: total, retailBuyer: false, rows: [] })
+  const DEBT = 'GET /api/payments/customers/c-1/debt'
 
   /** Opens a stored draft of a named customer; after the post it reads as posted. */
   async function ask(
@@ -449,30 +529,83 @@ describe('a shop’s sale on credit', () => {
         return json(200, {})
       },
       'GET /api/payments/receivables/i-1': receivable,
+      [DEBT]: oldDebt('0.00'),
       ...more,
     })
     open('i-1')
     const post = await screen.findByRole('button', { name: az['journal.action.post'] })
     await waitFor(() => expect(api.calls.some((call) => call.path === '/api/parties/retail-buyers')).toBe(true))
     await waitFor(() => expect(customer().textContent).toBe('Demo Müştəri MMC'))
-    // The buyers are in state one turn after their answer.
-    await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
+    // The answer asked for is not yet the buyers on screen: the field takes its wide form once it holds them.
+    await waitFor(() => expect(document.querySelector('.retail-wide')).not.toBeNull())
     fireEvent.click(post)
     const question = await screen.findByRole('alertdialog')
     const answer = (name: string) => within(question).queryByRole('button', { name: new RegExp(`^${name}`) })
     return { api, question, answer }
   }
 
+  it('waits for the shop’s buyers before it asks, so a quick press is asked the same (GH #1583)', async () => {
+    let released = false
+    const held: Array<() => void> = []
+    const api = stubApi({
+      'GET /api/sales/invoices/i-1': () => json(200, stored()),
+      'GET /api/parties/retail-buyers': () =>
+        released ? json(200, buyers) : new Promise<Response>((resolve) => held.push(() => resolve(json(200, buyers)))),
+    })
+    open('i-1')
+    fireEvent.click(await screen.findByRole('button', { name: az['journal.action.post'] }))
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)))
+
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    released = true
+    for (const answer of held) answer()
+
+    const question = await screen.findByRole('alertdialog')
+    expect(question.textContent!.replace(/\s/g, ' ')).toContain(owes().replace('{amount}', '23,60 ₼'))
+    expect(api.posts()).toHaveLength(0)
+  })
+
   it('says who will owe how much; "on credit" posts without money', async () => {
     const { api, question, answer } = await ask()
 
     expect(within(question).getByRole('heading').textContent).toBe(az['shopDebt.title'])
     expect(question.textContent!.replace(/\s/g, ' ')).toContain(owes().replace('{amount}', '23,60 ₼'))
+    await waitFor(() => expect(answer(az['shopDebt.onDebt'])!.hasAttribute('disabled')).toBe(false))
     fireEvent.click(answer(az['shopDebt.onDebt'])!)
 
     await waitFor(() => expect(api.posts()).toHaveLength(1))
     expect(bodyOf(api.posts()[0])).toEqual({ version: 3 })
     expect(screen.queryByRole('dialog', { name: az['payment.title'] })).toBeNull()
+  })
+
+  it('says what the customer will owe and how much of it is from before', async () => {
+    const { question } = await ask('w-1', {}, { [DEBT]: oldDebt('100.00') })
+
+    const said = az['shopDebt.banner.before']
+      .replace('{customer}', 'Demo Müştəri MMC')
+      .replace('{amount}', '123,60 ₼')
+      .replace('{before}', '100,00 ₼')
+    await waitFor(() => expect(question.textContent!.replace(/\s/g, ' ')).toContain(said))
+  })
+
+  it.each([
+    ['who may take money', ['sales.write', 'sales.post', 'parties.read', 'payments.read', 'payments.write']],
+    ['who may not', ['sales.write', 'sales.post', 'parties.read', 'payments.read']],
+  ])('keeps "on credit" off for a member %s until the old debt is read, and reads it again', async (_, permissions) => {
+    signedIn.permissions = permissions
+    let failing = true
+    const { api, question, answer } = await ask('w-1', {}, { [DEBT]: () => (failing ? json(500, {}) : oldDebt('0.00')()) })
+
+    await within(question).findByRole('alert')
+    expect(answer(az['shopDebt.onDebt'])!.hasAttribute('disabled')).toBe(true)
+    fireEvent.click(answer(az['shopDebt.onDebt'])!)
+    expect(api.posts()).toHaveLength(0)
+
+    failing = false
+    fireEvent.click(within(question).getByRole('button', { name: az['journal.retry'] }))
+
+    await waitFor(() => expect(answer(az['shopDebt.onDebt'])!.hasAttribute('disabled')).toBe(false))
+    expect(within(question).queryByRole('alert')).toBeNull()
   })
 
   it('posts first, then opens the payment window that can only leave the debt', async () => {

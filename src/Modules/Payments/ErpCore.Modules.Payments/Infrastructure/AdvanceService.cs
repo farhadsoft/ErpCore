@@ -42,7 +42,8 @@ internal sealed class AdvanceService(
     IDataScope dataScope,
     ITenantAccessResolver access,
     TenantContext caller,
-    IAuditSink audit) : IAdvanceService
+    IAuditSink audit,
+    TillCover cover) : IAdvanceService
 {
     private static readonly Error OrderNotFound = new("payments.order_not_found", "This order was not found.");
 
@@ -182,6 +183,11 @@ internal sealed class AdvanceService(
         }
 
         write = placed.Value;
+        if (await cover.RefusalAsync(input.Method!, write.Till, input.Amount, write.Profile.BaseCurrency.Code, cancellationToken) is { } uncovered)
+        {
+            return Result.Failure<AdvanceView>(uncovered);
+        }
+
         var amount = new Money(input.Amount, write.Profile.BaseCurrency);
         var row = Row(write, order, AdvanceKinds.Refund, today, input.Method!, amount, reason);
         await outbox.PublishAsync(new AdvanceRefunded(row.Id.Value, write.TenantId, order.Id, today, row.Method, amount, write.Actor));

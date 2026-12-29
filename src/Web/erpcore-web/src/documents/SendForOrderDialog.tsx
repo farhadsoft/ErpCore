@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useIntl } from 'react-intl'
 import { useAuth } from '../auth/AuthProvider'
 import { can, onlyWarehouse, ownWarehouses } from '../auth/session'
@@ -65,6 +65,8 @@ export function SendForOrderDialog({ order, rows: opened, keys, reread, onSent, 
   const [chosen, setChosen] = useState('')
   const [error, setError] = useState<Said | null>(null)
   const [busy, setBusy] = useState(false)
+  /** How often "Send" was refused. */
+  const [refusals, setRefusals] = useState(0)
   const [typed, setTyped] = useState<Readonly<Record<string, string>>>({})
   const [cleared, setCleared] = useState<ReadonlySet<string>>(new Set())
   const [wrong, setWrong] = useState<Readonly<Record<string, string>>>({})
@@ -115,10 +117,11 @@ export function SendForOrderDialog({ order, rows: opened, keys, reread, onSent, 
     return () => abort.abort()
   }, [from, wanted, mayStock, changed])
 
-  // The first line that is wrong gets the focus, once the fields may be typed in again.
-  useEffect(() => {
-    if (!busy) form.current?.querySelector<HTMLInputElement>('input[aria-invalid="true"]')?.focus()
-  }, [wrong, busy])
+  // The first line that is wrong gets the focus: once for each refusal, never while a line is being corrected, and in the
+  // same commit that shows the refusal, so that what is clicked on it next is not undone.
+  useLayoutEffect(() => {
+    if (refusals > 0) form.current?.querySelector<HTMLInputElement>('input[aria-invalid="true"]')?.focus()
+  }, [refusals])
 
   const title = t('nav.item.transfer')
   const closing = (words: MessageKey, extra?: ReactNode) => (
@@ -184,6 +187,7 @@ export function SendForOrderDialog({ order, rows: opened, keys, reread, onSent, 
     setUnchosen(bare)
     if (Object.keys(mistakes).length > 0 || bare.size > 0) {
       setWrong(mistakes)
+      setRefusals((count) => count + 1)
       return
     }
     const body = { fromWarehouseId: from, lines }
@@ -194,6 +198,7 @@ export function SendForOrderDialog({ order, rows: opened, keys, reread, onSent, 
     } catch (cause) {
       await refused(cause, ticked)
       setBusy(false)
+      setRefusals((count) => count + 1)
     }
   }
 

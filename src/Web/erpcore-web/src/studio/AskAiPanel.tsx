@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { useIntl } from 'react-intl'
 import { ForbiddenError } from '../auth/apiFetch'
 import { message, type MessageKey } from '../i18n/locale'
+import { useReason } from '../i18n/useProblemTitle'
 import { useUnsavedChanges } from '../unsaved'
 import { getAiStatus, proposeChange, ProposalRefused, type AiProposal, type AiWarning } from './api'
 
@@ -86,6 +87,7 @@ export function AskAiPanel({
   onFocused,
 }: Props) {
   const intl = useIntl()
+  const reasonOf = useReason()
   const [status, setStatus] = useState<Status>('loading')
   const [maxLength, setMaxLength] = useState(DEFAULT_MAX_LENGTH)
   const [instruction, setInstruction] = useState('')
@@ -141,7 +143,7 @@ export function AskAiPanel({
         // A TypeError is a request that got no answer; anything else is the server's own refusal of the read.
         setNote(
           cause instanceof Error && !(cause instanceof TypeError)
-            ? { id: 'studio.ai.error.reload', values: { reason: cause.message } }
+            ? { id: 'studio.ai.error.reload', values: { reason: reasonOf(cause) } }
             : { id: 'studio.ai.error.network' },
         )
         setStaleVersion(baseVersion)

@@ -577,6 +577,7 @@ public sealed class StockDocumentTests(PostgresFixture postgres, SharedHost host
             {
                 "uuid" => $"'{Guid.CreateVersion7()}'",
                 "text" or "character varying" => "'x'",
+                "integer" => "99",
                 "date" => "DATE '2000-01-01'",
                 "timestamp with time zone" => "TIMESTAMPTZ '2000-01-01 00:00:00+00'",
                 _ => throw new InvalidOperationException($"{name}: add a changed value for the type {type}."),

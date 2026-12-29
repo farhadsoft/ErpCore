@@ -76,6 +76,9 @@ internal sealed class InvoiceReads
         public Task<IReadOnlyList<InvoiceBalanceInfo>> GetManyAsync(IReadOnlyCollection<Guid> invoiceIds, CancellationToken cancellationToken) =>
             real.GetManyAsync(invoiceIds, cancellationToken);
 
+        public Task<IReadOnlyList<CustomerInvoiceInfo>> OfCustomerAsync(Guid customerId, CancellationToken cancellationToken) =>
+            real.OfCustomerAsync(customerId, cancellationToken);
+
         public Task<IReadOnlyList<PostedDocumentInfo>> PostedAsync(DateOnly? from, DateOnly? until, CancellationToken cancellationToken) =>
             real.PostedAsync(from, until, cancellationToken);
 
@@ -92,7 +95,7 @@ internal sealed class InvoiceReads
         public Task<IReadOnlyList<MonthlyNet>> NetByMonthAsync(DateOnly from, DateOnly until, CancellationToken cancellationToken) =>
             real.NetByMonthAsync(from, until, cancellationToken);
 
-        public Task<IReadOnlyList<InvoiceDebtInfo>> DebtsAsync(DateOnly until, CancellationToken cancellationToken) =>
+        public IAsyncEnumerable<InvoiceDebtInfo> DebtsAsync(DateOnly until, CancellationToken cancellationToken) =>
             real.DebtsAsync(until, cancellationToken);
 
         public Task<IReadOnlySet<Guid>> InWarehousesAsync(
@@ -130,7 +133,12 @@ internal sealed class RefundCompany : IAsyncDisposable
         company.Shop = await company.Sales.CreateWarehouseAsync();
         company.Customer = await company.Sales.CreateCustomerAsync();
         company.Product = await company.Sales.CreateProductAsync(vatRate: "np");
-        await company.Sales.TrackedAsync(() => company.Sales.ReceiveAsync(company.Shop, company.Product, 100m, 10.00m));
+        // These tests are about money and set the company's start date, which no goods receipt may precede: the goods arrive today,
+        // and the sales dated earlier are let below none (GH #889).
+        var allowed = await company.Sales.PutJsonAsync("/api/inventory/settings", new { allowNegativeStock = true });
+        Assert.True(allowed.StatusCode == HttpStatusCode.OK, await allowed.Content.ReadAsStringAsync(Ct));
+        await company.Sales.TrackedAsync(
+            () => company.Sales.ReceiveAsync(company.Shop, company.Product, 100m, 10.00m, company.Sales.Today));
         return company;
     }
 

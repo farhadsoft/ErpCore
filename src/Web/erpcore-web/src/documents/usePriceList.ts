@@ -31,7 +31,10 @@ export function usePriceList({ draft, setDraft, setSaved, editable, isNew, saved
   // Both price list routes are for people who write sales documents.
   const mayUse = editable && can(user, 'sales.write')
   const [lists, setLists] = useState<PriceList[]>([])
+  /** The lists, or "Update prices", could not be read. */
   const [failure, setFailure] = useState<Said | null>(null)
+  /** Lines whose own lookup failed, each with what was asked. */
+  const [lineFailures, setLineFailures] = useState<{ key: string; asked: string; said: Said }[]>([])
   const [changed, setChanged] = useState(false)
   const [updating, setUpdating] = useState(false)
   /** After "Update prices": the lines the list had no price for. */
@@ -51,8 +54,15 @@ export function usePriceList({ draft, setDraft, setSaved, editable, isNew, saved
 
   const readFailed = (cause: unknown) =>
     setFailure(inSentence(reason(cause), (said) => intl.formatMessage(message('priceList.readFailed'), { reason: said })))
-  const lookupFailed = (cause: unknown) =>
-    setFailure(inSentence(reason(cause), (said) => intl.formatMessage(message('priceList.failed'), { reason: said })))
+  const lookupSaid = (cause: unknown) =>
+    inSentence(reason(cause), (said) => intl.formatMessage(message('priceList.failed'), { reason: said }))
+  // A line's failure is said for as long as the line asks the same and still has no price: another line's answer does not
+  // clear it, and a late failure for an old list, date or product is never shown (GH #1064).
+  const lineFailure = lineFailures.find(({ key, asked }) =>
+    draft.lines.some(
+      (line) => line.key === key && askedOf(listId, on, line.productId) === asked && line.unitPrice.trim() === '',
+    ),
+  )?.said
 
   useEffect(() => {
     if (!mayUse) return
@@ -77,9 +87,10 @@ export function usePriceList({ draft, setDraft, setSaved, editable, isNew, saved
   /** Fills one line's empty price, unless its product, the list or the date have moved on meanwhile. */
   async function fill(key: string, productId: string) {
     const asked = askedOf(listId, on, productId)
+    const others = (failures: typeof lineFailures) => failures.filter((one) => one.key !== key || one.asked !== asked)
     try {
       const price = (await lookUpPrices(listId, on, [productId])).get(productId)
-      setFailure(null)
+      setLineFailures(others)
       setDraft((current) => ({
         ...current,
         lines: current.lines.map((line) => {
@@ -89,7 +100,8 @@ export function usePriceList({ draft, setDraft, setSaved, editable, isNew, saved
         }),
       }))
     } catch (cause) {
-      lookupFailed(cause)
+      const said = lookupSaid(cause)
+      setLineFailures((failures) => [...others(failures), { key, asked, said }])
     }
   }
 
@@ -106,6 +118,7 @@ export function usePriceList({ draft, setDraft, setSaved, editable, isNew, saved
     const asked = new Map(draft.lines.flatMap((line) => (line.productId ? [[line.key, line.productId] as const] : [])))
     const products = [...new Set(asked.values())]
     setFailure(null)
+    setLineFailures([])
     setMissed(null)
     setUpdating(true)
     try {
@@ -124,7 +137,7 @@ export function usePriceList({ draft, setDraft, setSaved, editable, isNew, saved
       setMissed([...asked.values()].filter((productId) => !prices.has(productId)).length)
       setChanged(false)
     } catch (cause) {
-      lookupFailed(cause)
+      if (latest.current.listId === listId && latest.current.on === on) setFailure(lookupSaid(cause))
     } finally {
       setUpdating(false)
     }
@@ -134,6 +147,7 @@ export function usePriceList({ draft, setDraft, setSaved, editable, isNew, saved
   function moved() {
     setMissed(null)
     setFailure(null)
+    setLineFailures([])
     setChanged(true)
   }
 
@@ -146,14 +160,16 @@ export function usePriceList({ draft, setDraft, setSaved, editable, isNew, saved
 
   const priced = draft.lines.some((line) => line.productId && line.unitPrice.trim() !== '')
 
+  const said = failure ?? lineFailure ?? null
+
   return {
     /** No field for a company with no price list, unless the document already names one. */
-    shown: editable ? lists.length > 0 || listId !== '' || failure !== null : listId !== '' && name !== '',
+    shown: editable ? lists.length > 0 || listId !== '' || said !== null : listId !== '' && name !== '',
     selectable: mayUse && lists.length > 0,
     lists,
     listId,
     name,
-    failure,
+    failure: said,
     updating,
     canUpdate: mayUse && listId !== '' && on !== '' && draft.lines.some((line) => line.productId),
     changed: changed && listId !== '' && priced,

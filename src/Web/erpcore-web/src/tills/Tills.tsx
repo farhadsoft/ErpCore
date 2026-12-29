@@ -11,10 +11,11 @@ import { ReverseExpense } from '../expenses/ReverseExpense'
 import { MoneyText, useDisplayFormat } from '../i18n/displayFormat'
 import { formatDate, formatMoney } from '../i18n/format'
 import { message, type MessageKey } from '../i18n/locale'
-import { useReason } from '../journal/useJournal'
+import { useReason } from '../i18n/useProblemTitle'
 import { useRead } from '../ledger/useRead'
 import { ActionKeys } from '../sales/actionKeys'
-import { listTills, readTillDay, type Till, type TillDay, type TillList } from './api'
+import { listTills, readTillDay, type Till, type TillList } from './api'
+import { DayLines } from './DayLines'
 import { MoneyMoves, ReverseMove, type Move } from './MoneyMoves'
 import { MoveMoneyDialog } from './MoveMoneyDialog'
 import { OwnerMoneyDialog } from './OwnerMoneyDialog'
@@ -24,19 +25,6 @@ const ALL = 'all'
 /** The cash of no shop, among the shops' ids. */
 const NO_SHOP = 'none'
 const keyOf = (till: Till) => till.warehouseId ?? NO_SHOP
-
-/** What the till did today, in the order it is added up; those marked `out` went out, and the last two have a sign of their own. */
-const LINES: readonly { figure: 'start' | 'sales' | 'advancesIn' | 'returned' | 'advancesBack' | 'expenses' | 'supplierPayments' | 'transfers' | 'ownerMoney'; label: MessageKey; out?: true }[] = [
-  { figure: 'start', label: 'till.day.start' },
-  { figure: 'sales', label: 'till.day.sales' },
-  { figure: 'advancesIn', label: 'till.day.advancesIn' },
-  { figure: 'returned', label: 'till.day.returned', out: true },
-  { figure: 'advancesBack', label: 'till.day.advancesBack', out: true },
-  { figure: 'expenses', label: 'till.day.expenses', out: true },
-  { figure: 'supplierPayments', label: 'till.day.supplierPayments', out: true },
-  { figure: 'transfers', label: 'till.day.transfers' },
-  { figure: 'ownerMoney', label: 'till.day.ownerMoney' },
-]
 
 /** The cash in each till now, what moved it today, what was paid out of it and the money moved. */
 export function Tills({ initialDate }: { initialDate?: string }) {
@@ -293,6 +281,7 @@ type TodayProps = { till?: Till; version: number; onReverse: (expense: Expense) 
 /** The day of one till, or of all of them; under one till, what was paid out of it since the first of the month. */
 function Today({ till, version, onReverse, children }: TodayProps) {
   const intl = useIntl()
+  const format = useDisplayFormat()
   const reason = useReason('journal.forbidden')
   const day = useRead(`day:${till ? keyOf(till) : ALL}:${version}`, (signal) => readTillDay(till && till.warehouseId, signal))
 
@@ -308,44 +297,9 @@ function Today({ till, version, onReverse, children }: TodayProps) {
   }
   return (
     <>
-      <DayLines day={day.data} />
+      <DayLines day={day.data} heading={intl.formatMessage(message('till.day'), { date: formatDate(day.data.date, format) })} />
       {till && <MoneyOut till={till} today={day.data.date} version={version} onReverse={onReverse} />}
       {children(day.data.date)}
-    </>
-  )
-}
-
-function DayLines({ day }: { day: TillDay }) {
-  const intl = useIntl()
-  const format = useDisplayFormat()
-  const label = (key: MessageKey) => intl.formatMessage(message(key))
-  return (
-    <>
-      <h3>{intl.formatMessage(message('till.day'), { date: formatDate(day.date, format) })}</h3>
-      <dl className="till-lines">
-        {LINES.map(({ figure, label: name, out }) => (
-          <div key={figure}>
-            <dt>{label(name)}</dt>
-            <dd>
-              <MoneyText amount={out ? minus(day[figure]) : day[figure]} currency={day.currency} />
-            </dd>
-          </div>
-        ))}
-        <div className="till-lines-now">
-          <dt>{label('till.day.now')}</dt>
-          <dd>
-            <MoneyText amount={day.now} currency={day.currency} />
-          </dd>
-        </div>
-      </dl>
-      {day.waiting.count > 0 && (
-        <p className="muted">
-          {intl.formatMessage(message('till.waiting'), {
-            n: day.waiting.count,
-            amount: formatMoney(day.waiting.amount, day.currency, format),
-          })}
-        </p>
-      )}
     </>
   )
 }

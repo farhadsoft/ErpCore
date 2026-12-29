@@ -1,6 +1,6 @@
 import { apiFetch } from '../auth/apiFetch'
 import { serverFileName } from '../download'
-import { readProblem } from '../metadata/api'
+import { ProblemError, readProblem } from '../metadata/api'
 import type { PostPayment } from './retail'
 import type { WarehouseKind } from '../journal/api'
 
@@ -44,6 +44,8 @@ export interface InvoiceSummary {
   /** The tax numbers written at posting; a draft has none. */
   sellerTaxId?: string | null
   buyerTaxId?: string | null
+  /** The list sends each document's lines; the invoice pick list names the first goods. */
+  lines?: InvoiceLine[]
 }
 
 /** The paper without tax numbers; absent is the one with them, which is what the server prints by default (decision 101). */
@@ -57,7 +59,7 @@ export interface InvoicePdf {
 
 export const failure = readProblem
 
-/** One line of a document as the server returns it; every amount is the server's own (the SPA never computes one). */
+/** One line of a document as the server returns it; every amount is the server's own (the SPA never computes one; the price with VAT under a price is shown only, decision 197). */
 export interface InvoiceLine {
   id: string
   lineNo: number
@@ -168,6 +170,42 @@ export async function lookUpPrices(listId: string, on: string, productIds: strin
   return found
 }
 
+export interface PagePrices {
+  currency: string
+  /** True where `amounts` are with VAT. */
+  vatPayer: boolean
+  /**
+   * What the customer pays for one, by product id; a product with no price then is left out. Null where the company is a
+   * payer and the price has no price with VAT: the net price is never shown as one with VAT.
+   */
+  amounts: Map<string, string | null>
+}
+
+/** The prices of one page of products (at most 100), for a product choice. */
+export async function readPagePrices(
+  listId: string,
+  on: string,
+  productIds: string[],
+  signal?: AbortSignal,
+): Promise<PagePrices> {
+  const query = new URLSearchParams({ on })
+  for (const id of productIds) query.append('productId', id)
+  const response = await apiFetch(`/api/sales/price-lists/${encodeURIComponent(listId)}/prices?${query}`, { signal })
+  if (!response.ok) throw await failure(response)
+  const answer = (await response.json()) as {
+    currency: string
+    vatPayer: boolean
+    prices: { productId: string; unitPrice: string; priceWithVat?: string | null }[]
+  }
+  return {
+    currency: answer.currency,
+    vatPayer: answer.vatPayer,
+    amounts: new Map(
+      answer.prices.map((price) => [price.productId, answer.vatPayer ? (price.priceWithVat ?? null) : price.unitPrice]),
+    ),
+  }
+}
+
 async function readDetail(response: Response): Promise<InvoiceDetail> {
   if (!response.ok) throw await failure(response)
   return (await response.json()) as InvoiceDetail
@@ -206,6 +244,18 @@ export async function createCreditNote(
       body: JSON.stringify(input),
     }),
   )
+}
+
+/** What a credit note of this body would credit: the server computes it as the create does and saves nothing. */
+export async function previewCreditNote(invoiceId: string, input: CreditNoteInput, signal?: AbortSignal): Promise<InvoicePreview> {
+  const response = await apiFetch(`/api/sales/invoices/${encodeURIComponent(invoiceId)}/credit-notes/preview`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+    signal,
+  })
+  if (!response.ok) throw await failure(response)
+  return (await response.json()) as InvoicePreview
 }
 
 /** Changes a draft; `input.version` is the version the form was loaded at. */
@@ -264,6 +314,47 @@ export async function previewInvoice(input: InvoiceInput, signal?: AbortSignal):
   if (!response.ok) throw await failure(response)
   return (await response.json()) as InvoicePreview
 }
+
+/**
+ * Posting's refusals the question gives: of the goods (too little now, or on the sale's earlier date, GH #889), and, when the
+ * goods are short, of the date, which posting gives first (GH #1636).
+ */
+const CHECK_REFUSALS = [
+  'inventory.insufficient_stock',
+  'inventory.short_on_date',
+  'inventory.sold_before_count',
+  'inventory.sold_before_opening',
+  'identity.period_closed',
+  'sales.date_not_today',
+  'sales.price_date_not_allowed',
+  'sales.issue_date_out_of_order',
+]
+
+/**
+ * Posting's refusal of the sale, asked before the money is taken (ERPCO-801). Null when the goods can be sold, and also when the
+ * question got no answer: posting checks again, so it never holds a sale back.
+ */
+async function shortage(path: string, input?: InvoiceInput): Promise<ProblemError | null> {
+  try {
+    const response = await apiFetch(path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: input && JSON.stringify(input),
+    })
+    // A closed period answers 400, the others 409: the code decides.
+    if (response.ok) return null
+    const refusal = await failure(response)
+    return refusal instanceof ProblemError && CHECK_REFUSALS.includes(refusal.code ?? '') ? refusal : null
+  } catch {
+    return null
+  }
+}
+
+/** The sale on screen, saved or not. */
+export const saleShortage = (input: InvoiceInput) => shortage('/api/sales/invoices/stock-check', input)
+
+/** A draft as it is stored, which its list posts. */
+export const draftShortage = (id: string) => shortage(`/api/sales/invoices/${encodeURIComponent(id)}/stock-check`)
 
 /** Marks a draft for deletion, or takes the mark off; asking twice changes nothing. */
 export async function markInvoice(id: string, marked: boolean): Promise<void> {
@@ -351,6 +442,15 @@ export async function postInvoice(
     body: JSON.stringify({ version, ...(employeeId ? { employeeId } : {}), ...(payment ? { payment } : {}) }),
   })
   if (!response.ok) throw await failure(response)
+  window.dispatchEvent(new Event(POSTED))
+}
+
+const POSTED = 'erpcore:sale-posted'
+
+/** Says when a sale or a credit note is posted, from a list or from its own window. */
+export function onSalePosted(listener: () => void): () => void {
+  window.addEventListener(POSTED, listener)
+  return () => window.removeEventListener(POSTED, listener)
 }
 
 /**

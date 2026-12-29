@@ -5,6 +5,7 @@ import { useFormValidation } from '../components/formValidation'
 import { LeaveDialog } from '../components/LeaveDialog'
 import { DocumentDialog } from '../documents/DocumentDialog'
 import { message, type MessageKey } from '../i18n/locale'
+import { useReason } from '../i18n/useProblemTitle'
 import type { Warehouse } from '../journal/api'
 import type { Member } from '../members/api'
 import { ProblemError } from '../metadata/api'
@@ -31,12 +32,15 @@ export function EmployeeForm({
   employee,
   warehouses,
   members,
+  others,
   onSaved,
   onClose,
 }: {
   employee: Employee | null
   warehouses: Warehouse[]
   members: Member[]
+  /** The rest of the list, to say who has a sign-in already. */
+  others: Employee[]
   onSaved: () => void
   onClose: () => void
 }) {
@@ -49,7 +53,8 @@ export function EmployeeForm({
   const changed = JSON.stringify(draft) !== JSON.stringify(inputOf(employee))
   useUnsavedChanges(changed)
 
-  const text = (id: MessageKey) => intl.formatMessage(message(id))
+  const reasonOf = useReason()
+  const text = (id: MessageKey, values?: Record<string, string>) => intl.formatMessage(message(id), values)
   const edit = (patch: Partial<EmployeeInput>) => setDraft((current) => ({ ...current, ...patch }))
   const close = () => (changed ? setLeaving(true) : onClose())
 
@@ -62,13 +67,17 @@ export function EmployeeForm({
       await saveEmployee(employee?.id ?? null, draft)
       onSaved()
     } catch (cause) {
-      const known = cause instanceof ProblemError ? REFUSALS[cause.code ?? ''] : undefined
+      const code = cause instanceof ProblemError ? (cause.code ?? '') : ''
+      const known = REFUSALS[code]
+      const holder = code === 'identity.employee_user_taken' ? others.find((other) => other.userId === draft.userId) : undefined
       setError(
-        known
-          ? text(known)
-          : cause instanceof ProblemError || cause instanceof ForbiddenError
-            ? cause.message
-            : text('employees.error.failed'),
+        holder
+          ? text('employees.error.userTakenBy', { name: holder.name })
+          : known
+            ? text(known)
+            : cause instanceof ProblemError || cause instanceof ForbiddenError
+              ? reasonOf(cause)
+              : text('employees.error.failed'),
       )
       setBusy(false)
     }

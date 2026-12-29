@@ -3,6 +3,7 @@ import { useIntl } from 'react-intl'
 import { unitName } from '../catalog/unitName'
 import { FormButton, useDocumentKeys } from '../documents/DocumentChrome'
 import { orderTitle } from '../documents/documentName'
+import { foldSearch } from '../documents/foldSearch'
 import { MarkIcon } from '../documents/PaymentState'
 import { SendForOrderDialog } from '../documents/SendForOrderDialog'
 import { useDisplayFormat } from '../i18n/displayFormat'
@@ -106,11 +107,11 @@ function ShipmentList({ orders, loading, error, shop, search, selected, onShop, 
   const shops = [...new Set(orders.map((order) => order.warehouseId))]
     .map((id) => ({ id, name: shopName(id) }))
     .sort((a, b) => a.name.localeCompare(b.name))
-  const wanted = search.trim().toLocaleLowerCase()
+  const wanted = foldSearch(search.trim())
   const rows = orders.filter(
     (order) =>
       (!shop || order.warehouseId === shop) &&
-      (!wanted || [order.number, ...order.lines.map((line) => line.productName)].some((text) => text?.toLocaleLowerCase().includes(wanted))),
+      (!wanted || [order.number, ...order.lines.map((line) => line.productName)].some((text) => text && foldSearch(text).includes(wanted))),
   )
   const current = rows.find((row) => row.id === selected)
   const open = useCallback(

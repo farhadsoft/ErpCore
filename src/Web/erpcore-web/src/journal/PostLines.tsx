@@ -10,6 +10,7 @@ import { message, type MessageKey } from '../i18n/locale'
 import { quantityText } from '../reporting/quantityText'
 import { SeriesText } from '../series/SeriesText'
 import { addDecimals, multiplyAndRound, totalsByUnit } from './decimal'
+import { useVatWords } from '../sales/useVatWords'
 
 /** One line of what is about to be posted, as typed on the form. The quantity and cost are wire decimal strings. */
 export type PostLine = {
@@ -58,10 +59,11 @@ export const amountRow = (label: string, amount: ReactNode): ConfirmDetail => [
 export function usePostTotals(posted: PostedLines | undefined): ConfirmDetail[] | undefined {
   const intl = useIntl()
   const format = useDisplayFormat()
+  const words = useVatWords(!!posted?.cost)
   if (!posted) return undefined
 
   const { lines, counted, cost, sale } = posted
-  const text = (key: MessageKey) => intl.formatMessage(message(key))
+  const text = (key: MessageKey) => intl.formatMessage(message(words(key)))
   const totals: ConfirmDetail[] = [[text('confirm.post.lines'), String(lines.length)]]
   if (counted) return totals
 
@@ -103,7 +105,8 @@ export function PostLines({ lines, counted, cost, sale }: PostedLines) {
   const intl = useIntl()
   const format = useDisplayFormat()
   const phone = usePhone()
-  const text = (key: MessageKey) => intl.formatMessage(message(key))
+  const words = useVatWords(!!cost)
+  const text = (key: MessageKey) => intl.formatMessage(message(words(key)))
 
   const quantityLabel = text(counted ? 'count.counted' : 'posting.quantity')
   const name = (line: PostLine) => (

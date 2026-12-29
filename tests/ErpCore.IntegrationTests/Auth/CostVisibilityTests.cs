@@ -40,13 +40,21 @@ public sealed partial class CostVisibilityTests(PostgresFixture postgres, Permis
         var receipt = await PostedAsync(Admin, "receipts", Body(warehouse, product, "3", "7.3137"));
         var issue = await PostedAsync(Admin, "issues", Body(warehouse, product, "1"));
 
+        var draft = await LocationScopeSetup.CreatedAsync(
+            Admin,
+            "/api/inventory/documents/drafts",
+            new { kind = "receipt", warehouseId = warehouse, lines = new[] { new { productId = product, quantity = "3", unitCost = "7.3137" } } });
+
         Surface[] surfaces =
         [
+            new("drafts", $"/api/inventory/documents/drafts?warehouseId={warehouse}", "\"totalCost\":{\"amount\":\"21.94\""),
+            new("draft", $"/api/inventory/documents/drafts/{draft}", "7.3137"),
             new("balance", $"/api/inventory/balances?warehouseId={warehouse}&productId={product}", "7.315"),
             new("movements", $"/api/inventory/movements?productId={product}", "7.3137"),
             new("movements CSV", $"/api/inventory/movements/export?productId={product}&format=csv", "7.3137", Export),
             new("movements XLSX", $"/api/inventory/movements/export?productId={product}&format=xlsx", "7.3137", Export),
             new("document list", $"/api/inventory/documents?warehouseId={warehouse}", "\"hasZeroCost\":false"),
+            new("receipt journal", $"/api/inventory/documents?kind=receipt&warehouseId={warehouse}", "\"totalCost\":{\"amount\":\"21.94\""),
             new("receipt", $"/api/inventory/documents/{receipt.GetProperty("documentId").GetGuid()}", "7.3137"),
             new("issue", $"/api/inventory/documents/{issue.GetProperty("documentId").GetGuid()}", "7.31"),
         ];

@@ -59,6 +59,7 @@ function api(rows: object[], reverse: (attempt: number) => Response = () => json
         if (start + limit < list.length) headers['Next-Cursor'] = String(start + limit)
         return new Response(JSON.stringify(list.slice(start, start + limit)), { status: 200, headers })
       }
+      if (url.pathname.endsWith('/take')) return json({ customerName: null, amount: '0', stillOwed: null, documents: [] })
       if (url.pathname === '/api/identity/company/calendar') return json({ today: TODAY })
       if (url.pathname === '/api/sales/invoices/i-1')
         return json({ id: 'i-1', number: 'FV/2026/0012', customerName: 'Alıcı', customerId: invoice.customerId })
@@ -173,7 +174,7 @@ describe('undo of a payment recorded by mistake (GH #95)', () => {
 
     const dialog = await open()
     expect(dialog.textContent).toContain(az['journal.reverse.titlePayment'])
-    expect(dialog.textContent).toContain('FV/2026/0012')
+    await waitFor(() => expect(dialog.textContent).toContain('FV/2026/0012'))
     await fill(dialog, '  Səhv məbləğ  ')
     // The company's today, not the device's.
     expect(dateOf(dialog).value).toBe(TODAY)
@@ -328,6 +329,8 @@ describe('undo of a payment recorded by mistake (GH #95)', () => {
     fireEvent.keyDown(dialog, { key: 'Escape' })
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
 
+    // Closing reads the list again; Undo is off until the row is back.
+    await waitFor(() => expect(off(undoButton())).toBe(false))
     fireEvent.click(undoButton())
     dialog = await screen.findByRole('dialog')
     await fill(dialog)
@@ -411,7 +414,7 @@ describe('undo of the money of a retail sale (ERPCO-512)', () => {
     await screen.findAllByText('FV/2026/0012')
     const dialog = await open()
 
-    expect(dialog.textContent).toContain('FV/2026/0012')
+    await waitFor(() => expect(dialog.textContent).toContain('FV/2026/0012'))
     expect(within(dialog).queryByText(az['retail.undo.warning'])).toBeNull()
   })
 })

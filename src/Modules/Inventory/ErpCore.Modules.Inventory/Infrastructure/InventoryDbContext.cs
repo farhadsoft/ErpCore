@@ -21,6 +21,9 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
 
     public DbSet<StockDocument> Documents => Set<StockDocument>();
 
+    /// <summary>The lines of the receipts and transfers that are saved and not posted.</summary>
+    public DbSet<StockDocumentDraftLine> DraftLines => Set<StockDocumentDraftLine>();
+
     public DbSet<StockTransferReceipt> TransferReceipts => Set<StockTransferReceipt>();
 
     public DbSet<StockTransferReceiptLine> TransferReceiptLines => Set<StockTransferReceiptLine>();
@@ -71,6 +74,10 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
                 .HasDatabaseName("ix_stock_movements_tenant_warehouse_id");
             movement.HasIndex(entity => new { entity.TenantId, entity.OccurredAt })
                 .HasDatabaseName("ix_stock_movements_tenant_occurred_at");
+
+            // The stock report on a past date takes the movements dated after it off the balances.
+            movement.HasIndex(entity => new { entity.TenantId, entity.MovementDate })
+                .HasDatabaseName("ix_stock_movements_tenant_movement_date");
 
             // A document's own movements: its page, the journal's line counts and what is left of a transfer.
             movement.HasIndex(entity => new { entity.TenantId, entity.DocumentId })
@@ -126,6 +133,11 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
                     "(source_kind IS NULL) = (source_id IS NULL) AND (source_kind IS NULL OR kind = 'transfer')");
             });
             document.HasKey(entity => entity.Id);
+
+            // A draft is in no books: every read of the documents sees the posted ones only. The drafts' own code asks with
+            // IgnoreQueryFilters, so a new report cannot take a draft for a document by forgetting a condition.
+            document.HasQueryFilter(entity => entity.Status == StockDocumentStatus.Posted);
+            document.Property(entity => entity.Version).HasDefaultValue(1);
             document.Property(entity => entity.Kind).HasMaxLength(16).IsRequired();
             document.Property(entity => entity.Status).HasConversion(
                 status => status == StockDocumentStatus.Posted ? "posted" : "draft",
@@ -151,6 +163,21 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
             document.HasIndex(entity => new { entity.TenantId, entity.SupplierId })
                 .HasFilter("supplier_id IS NOT NULL")
                 .HasDatabaseName("ix_stock_documents_tenant_supplier");
+        });
+
+        modelBuilder.Entity<StockDocumentDraftLine>(line =>
+        {
+            line.ToTable("stock_document_draft_lines", table => table.HasCheckConstraint(
+                "ck_stock_document_draft_lines_amounts",
+                "(quantity IS NULL OR quantity >= 0) AND (unit_cost IS NULL OR unit_cost >= 0)"));
+            line.HasKey(entity => entity.Id);
+            line.Property(entity => entity.Quantity).HasPrecision(18, 4);
+            line.Property(entity => entity.UnitCost).HasPrecision(18, 4);
+            line.Property(entity => entity.Characteristic).HasMaxLength(StockLimits.CharacteristicLength);
+            line.HasOne<StockDocument>().WithMany().HasForeignKey(entity => entity.DocumentId).OnDelete(DeleteBehavior.Restrict);
+            line.HasIndex(entity => entity.DocumentId).HasDatabaseName("ix_stock_document_draft_lines_document");
+            line.HasIndex(entity => new { entity.TenantId, entity.ProductId })
+                .HasDatabaseName("ix_stock_document_draft_lines_tenant_product");
         });
 
         modelBuilder.Entity<StockTransferReceipt>(receipt =>

@@ -13,6 +13,8 @@ vi.setConfig({ testTimeout: 15_000 })
 let permissions = ['*']
 /** The company's switch for series, as a member who may see the settings reads it. */
 let useCharacteristics = false
+/** Whether the company pays VAT, as the server says it today. */
+let vatPayer = true
 
 vi.mock('../auth/AuthProvider', () => ({
   useAuth: () => ({ user: { userId: 'u-1', email: 'a@example.com', tenantId: 't-a', permissions } }),
@@ -87,6 +89,7 @@ beforeEach(() => {
   sent = []
   permissions = ['*']
   useCharacteristics = false
+  vatPayer = true
   check = () => json(200, preview())
   apply = () => json(200, loaded)
   vi.stubGlobal(
@@ -104,6 +107,7 @@ beforeEach(() => {
         })
         return pathname === APPLY ? apply() : check()
       }
+      if (pathname === '/api/sales/vat-status') return json(200, { isVatPayer: vatPayer })
       if (pathname === '/api/inventory/settings') return json(200, { useCharacteristics })
       if (pathname === '/api/identity/company/calendar') return json(200, { today })
       if (pathname === '/api/inventory/warehouses') return json(200, [])
@@ -165,6 +169,18 @@ const notLoadedYet = async () => {
 }
 
 describe('opening stock from a file', () => {
+  it('asks a company that pays no VAT for the price it paid, on the page and over the checked rows (decision 195)', async () => {
+    vatPayer = false
+    await open()
+    await screen.findByText(az['openingFile.intro.noVat'])
+    expect(screen.getByText(az['openingFile.costHint.noVat'])).toBeTruthy()
+    choose()
+    const table = await checked()
+
+    await waitFor(() => expect(within(table).getByRole('columnheader', { name: az['posting.unitCost.noVat'] })).toBeTruthy())
+    expect(document.body.textContent).not.toContain('ƏDV-siz')
+  })
+
   it('says how large a file may be, checks the chosen file and loads exactly what was checked', async () => {
     await open()
     expect(screen.getByText(az['openingFile.limit']).textContent).toContain('2000')
@@ -665,7 +681,7 @@ describe('opening stock from a file', () => {
               outcome: 'invalid',
               productCode: 'NOPE',
               productName: null,
-              errors: [{ field: 'code', column: 2, code: 'inventory.opening_row_product', message: 'No such product.' }],
+              errors: [{ field: 'code', column: 2, code: 'inventory.opening_row_product', message: 'No such product.', typed: 'NOPE' }],
             },
             {
               ...newRow,
@@ -685,7 +701,9 @@ describe('opening stock from a file', () => {
 
     expect(off()).toBe(true)
     expect(screen.getByRole('alert').textContent).toBe(az['openingFile.blocked'])
-    expect(plain(rows)).toContain(az['openingFile.error.product'])
+    expect(plain(rows)).toContain(
+      `${az['openingFile.error.product']} ${az['import.row.typed'].replace('{value}', 'NOPE')}`,
+    )
     expect(plain(rows)).toContain(az['openingFile.error.cost'])
     expect(plain(rows)).toContain('Miqdar: xanada düstur var.')
     expect(plain(rows)).not.toContain('No such product.')
@@ -768,7 +786,8 @@ describe('opening stock from a file', () => {
 
     confirmLoad()
     await waitFor(() => expect(applied()).toHaveLength(2))
-    await waitFor(() => expect(off()).toBe(false))
+    // The button is not marked off while the load runs, so the screen says when it is over.
+    await waitFor(() => expect(document.querySelector('.document')!.getAttribute('aria-busy')).toBe('false'))
     confirmLoad()
     await screen.findByText(az['openingFile.done'])
 

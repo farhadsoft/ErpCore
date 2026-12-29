@@ -64,6 +64,8 @@ type Server = {
   lifetimes: Record<string, number>
   lifetimeBounds: { minHours: number; maxHours: number }
   closedUntil: string | null
+  /** The code a logo is refused with. */
+  logoRefusal?: string
   /** The ledger postings that failed and are not resolved. */
   postingFailures: unknown[]
   /** Requests answered 403, as `METHOD path`. */
@@ -93,7 +95,7 @@ const company = (name: string): Company => ({
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 const noContent = () => new Response(null, { status: 204 })
-const problem = (status: number, title: string) => json({ title }, status)
+const problem = (status: number, title: string, code?: string) => json({ title, code }, status)
 
 function answer(method: string, path: string, body: unknown): Response {
   if (server.denied.has(`${method} ${path}`)) return problem(403, 'Forbidden')
@@ -103,6 +105,7 @@ function answer(method: string, path: string, body: unknown): Response {
     if (method === 'GET') return json(server.companies[tenant])
     const next = body as Company
     if (!next.name || next.name === 'Taken') return problem(400, next.name ? 'The company name is already taken.' : 'The company name is required.')
+    if (next.email === 'office@') return problem(400, 'The email address is not valid.', 'identity.company_invalid')
     // The profile request holds its eight fields only: the logo and the legal details stay as they are.
     server.companies[tenant] = { ...server.companies[tenant], ...next }
     return noContent()
@@ -111,11 +114,12 @@ function answer(method: string, path: string, body: unknown): Response {
     const next = body as Company
     // The server drops the spaces of a printed IBAN and upper-cases it.
     const iban = typeof next.iban === 'string' ? next.iban.replace(/\s/g, '').toUpperCase() : null
-    if (iban === 'AZ00') return problem(400, 'The IBAN is not valid.')
+    if (iban === 'AZ00') return problem(400, 'The IBAN is not valid.', 'identity.company_invalid')
     server.companies[tenant] = { ...server.companies[tenant], ...next, iban }
     return noContent()
   }
   if (path === '/api/identity/company/logo') {
+    if (server.logoRefusal) return problem(400, 'Refused by the server.', server.logoRefusal)
     server.companies[tenant] = { ...server.companies[tenant], hasLogo: true }
     return noContent()
   }
@@ -129,7 +133,7 @@ function answer(method: string, path: string, body: unknown): Response {
     if (method === 'GET') return json({ hours: server.lifetimes[tenant], minHours, maxHours })
     const hours = (body as { hours: number | null }).hours
     if (!Number.isInteger(hours) || hours! < minHours || hours! > maxHours) {
-      return problem(400, `The session lifetime must be a whole number of hours from ${minHours} to ${maxHours}.`)
+      return problem(400, `The session lifetime must be a whole number of hours from ${minHours} to ${maxHours}.`, 'identity.session_lifetime_invalid')
     }
     server.lifetimes[tenant] = hours!
     return noContent()
@@ -142,7 +146,7 @@ function answer(method: string, path: string, body: unknown): Response {
     if (wanted.isDefault && !wanted.isEnabled) return problem(422, 'The default rate must be offered.')
     if (target.isDefault && !wanted.isEnabled) return problem(409, 'The default rate cannot be switched off.')
     if (!wanted.isEnabled && server.rates.filter((other) => other.isEnabled && other !== target).length === 0) {
-      return problem(409, 'At least one rate must stay offered.')
+      return problem(409, 'At least one rate must stay offered.', 'catalog.vat_last_rate')
     }
     if (wanted.isDefault) server.rates.forEach((other) => (other.isDefault = false))
     Object.assign(target, wanted)
@@ -300,6 +304,8 @@ describe('Company tab', () => {
     await waitFor(() => expect(server.closedUntil).toBe('2026-11-30'))
     await waitFor(() => expect(button.disabled).toBe(true))
 
+    // Reopen appears with the stored date, which is shown after the save is over.
+    await screen.findByRole('button', { name: 'Reopen all days' })
     click('Reopen all days')
     expect(await screen.findByText(/Reopen all days\? Documents can then be dated/)).toBeTruthy()
     click('No')
@@ -346,6 +352,8 @@ describe('Company tab', () => {
     click('Yes')
     await waitFor(() => expect(server.closedUntil).toBe('2026-10-31'))
 
+    // The date box is held until the save is over.
+    await waitFor(() => expect(day.disabled).toBe(false))
     change(day, '2026-12-01')
     click('Save closing date')
     await waitFor(() => expect(server.closedUntil).toBe('2026-12-01'))
@@ -431,6 +439,36 @@ describe('Company tab', () => {
 
     expect((await screen.findByRole('alert')).textContent).toContain('The company name is already taken.')
     expect(input('Name').value).toBe('Taken')
+  })
+
+  it('names the email address that was refused and what to write (GH #1655)', async () => {
+    await openSettings('Company')
+    await loaded.Company()
+
+    change(input('Email'), 'office@')
+    fireEvent.submit(input('Name').closest('form')!)
+
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Not saved: The email address is not valid: office@. Write it like name@example.com.',
+    )
+  })
+
+  it.each([
+    ['identity.logo_too_large', 'larger than 512 KB. Choose a smaller file.'],
+    ['identity.logo_format', 'cannot be read as a PNG or JPEG picture.'],
+    ['identity.logo_dimensions', 'more than 2000 pixels wide or high.'],
+  ])('says why a logo was refused and what to do: %s (GH #1655)', async (code, said) => {
+    server.logoRefusal = code
+    await openSettings('Company')
+    await loaded.Company()
+
+    fireEvent.change(document.querySelector('input[type="file"]')!, {
+      target: { files: [new File(['x'], 'logo.png', { type: 'image/png' })] },
+    })
+
+    const alert = (await screen.findByRole('alert')).textContent
+    expect(alert).toContain(said)
+    expect(alert).not.toContain('Refused by the server.')
   })
 
   it('says a missing name in the app language before anything is sent (GH #771)', async () => {
@@ -576,8 +614,14 @@ describe('Legal details tab', () => {
     change(input('IBAN'), 'AZ00')
     save()
 
-    expect((await screen.findByRole('alert')).textContent).toContain('The IBAN is not valid.')
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      "Not saved: The IBAN is not valid: AZ00. Compare it with the bank's document, character by character.",
+    )
     expect(input('IBAN').value).toBe('AZ00')
+
+    // The sentence keeps the IBAN that was refused while another is typed.
+    change(input('IBAN'), 'AZ01')
+    expect(screen.getByRole('alert').textContent).toContain('not valid: AZ00.')
   })
 
   it('reports no accessibility violation (axe)', async () => {
@@ -839,7 +883,7 @@ describe('Tax tab', () => {
     fireEvent.click(box('VAT0: offered'))
     save()
 
-    expect((await screen.findByRole('alert')).textContent).toContain('At least one rate must stay offered.')
+    expect((await screen.findByRole('alert')).textContent).toContain('Not saved: At least one VAT rate must be offered. Keep at least one ticked.')
     // VAT18 is unticked before the values are read again too; VAT0 is what changes when the server's answer arrives.
     await waitFor(() => expect(box('VAT0: offered').checked).toBe(true))
     expect(box('VAT18: offered').checked).toBe(false)
@@ -1047,7 +1091,7 @@ describe('Sessions tab', () => {
     change(input('Session lifetime (hours)'), '500')
     save()
 
-    expect((await screen.findByRole('alert')).textContent).toContain('whole number of hours from 2 to 100')
+    expect((await screen.findByRole('alert')).textContent).toBe('Not saved: “500” is not accepted. Enter a whole number of hours from 2 to 100.')
     expect(input('Session lifetime (hours)').value).toBe('500')
     expect(server.lifetimes['t-a']).toBe(24)
   })

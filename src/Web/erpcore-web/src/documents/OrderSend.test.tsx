@@ -241,6 +241,26 @@ describe('sending an order to its shop', () => {
     expect(calls.sent('POST', SEND)).toHaveLength(0)
   })
 
+  it('leaves the focus where the user types while a series is still not chosen (GH #1555)', async () => {
+    api(() => order(), {
+      'GET /api/catalog/products/p-1/characteristic-tracking': () => json(200, { isTracked: true, isSwitchedOn: true }),
+      'GET /api/catalog/products/p-2/characteristic-tracking': () => json(200, { isTracked: false, isSwitchedOn: true }),
+      'GET /api/catalog/products/p-1/characteristics': () =>
+        json(200, [{ id: 's-1', value: 'L-2409', isActive: true, version: 1 }]),
+      'GET /api/inventory/stock/characteristics': () => json(200, []),
+    })
+    await openOrder()
+    const dialog = await sendWindow()
+    await waitFor(() => expect(within(dialog).getByRole<HTMLSelectElement>('combobox', { name: 'Haradan (anbar)' }).value).toBe('w-1'))
+    await waitFor(() => expect(within(dialog).getByText('Mal 1').closest('td')!.textContent).toContain('Seriya'))
+    fireEvent.click(within(dialog).getByRole('button', { name: /^Göndər/ }))
+    const series = within(dialog).getByText('Mal 1').closest('td')!.querySelector('input')!
+    expect(document.activeElement).toBe(series)
+    quantity(dialog, 'Mal 2').focus()
+    fireEvent.change(quantity(dialog, 'Mal 2'), { target: { value: '2' } })
+    expect(document.activeElement).toBe(quantity(dialog, 'Mal 2'))
+  })
+
   it('asks for a source when the company has several warehouses', async () => {
     const calls = api(() => order(), {
       'GET /api/inventory/warehouses': () =>

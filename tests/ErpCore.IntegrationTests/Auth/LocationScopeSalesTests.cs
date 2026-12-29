@@ -207,6 +207,29 @@ public sealed partial class LocationScopeTests
                 await ListsAsync($"/api/payments/payments?invoiceId={other.Posted}");
                 await ListsAsync($"/api/payments/payments?invoiceId={other.Returned}");
             },
+            // The end of a shop's day (decision 183): the own shop answers, another shop and no shop are refused.
+            ["GET /payments/day-totals"] = async () =>
+            {
+                await GetsAsync($"/api/payments/day-totals?warehouseId={ownWarehouse}", HttpStatusCode.OK);
+                await GetsAsync($"/api/payments/day-totals?warehouseId={otherWarehouse}", HttpStatusCode.Forbidden, OutOfScope);
+                await GetsAsync("/api/payments/day-totals", HttpStatusCode.Forbidden, OutOfScope);
+            },
+            ["GET /payments/day-totals/till"] = async () =>
+            {
+                await GetsAsync($"/api/payments/day-totals/till?warehouseId={ownWarehouse}", HttpStatusCode.OK);
+                await GetsAsync($"/api/payments/day-totals/till?warehouseId={otherWarehouse}", HttpStatusCode.Forbidden, OutOfScope);
+            },
+            ["GET /payments/day-totals/unpaid"] = async () =>
+            {
+                await GetsAsync($"/api/payments/day-totals/unpaid?warehouseId={ownWarehouse}", HttpStatusCode.OK);
+                await GetsAsync($"/api/payments/day-totals/unpaid?warehouseId={otherWarehouse}", HttpStatusCode.Forbidden, OutOfScope);
+            },
+            ["GET /payments/receivables"] = async () =>
+            {
+                var balances = await member.GetFromJsonAsync<JsonElement>(
+                    $"/api/payments/receivables?invoiceId={own.Posted}&invoiceId={other.Posted}", Ct);
+                Assert.Equal(own.Posted, Assert.Single(balances.EnumerateArray()).GetProperty("invoiceId").GetGuid());
+            },
             ["GET /payments/payments/export"] = () => FileHoldsAsync(
                 "/api/payments/payments/export?format=csv",
                 [own.Payment, own.ReturnedPayment, own.Refund, ownUsed, ownAdvance],
@@ -221,6 +244,26 @@ public sealed partial class LocationScopeTests
             {
                 await GetsAsync($"/api/payments/receivables/{own.Posted}", HttpStatusCode.OK);
                 await GetsAsync($"/api/payments/receivables/{other.Posted}", HttpStatusCode.NotFound, NoReceivable);
+            },
+            ["GET /payments/payments/{id:guid}/take"] = async () =>
+            {
+                await GetsAsync($"/api/payments/payments/{own.Payment}/take", HttpStatusCode.OK);
+                await GetsAsync($"/api/payments/payments/{other.Payment}/take", HttpStatusCode.NotFound, "payments.payment_not_found");
+            },
+            ["GET /payments/customers/{id:guid}/debt"] = async () =>
+            {
+                var owes = await member.GetFromJsonAsync<JsonElement>($"/api/payments/customers/{customer}/debt", Ct);
+                var shown = owes.GetProperty("rows").EnumerateArray().Select(row => row.GetProperty("id").GetGuid()).ToList();
+                Assert.NotEmpty(shown);
+                Assert.Empty(shown.Except(own.Invoices));
+                Assert.NotEqual(owes.GetProperty("total").GetString(), owes.GetProperty("here").GetString());
+            },
+            ["POST /payments/customers/{id:guid}/payment"] = async () =>
+            {
+                var path = $"/api/payments/customers/{customer}/payment";
+                await PostsWithKeyAsync("into the other shop's till", path, new { method = "cash", amount = "1.00", warehouseId = otherWarehouse }, HttpStatusCode.Forbidden, OutOfScope);
+                await PostsWithKeyAsync("by bank", path, new { method = "bank", amount = "1.00" }, HttpStatusCode.Conflict, "payments.customer_bank_not_here");
+                await PostsWithKeyAsync("own", path, new { method = "cash", amount = "1.00" }, HttpStatusCode.Created);
             },
             ["GET /search/"] = async () =>
             {
@@ -289,6 +332,17 @@ public sealed partial class LocationScopeTests
                 await PostsAsync("not chosen yet", "/api/sales/invoices/preview", InvoiceBody(null, customer, lines), HttpStatusCode.OK);
                 await PostsAsync("other shop", "/api/sales/invoices/preview", InvoiceBody(otherWarehouse, customer, lines), HttpStatusCode.Forbidden, OutOfScope);
             },
+            ["POST /sales/invoices/stock-check"] = async () =>
+            {
+                await PostsAsync("own", "/api/sales/invoices/stock-check", InvoiceBody(ownWarehouse, customer, lines), HttpStatusCode.NoContent);
+                await PostsAsync("not chosen yet", "/api/sales/invoices/stock-check", InvoiceBody(null, customer, lines), HttpStatusCode.NoContent);
+                await PostsAsync("other shop", "/api/sales/invoices/stock-check", InvoiceBody(otherWarehouse, customer, lines), HttpStatusCode.Forbidden, OutOfScope);
+            },
+            ["POST /sales/invoices/{id:guid}/stock-check"] = async () =>
+            {
+                await PostsAsync("own", $"/api/sales/invoices/{own.Draft}/stock-check", new { }, HttpStatusCode.NoContent);
+                await PostsAsync("other", $"/api/sales/invoices/{other.Draft}/stock-check", new { }, HttpStatusCode.NotFound, NoInvoice);
+            },
             ["PUT /sales/invoices/{id:guid}"] = async () =>
             {
                 var path = $"/api/sales/invoices/{own.Draft}";
@@ -307,6 +361,11 @@ public sealed partial class LocationScopeTests
             {
                 await PostsAsync("other shop's invoice", $"/api/sales/invoices/{other.Posted}/credit-notes", CreditBody(other.PostedLine), HttpStatusCode.NotFound, NoInvoice);
                 await PostsAsync("own", $"/api/sales/invoices/{own.Posted}/credit-notes", CreditBody(own.PostedLine), HttpStatusCode.Created);
+            },
+            ["POST /sales/invoices/{id:guid}/credit-notes/preview"] = async () =>
+            {
+                await PostsAsync("other shop's invoice", $"/api/sales/invoices/{other.Posted}/credit-notes/preview", CreditBody(other.PostedLine), HttpStatusCode.NotFound, NoInvoice);
+                await PostsAsync("own", $"/api/sales/invoices/{own.Posted}/credit-notes/preview", CreditBody(own.PostedLine), HttpStatusCode.OK);
             },
             ["POST /sales/invoices/{id:guid}/mark-for-deletion"] = async () =>
             {

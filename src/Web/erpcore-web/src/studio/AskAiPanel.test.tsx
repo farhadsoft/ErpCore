@@ -262,7 +262,7 @@ describe('Ask AI panel', () => {
     await ask()
     fireEvent.click(await screen.findByRole('button', { name: en['studio.ai.askAgain'] }))
 
-    const expected = en['studio.ai.error.reload'].replace('{reason}', 'The store is down.')
+    const expected = en['studio.ai.error.reload'].replace('{reason}', 'The store is down. (store.down)')
     await screen.findByText(expected)
     expect(screen.queryByText(en['studio.ai.error.network'])).toBeNull()
     expect(api.proposals()).toHaveLength(1)
@@ -302,11 +302,12 @@ describe('Ask AI panel', () => {
   })
 
   it('shows the Studio’s refusal when the preview of a proposal fails, without the AI notice', async () => {
-    stubApi({ preview: () => json(400, { title: 'That field name is taken.', code: 'metadata.field_name_reused' }) })
+    const refusedField = { name: 'x_loyalty', type: 'string', earlierType: 'date' }
+    stubApi({ preview: () => json(400, { title: 'That field name is taken.', code: 'metadata.field_name_reused', refusedField }) })
     await open()
     await ask()
 
-    await screen.findByText('That field name is taken.')
+    await screen.findByText(/^The name x_loyalty belonged to a “Date” field before/)
     expect(screen.queryByText(proposal.rationale)).toBeNull()
   })
 

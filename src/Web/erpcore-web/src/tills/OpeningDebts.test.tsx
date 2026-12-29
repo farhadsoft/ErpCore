@@ -125,6 +125,37 @@ describe('the old debts of customers', () => {
     expect((box(group, az['opening.debt.number'], 2) as HTMLInputElement).value).toBe('FS-61')
   })
 
+  it('marks every line the server found wrong, each with its own reason', async () => {
+    const lineFaults = [
+      { line: 1, field: 'number', code: 'payments.opening_debt_duplicate' },
+      { line: 2, field: 'customerId', code: 'payments.retail_buyer_no_debt', customerName: 'Mağaza' },
+    ]
+    serveTills({
+      openings,
+      answer: () =>
+        json({ title: lineFaults[0].code, status: 409, code: lineFaults[0].code, line: 1, errors: { '/lines/0/number': ['x'] }, lineFaults }, 409),
+    })
+    open('payments.read', 'payments.opening')
+    const group = await entry()
+    fill(group, 1, FIRST)
+    fireEvent.click(within(group).getByRole('button', { name: az['opening.debt.add'] }))
+    fill(group, 2, SECOND)
+    save(group)
+
+    const [number, buyer] = within(await within(group).findByRole('alert')).getAllByRole('listitem')
+    expect(number.textContent).toContain(az['refusal.payments.opening_debt_duplicate'])
+    expect(buyer.textContent).toContain('Sətir 2: c-2, FS-61')
+    expect(buyer.textContent).toContain(az['refusalFacts.payments.retail_buyer_no_debt'].replace('{name}', 'Mağaza'))
+    await waitFor(() => expect(document.activeElement).toBe(box(group, az['opening.debt.number'], 1)))
+    expect(box(group, az['opening.debt.number'], 1).getAttribute('aria-invalid')).toBe('true')
+    // The reason also stands under the customer of the second line, whose picker is a stand-in here.
+    expect(document.getElementById('debt-1-customerId')?.textContent).toContain('Mağaza')
+
+    // Correcting one line takes its entry away and leaves the other.
+    fireEvent.change(box(group, az['opening.debt.number'], 1), { target: { value: 'FS-99' } })
+    expect(within(group).getAllByRole('listitem')).toHaveLength(1)
+  })
+
   it('repeats a save whose answer was lost with the same key', async () => {
     const { sent } = serveTills({
       openings,

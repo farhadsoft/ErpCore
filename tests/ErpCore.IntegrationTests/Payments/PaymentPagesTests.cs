@@ -37,7 +37,7 @@ public sealed class PaymentPagesTests(PostgresFixture postgres, RefundHost host)
         _shop = await _sales.CreateWarehouseAsync();
         _customer = await _sales.CreateCustomerAsync();
         _product = await _sales.CreateProductAsync(vatRate: "18");
-        await _sales.TrackedAsync(() => _sales.ReceiveAsync(_shop, _product, 100m, 10m));
+        await _sales.TrackedAsync(() => _sales.ReceiveAsync(_shop, _product, 100m, 10m, _sales.Today));
         await _sales.StopVatAsync("2026-01-01");
     }
 
@@ -129,7 +129,7 @@ public sealed class PaymentPagesTests(PostgresFixture postgres, RefundHost host)
     public async Task A_member_limited_to_a_shop_gets_full_pages_of_it_past_any_number_of_other_rows()
     {
         var second = await _sales.CreateWarehouseAsync("SECOND");
-        await _sales.TrackedAsync(() => _sales.ReceiveAsync(second, _product, 100m, 10m));
+        await _sales.TrackedAsync(() => _sales.ReceiveAsync(second, _product, 100m, 10m, _sales.Today));
         var own = await _sales.AdvanceOrderAsync(_customer, second, _product, "4", "25.00");
         var other = await _sales.AdvanceOrderAsync(_customer, _shop, _product, "4", "25.00");
         await _sales.TrackedAsync(() => _sales.TakenAsync(own, "10.00"));
@@ -169,7 +169,7 @@ public sealed class PaymentPagesTests(PostgresFixture postgres, RefundHost host)
     {
         await _sales.StartedAsync(DateOnly.Parse(_sales.Today, System.Globalization.CultureInfo.InvariantCulture).AddDays(-9));
         var second = await _sales.CreateWarehouseAsync("SECOND");
-        await _sales.TrackedAsync(() => _sales.ReceiveAsync(second, _product, 100m, 10m));
+        await _sales.TrackedAsync(() => _sales.ReceiveAsync(second, _product, 100m, 10m, _sales.Today));
         var own = await RefundedAsync(second);
         var other = await RefundedAsync(_shop);
         var debt = (await SavedAsync(_sales, Line(_customer, "D-1", "100.00")))[0];

@@ -1,9 +1,11 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useIntl } from 'react-intl'
 import { unitName } from '../catalog/unitName'
 import { MoneyText, useDisplayFormat } from '../i18n/displayFormat'
-import { formatPercent, formatTrimmedQuantity, trimZeros } from '../i18n/format'
-import { message } from '../i18n/locale'
+import { formatAmount, formatPercent, formatTrimmedQuantity, trimZeros } from '../i18n/format'
+import { message, type MessageKey } from '../i18n/locale'
+import { priceWithVat } from '../journal/decimal'
+import { normalizeDecimal } from '../metadata/fields'
 import { NO_SERIES } from '../series/series'
 import { SeriesField } from '../series/SeriesField'
 import { SeriesText } from '../series/SeriesText'
@@ -11,6 +13,7 @@ import type { SeriesBook } from '../series/useSeries'
 import { DecimalInput } from './DecimalInput'
 import { blankLine, showTyped, unitOfLine, type LineDraft } from './draft'
 import { LineToolbar, useLineTable } from './LineTable'
+import type { PriceAt } from './priceColumn'
 import { ReferenceSelect } from './ReferenceSelect'
 import type { Refused, RefusedField } from './refusedAt'
 
@@ -43,17 +46,36 @@ type Props = {
   series?: { book: SeriesBook; warehouseId: string }
   /** The document's warehouse, whose stock a product may be chosen from; none for a document that moves no goods. */
   stockWarehouseId?: string
+  /** The price list and date a product is chosen at; none for a document that takes no price list. */
+  priceAt?: PriceAt
 }
 
 /** The product lines of a document, the same for an invoice and an order. */
 export function DocumentLines(props: Props) {
-  const { lines, amounts, totals, currency, readOnly, refused, vatFree, onChange, onProduct, priceHint, progress, moved, series, stockWarehouseId } = props
+  const { lines, amounts, totals, currency, readOnly, refused, vatFree, onChange, onProduct, priceHint, progress, moved, series, stockWarehouseId, priceAt } = props
   const intl = useIntl()
   const format = useDisplayFormat()
   const missing = intl.formatMessage(message('sales.missing'))
   // What the server keeps with four decimals is read without its idle zeros: "1" and "22,00", not "1,0000" (GH #813).
   const figure = (wire: string) => formatTrimmedQuantity(wire, format)
   const price = (wire: string) => showTyped(trimZeros(wire), format)
+
+  // A line's rate comes with its server price, and a price being typed is not priced yet: the last rate of this line's
+  // product stands meanwhile.
+  const [rates, setRates] = useState<ReadonlyMap<string, string>>(new Map())
+  const rateKey = (line: LineDraft) => `${line.key} ${line.productId}`
+  const changedRates = lines.flatMap((line) => {
+    const percent = amounts(line)?.vatPercent
+    return percent === undefined || rates.get(rateKey(line)) === percent ? [] : [[rateKey(line), percent] as const]
+  })
+  if (changedRates.length > 0) setRates(new Map([...rates, ...changedRates]))
+
+  /** The price of one with VAT, read under the price field, which is without it (decision 197). */
+  const withVat = (line: LineDraft): string | null => {
+    const percent = amounts(line)?.vatPercent ?? (readOnly ? undefined : rates.get(rateKey(line)))
+    const gross = vatFree || percent === undefined ? null : priceWithVat(normalizeDecimal(line.unitPrice.trim()), percent)
+    return gross === null ? null : intl.formatMessage(message('form.line.withVat'), { price: formatAmount(gross, format) })
+  }
 
   const editLine = (key: string, patch: Partial<LineDraft>) =>
     onChange(lines.map((line) => (line.key === key ? { ...line, ...patch } : line)))
@@ -117,9 +139,10 @@ export function DocumentLines(props: Props) {
           {lines.map((line, index) => {
             const priced = amounts(line)
             const unit = unitOfLine(line)
-            const marked = [refused ?? []].flat().flatMap((one) => (one.field !== 'date' && one.key === line.key ? [one.field] : []))
+            const marked = [refused ?? []].flat().flatMap((one) => ('key' in one && one.key === line.key ? [one.field] : []))
             const invalid = (field: RefusedField) => marked.includes(field) || undefined
             const note = priceHint?.(line)
+            const gross = withVat(line)
             const done = progress?.(index)
             const sent = moved?.(index)
             const kept = series?.book.get(line.productId)
@@ -131,8 +154,11 @@ export function DocumentLines(props: Props) {
                     entity="product"
                     forLine
                     stockAt={
-                      stockWarehouseId === undefined ? undefined : { warehouseId: stockWarehouseId, needed: line.quantity }
+                      stockWarehouseId === undefined
+                        ? undefined
+                        : { warehouseId: stockWarehouseId, needed: line.quantity, always: true }
                     }
+                    priceAt={priceAt}
                     ariaLabel={`${intl.formatMessage(message('form.line.product'))} ${index + 1}`}
                     value={line.productId}
                     label={line.productLabel}
@@ -209,6 +235,7 @@ export function DocumentLines(props: Props) {
                     show={price}
                     onChange={(unitPrice) => editLine(line.key, { unitPrice, unlisted: undefined })}
                   />
+                  {gross && <div className="muted with-vat">{gross}</div>}
                   {note && <div className="muted">{note}</div>}
                   {line.server?.newUnitPrice && <div className="muted">{intl.formatMessage(message('form.line.newPrice'), { price: price(line.server.newUnitPrice) })}</div>}
                 </td>
@@ -253,6 +280,7 @@ export function DocumentTotals({
   currency,
   vatPercent,
   noVat,
+  grossLabel = 'form.totals.gross',
   children,
 }: {
   totals: Totals | null
@@ -261,6 +289,8 @@ export function DocumentTotals({
   vatPercent: string | null
   /** Why the document carries no VAT, for a company that is not a payer. */
   noVat?: string
+  /** What the last total is called, where it says that VAT is in it. */
+  grossLabel?: MessageKey
   /** What follows the gross: the payment state of a posted invoice. */
   children?: ReactNode
 }) {
@@ -288,7 +318,7 @@ export function DocumentTotals({
               : intl.formatMessage(message('form.line.vatPercent'), { percent: formatPercent(vatPercent, format) })}
           </dt>
           <dd>{money(totals?.vat)}</dd>
-          <dt>{intl.formatMessage(message('form.totals.gross'))}</dt>
+          <dt>{intl.formatMessage(message(grossLabel))}</dt>
           <dd>{money(totals?.gross)}</dd>
         </>
       )}
@@ -301,7 +331,7 @@ export function DocumentTotals({
  * The rate every priced line shares, or null when they differ or none is priced. A shared zero is null too: an exempt or
  * not-subject sale carries no VAT and is not a zero-rated one, so no rate is named.
  */
-export function sharedPercent(lines: LineDraft[], amounts: (line: LineDraft) => LineAmounts | null): string | null {
+export function sharedPercent<Line>(lines: Line[], amounts: (line: Line) => { vatPercent: string } | null | undefined): string | null {
   // A stored document answers "23.00" where the preview answers "23": the same rate, written one way.
   const percents = lines.flatMap((line) => amounts(line)?.vatPercent.replace(/\.0+$|(\.\d*?)0+$/, '$1') ?? [])
   const shared = percents.every((percent) => percent === percents[0]) ? percents[0] : undefined

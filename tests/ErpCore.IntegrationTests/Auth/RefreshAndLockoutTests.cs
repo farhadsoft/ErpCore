@@ -100,7 +100,7 @@ public sealed class RefreshAndLockoutTests(PostgresFixture postgres) : IAsyncLif
         }
 
         Assert.Single(answers.Distinct(StringComparer.Ordinal));
-        Assert.StartsWith("OK:The email address or the password is not correct", answers[0], StringComparison.Ordinal);
+        Assert.StartsWith("OK:The email, user name or password is not correct", answers[0], StringComparison.Ordinal);
     }
 
     [Fact]

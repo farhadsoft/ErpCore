@@ -22,8 +22,9 @@ export type JournalColumn<Row> = {
   /** The column's line in "Cəmi, səhifə". */
   total?: (rows: ReadonlyArray<Row>) => ReactNode
   /** On a phone a row is a card: `title` is its first line and `aside` sits at that line's end. The first column is the
-   * title unless one says it is. `skip` leaves a column off the card: what it says is on the card already. */
-  card?: 'title' | 'aside' | 'skip'
+   * title unless one says it is. `line` is a line of its own, without the column's name.
+   * `skip` leaves a column off the card: what it says is on the card already. */
+  card?: 'title' | 'aside' | 'line' | 'skip'
 }
 
 type Props<Row> = {

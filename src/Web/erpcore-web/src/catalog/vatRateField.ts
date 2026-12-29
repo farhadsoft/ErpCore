@@ -40,6 +40,11 @@ function rateLabel(rate: VatRate, format: DisplayFormat): string {
   return name.includes(percent) || name.includes(`${rate.percent}%`) ? name : `${name} · ${percent}`
 }
 
+/** The definition for the product list of a company that pays no VAT: no rate is shown there. */
+export function withoutVatRate(definition: EntityDefinition): EntityDefinition {
+  return { ...definition, fields: definition.fields.filter((field) => field.name !== VAT_RATE) }
+}
+
 /** The definition for the product list: the `vatRate` column reads each rate's name, in force or not, never its code (GH #914). */
 export function withVatRateNames(definition: EntityDefinition, rates: VatRate[], format: DisplayFormat): EntityDefinition {
   const options = rates.map((rate) => ({ value: rate.code, label: { en: rateLabel(rate, format) } }))

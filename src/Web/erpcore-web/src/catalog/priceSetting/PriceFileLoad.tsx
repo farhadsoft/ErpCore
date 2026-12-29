@@ -184,8 +184,13 @@ export function PriceFileLoad({ onClose, onLoaded }: { onClose: (unsure: boolean
     return heavy ? text(heavy) : refused(cause).join(' ')
   }
 
-  /** A code this bundle has no words for keeps the server's sentence and the code. */
+  /** A code this bundle has no words for keeps the server's sentence and the code. What the cell holds follows. */
   function rowError(error: PriceFileRowError, own: number): string {
+    const said = rowFault(error, own)
+    return error.typed ? `${said} ${text('import.row.typed', { value: error.typed })}` : said
+  }
+
+  function rowFault(error: PriceFileRowError, own: number): string {
     if (error.code === 'metadata.import_duplicate_row') {
       const others = (error.rows ?? []).filter((row) => row !== own)
       return text('priceSetting.file.row.duplicate', { rows: (others.length > 0 ? others : (error.rows ?? [])).join(', ') })

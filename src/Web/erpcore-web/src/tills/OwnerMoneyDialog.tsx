@@ -158,7 +158,7 @@ export function OwnerMoneyDialog({ tillId, tills, currency, keys, onChanged, onC
   return (
     <DocumentDialog title={label('ownerMoney.title')} onClose={onClose}>
       <form noValidate onSubmit={(event) => void save(event)}>
-        <fieldset className="expense-articles owner-direction">
+        <fieldset className="expense-articles">
           <legend>{label('ownerMoney.question')}</legend>
           {DIRECTIONS.map((way) => (
             <label key={way}>

@@ -56,7 +56,7 @@ A count made after the update that stays in the "not in the journal" figure, wit
 
 1. Sign in as Admin and open **Settings > Chart of accounts**. Expected: a table of accounts.
 2. Press **Create**, enter code `9999`, name `Test`, press **Save**. Expected: the row appears with **Active**.
-3. Press **Create** again with code `9999`. Expected: "An account with the code '9999' already exists."
+3. Press **Create** again with code `9999`. Expected: "The code 9999 already belongs to the account “Test”. Enter another code.", and **Code** is marked (`ledger/ChartOfAccounts.tsx`, PR #1656).
 4. Click `9999`, clear **Active**. Expected: a warning about automatic postings. Press **Save**: the status is **Inactive**.
 
 ## Limits and known gaps

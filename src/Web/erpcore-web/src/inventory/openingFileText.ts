@@ -5,6 +5,7 @@ import { message, type MessageKey } from '../i18n/locale'
 import type { Said } from '../i18n/useProblemTitle'
 import { FileRefusal, type HeaderProblem, type OpeningRowError } from './openingFileApi'
 import { useInventoryFailure } from './useInventoryFailure'
+import { useVatWords } from '../sales/useVatWords'
 
 /* What the server says about a file, in the app language: it is found by the `code`, never by the server's English sentence. */
 
@@ -64,7 +65,8 @@ export function useOpeningFileText() {
   const intl = useIntl()
   const format = useDisplayFormat()
   const failure = useInventoryFailure()
-  const text = (key: MessageKey, values?: Record<string, string | number>) => intl.formatMessage(message(key), values)
+  const words = useVatWords()
+  const text = (key: MessageKey, values?: Record<string, string | number>) => intl.formatMessage(message(words(key)), values)
   const columnName = (field: string | null | undefined) =>
     field && Object.hasOwn(COLUMNS, field) ? text(COLUMNS[field]) : (field ?? '')
 
@@ -73,11 +75,12 @@ export function useOpeningFileText() {
     if (!Object.hasOwn(ROW_ERRORS, error.code)) return `${error.message} (${error.code})`
     // Two rows of one series repeat one another, not two rows of the product.
     const key = series && error.code === 'metadata.import_duplicate_row' ? 'openingFile.error.duplicateSeries' : ROW_ERRORS[error.code]
-    return text(key, {
+    const said = text(key, {
       series: series ?? '',
       column: error.field ? columnName(error.field) : text('openingFile.columnNumber', { number: error.column ?? '' }),
       rows: (error.rows ?? []).join(', '),
     })
+    return error.typed ? `${said} ${text('import.row.typed', { value: error.typed })}` : said
   }
 
   function headerProblem({ column, header, field, problem }: HeaderProblem): string {

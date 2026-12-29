@@ -159,6 +159,37 @@ public sealed class InvoicePreviewTests(PostgresFixture postgres) : IAsyncLifeti
     }
 
     [Fact]
+    public async Task A_body_over_500_lines_is_refused_before_any_product_is_looked_up()
+    {
+        var warehouse = await _sales.CreateWarehouseAsync();
+        var customer = await _sales.CreateCustomerAsync();
+        var product = await _sales.CreateProductAsync("P-LONG");
+        var draft = await _sales.DraftAsync(customer, warehouse, product, 1m, 1m);
+
+        // No line names a product of the company, so an answer about the number of lines came before any look-up.
+        object Long(int count) => Body(
+            customer, warehouse, [.. Enumerable.Range(0, count).Select(_ => (Guid.NewGuid(), "1", "1.00", "0"))]);
+
+        foreach (var response in new[]
+        {
+            await _sales.PostJsonAsync("/api/sales/invoices", Long(501)),
+            await _sales.PostJsonAsync("/api/sales/invoices/preview", Long(501)),
+            await _sales.PostJsonAsync("/api/sales/invoices/stock-check", Long(501)),
+            await _sales.PutJsonAsync($"/api/sales/invoices/{draft}", Long(501)),
+        })
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync(Ct));
+            Assert.Equal("sales.too_many_lines", problem.RootElement.GetProperty("code").GetString());
+            Assert.True(problem.RootElement.GetProperty("errors").TryGetProperty("/lines", out _));
+        }
+
+        // 500 lines are still looked at one by one.
+        var atTheLimit = await _sales.PostJsonAsync("/api/sales/invoices/stock-check", Long(500));
+        Assert.Equal("sales.product_invalid", await SalesHarness.CodeOf(atTheLimit));
+    }
+
+    [Fact]
     public async Task A_member_without_sales_write_gets_403()
     {
         var product = await _sales.CreateProductAsync("P-403");

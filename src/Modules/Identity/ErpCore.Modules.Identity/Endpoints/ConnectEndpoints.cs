@@ -171,7 +171,7 @@ internal static class ConnectEndpoints
         }
 
         var user = await users.FindByIdAsync(subject);
-        if (user is null || await users.IsLockedOutAsync(user) || !user.EmailConfirmed)
+        if (user is null || await users.IsLockedOutAsync(user) || !user.MaySignIn || user.MustChangePassword)
         {
             await RecordAsync(audit, context, "refresh_denied", userId, Tenant(authentication.Principal), "user_invalid", context.RequestAborted);
             return Forbid(Errors.InvalidGrant, "The token is no longer valid.");
@@ -295,8 +295,10 @@ internal static class ConnectEndpoints
         if (!string.IsNullOrEmpty(user.Email))
         {
             identity.AddClaim(new Claim(Claims.Email, user.Email));
-            identity.AddClaim(new Claim(Claims.Name, user.Email));
         }
+
+        // A worker without email is named by their user name.
+        identity.AddClaim(new Claim(Claims.Name, user.SignInName));
 
         return new ClaimsPrincipal(identity);
     }

@@ -217,9 +217,9 @@ internal sealed class ProductVatRateService(
         }
 
         // Folded as the record lists are, so qızıl finds QIZIL.
-        var pattern = LikePattern.ContainsFolded(search.Trim());
-        return query.Where(product => EF.Functions.ILike(product.Code.Replace("ı", "i").Replace("İ", "i"), pattern, "\\")
-            || EF.Functions.ILike(product.Name.Replace("ı", "i").Replace("İ", "i"), pattern, "\\"));
+        var pattern = LikePattern.ContainsSearch(search.Trim());
+        return query.Where(product => EF.Functions.Like(EF.Property<string>(product, CatalogDbContext.SearchCode), pattern, "\\")
+            || EF.Functions.Like(EF.Property<string>(product, CatalogDbContext.SearchName), pattern, "\\"));
     }
 
     private List<string> NotSubjectCodes(TenantProfile profile) =>

@@ -55,7 +55,8 @@ export function SeriesField({
   const options: Option[] = pool
     .filter((one) => seriesKey(one.value).includes(typed))
     .map((one) => {
-      const quantity = quantityOf(series, one.id, warehouseId)
+      // A count is blind (ERPCO-805): no quantity of the books is said where one is being typed.
+      const quantity = mode === 'count' ? null : quantityOf(series, one.id, warehouseId)
       const amount = quantity === null || !/[1-9]/.test(quantity) ? null : formatTrimmedQuantity(quantity, format)
       return {
         key: one.id,

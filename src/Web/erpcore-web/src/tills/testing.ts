@@ -108,6 +108,10 @@ export const ownerMoney = (id: string, extra: Partial<OwnerMoney> = {}): OwnerMo
 
 type Server = {
   debts?: () => OpeningDebt[]
+  /** What customer `c-1` owes in all. */
+  customer?: () => object
+  /** The take a payment belongs to, for its receipt; by default none is told. */
+  take?: () => object
   country?: string
   transfers?: Transfer[]
   owner?: OwnerMoney[]
@@ -127,6 +131,8 @@ export function serveTills({
   expenses = [],
   answer,
   debts,
+  customer,
+  take,
   country = 'AZ',
   transfers = [],
   owner = [],
@@ -152,6 +158,7 @@ export function serveTills({
         return answer?.(write, sent.length) ?? json(expense('new'), 201)
       }
       reads.push(url.pathname + url.search)
+      if (url.pathname.endsWith('/take')) return json(take?.() ?? { customerName: null, amount: '0', stillOwed: null, documents: [] })
       switch (url.pathname) {
         case '/api/payments/tills':
           return json(tills())
@@ -161,6 +168,8 @@ export function serveTills({
           return json(openings?.() ?? { startDate: null, currency: 'AZN', rows: [] })
         case '/api/payments/opening-debts':
           return json({ rows: debts?.() ?? [] })
+        case '/api/payments/customers/c-1/debt':
+          return json(customer?.() ?? { total: '0.00', here: '0.00', currency: 'AZN', retailBuyer: false, rows: [] })
         case '/api/identity/company':
           return json({ countryCode: country })
         case '/api/sales/vat-status':

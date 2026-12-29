@@ -217,7 +217,7 @@ const POST_PATHS: Record<DocumentKind, string> = {
   opening: 'opening-stock',
 }
 
-/** Posts stock at once: there is no draft, and nothing can be changed afterwards. */
+/** Posts stock at once, with no draft before it. Nothing can be changed afterwards. */
 export async function postStock(kind: DocumentKind, input: PostingInput, idempotencyKey: string): Promise<PostedStock> {
   const request = jsonRequest(input, 'POST')
   return withTimeout(async (signal) =>
@@ -230,6 +230,117 @@ export async function postStock(kind: DocumentKind, input: PostingInput, idempot
     ),
   )
 }
+
+/** The two documents that can be saved before they are posted (ERPCO-832). */
+export type DraftKind = 'receipt' | 'transfer'
+
+export const keepsDrafts = (kind: DocumentKind): kind is DraftKind => kind === 'receipt' || kind === 'transfer'
+
+/** A saved document that is not in stock yet: it has no number and no date of its own. */
+export type StockDraftRow = {
+  id: string
+  kind: DraftKind
+  warehouseId: string
+  targetWarehouseId: string | null
+  supplierName?: string | null
+  /** The company's date of the last save. */
+  savedOn: string
+  ageDays: number
+  /** Older than a month: the journal names its age. Nothing removes it by itself. */
+  old: boolean
+  employeeId?: string | null
+  employeeName?: string | null
+  deletionMarked: boolean
+  version: number
+  lineCount: number
+  /** Left out for a transfer and for a user who may not see costs. */
+  totalCost?: { amount: string; currency: string } | null
+}
+
+export type StockDraftLine = {
+  id: string
+  productId: string
+  quantity: string | null
+  /** Left out for a user who may not see costs; `costTyped` then says whether there is one. */
+  unitCost?: string | null
+  costTyped: boolean
+  stateId?: string | null
+  characteristicId?: string | null
+  /** The name of a series that is made when the draft is posted. */
+  characteristic?: string | null
+}
+
+export type StockDraft = StockDraftRow & {
+  supplierId?: string | null
+  supplierDocumentNumber?: string | null
+  comment?: string | null
+  lines: StockDraftLine[]
+}
+
+/** A line sent with its `id`, the same product and no cost keeps the cost this user may not see. */
+export type StockDraftLineInput = {
+  id?: string
+  productId: string
+  quantity: string | null
+  unitCost: string | null
+  stateId?: string
+  characteristicId?: string
+  characteristic?: string
+}
+
+export type StockDraftInput = {
+  kind: DraftKind
+  warehouseId: string
+  targetWarehouseId: string | null
+  supplierId: string | null
+  supplierDocumentNumber: string | null
+  comment: string | null
+  employeeId: string | null
+  lines: StockDraftLineInput[]
+}
+
+const DRAFTS = '/api/inventory/documents/drafts'
+
+/** Every draft of a kind, newest first; a warehouse is either side of a transfer. */
+export async function listStockDrafts(kind: DraftKind, warehouseId: string, signal: AbortSignal): Promise<StockDraftRow[]> {
+  const rows: StockDraftRow[] = []
+  let cursor: string | null = null
+  do {
+    const page: { items: StockDraftRow[]; nextCursor: string | null } = await getJson(
+      withQuery(DRAFTS, { kind, warehouseId, cursor: cursor ?? '', limit: String(PAGE_SIZE) }),
+      signal,
+    )
+    rows.push(...page.items)
+    cursor = page.nextCursor
+  } while (cursor)
+  return rows
+}
+
+export function getStockDraft(id: string, signal?: AbortSignal): Promise<StockDraft> {
+  return withTimeout((inner) => getJson<StockDraft>(`${DRAFTS}/${id}`, inner), signal)
+}
+
+async function sendDraft<T>(path: string, body: unknown, method: 'POST' | 'PUT', idempotencyKey?: string): Promise<T> {
+  const request = jsonRequest(body, method)
+  const headers = idempotencyKey ? { ...request.headers, 'Idempotency-Key': idempotencyKey } : request.headers
+  return withTimeout(async (signal) => readJson<T>(await apiFetch(`${DRAFTS}${path}`, { ...request, headers, signal })))
+}
+
+export const createStockDraft = (input: StockDraftInput, idempotencyKey: string) =>
+  sendDraft<StockDraft>('', input, 'POST', idempotencyKey)
+
+/** Replaces the draft, lines and all: the answer's lines are in the order sent, with new ids. */
+export const saveStockDraft = (id: string, input: StockDraftInput, version: number) =>
+  sendDraft<StockDraft>(`/${id}`, { ...input, version }, 'PUT')
+
+export type StockDraftPost = { version: number; employeeId?: string; documentDate?: string }
+
+/** Posts what is saved. The document keeps the draft's id. */
+export const postStockDraft = (id: string, input: StockDraftPost, idempotencyKey: string) =>
+  sendDraft<PostedStock>(`/${id}/post`, input, 'POST', idempotencyKey)
+
+export const markStockDraft = (id: string, marked: boolean) =>
+  sendDraft<StockDraft>(`/${id}/${marked ? 'mark' : 'unmark'}-for-deletion`, {}, 'POST')
 
 /** Takes opening stock back by reversing movements; the document and its number stay. Answers with the cancelled document. */
 export async function cancelOpeningStock(id: string, idempotencyKey: string, employeeId?: string): Promise<StockDocument> {
@@ -291,6 +402,10 @@ export type TransitState = 'open' | 'closed'
 export type StockDocumentRow = StockDocumentHeader & {
   lineCount: number
   hasZeroCost?: boolean
+  /** A goods receipt only; null when none was named. */
+  supplierName?: string | null
+  /** A goods receipt only: the value it brought into stock, left out for a user who may not see costs. */
+  totalCost?: { amount: string; currency: string }
   transitState?: TransitState
   /** A receipt was recorded, and one of its quantities differed from what was sent. */
   received?: boolean

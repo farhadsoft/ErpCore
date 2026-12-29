@@ -4,7 +4,7 @@ namespace ErpCore.IntegrationTests.Auth;
 
 /// <summary>
 /// The account pages that take an email address refuse one that no account can have (too long, a control character, or not valid Unicode text) with
-/// their own "enter your email address" answer, before any limit or lookup sees it.
+/// their own "enter your email address" answer (the sign-in page also asks for a user name, ERPCO-782), before any limit or lookup sees it.
 /// </summary>
 public sealed class AccountEmailInputTests(PostgresFixture postgres) : IAsyncLifetime, IClassFixture<PostgresFixture>
 {
@@ -47,7 +47,8 @@ public sealed class AccountEmailInputTests(PostgresFixture postgres) : IAsyncLif
         }), ct);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Contains("Enter your email address", await response.Content.ReadAsStringAsync(ct), StringComparison.Ordinal);
+        var answer = page == "Login" ? "Enter your email or user name and your password." : "Enter your email address";
+        Assert.Contains(answer, await response.Content.ReadAsStringAsync(ct), StringComparison.Ordinal);
     }
 
     public static TheoryData<string> SignUpInputs() =>

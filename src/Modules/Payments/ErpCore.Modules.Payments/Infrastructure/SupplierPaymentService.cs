@@ -38,7 +38,8 @@ internal sealed class SupplierPaymentService(
     ILedgerBalanceQuery ledger,
     IDbContextOutbox<PaymentsDbContext> outbox,
     IIdempotencyRecorder idempotency,
-    IDataScope dataScope) : ISupplierPaymentService
+    IDataScope dataScope,
+    TillCover cover) : ISupplierPaymentService
 {
     /// <summary>The number series of payments to suppliers, from the Azerbaijani "təchizatçı ödənişi": TO/2026/0001.</summary>
     internal const string Series = "TO";
@@ -199,6 +200,11 @@ internal sealed class SupplierPaymentService(
         if (DebtRefusal(await debts.ReadAsync(input.SupplierId, cancellationToken), input, date) is { } refused)
         {
             return Refuse(refused);
+        }
+
+        if (await cover.RefusalAsync(method, shop?.Id, input.Amount, profile.BaseCurrency.Code, cancellationToken) is { } uncovered)
+        {
+            return Refuse(uncovered);
         }
 
         var ensured = await numbers.EnsureAsync(Series, Series, date.Year, dbTransaction, cancellationToken);

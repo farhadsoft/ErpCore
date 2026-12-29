@@ -4,8 +4,10 @@ using System.Text.Json;
 using ErpCore.Infrastructure.HeavyReads;
 using ErpCore.IntegrationTests.Api;
 using ErpCore.IntegrationTests.Auth;
+using ErpCore.Modules.Payments.Contracts;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace ErpCore.IntegrationTests.HeavyReads;
 
@@ -23,6 +25,9 @@ public sealed class HeavyReadEndpointTests(PostgresFixture postgres) : IAsyncLif
         "/api/payments/supplier-payments", "/api/payments/supplier-opening-debts", "/api/payments/expenses",
         "/api/payments/transfers", "/api/payments/owner-money", "/api/payments/advances/held", "/api/payments/opening-debts",
     ];
+
+    /// <summary>The home page shares one answer among its readers and works out one at a time (<c>SharedDashboard</c>).</summary>
+    private const string HomePage = "/api/reporting/dashboard";
 
     public ValueTask InitializeAsync()
     {
@@ -46,9 +51,13 @@ public sealed class HeavyReadEndpointTests(PostgresFixture postgres) : IAsyncLif
 
         using (await host.Factory.Services.GetRequiredService<HeavyReadGate>().EnterBackgroundAsync(ct))
         {
-            var held = await host.Client.GetAsync("/api/reporting/dashboard", ct);
+            var held = await host.Client.GetAsync("/api/reporting/receivables", ct);
             Assert.Equal(HttpStatusCode.ServiceUnavailable, held.StatusCode);
             Assert.Equal(HeavyReadMiddleware.Busy, (await held.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("code").GetString());
+
+            // The home page has a line of its own: nobody opens the program to a refusal because somebody else takes a file.
+            var home = await host.Client.GetAsync(HomePage, ct);
+            Assert.True(home.StatusCode == HttpStatusCode.OK, await home.Content.ReadAsStringAsync(ct));
 
             // The till's day total reads one day of the payment list: it does not stand behind a report.
             var day = await host.Client.GetAsync("/api/payments/payments?from=2026-12-27&to=2026-12-27", ct);
@@ -63,17 +72,76 @@ public sealed class HeavyReadEndpointTests(PostgresFixture postgres) : IAsyncLif
                 Assert.True(page.StatusCode == HttpStatusCode.OK, $"{path}: {await page.Content.ReadAsStringAsync(ct)}");
             }
 
-            // What a cashier reads beside the till does not wait either: today's expenses, and the old debts of the customer served.
-            var expenses = await host.Client.GetAsync("/api/payments/expenses?from=2026-12-27&to=2026-12-27", ct);
-            Assert.True(expenses.StatusCode == HttpStatusCode.OK, await expenses.Content.ReadAsStringAsync(ct));
+            // A month of expenses, transfers or the owner's money is small; a longer period is not.
+            foreach (var path in (string[])["/api/payments/expenses", "/api/payments/transfers", "/api/payments/owner-money"])
+            {
+                var list = await host.Client.GetAsync($"{path}?from=2026-12-01&to=2026-12-31", ct);
+                Assert.True(list.StatusCode == HttpStatusCode.OK, $"{path}: {await list.Content.ReadAsStringAsync(ct)}");
+                var year = await host.Client.GetAsync($"{path}?from=2026-01-01&to=2026-12-31", ct);
+                Assert.True(year.StatusCode == HttpStatusCode.ServiceUnavailable, $"{path}: a year answered {year.StatusCode}");
+            }
+
+            // What a cashier reads beside the till does not wait either: the old debts of the customer served.
             var owed = await host.Client.GetAsync($"/api/payments/opening-debts?customerId={Guid.NewGuid()}", ct);
             Assert.True(owed.StatusCode == HttpStatusCode.OK, await owed.Content.ReadAsStringAsync(ct));
             var debts = await host.Client.GetAsync("/api/payments/opening-debts", ct);
             Assert.Equal(HttpStatusCode.ServiceUnavailable, debts.StatusCode);
         }
 
-        var free = await host.Client.GetAsync("/api/reporting/dashboard", ct);
+        var free = await host.Client.GetAsync("/api/reporting/receivables", ct);
         Assert.True(free.StatusCode == HttpStatusCode.OK, await free.Content.ReadAsStringAsync(ct));
+    }
+
+    [Fact]
+    public async Task A_home_page_that_does_not_fit_in_memory_is_refused_and_logged()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var logs = new CapturingLoggerProvider();
+        await using var host = new BffHarness(postgres, configureServices: services =>
+        {
+            services.AddScoped<IMoneyDayQuery, FullMemory>();
+            services.AddLogging(logging => logging.AddProvider(logs));
+        });
+        await host.InitializeAsync();
+        var admin = $"home-memory-{Guid.NewGuid():N}@example.com";
+        await host.SignUpAsync(admin, "Acme");
+        await host.ConfirmAsync(admin);
+        await host.LoginAsync(admin);
+
+        var home = await host.Client.GetAsync(HomePage, ct);
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, home.StatusCode);
+        Assert.Equal(HeavyReadMiddleware.TooLarge, (await home.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("code").GetString());
+        var line = Assert.Single(logs.Lines, line => line.Category == typeof(HeavyReadMiddleware).FullName);
+        Assert.Equal(LogLevel.Warning, line.Level);
+        Assert.Contains(HomePage, line.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_home_page_asked_for_one_date_too_many_is_refused_as_busy()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var today = new HeldToday();
+        await using var host = new BffHarness(postgres, configureServices: services => services.AddScoped<IMoneyDayQuery>(_ => today));
+        await host.InitializeAsync();
+        var admin = $"home-busy-{Guid.NewGuid():N}@example.com";
+        await host.SignUpAsync(admin, "Acme");
+        await host.ConfirmAsync(admin);
+        await host.LoginAsync(admin);
+
+        // Today's calculation holds the line, so of eight past dates none can be answered: the first answer is the refusal.
+        var first = host.Client.GetAsync(HomePage, ct);
+        await today.Asked.Task.WaitAsync(TimeSpan.FromSeconds(30), ct);
+        var past = Enumerable.Range(1, 8).Select(day => host.Client.GetAsync($"{HomePage}?asOf=2026-11-{day:00}", ct)).ToList();
+        var refused = await Task.WhenAny(past).WaitAsync(TimeSpan.FromSeconds(30), ct);
+        today.GoOn.SetResult();
+
+        var answer = await refused;
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, answer.StatusCode);
+        Assert.Equal(TimeSpan.FromSeconds(10), answer.Headers.RetryAfter?.Delta);
+        Assert.Equal(HeavyReadMiddleware.Busy, (await answer.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("code").GetString());
+        past.Remove(refused);
+        Assert.All(await Task.WhenAll([first, .. past]), home => Assert.Equal(HttpStatusCode.OK, home.StatusCode));
     }
 
     [Fact]
@@ -87,10 +155,34 @@ public sealed class HeavyReadEndpointTests(PostgresFixture postgres) : IAsyncLif
             .Where(endpoint => endpoint.Pattern.EndsWith("/export", StringComparison.Ordinal)
                 || endpoint.Pattern.StartsWith("/api/reporting/", StringComparison.Ordinal)
                 || Lists.Contains(endpoint.Pattern, StringComparer.Ordinal))
+            // Neither waits here: the home page has its own line, and the start page reads one day only (ERPCO-809).
+            .Where(endpoint => endpoint.Pattern is not (HomePage or $"{HomePage}/day"))
             .ToList();
 
         Assert.True(heavy.Count >= 24, $"the scan found only {heavy.Count} heavy routes");
         Assert.All(Lists, list => Assert.Contains(heavy, endpoint => endpoint.Pattern == list));
         Assert.Empty(heavy.Where(endpoint => endpoint.Metadata.GetMetadata<HeavyReadMetadata>() is null).Select(endpoint => endpoint.Pattern));
+    }
+
+    /// <summary>Today's figures wait for the test; a past date does not ask for the money of the day.</summary>
+    private sealed class HeldToday : IMoneyDayQuery
+    {
+        public TaskCompletionSource Asked { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource GoOn { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async Task<IReadOnlyList<ShopMoney>> ReceivedByShopAsync(DateOnly day, CancellationToken cancellationToken)
+        {
+            Asked.TrySetResult();
+            await GoOn.Task.WaitAsync(cancellationToken);
+            return [];
+        }
+    }
+
+    /// <summary>One of the home page's reads runs out of memory.</summary>
+    private sealed class FullMemory : IMoneyDayQuery
+    {
+        public Task<IReadOnlyList<ShopMoney>> ReceivedByShopAsync(DateOnly day, CancellationToken cancellationToken) =>
+            throw new InsufficientMemoryException();
     }
 }

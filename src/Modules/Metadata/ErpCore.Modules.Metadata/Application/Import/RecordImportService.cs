@@ -190,11 +190,34 @@ internal sealed partial class RecordImportService(
                         null, null, "metadata.import_duplicate_row", $"The file holds this record more than once: rows {string.Join(", ", same)}.", Rows: same));
                 }
 
+                var warnings = new List<ImportRowError>();
+                foreach (var note in match.Notes)
+                {
+                    var said = note.Refuses ? row.Errors : warnings;
+                    int[] others = [.. note.Rows.Take(NamedDuplicates).Select(other => rows[other].Row.Number)];
+
+                    // Not through Add: what a note says stands beside whatever else is wrong with the same field.
+                    var field = note.Error.Fields?.Keys.FirstOrDefault()?.TrimStart('/');
+                    var column = columns.Value.Index().FirstOrDefault(column => column.Item?.Name == field, (-1, null)).Index;
+                    said.Add(new ImportRowError(
+                        field,
+                        column < 0 ? null : column + 1,
+                        note.Error.Code,
+                        note.Error.Message,
+                        Rows: others.Length > 0 ? others : null,
+                        Products: note.Error.Extensions?.GetValueOrDefault("products"),
+                        Total: note.Error.Extensions?.GetValueOrDefault("total"),
+                        Article: note.Error.Extensions?.GetValueOrDefault("article")));
+                }
+
                 var outcome = row.Errors.Count > 0
                     ? ImportOutcomes.Invalid
                     : match.Existing is null ? ImportOutcomes.New : ImportOutcomes.Existing;
                 return new CheckedRow(
-                    new ImportRowReport(row.Row.Number, outcome, Text(row.Data, "name"), Text(row.Data, profile.Key), match.Existing, row.Errors),
+                    new ImportRowReport(row.Row.Number, outcome, Text(row.Data, "name"), Text(row.Data, profile.Key), match.Existing, row.Errors)
+                    {
+                        Warnings = warnings,
+                    },
                     row.Data,
                     row.Folder);
             }),
@@ -326,7 +349,7 @@ internal sealed partial class RecordImportService(
         CancellationToken cancellationToken)
     {
         var reason = refusal;
-        if (refusal.Code is "catalog.code_taken" or "parties.tax_id_taken")
+        if (refusal.Code is "catalog.code_taken" or "catalog.article_taken" or "parties.tax_id_taken")
         {
             await using var scope = Scope();
             var provider = scope.ServiceProvider.GetRequiredService<RecordService>().Provider(entity)!;
@@ -363,6 +386,22 @@ internal sealed partial class RecordImportService(
     /// </summary>
     private static void Add(List<ImportRowError> errors, Error problem, IReadOnlyList<ImportField?> columns)
     {
+        // A save refused because of products that stand in the way keeps their names for the page.
+        if (problem.Extensions?.GetValueOrDefault("products") is { } products && problem.Fields is { Count: > 0 } named)
+        {
+            var field = named.Keys.First().TrimStart('/');
+            var column = columns.Index().FirstOrDefault(column => column.Item?.Name == field, (-1, null)).Index;
+            errors.Add(new ImportRowError(
+                field,
+                column < 0 ? null : column + 1,
+                problem.Code,
+                problem.Message,
+                Products: products,
+                Total: problem.Extensions.GetValueOrDefault("total"),
+                Article: problem.Extensions.GetValueOrDefault("article")));
+            return;
+        }
+
         if (problem.Fields is not { Count: > 0 } fields)
         {
             errors.Add(new ImportRowError(null, null, problem.Code, problem.Message));

@@ -45,6 +45,12 @@ internal readonly record struct StockDocumentId(Guid Value) : IStronglyTypedId, 
     public static bool operator <(StockDocumentId left, StockDocumentId right) => left.CompareTo(right) < 0;
 }
 
+/// <summary>One line of a receipt or a transfer that is saved and not posted yet.</summary>
+internal readonly record struct StockDocumentDraftLineId(Guid Value) : IStronglyTypedId
+{
+    public static StockDocumentDraftLineId New() => new(Guid.CreateVersion7());
+}
+
 internal readonly record struct StockCountId(Guid Value) : IStronglyTypedId, IComparable<StockCountId>
 {
     public static StockCountId New() => new(Guid.CreateVersion7());

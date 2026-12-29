@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { RetailPayDialog, type PayRefusal } from '../documents/RetailPayDialog'
+import { RetailPayDialog, type Change, type PayRefusal } from '../documents/RetailPayDialog'
 import { payFigures, type PayFigures } from '../documents/retailPost'
 import type { EmployeeChoice } from '../employees/useEmployeeChoice'
-import { getInvoice, type InvoiceDetail, type InvoiceSummary } from '../sales/api'
+import { draftShortage, getInvoice, type InvoiceDetail, type InvoiceSummary } from '../sales/api'
 import type { PostPayment } from '../sales/retail'
 
 /**
@@ -17,14 +17,17 @@ export function RetailListPay({
   employee,
   onPost,
   onOrdinary,
+  onShort,
   onClose,
 }: {
   row: InvoiceSummary
   customer: string
   shop: string
   employee: EmployeeChoice
-  onPost: (read: InvoiceDetail, payment: PostPayment) => Promise<PayRefusal | null>
+  onPost: (read: InvoiceDetail, payment: PostPayment, change?: Change) => Promise<PayRefusal | null>
   onOrdinary: () => void
+  /** The goods of this draft are not all there: no money is asked for (ERPCO-801). */
+  onShort: (read: InvoiceDetail, cause: unknown) => void
   /** `unsure` when a post was sent and refused here: the list may have something new to show. */
   onClose: (unsure: boolean) => void
 }) {
@@ -34,19 +37,22 @@ export function RetailListPay({
   useEffect(() => {
     const abort = new AbortController()
     getInvoice(row.id, abort.signal).then(
-      (detail) => {
+      async (detail) => {
         if (abort.signal.aborted) return
         const figures = payFigures(detail)
         const same = detail.status === 'draft' && detail.customerId === row.customerId && detail.warehouseId === row.warehouseId
-        if (same && figures) setRead({ detail, figures })
-        else onOrdinary()
+        if (!same || !figures) return onOrdinary()
+        const short = await draftShortage(detail.id)
+        if (abort.signal.aborted) return
+        if (short) onShort(detail, short)
+        else setRead({ detail, figures })
       },
       () => {
         if (!abort.signal.aborted) onOrdinary()
       },
     )
     return () => abort.abort()
-    // The question is about this row as it was asked; the callback is rebuilt on every render.
+    // The question is about this row as it was asked; the callbacks are rebuilt on every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [row.id])
 
@@ -64,8 +70,8 @@ export function RetailListPay({
       note="journal.post.confirm"
       employee={employee}
       warehouseId={detail.warehouseId ?? ''}
-      onPost={async (payment) => {
-        const refused = await onPost(detail, payment)
+      onPost={async (payment, change) => {
+        const refused = await onPost(detail, payment, change)
         if (refused) unsure.current = true
         return refused
       }}

@@ -58,6 +58,11 @@ it('keeps the word of a choice button in its middle when the button is taller th
   expect(read('dialog.css')).toMatch(/\.expense-articles label \{[^}]*box-sizing: border-box;[^}]*display: flex;[^}]*align-items: center;/)
 })
 
+/* UI Designer's look of 28 Dec at "Xərc yaz" (GH #1646): `.dialog-body fieldset { margin: 0 }` outweighed the group's own margin. */
+it('keeps a gap under the choice buttons of a dialog, against the zeroed margin of a fieldset there', () => {
+  expect(read('dialog.css')).toMatch(/\.dialog-body \.expense-articles \{[^}]*margin-block-end: var\(--space-3\);/)
+})
+
 /* UI Designer's look of 26 Dec at the screens on a computer (look-0111). */
 describe('the order windows and tables after the look on a computer', () => {
   const components = read('components.css')
@@ -135,5 +140,91 @@ describe('paper (ERPCO-772)', () => {
 
   it("starts a product's code that wraps where the name starts", () => {
     expect(paper).toMatch(/\.print-sheet \.product-code \{[^}]*margin-inline-start: 0;/)
+  })
+
+  it('keeps a heading of the day total with its table, and the two lines for the count together', () => {
+    expect(paper).toMatch(/\.day-print h2 \{[^}]*break-after: avoid;/)
+    expect(paper).toMatch(/\.print-day-count \{[^}]*break-inside: avoid;/)
+  })
+})
+
+/* UI Designer's look at "New worker" (ERPCO-782): the two boxes were the browser's own, 21px high. */
+it('draws the boxes of the new worker as the boxes of the other windows', () => {
+  expect(read('admin.css')).toMatch(
+    /\.worker-form input:not\(\[type='checkbox'\], \[type='radio'\]\) \{[^}]*min-block-size: var\(--control\);[^}]*border: 1px solid var\(--field\);/,
+  )
+  expect(read('admin.css')).toMatch(/\.worker-form input\[aria-invalid='true'\] \{[^}]*border-color: var\(--error\);/)
+})
+
+/* UI Designer's look at the cashier's day total and the sales list (ERPCO-758). */
+describe('the day total of one shop after the look of 28 Dec', () => {
+  const components = read('components.css')
+
+  it.each([
+    ['keeps the mark of a payment and its word on one line', /\.journal \.journal-table td \.paid-line-mark \{[^}]*display: inline-flex;[^}]*flex-wrap: nowrap;[^}]*white-space: nowrap;/],
+    ['gives the sentence about another date its own line', /\.day-shop-till:has\(> \.day-note\) \{[^}]*flex-basis: 100%;/],
+    ['sets the next heading apart', /\.day-total \.day-shop \+ \.day-heading \{[^}]*margin-block-start: var\(--space-3\);/],
+  ])('%s', (_, rule) => {
+    expect(components).toMatch(rule)
+  })
+
+  it.each([
+    ['names the big figure of an unpaid card', /\.day-unpaid\[data-cards\] tbody td\[data-card='amount'\]::before \{[^}]*content: attr\(data-label\) ' ';/],
+    ['gives the payment button the whole card and 44px', /\.day-unpaid td > button\.journal-button \{[^}]*inline-size: 100%;[^}]*min-block-size: 44px;/],
+  ])('%s', (_, rule) => {
+    expect(narrow(components)).toMatch(rule)
+  })
+})
+
+describe('the duplicated article after the look of 28 Dec (ERPCO-786)', () => {
+  const components = read('components.css')
+
+  it.each([
+    ['puts each product that carries an article on its own line', /\.article-holders,\s*\.article-holders > span \{[^}]*display: block;/],
+    ['starts a long link that wraps at the left', /\.article-holders \.link-button \{[^}]*text-align: start;/],
+    ['keeps the warning triangle off the text', /:is\(\.import-warning, \.import-warned\) \.ico \{[^}]*margin-inline-end: var\(--space-2\);/],
+  ])('%s', (_, rule) => {
+    expect(components).toMatch(rule)
+  })
+
+  it('sets the products apart on a phone', () => {
+    expect(narrow(components)).toMatch(/\.article-holders > span \{[^}]*padding-block: var\(--space-1\);/)
+  })
+})
+
+/*
+ * ERPCO-881: the list under a product field had only fixed columns for price and stock, so on a phone the name got no width
+ * and stood one letter a line. jsdom lays nothing out: every column set the list has on a wide screen must have its phone rule.
+ */
+describe('the product list under a field on a phone', () => {
+  const columns = /([^{}]*\[role='option'\][^{}]*)\{[^}]*grid-template-columns: ([^;]+);/g
+  const selectors = (css: string) =>
+    [...css.matchAll(columns)].flatMap(([, list, template]) =>
+      list
+        .split(',')
+        .map((selector) => selector.replace(/\/\*[\s\S]*?\*\//g, '').trim())
+        .filter((selector) => selector.includes('.picker-pop') && selector.includes("[role='option']"))
+        .map((selector) => ({ selector, template })),
+    )
+  const phone = selectors(narrow(read('phone.css')))
+
+  it.each(selectors(read('components.css').replace(/@media[^{]*\{/g, '')).filter(({ selector }) => selector.includes('.with-')))(
+    'gives `$selector` no fixed column, so the name has the width of the list',
+    ({ selector }) => {
+      const rule = phone.find((other) => other.selector === selector)
+
+      expect(rule?.template).toBeDefined()
+      expect(rule?.template).not.toMatch(/\d(rem|px)/)
+    },
+  )
+
+  it.each(['with-price', 'with-stock'])('gives the name a line of its own in the choice window that is `%s`', (table) => {
+    expect(narrow(read('phone.css'))).toMatch(new RegExp(`table\\.${table} tbody td\\.selection-name\\s*\\{[^}]*flex: 1 1 100%;`))
+  })
+
+  it('puts the name first, on the whole width, and the price and the stock under it', () => {
+    expect(narrow(read('phone.css'))).toMatch(/grid-template-areas:\s*'name name name name'\s*'code unit \. price'\s*'stock stock stock more';/)
+    expect(narrow(read('phone.css'))).toMatch(/\[role='option'\] > :nth-child\(2\)\s*\{[^}]*grid-area: name;/)
+    expect(narrow(read('phone.css'))).toMatch(/\.picker-pop\.with-price \.picker-head,[^{]*\{[^}]*display: none;/)
   })
 })

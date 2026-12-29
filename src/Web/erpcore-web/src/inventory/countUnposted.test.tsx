@@ -56,6 +56,9 @@ beforeEach(() => {
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       if (isEmployeeList(input)) return json(OWN_EMPLOYEES)
       if (String(input).endsWith(READ)) return read(JSON.parse(String(init?.body)))
+      // The question before a count is posted reads the warehouse (ERPCO-805): it holds nothing here.
+      if (String(input).includes('/api/metadata/records/product?')) return json({ items: [], nextCursor: null })
+      if (String(input).includes('/api/inventory/stock?')) return json([])
       return json(String(input).includes('/counts/') ? stored : [])
     }),
   )

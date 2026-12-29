@@ -138,7 +138,7 @@ internal static class TillEndpoints
         currency = list.Currency,
     };
 
-    private static object Response(TillDay day) => new
+    internal static object Response(TillDay day) => new
     {
         date = Text(day.Date),
         start = DecimalText.Amount(day.Start),

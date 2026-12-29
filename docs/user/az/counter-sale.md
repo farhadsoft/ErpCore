@@ -14,8 +14,8 @@ ErpCore fiskal çek vermir.
 |---|---|
 | mağazanın pərakəndə alıcısını yaratmaq, dayandırmaq, qaytarmaq | `identity.company.manage` (ilkin rol Administrator) |
 | piştaxtadan satmaq | `sales.write`, `sales.post` və `payments.write` (Administrator, Mühasib, Kassir, Satış və Satıcı-menecer rolları) |
-| malı geri qəbul etmək | `sales.credit` və `sales.post` (həmin dörd rol) |
-| pulu qaytarmaq | `payments.refund` (həmin dörd rol) |
+| malı geri qəbul etmək | `sales.credit` və `sales.post` (həmin beş rol) |
+| pulu qaytarmaq | `payments.refund` (həmin beş rol) |
 
 ## Mağazanın pərakəndə alıcısını yaratmaq (hər mağaza üçün bir dəfə)
 
@@ -49,17 +49,20 @@ Alıcının adı şirkətin ölkəsindən asılıdır: Azərbaycan üçün "Pər
 
 1. **Satış > Satış sənədləri** bəndini açıb **Yarat** (Ins) basın.
 2. **Anbar** seçin: öz mağazanız. Onun pərakəndə alıcısı **Müştəri** xanasına özü yazılır. Şirkətdə yalnız bir aktiv anbar varsa və ya siz bir anbarla məhdudlaşdırılmısınızsa, hər ikisi əvvəlcədən dolu ola bilər.
-3. **Mallar** tabında malları əlavə edin. Mağazada nə qədər olduğunu görmək üçün məhsul seçilən yerdə **Qalığı göstər** xanasını işarələyin (`inventory.read` tələb olunur).
+3. **Mallar** tabında malları əlavə edin. Məhsul seçilən yerdə siyahı qiyməti və mağazadakı qalığı göstərir (qalıq üçün `inventory.read` tələb olunur).
 4. **Təsdiqlə** və ya **Təsdiqlə və bağla** (Ctrl+Enter) basın. Adi sual əvəzinə **Ödəniş qəbzi** pəncərəsi açılır.
 5. Pəncərəni yoxlayın:
    - **Müştəri**, **Kassa** (mağaza; **Bank** üçün göstərilmir) və **Qaimə üzrə yekun məbləğ**;
    - **Tarix**: bu gün. Qaimənin tarixindən bu günədək gün seçmək olar. Yalnız bəzi anbarlarla məhdud üzv yalnız bu günü seçə bilər.
    - **Üsul**: **Nağd**, **Kart** və ya **Bank**. Əvvəlcə **Nağd** seçilidir;
    - **Məbləğ**: ödənilməli məbləğ artıq yazılıb;
+   - **Alınan pul** (yalnız **Nağd**, istəyə görə): alıcının verdiyi pul. Altında **Qaytarılacaq**, pul azdırsa **Çatışmır** göstərilir. Bu rəqəm nə göndərilir, nə də saxlanılır (`CashChange.tsx`);
    - **Pulu götürən**: pulu alan işçi (seçiləsi işçi olanda göstərilir).
 6. **Təsdiqlə və ödənişi qeyd et** düyməsini və ya Ctrl+Enter basın. Tək Enter heç nə etmir ki, satış təsadüfən təsdiqlənməsin.
 
 Nəticə: qaimə təsdiqlənib və tam ödənilib, mal mağazanın qalığından çıxıb, pul isə mağazanın kassasında (nağd və kart) və ya bankdadır. **Ləğv et** (Esc) heç nə təsdiqləmir və pul qeyd etmir.
+
+**Qəbz.** Qaimədə **Təsdiqlə** ilə təsdiqləmisinizsə, **Qəbzi çap et** dərhal təklif olunur. **Təsdiqlə və bağla** ilə və ya qaimələr siyahısından təsdiqlədikdə qəbzi **Satış > Ödəniş qəbzləri** bölməsindən çap edin ([ödəniş qəbzini çap etmək](sales-documents.md#ödəniş-qəbzini-çap-etmək)).
 
 **Qaimədə müştəri xanası anbarla necə dəyişir**
 
@@ -77,7 +80,7 @@ Nəticə: qaimə təsdiqlənib və tam ödənilib, mal mağazanın qalığından
 Adlı müştəri mağazadan götürdüyü mala görə borclu qala bilər. ErpCore təsdiqləməzdən əvvəl bunu yazır (`PostConfirm.tsx`, `retailPost.ts`, `RetailSale.test.tsx`).
 
 1. Yeni qaimədə mağazanı və müştərini seçin, malları əlavə edib **Təsdiqlə** basın. Qaimələr siyahısında qaralamanı seçib **Təsdiqlə** basmaq da olar.
-2. **Borca satış təsdiqlənsin?** soruşulur və yazılır: "Ödəniş alınmayıb. <müştəri> <məbləğ> borclu qalacaq."
+2. **Borca satış təsdiqlənsin?** soruşulur və yazılır: "Ödəniş alınmayıb. <müştəri> <məbləğ> borclu qalacaq." Müştərinin əvvəlki borcu varsa (ödənişləri oxumaq hüququ olan üçün): "Ödəniş alınmayıb. <müştəri> <cəmi> borclu olacaq. Əvvəlki borc: <əvvəlki>." Əvvəlki borc oxunana qədər **Borca təsdiqlə** işləmir; oxunmasa, **Yenidən cəhd et** basın.
 3. Cavablardan birini seçin:
    - **Təsdiqlə və ödəniş qəbul et**: qaimə təsdiqlənir və **Ödəniş qəbzi** pəncərəsi açılır. Pulu qeyd etmək üçün **Yadda saxla**, borcda saxlamaq üçün **Borc qalsın** basın. Pəncərə açılanda qaimə artıq təsdiqlənib.
    - **Borca təsdiqlə**: qaimə təsdiqlənir, müştəri məbləği borclu qalır.
@@ -92,14 +95,14 @@ Satışa imtina ediləndə heç nə təsdiqlənmir və pul qeyd olunmur.
 | Nə baş verib | Nə etməli |
 |---|---|
 | Məbləğ ödənilməli məbləğdən azdır | Tam məbləği alın. Pərakəndə alıcıya borcla satış olmur: borc üçün adlı müştəri seçin |
-| Məbləğ ödənilməli məbləğdən çoxdur | Düz ödənilməli məbləği yazın. Qalığı əldə qaytarın; o, qeyd edilmir |
+| Məbləğ ödənilməli məbləğdən çoxdur | Düz ödənilməli məbləği yazın. Alıcının verdiyi pulu **Alınan pul** xanasına yazsanız (yalnız **Nağd**), qaytarılacaq pul görünür. Qalığı əldə qaytarın; o, qeyd edilmir |
 | Pəncərə açıq ikən ödənilməli məbləğ dəyişib | Pəncərə yeni məbləği göstərir. Yoxlayın və yenidən təsdiqləyin |
 | Ödəniş tarixi qaimənin tarixindən əvvəl və ya bu gündən sonradır | Bu aralıqdan gün seçin |
 | Ödəniş tarixi bağlanmış dövrdədir | Açıq dövrdən tarix seçin |
 | Qaiməni təsdiqləyə bilirsiniz, amma ödəniş qeyd etmək hüququnuz yoxdur | Hüququ olan işçiyə müraciət edin və ya adlı müştəri seçin |
 | Pərakəndə alıcı başqa mağazanındır | **“…” seçin** düyməsi təklif olunursa, bu mağazanın alıcısını götürmək üçün onu basın. Əks halda alıcının anbarını seçin, sifarişdən yaradılmamış qaimədə isə başqa müştəri də seçə bilərsiniz |
 | Pərakəndə alıcı və ya onun anbarı söndürülüb | Administrator onu yenidən açsın və ya başqa müştəri seçin |
-| Anbarda kifayət qədər qalıq yoxdur | Miqdarı azaldın və ya malı mağazaya mədaxil edin, sonra yenidən təsdiqləyin |
+| Anbarda kifayət qədər qalıq yoxdur | Miqdarı azaldın, sonra yenidən təsdiqləyin. Mal mağazadadırsa, amma qalıqda yoxdursa, anbardardan və ya administratordan onu mağazaya mədaxil etməyi xahiş edin: Kassir mal mədaxil edə bilmir |
 | Serverdən cavab gəlmədi | Yenidən cəhd etməzdən əvvəl qaimələr siyahısını yoxlayın. Heç nəyi dəyişmədən düyməni yenidən bassanız, ikinci dəfə qeydə alınmır |
 
 Proqramın başqa yerlərində:
@@ -115,7 +118,7 @@ Proqramın başqa yerlərində:
 
 1. **Satış > Satış sənədləri** bəndini açıb alıcının qaiməsini açın. Onu nömrəsinə, tarixinə və anbarına görə tapın.
 2. **Əsasında yarat** basıb **Qaytarma (kredit qaiməsi)** seçin.
-3. **Malın qaytarılması** seçin və hər sətirdə qaytarılan miqdarı yazın.
+3. Hər sətirdə qaytarılan miqdarı yazın. **Növ** seçimi yalnız `sales.credit_price` icazəsi olanda (Administrator və Mühasib) görünür; görünürsə, **Malın qaytarılması** seçin.
 4. **Yadda saxla**, sonra **Təsdiqlə** basın. Burada ödəniş pəncərəsi yoxdur.
 
 **2. Pulu qaytarmaq**

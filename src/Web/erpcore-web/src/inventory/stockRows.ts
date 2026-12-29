@@ -57,7 +57,11 @@ export function refusedRows(cause: unknown, sent: readonly Row[], counted: reado
 
 /** A click on a listed fault goes to its field. */
 export function focusCell(root: HTMLElement | null, { key, field }: StockCell) {
-  const box = root?.querySelector<HTMLElement>(`tr[data-line="${key}"] [data-field="${field}"] :is(input, select, button)`)
+  const row = `tr[data-line="${key}"]`
+  // A count line that names its product as text has no box there: its first box is the nearest.
+  const box =
+    root?.querySelector<HTMLElement>(`${row} [data-field="${field}"] :is(input, select, button)`) ??
+    root?.querySelector<HTMLElement>(`${row} input`)
   box?.focus()
   box?.scrollIntoView?.({ block: 'center', inline: 'nearest' })
 }

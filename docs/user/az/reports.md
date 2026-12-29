@@ -4,7 +4,7 @@
 
 Üç hesabatı (satış, anbar, debitor) oxumaq, filtrləmək və qruplaşdırmaq; həmçinin onları CSV və ya XLSX kimi yükləmək. Qaimə PDF-ləri bu ekranda deyil: onları [Satış sənədləri](sales-documents.md) ekranından çap edin. Şəkillər **AZ demo şirkəti "Nümunə Ticarət MMC"** üzərində çəkilib (AZN, ƏDV 18%): demo sənədləri bu şirkətdədir.
 
-**Dil qeydi:** hesabat ekranı **EN / AZ** seçiminə uyğun dəyişir. Bu səhifə Azərbaycan dilindəki ekranı təsvir edir. Server xətasının səbəbi ingiliscə qalır. Şəkillər Azərbaycan dilindəki ekranı göstərir.
+**Dil qeydi:** hesabat ekranı **EN / AZ** seçiminə uyğun dəyişir. Bu səhifə Azərbaycan dilindəki ekranı təsvir edir. Hesabat rədd edildikdə səbəb ekranın dilində yazılır; proqramda cümləsi olmayan imtina serverin ingiliscə mətnini və kodunu göstərir. Əlaqə itəndə "Server cavab vermədi." yazılır. Şəkillər Azərbaycan dilindəki ekranı göstərir.
 
 ## İlkin şərtlər
 
@@ -16,15 +16,15 @@
 
 Üç hesabat, **Dövriyyə-qalıq cədvəli** və **Hesab kartı** eyni quruluşdadır: parametrlər, sonra **Yarat** (Ctrl+Enter), **Çap** (brauzerin çap pəncərəsi) və hesabatda varsa **CSV** və **XLSX**. Cədvəlin üstündəki sətir rəqəmlərin nə vaxt yaradıldığını və neçə sətir olduğunu göstərir. Üç hesabatda rəqəmlərin nəyə aid olduğu da yazılır; Hesab kartında dövr və hesab, Dövriyyə-qalıq cədvəlində dövr göstərilir.
 
-Çap olunan səhifədə başlıq, həmin sətir və cədvəl olur. Yuxarı panel, pəncərələr zolağı, yan menyu, hesabat tabları, parametrlər və düymələri, aşağıdakı sətir və yeniləmə bildirişi çap olunmur. Ekran tünd mövzuda olsa da, çap açıq mövzuda çıxır.
+Çap olunan səhifədə başlıq, həmin sətir və cədvəl olur. Yuxarı panel, pəncərələr zolağı, yan menyu, hesabat tabları, parametrlər və düymələri, aşağıdakı sətir və yeniləmə bildirişi çap olunmur. Ekran tünd mövzuda olsa da, çap açıq mövzuda çıxır. Yekun cəm hər səhifənin ayağında deyil, bir dəfə, axırıncı sətirdən sonra çap olunur (`components.css`, `screenFixes.test.ts`).
 
 ## Böyük hesabatlar növbə ilə hazırlanır
 
 Hesabat serverin yaddaşında qurulur. Ona görə tətbiq **bir vaxtda bir böyük hesabat** hazırlayır, serverdəki bütün şirkətlər üçün. Qalanları gəldikləri sıra ilə gözləyir.
 
-**Nə gözləyir:** üç hesabat və anbarın jurnalla müqayisəsi, **Məhsul üzrə satış**, **Məhsul üzrə gəlir**, **Dövriyyə-qalıq cədvəli**, **Əsas göstəricilər**dəki rəqəmlər, bütöv oxunan pul siyahıları (xərclər, köçürmələr, sahibkarın pulu, təchizatçılara borcunuz, saxlanılan avanslar, köhnə borclar) və siyahıların bütün **CSV** və **XLSX** yükləmələri. **Hesab kartı**, **Jurnala yazılmayan əməliyyatlar** və səhifə-səhifə gələn müştəri və təchizatçı ödənişləri siyahıları gözləmir.
+**Nə gözləyir:** üç hesabat və anbarın jurnalla müqayisəsi, **Məhsul üzrə satış**, **Məhsul üzrə gəlir**, **Dövriyyə-qalıq cədvəli**, bütöv oxunan pul siyahıları (bir aydan uzun müddətin xərcləri, köçürmələri və sahibkarın pulu, təchizatçılara borcunuz, saxlanılan avanslar, köhnə borclar) və siyahıların bütün **CSV** və **XLSX** yükləmələri. **Hesab kartı**, **Jurnala yazılmayan əməliyyatlar** və səhifə-səhifə gələn müştəri və təchizatçı ödənişləri siyahıları gözləmir.
 
-**Satış gözləmir.** O, bu növbəyə heç vaxt düşmür. Kassirin satış zamanı oxuduqları da: bir günün ödənişləri və ya xərcləri, bir qaimənin ödənişləri, bir müştərinin köhnə borcları və mağazanın öz xərcləri. **Kassa** ekranı (**Pul vəsaitləri**, pul ödəmək icazəsi olanlar üçün) fərqlidir: kassanın bu ayki nağd xərcləri və **Köçürmələr və sahibkarın pulu** siyahısı növbə gözləyir.
+**Satış gözləmir.** O, bu növbəyə heç vaxt düşmür. Kassirin satış zamanı oxuduqları da: bir günün ödənişləri, bir qaimənin ödənişləri, bir müştərinin köhnə borcları və mağazanın öz xərcləri. Xərclərin siyahısı və **Köçürmələr və sahibkarın pulu** siyahısı (**Pul vəsaitləri**) da bir aya qədər olan dövr üçün gözləmir; daha uzun dövr növbə gözləyir.
 
 ### Gözləyərkən
 
@@ -77,13 +77,13 @@ Mənbə: `HeavyReadGate.cs`, `HeavyReadMiddleware.cs`, `HeavyRead()` ilə işar�
 **Satış** tabında iki məcburi olmayan xana var: **Müştəri** və **Məhsul**. **Debitor borcları** tabında **Müştəri** xanası var. Boş xanada **Hamısı** yazılır: bu, filtr olmadığını bildirir (bütün müştərilər və ya bütün məhsullar). Satış tabındakı müştəri ilə Debitor borcları tabındakı müştəri ayrıca seçilir.
 
 1. Xanaya yazın. Yazmağı dayandırdıqdan az sonra altında ən çoxu 10 uyğun qeyd çıxır. Minimum simvol sayı yoxdur: boş xanada aşağı ox düyməsini bassanız, 10 qeyd göstərilir.
-2. Qeydə klikləyin, ya da ox düymələri ilə üzərinə gəlib **Enter** basın. Hesabat bu filtrlə yenidən yüklənir və cədvəlin üstündəki sətirdə **Müştəri: …** və ya **Məhsul: …** görünür.
+2. Qeydə klikləyin, ya da ox düymələri ilə üzərinə gəlib **Enter** basın. Yazandan sonra bir sətir seçilmiş olur və **Enter** onu götürür (boş xanada aşağı ox düyməsini bir də basmayınca heç bir sətir seçilmir): tam adını və ya kodunu yazdığınız qeyd (iki belə qeyd varsa, yuxarıdakı), yoxdursa birinci sətir. Tam yazdığınız qeyd 10 sətrə düşməyibsə, siyahının başına qoyulur. Hesabat bu filtrlə yenidən yüklənir və cədvəlin üstündəki sətirdə **Müştəri: …** və ya **Məhsul: …** görünür.
 3. Daha uzun siyahı üçün **…** düyməsini və ya **F4** basın. **Axtar** xanası olan seçim pəncərəsi açılır və ən çoxu 50 qeyd göstərir. Pəncərədə **{count} tapıldı**, səhifə dolu olanda isə **İlk 50 nəticə** yazılır: onda siyahını daraltmaq üçün daha çox yazın. Şirkətinizdə qruplar varsa, qruplar üzrə də baxa bilərsiniz. Sətri seçib **Enter** basın, iki dəfə klikləyin, ya da **Seç** basın. Bu pəncərədən yeni qeyd yaratmaq olmur.
 4. Filtri götürmək üçün xanadakı mətni silin.
 
-**Axtarış nəyə baxır.** Məhsullarda: kod, artikul və ad. Müştərilərdə: ad və VÖEN. Şirkətinizin öz mətn sahələri filtrlənən kimi işarələnibsə, onlarda da axtarılır. Yazdığınız mətn sahənin istənilən yerində ola bilər. Böyük və kiçik hərf fərqlənmir; `i`, `ı`, `I` və `İ` eyni hərf sayılır. Siyahı əlifba sırası ilə deyil. Aktiv olmayan qeydlər və silinmək üçün işarələnmiş məhsullar da siyahıda olur.
+**Axtarış nəyə baxır.** Məhsullarda: kod, artikul və ad. Müştərilərdə: ad və VÖEN. Şirkətinizin öz mətn sahələri filtrlənən kimi işarələnibsə, onlarda da axtarılır. Yazdığınız mətn sahənin istənilən yerində ola bilər. Böyük və kiçik hərf fərqlənmir; `i`, `ı`, `I` və `İ` eyni hərf sayılır; `e` və `ə`, `s` və `ş`, `c` və `ç`, `o` və `ö`, `u` və `ü`, `g` və `ğ` də eyni sayılır: "sefeq" yazanda "Şəfəq" tapılır. Siyahı əlifba sırası ilə deyil. Aktiv olmayan qeydlər və silinmək üçün işarələnmiş məhsullar da siyahıda olur.
 
-**Yazılmış mətn.** Uyğun qeydin üstünə klikləməsəniz, **Enter** basın və ya xanadan çıxın. Mətn yalnız bir qeydin tam adı və ya tam kodu olduqda götürülür (VÖEN kifayət deyil). Əks halda xana boş göstərilir, altında **Seçilməyib: “…”. Siyahıdan seçin.** yazılır və hesabat süzülmür. Cədvəlin üstündəki sətrə baxın: filtr yalnız orada müştərinin və ya məhsulun adı yazılanda tətbiq olunub. Seçimdən sonra yenidən yazsanız, seçim götürülür və hesabat onsuz yüklənir.
+**Yazılmış mətn.** Siyahı açıq olanda **Enter** seçilmiş sətri götürür (2-ci addım). Xanadan çıxsanız və ya siyahı olmayanda **Enter** bassanız, mətn yalnız bir qeydin tam adı və ya tam kodu olduqda götürülür (VÖEN kifayət deyil). Əks halda xana boş göstərilir, altında **Seçilməyib: “…”. Siyahıdan seçin.** yazılır və hesabat süzülmür. Cədvəlin üstündəki sətrə baxın: filtr yalnız orada müştərinin və ya məhsulun adı yazılanda tətbiq olunub. Seçimdən sonra yenidən yazsanız, seçim götürülür və hesabat onsuz yüklənir.
 
 **Uyğun qeyd yoxdursa və ya axtarış alınmırsa.** Hər iki halda xananın altında siyahı çıxmır; yuxarıdakı **Seçilməyib** qeydi yalnız Enter basanda və ya xanadan çıxanda görünür. Seçim pəncərəsi uyğun qeyd olmayanda **Heç nə tapılmadı.** yazır, axtarış alınmayanda isə xəta mətnini göstərir. Axtarış üçün məhsullarda `catalog.read`, müştərilərdə `parties.read` icazəsi lazımdır; bu iki tabı aça bilən bütün başlanğıc rollarda hər iki icazə var.
 
@@ -127,7 +127,7 @@ Bu, yalnız hesabatlara deyil, tətbiqdəki bütün **CSV** və **XLSX** yüklə
 
    Düymələrin altındakı sətir hansı parametrlərin tətbiq olunduğunu göstərir. Tarixdən başqa hər şey bu brauzerdə, hər istifadəçi üçün ayrıca yadda saxlanılır. Anbar və ya məhsul filtri qoyulubsa, cəmlər süzülmüş sətirlərin cəmidir, üzləşdirmə isə bütün hesabata aiddir. Yüklənən fayllar tarixə, qruplaşdırmaya və filtrlərə uyğundur; onlarda həmişə anbar, məhsul, miqdar, vahid və dəyər sütunları (dəyər: aşağıya bax), bu gün üçün isə rezervdə və sərbəst sütunları da olur. **Seriya və vəziyyətlər** seçiləndə bölünən sətirdən sonra hər seriya və vəziyyət üçün bir sətir gəlir, onun miqdarı **Of which** sütunundadır.
 
-   **Dəyər** anbarın maya dəyəridir. Server onu yalnız `inventory.cost.read` ilə (və `reporting.stock` ilə) göstərir. Bu hüquq olmasa hər pul məbləği hesabatdan və onun CSV və XLSX fayllarından buraxılır: **Dəyər** sütunu, dəyər üzrə aralıq yekunlar və yekun, jurnalla müqayisə. Miqdarlar qalır, anbar sətirlərində və **Yekun** sətrində də, sorğu uğurla bitir. Veb boş və ya sıfır dəyər sütunu göstərmir, hesabatın parametrləri pəncərəsi isə **Miqdar** və **Dəyər** açarlarını təklif etmir (`StockReportTable.tsx`, `StockSettingsDialog.tsx`, `StockReport.test.tsx`, `StockValueVisibilityTests.cs`, PR #1042). Azərbaycan mətnini ana dilində oxuyan yoxlamayıb.
+   **Dəyər** anbarın maya dəyəridir. Server onu yalnız `inventory.cost.read` ilə (və `reporting.stock` ilə) göstərir. Bu hüquq olmasa hər pul məbləği hesabatdan və onun CSV və XLSX fayllarından buraxılır: **Dəyər** sütunu, dəyər üzrə aralıq yekunlar və yekun, jurnalla müqayisə. Miqdarlar qalır, anbar sətirlərində və **Yekun** sətrində də, sorğu uğurla bitir. Veb boş və ya sıfır dəyər sütunu göstərmir, hesabatın parametrləri pəncərəsi isə **Miqdar** və **Dəyər** açarlarını təklif etmir (`StockReportTable.tsx`, `StockSettingsDialog.tsx`, `StockReport.test.tsx`, `StockValueVisibilityTests.cs`, PR #1042). Azərbaycan mətnini ana dilində oxuyan yoxlamayıb. Keçmiş günün dəyəri satışın yazıldığı vaxt məlum olan maya dəyəri ilə hesablanır.
 
 4. **Debitor borclar və yaşlanma.** **Debitor borcları** tabında filtrlər: **Tarixə** və məcburi olmayan **Müştəri**. Sütunlar: Müştəri, **Vaxtı çatmayıb**, **1-30**, **31-60**, **61-90**, **90+** (gecikmə günləri), **Kredit qalığı**, Cəmi:
 

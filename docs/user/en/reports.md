@@ -4,7 +4,7 @@
 
 Read, filter and group the three reports (sales, stock, receivables), and download them as CSV or XLSX. Invoice PDFs are not on this screen: print them from [Sales documents](sales-documents.md). The screenshots were taken on the **AZ demo company "Nümunə Ticarət MMC"** (AZN, VAT 18%): the demo documents live in that company.
 
-**Language note:** the report screen follows the **EN / AZ** switch. This page quotes the English screen. The reason in a server error stays English. The screenshots show the Azerbaijani screen.
+**Language note:** the report screen follows the **EN / AZ** switch. This page quotes the English screen. When a report is refused, the reason is in the language of the screen; a refusal the program has no sentence for shows the server's English text with a code. A lost connection reads "The server did not answer." The screenshots show the Azerbaijani screen.
 
 ## Prerequisites
 
@@ -16,15 +16,15 @@ Read, filter and group the three reports (sales, stock, receivables), and downlo
 
 The three reports, **Trial balance** and **Account card** have one layout: the parameters, then **Generate** (Ctrl+Enter), **Print** (the browser's print window) and, where the report has them, **CSV** and **XLSX**. Above the table a summary line shows when the figures were made and how many lines there are. The three reports also show what the figures are of; Account card shows the period and the account, and Trial balance shows the period.
 
-The printed page holds the title, the summary line and the table. The top bar, the window strip, the side menu, the report tabs, the parameters with their buttons, the status line and the update banner are left out. It prints in the light theme, also when the screen is dark.
+The printed page holds the title, the summary line and the table. The top bar, the window strip, the side menu, the report tabs, the parameters with their buttons, the status line and the update banner are left out. It prints in the light theme, also when the screen is dark. A grand total is printed once, after the last line, not at the foot of every page (`components.css`, `screenFixes.test.ts`).
 
 ## Large reports wait their turn
 
 A report is built in the server's memory. So the app makes **one large report at a time**, for all companies on the server. The others wait in the order they came.
 
-**What waits:** the three reports and the stock comparison with the journal, **Sales by product**, **Income by product**, **Trial balance**, the figures on **Key figures**, the lists of money that are read whole (expenses, transfers, the owner's money, what you owe suppliers, advances held, old debts) and every **CSV** or **XLSX** download of a list. **Account card**, **Posting failures** and the lists of payment receipts and payments to suppliers, which come in pages, do not wait.
+**What waits:** the three reports and the stock comparison with the journal, **Sales by product**, **Income by product**, **Trial balance**, the lists of money that are read whole (expenses, transfers and the owner's money for more than a month, what you owe suppliers, advances held, old debts) and every **CSV** or **XLSX** download of a list. **Account card**, **Posting failures** and the lists of payment receipts and payments to suppliers, which come in pages, do not wait.
 
-**Selling does not wait.** It never stands in this queue. Nor does what a cashier reads during a sale: the payments or expenses of one day, the payments of one invoice, the old debts of one customer, and a shop's own expenses. The **Tills** screen (**Cash and bank**, for those who may pay money out) is different: the month's cash expenses of a till and the list **Moves and owner's money** wait their turn.
+**Selling does not wait.** It never stands in this queue. Nor does what a cashier reads during a sale: the payments of one day, the payments of one invoice, the old debts of one customer, and a shop's own expenses. The lists of expenses and of **Moves and owner's money** (**Cash and bank**) do not wait either, for a period of up to a month; a longer period waits its turn.
 
 ### While you wait
 
@@ -77,13 +77,13 @@ Source: `HeavyReadGate.cs`, `HeavyReadMiddleware.cs`, the routes marked `HeavyRe
 The **Sales** tab has two optional boxes, **Customer** and **Product**. The **Receivables** tab has **Customer**. An empty box shows **All** and means no filter: all customers, or all products. The Sales customer and the Receivables customer are separate choices.
 
 1. Type in the box. Up to 10 matches appear under it shortly after you stop typing. There is no minimum number of characters: in an empty box, press the down arrow to list 10 records.
-2. Click a match, or move to it with the arrow keys and press **Enter**. The report reloads with that filter, and the summary line shows **Customer: …** or **Product: …**.
+2. Click a match, or move to it with the arrow keys and press **Enter**. After you type, one row is highlighted and **Enter** takes it (in an empty box no row is highlighted until you press the down arrow again): the one whose whole name or code you typed (the upper one if two have it), otherwise the first. A record you typed in full is put on top if the ten rows would leave it out. The report reloads with that filter, and the summary line shows **Customer: …** or **Product: …**.
 3. For a longer list, press the **…** button or **F4**. A selection window opens with a **Search** box and shows up to 50 records. It says **{count} found**, or **First 50 results** when the page is full: then type more to narrow the list. If your company has groups, you can also browse by group. Select a row and press **Enter**, double-click it, or press **Choose**. You cannot create a record from this window.
 4. To remove the filter, delete the text in the box.
 
-**What the search matches.** Products: code, article and name. Customers: name and tax ID. Your company's own text fields are also searched if they are marked filterable. The text may be anywhere in the field. Letter case is ignored, and `i`, `ı`, `I` and `İ` count as the same letter. The list is not in alphabetical order. Inactive records and products marked for deletion are listed too.
+**What the search matches.** Products: code, article and name. Customers: name and tax ID. Your company's own text fields are also searched if they are marked filterable. The text may be anywhere in the field. Letter case is ignored, and `i`, `ı`, `I` and `İ` count as the same letter, and so do `e` and `ə`, `s` and `ş`, `c` and `ç`, `o` and `ö`, `u` and `ü`, `g` and `ğ`: "sefeq" finds "Şəfəq". The list is not in alphabetical order. Inactive records and products marked for deletion are listed too.
 
-**Typed text.** If you do not click a match, press **Enter** or leave the box. The text is taken only when it is the whole name or whole code of exactly one record (the tax ID is not enough). Otherwise the box is shown empty with the note **Not chosen: “…”. Pick from the list.**, and the report is not filtered. Check the summary line: a filter is applied only when it names the customer or product. Typing again after a choice removes the choice, and the report reloads without it.
+**Typed text.** While the list is showing, **Enter** takes the highlighted row (step 2). If you leave the box, or press **Enter** when no list is showing, the text is taken only when it is the whole name or whole code of exactly one record (the tax ID is not enough). Otherwise the box is shown empty with the note **Not chosen: “…”. Pick from the list.**, and the report is not filtered. Check the summary line: a filter is applied only when it names the customer or product. Typing again after a choice removes the choice, and the report reloads without it.
 
 **No match, or a failed search.** Under the box, no list appears in either case; the **Not chosen** note above comes only when you press Enter or leave the box. The selection window says **Nothing found.** when nothing matches, and shows the error text when the search fails. Searching needs `catalog.read` for products and `parties.read` for customers; the starter roles that can open these two tabs have both.
 
@@ -127,7 +127,7 @@ This applies to every **CSV** and **XLSX** download in the app, not only to repo
 
    The line under the buttons says which settings apply. Everything except the date is remembered in this browser, separately for each user. With a warehouse or product filter, the totals are those of the filtered rows, and the reconciliation stays that of the whole report. The download files follow the date, grouping and filters; they always carry the warehouse, product, quantity, unit and value columns (value: see below), and for today also reserved and free. With **Series and states** on, a row that is split is followed by one line for each series and state, its quantity under **Of which**.
 
-   **Value** is a stock cost. The server shows it only with `inventory.cost.read` (and `reporting.stock`). Without that right every money figure is left out, of the report and of its CSV and XLSX files: the **Value** column, the value subtotals and total, and the comparison with the journal. Quantities stay, also in the warehouse lines and the **Total** row, and the request still succeeds. The web shows no empty or zero value column, and the report settings dialog then does not offer the **Quantity** and **Value** switches (`StockReportTable.tsx`, `StockSettingsDialog.tsx`, `StockReport.test.tsx`, `StockValueVisibilityTests.cs`, PR #1042).
+   **Value** is a stock cost. The server shows it only with `inventory.cost.read` (and `reporting.stock`). Without that right every money figure is left out, of the report and of its CSV and XLSX files: the **Value** column, the value subtotals and total, and the comparison with the journal. Quantities stay, also in the warehouse lines and the **Total** row, and the request still succeeds. The web shows no empty or zero value column, and the report settings dialog then does not offer the **Quantity** and **Value** switches (`StockReportTable.tsx`, `StockSettingsDialog.tsx`, `StockReport.test.tsx`, `StockValueVisibilityTests.cs`, PR #1042). The value of a past day uses the cost known when the sale was written.
 
 4. **Receivables and ageing.** The **Receivables** tab's filters are **As of** and the optional **Customer**. The columns: Customer, **Current** (not yet due), **1-30**, **31-60**, **61-90**, **90+** (days overdue), **Credit balance**, Total:
 

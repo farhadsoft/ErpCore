@@ -6,14 +6,19 @@
 #
 # A running erpcore-app is stopped for the dump, so the database and the files match, and started again however the script ends.
 # The folder (mode 700) holds, every file mode 600: erpcore.dump (pg_dump -Fc), files.tar.gz (data/files, plugins),
-# secrets.tar.gz (certs, .env), counts.txt (row counts of five tables), version.txt. It is a credential bundle:
-# keep it encrypted and off this machine. The script prints sizes and seconds, never a secret value.
+# secrets.tar.gz (certs, .env), counts.txt (row counts of five tables), version.txt, install.txt (the host and folder it was
+# taken from). It is a credential bundle: keep it encrypted and off this machine. The script prints sizes and seconds, never a
+# secret value.
+#
+# Old backups in ~/erpcore-backup are removed after a good one: everything from the last 7 days that have a backup is kept,
+# then the newest of each of 4 weeks and of 12 months. Only complete backups this script made here are removed. Nothing is
+# removed when the backup failed, or with --out.
 # COMPOSE_PROJECT_NAME picks another compose project; BACKUP_HELPER_IMAGE the image that packs the files (default postgres:17).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 usage() {
-  sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 OUT=""
@@ -30,9 +35,18 @@ while [[ $# -gt 0 ]]; do
   esac
   shift
 done
-OUT=${OUT:-"$HOME/erpcore-backup/$(date +%Y-%m-%d-%H%M%S)"}
+# Old backups are removed only from the default folder: a folder named with --out is the caller's to look after.
+prune=false
+if [[ -z "$OUT" ]]; then
+  prune=true
+  BACKUPS="$HOME/erpcore-backup"
+  OUT="$BACKUPS/$(date +%Y-%m-%d-%H%M%S)"
+fi
 HELPER_IMAGE=${BACKUP_HELPER_IMAGE:-postgres:17}
 ROOT=$(pwd)
+# Written into each backup: only this installation's own are removed. A second one on this server shares ~/erpcore-backup,
+# and one copied from another server may have the clone at the same path, so the mark names the host too.
+MARK="$(uname -n):$(pwd -P)${COMPOSE_PROJECT_NAME:+ $COMPOSE_PROJECT_NAME}"
 
 if [[ ! -f .env ]]; then echo "backup: .env not found in $ROOT" >&2; exit 2; fi
 if [[ ! -d data/files ]]; then echo "backup: data/files not found in $ROOT" >&2; exit 2; fi
@@ -46,6 +60,71 @@ select 'parties.parties=' || count(*) from parties.parties union all
 select 'catalog.products=' || count(*) from catalog.products union all
 select 'sales.invoices=' || count(*) from sales.invoices union all
 select 'ledger.journal_entries=' || count(*) from ledger.journal_entries"
+
+# Day number (Julian), so that day / 7 is a week that starts on Monday; GNU and BSD date differ too much for this.
+day_number() { # <yyyy-mm-dd>
+  local y=$((10#${1:0:4})) m=$((10#${1:5:2})) d=$((10#${1:8:2})) a
+  a=$(((14 - m) / 12))
+  y=$((y + 4800 - a))
+  m=$((m + 12 * a - 3))
+  echo $((d + (153 * m + 2) / 5 + 365 * y + y / 4 - y / 100 + y / 400 - 32045))
+}
+
+# A backup of this installation with every file in it. Anything else is never removed.
+is_ours() { # <folder>
+  local f
+  [[ -d "$1" && ! -L "$1" ]] || return 1
+  for f in erpcore.dump files.tar.gz secrets.tar.gz counts.txt version.txt install.txt; do
+    [[ -s "$1/$f" ]] || return 1
+  done
+  [[ "$(cat "$1/install.txt" 2>/dev/null)" == "$MARK" ]]
+}
+
+# Keeps every backup of the 7 newest days (the going-back steps of an upgrade make a second one the same day, and it must
+# not remove the one about to be restored), the newest of each of 4 weeks and of 12 months. Only days, weeks and months
+# that have a backup are counted, so a server that stopped backing up keeps what it had. The new one is always kept.
+remove_old_backups() {
+  local names=() name dir i day week month keep
+  local days=0 weeks=0 months=0 last_day="" last_week="" last_month="" kept=0 removed=0 other=0
+  # The glob is sorted, so the oldest comes first; the names are the local date and time.
+  for dir in "$BACKUPS"/????-??-??-??????; do
+    name=${dir##*/}
+    [[ -e "$dir" && "$name" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{6}$ ]] || continue
+    if is_ours "$dir"; then names+=("$name"); else other=$((other + 1)); fi
+  done
+  for ((i = ${#names[@]} - 1; i >= 0; i--)); do
+    name=${names[i]}
+    day=${name:0:10}
+    month=${name:0:7}
+    week=$(($(day_number "$day") / 7))
+    keep=false
+    if [[ "$day" != "$last_day" ]]; then days=$((days + 1)); last_day=$day; fi
+    if ((days <= 7)); then keep=true; fi
+    if [[ "$week" != "$last_week" ]]; then
+      weeks=$((weeks + 1))
+      last_week=$week
+      if ((weeks <= 4)); then keep=true; fi
+    fi
+    if [[ "$month" != "$last_month" ]]; then
+      months=$((months + 1))
+      last_month=$month
+      if ((months <= 12)); then keep=true; fi
+    fi
+    if [[ "$name" == "${OUT##*/}" ]]; then keep=true; fi
+    if $keep; then
+      kept=$((kept + 1))
+    elif rm -rf -- "${BACKUPS:?}/$name" 2>/dev/null; then
+      removed=$((removed + 1))
+      echo "backup: removed the old backup $BACKUPS/$name"
+    else
+      echo "backup: WARNING: could not remove all of $BACKUPS/$name; remove it by hand" >&2
+    fi
+  done
+  echo "backup: $kept kept and $removed removed in $BACKUPS"
+  if ((other > 0)); then
+    echo "backup: $other more folder(s) there are left alone: not complete, or not made by this script for this installation"
+  fi
+}
 
 app_stopped=false
 created=false
@@ -107,6 +186,7 @@ done
 lap "pack files and secrets"
 
 git rev-parse HEAD >"$OUT/version.txt" 2>/dev/null || echo unknown >"$OUT/version.txt"
+printf '%s\n' "$MARK" >"$OUT/install.txt"
 chmod 600 "$OUT"/*
 chmod 700 "$OUT"
 
@@ -116,8 +196,11 @@ if $app_stopped; then
   lap "start app"
 fi
 
-for f in erpcore.dump files.tar.gz secrets.tar.gz counts.txt version.txt; do
+# The backup is complete: nothing that goes wrong from here on may remove it.
+created=false
+for f in erpcore.dump files.tar.gz secrets.tar.gz counts.txt version.txt install.txt; do
   echo "$f: $(wc -c <"$OUT/$f" | tr -d ' ') bytes"
 done
+if $prune; then remove_old_backups; fi
 echo "backup: $OUT"
 echo "backup: done in $((SECONDS - total))s. The folder holds credentials: encrypt it and keep a copy off this machine."

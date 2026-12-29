@@ -45,7 +45,7 @@ public sealed class ForwardedHeadersTests(PostgresFixture postgres) : IClassFixt
     {
         var settings = new Dictionary<string, string?>
         {
-            ["RateLimiting__Strict__PermitLimit"] = "1",
+            ["RateLimiting__SignIn__PermitLimit"] = "1",
         };
         if (trustProxy)
         {

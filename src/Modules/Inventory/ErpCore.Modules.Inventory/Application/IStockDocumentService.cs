@@ -58,6 +58,32 @@ internal interface IStockDocumentService
     /// <summary>Gives up goods on the way as lost: the loss is booked at the cost they were sent at, and no balance changes.</summary>
     Task<Result<StockDocumentDetail>> WriteOffAsync(Guid id, TransferWriteOffInput input, Guid? employeeId, CancellationToken cancellationToken);
 
+    /// <summary>Receipts and transfers that are saved and not posted, newest first, in keyset pages; those marked for deletion too.</summary>
+    Task<Result<StockDraftList>> ListDraftsAsync(StockDraftFilter filter, CancellationToken cancellationToken);
+
+    /// <summary>One draft with its lines; <c>inventory.draft_posted</c>, naming the number, once it is posted.</summary>
+    Task<Result<StockDraftView>> GetDraftAsync(Guid id, CancellationToken cancellationToken);
+
+    /// <summary>Saves a new draft. It moves no stock and takes no number.</summary>
+    Task<Result<StockDraftView>> CreateDraftAsync(StockDraftInput input, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Replaces the draft of <paramref name="version"/>. Without <paramref name="seesCost"/> a line sent back with its id, the same
+    /// product and no cost keeps the cost that is stored.
+    /// </summary>
+    Task<Result<StockDraftView>> SaveDraftAsync(
+        Guid id, StockDraftInput input, int? version, bool seesCost, CancellationToken cancellationToken);
+
+    /// <summary>Marks a draft for deletion, or takes the mark off. Nothing removes a draft.</summary>
+    Task<Result<StockDraftView>> MarkDraftAsync(Guid id, bool marked, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Posts the draft of <paramref name="version"/> under its own id, with every check of a document posted in one step. A line that
+    /// is not finished is refused with every other one named.
+    /// </summary>
+    Task<Result<StockDocumentView>> PostDraftAsync(
+        Guid id, int? version, Guid? employeeId, DateOnly? documentDate, CancellationToken cancellationToken);
+
     /// <summary>The company's stock documents, latest document date first, in keyset pages.</summary>
     Task<Result<StockDocumentList>> ListAsync(StockDocumentFilter filter, CancellationToken cancellationToken);
 
@@ -108,9 +134,10 @@ internal sealed record StockDocumentHeader(
 
 /// <summary>
 /// A journal row. <c>HasZeroCost</c> is true where posting the document warned about a zero cost. <c>Transit</c> is set on a
-/// transfer sent in two steps only.
+/// transfer sent in two steps only. <c>TotalCost</c> is set on a goods receipt only: what its lines brought into stock, as posted.
 /// </summary>
-internal sealed record StockDocumentRow(StockDocumentHeader Header, int LineCount, bool HasZeroCost, StockTransitProgress? Transit = null);
+internal sealed record StockDocumentRow(
+    StockDocumentHeader Header, int LineCount, bool HasZeroCost, StockTransitProgress? Transit = null, Money? TotalCost = null);
 
 /// <summary>
 /// How far a transfer sent in two steps is: <c>Received</c> once the receiving side has recorded anything, <c>Differed</c> once

@@ -219,6 +219,18 @@ namespace ErpCore.Modules.Sales.Infrastructure.Migrations
                         .HasColumnType("date")
                         .HasColumnName("sale_date");
 
+                    b.Property<string>("SearchBuyer")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("text")
+                        .HasColumnName("search_buyer")
+                        .HasComputedColumnSql("lower(translate(normalize(buyer_name), 'ıİIƏəŞşÇçÖöÜüĞğ', 'iiieessccoouugg'))", true);
+
+                    b.Property<string>("SearchNumber")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("text")
+                        .HasColumnName("search_number")
+                        .HasComputedColumnSql("lower(translate(normalize(number), 'ıİIƏəŞşÇçÖöÜüĞğ', 'iiieessccoouugg'))", true);
+
                     b.Property<string>("SellerAddress")
                         .HasColumnType("jsonb")
                         .HasColumnName("seller_address");
@@ -272,6 +284,15 @@ namespace ErpCore.Modules.Sales.Infrastructure.Migrations
 
                     b.HasIndex("Kind", "Status")
                         .HasDatabaseName("ix_invoices_kind_status");
+
+                    b.HasIndex("TenantId", "CustomerId")
+                        .HasDatabaseName("ix_invoices_tenant_id_customer_id");
+
+                    b.HasIndex("TenantId", "Id")
+                        .IsDescending(false, true)
+                        .HasDatabaseName("ix_invoices_search");
+
+                    NpgsqlIndexBuilderExtensions.IncludeProperties(b.HasIndex("TenantId", "Id"), new[] { "Kind", "Status", "DeletionMarked", "WarehouseId", "CustomerId", "IssueDate", "CorrectsInvoiceId", "SearchNumber", "SearchBuyer" });
 
                     b.HasIndex("TenantId", "IssueDate")
                         .HasDatabaseName("ix_invoices_tenant_issue_date");

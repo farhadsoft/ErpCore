@@ -267,6 +267,20 @@ As environment variables they are `Identity__Invitations__ExpiryDays`, `Identity
 `Identity__Invitations__PerCompanyPerDay` and `Identity__Invitations__RecipientCooldownMinutes`, added to the app's `environment` in
 the compose file.
 
+## Workers without an email address
+
+An administrator with the member permission creates a worker under Members: a name, a user name and roles. The worker signs in as
+`name@123456`, where the digits are the company's sign-in code, made with the first worker. The name alone is enough on an
+installation with one company, or in a browser where that worker or a colleague has signed in before (a cookie holds the code, nothing
+secret; the sign-in page has a link to forget it).
+
+The first password is shown once, works for seven days and gives no session: the worker sets their own at once. A forgotten password
+is replaced by an administrator, which ends that worker's sessions. Such an account holds no role that manages the company or its
+members.
+
+The sign-in page allows `RateLimiting:SignIn:PermitLimit` requests (default 30) a minute from one address. Five wrong passwords for
+one name from one address, or twenty for one name, lock it for fifteen minutes.
+
 ## Closing public sign-up
 
 `Identity:SignUp:Enabled` (default `true`) decides whether anyone may create a company at `/Account/SignUp`. Set it to `false`
@@ -296,6 +310,11 @@ An unlisted proxy means `X-Forwarded-For` is ignored: every client then looks li
 This is a starting point for the site's `server` block. Use your own host name and certificate files.
 
 ```nginx
+# The access log keeps the path only (see below). log_format belongs in the http block, which this file is when nginx
+# includes it from conf.d or sites-enabled; define it once, also for several sites.
+log_format erpcore_path '$remote_addr - $remote_user [$time_local] "$request_method $uri $server_protocol" '
+                        '$status $body_bytes_sent "$http_user_agent"';
+
 server {
     listen 443 ssl;
     server_name erp.example.com;
@@ -304,6 +323,7 @@ server {
     client_max_body_size 30m;          # nginx refuses request bodies over 1 MB by default
     proxy_buffer_size 16k;             # headroom for long sign-in response headers; kept from when the session cookie was large
     proxy_buffers 4 16k;
+    access_log /var/log/nginx/erpcore.access.log erpcore_path;   # replaces the default log for this site
 
     location / {
         proxy_pass http://127.0.0.1:8080;
@@ -313,6 +333,8 @@ server {
     }
 }
 ```
+
+**Keep the query out of the proxy's log.** What people type into search (names, phone numbers, tax ids) and the one-time tokens of e-mail links travel in the query, the part of an address after `?`. nginx's default `combined` format writes it to the access log, and in the `Referer` of the next request. The format above writes `$uri`, the path alone, and no `Referer`. nginx's **error log** has no such setting: a request that fails (the app is down, a timeout) is written there with its whole address, so keep that log as private as your backups and let it rotate out. With another proxy, set the same in its log format.
 
 If the proxy listens on a port other than 443, use `proxy_set_header Host $http_host;`. `$host` leaves the port out, and sign-in then redirects to an address that does not answer.
 
@@ -508,6 +530,8 @@ then parked in `wolverine.wolverine_dead_letters`, a table with no company of it
       { "name": "unposted_documents", "status": "Healthy",
         "data": { "count": 0 } },
       { "name": "ledger_totals", "status": "Healthy",
+        "data": { "count": 0 } },
+      { "name": "stock_balances", "status": "Healthy",
         "data": { "count": 0 } }
     ]
   }
@@ -528,6 +552,10 @@ then parked in `wolverine.wolverine_dead_letters`, a table with no company of it
   the log says why. The journal is always right and no report reads the totals yet, so
   no figure on screen is wrong. The log names the company. The usual cause is an older version that ran for a while on the upgraded
   database: [make the totals again](#journal-day-totals).
+- `stock_balances` compares the kept stock balances of each company with its stock movements, quantity and value, two minutes after a
+  start and every night at 01:00 UTC. The count is the number of companies whose balances differ. It is also `Degraded` when the
+  comparison itself failed; the log says why, and a failed comparison runs again an hour later. The stock report reads the balances only for a company whose last comparison was clean, and
+  adds up the movements for any other, so its figures stay right and it only takes longer. The log names the company: tell the developers.
 - Each parked message logs an `Error` with its message id and the exception's type and stack frames. A business refusal is not parked: it lands in
   `ledger.posting_failures`, the accountant sees it on **Reports > Posting failures**, fixes the chart and chooses **Retry all** there.
   It is one request for all rows, the oldest first. nginx cuts a request off after 60 seconds by default: with thousands of open rows,
@@ -564,7 +592,7 @@ The development compose file (`deploy/docker-compose.dev.yml`) starts PostgreSQL
 
 ## Large reports
 
-A report or a download builds its rows in memory (the downloads of the invoice list and of the customer payments are the exception: they are written row by row, through a temporary file), and several at once could use up the app's memory and stop the app for everybody. So the app makes **one of them at a time for the whole installation**: the reports and the home page figures, the trial balance, what the company owes its suppliers, the lists of money that are read whole (expenses, transfers, the owner's money, advances still held, old debts, and customer or supplier payments asked for without pages) and every CSV or XLSX download of a list. What a cashier reads during a sale does not wait: the payments or the expenses of one day, one invoice's payments, one customer's old debts and the shop's own expenses. A page of customer or supplier payments does not wait either; the journal screens ask for them in pages. The others wait for their turn in the order they came: at most 8 wait, at most 3 of them from one company, and no longer than 30 seconds. A request that finds no place, or whose turn does not come, is answered `503` `app.report_busy` with `Retry-After`; the page says that another large report is running and offers to try again. A report that needs more memory than the app has is answered `503` `app.report_too_large`: choose a shorter period or add a filter. The limit on waiting does not protect from one single report of that size: the app usually refuses it as said, but the .NET runtime can still end the process while its memory is full, and Docker then starts the app again. A large answer is kept in a temporary file inside the app container while it is sent.
+A report or a download builds its rows in memory (the downloads of the invoice list and of the customer payments are the exception: they are written row by row, through a temporary file), and several at once could use up the app's memory and stop the app for everybody. So the app makes **one of them at a time for the whole installation**: the reports, the trial balance, what the company owes its suppliers, the lists of money that are read whole (expenses, transfers and the owner's money for more than a month, advances still held, old debts, and customer or supplier payments asked for without pages) and every CSV or XLSX download of a list. What a cashier reads during a sale does not wait: the payments of one day, one invoice's payments, one customer's old debts and the shop's own expenses. Expenses, transfers and the owner's money do not wait when `from` and `to` are at most 31 days apart. A page of customer or supplier payments does not wait either; the journal screens ask for them in pages. The others wait for their turn in the order they came: at most 8 wait, at most 3 of them from one company, and no longer than 30 seconds. A request that finds no place, or whose turn does not come, is answered `503` `app.report_busy` with `Retry-After`; the page says that another large report is running and offers to try again. A report that needs more memory than the app has is answered `503` `app.report_too_large`: choose a shorter period or add a filter. The limit on waiting does not protect from one single report of that size: the app usually refuses it as said, but the .NET runtime can still end the process while its memory is full, and Docker then starts the app again. A large answer is kept in a temporary file inside the app container while it is sent. The home page figures do not wait for any of these. They have a line of their own: one calculation at a time, and people of one company with the same rights who open the page at the same moment share one. A company can have 8 different ones (other dates or rights) running or waiting; one more is answered `503` `app.report_busy` with `Retry-After`. The comparison of the stock balances (`stock_balances` in `/health`) takes the same one turn, company by company and at most 5 minutes for each, two minutes after a start and at 01:00 UTC: a report asked for at that moment waits for it.
 
 To change the limits, add to the `erpcore-app` service's `environment` in `deploy/docker-compose.yml`:
 
@@ -631,11 +659,13 @@ scripts/backup.sh                 # writes ~/erpcore-backup/<date and time>/
 scripts/backup.sh --out <folder>  # a folder of your choice; it must not exist yet
 ```
 
-It stops `erpcore-app` for the dump, so the database and the files match (PostgreSQL stays up), and starts it again however the script ends, also when the dump fails. A failed backup leaves no folder behind. The folder (mode `700`, every file `600`) holds `erpcore.dump` (`pg_dump -Fc`), `files.tar.gz` (`data/files` and `plugins`), `secrets.tar.gz` (`certs` and `.env`), `counts.txt` (row counts of five tables) and `version.txt`. The script prints sizes and seconds, never a secret value, and exits non-zero on any failure.
+It stops `erpcore-app` for the dump, so the database and the files match (PostgreSQL stays up), and starts it again however the script ends, also when the dump fails. A failed backup leaves no folder behind. The folder (mode `700`, every file `600`) holds `erpcore.dump` (`pg_dump -Fc`), `files.tar.gz` (`data/files` and `plugins`), `secrets.tar.gz` (`certs` and `.env`), `counts.txt` (row counts of five tables), `version.txt` and `install.txt` (the host name and folder it was taken from). The script prints sizes and seconds, never a secret value, and exits non-zero on any failure.
 
 Measured once, on a test server with a small demo company (2 companies, 3 invoices): 3 seconds in all, with a dump of 299 KB, files of 35 KB and secrets of 8 KB. A real database takes longer: time yours before you rely on a number.
 
 **A database backup is a credential.** It holds every user's password hash, every company's data and the encrypted session keys; `secrets.tar.gz` holds the certificates that decrypt those keys and sign tokens, and the database passwords. Whoever has both can read sessions and forge links. Keep `secrets.tar.gz` where a reader of the dump cannot reach it: in a separate store (a password manager or vault, another machine), or encrypted before it leaves the server (for example `gpg --symmetric "$B/secrets.tar.gz"`, then delete the unencrypted file).
+
+**Old backups are removed.** After a good backup the script cleans `~/erpcore-backup` and prints each folder it removes. It keeps every backup of the last 7 days that have one, then the newest of each of 4 weeks and of 12 months. A day, week or month without a backup does not count, so a server that stopped backing up keeps what it had. Nothing is removed when the backup failed, or with `--out`. Only complete backups that the script made for this installation (`install.txt`) are ever removed: folders from an earlier version of ErpCore, made by hand, copied from a server with another host name or made by a second installation stay until you delete them. After a change of host name, the backups made before it stay too. To keep one for longer, for example the one from before an update, move it out of `~/erpcore-backup`. Copies on other machines are yours to clean.
 
 Back up every day, and before every update. A daily `cron` entry such as `15 2 * * * cd /srv/erpcore && scripts/backup.sh` is an example only: not run. Copy each folder to another machine, encrypted: a backup on the same disk is lost with the disk.
 
@@ -871,8 +901,9 @@ The period only holds if the script runs every day. Schedule it with one cron li
 
 - **Dead tuples.** PostgreSQL keeps the old row versions until vacuum. Run `VACUUM audit.entries; VACUUM audit.global_entries;` after an
   erasure (`docker compose -f deploy/docker-compose.yml --env-file .env exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "VACUUM audit.entries"'`, then the same with `audit.global_entries`).
-- **Backups.** A dump taken before the erasure still holds the values until it rotates out; record the erasure and repeat it after a
-  restore.
+- **Backups.** A dump taken before the erasure still holds the values until it rotates out (about 12 months in the default folder of
+  [`scripts/backup.sh`](#backup); copies kept elsewhere are yours to delete). Folders the script does not clean, such as every backup made before this version, never
+  rotate out: delete them by hand. Record the erasure and repeat it after a restore.
 - **Idempotency answers.** A remembered response body (`payments`, `sales`, `inventory` `idempotency_keys`) can hold a buyer's data for
   up to 25 hours (24 hours plus the hourly sweep), and no audit row copies it. The sweep runs on the app's own
   `ConnectionStrings__erpcore` connection. Deleting a body earlier would let a retried payment run twice.
@@ -963,7 +994,7 @@ WHERE p.proowner = 'erpcore_audit_maintainer'::regrole
 4. Compare `.env.example` with your `.env` for new settings.
 5. Check `curl http://localhost:8080/health`, the app's log and a sign-in. The app needs a few seconds to start. If the connection is reset, try again.
 
-**If the upgrade fails.** When `erpcore-migrate` fails, `up -d` ends with `service "erpcore-migrate" didn't complete successfully` and **ErpCore is down**: Compose has already removed the old app container and does not start the new one. (Until that command the old version keeps serving, also while the new one is built.) `docker compose -f deploy/docker-compose.yml --env-file .env logs erpcore-migrate` shows the database's error code, not the name of the migration. Migrations that ran before the failing one stay applied, so do not start the older version on this database. There are two ways out:
+**If the upgrade fails.** When `erpcore-migrate` fails, `up -d` ends with `service "erpcore-migrate" didn't complete successfully` and **ErpCore is down**: Compose has already removed the old app container and does not start the new one. (Until that command the old version keeps serving, also while the new one is built.) `docker compose -f deploy/docker-compose.yml --env-file .env logs erpcore-migrate` shows the database's error code, not the name of the migration. When ErpCore itself refuses the data (code `P0001`), it also shows the reason in words and what to change. Migrations that ran before the failing one stay applied, so do not start the older version on this database. There are two ways out:
 
 - Forward: fix the cause, or get a release that fixes it, and run the commands of step 3 again. The migrations continue where they stopped.
 - Back: see **Going back** below. What people entered after your backup, also while the new version was building, is not in it.

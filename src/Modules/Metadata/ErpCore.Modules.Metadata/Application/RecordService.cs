@@ -32,7 +32,12 @@ internal sealed class RecordService(
 
     private readonly IRecordProvider[] _providers = [.. providers];
 
-    public async Task<Result<RecordView>> CreateAsync(string entity, JsonObject data, CancellationToken cancellationToken)
+    /// <param name="addOnly">The caller holds the entity's add right and not its write right.</param>
+    public async Task<Result<RecordView>> CreateAsync(
+        string entity,
+        JsonObject data,
+        CancellationToken cancellationToken,
+        bool addOnly = false)
     {
         var schema = await schemas.GetAsync(entity, cancellationToken);
         if (schema.IsFailure)
@@ -52,10 +57,10 @@ internal sealed class RecordService(
 
         if (Provider(entity) is { } provider)
         {
-            var created = await provider.CreateAsync(
-                data,
-                PersonalFields(schema.Value.Definition),
-                cancellationToken);
+            var personal = PersonalFields(schema.Value.Definition);
+            var created = addOnly
+                ? await provider.AddAsync(data, personal, cancellationToken)
+                : await provider.CreateAsync(data, personal, cancellationToken);
             return created.IsSuccess
                 ? Result.Success(View(created.Value, schema.Value.Definition))
                 : Result.Failure<RecordView>(created.Error!);
@@ -296,6 +301,9 @@ internal sealed class RecordService(
         Provider(entity) is { } provider
             ? (write ? provider.WritePermission : provider.ReadPermission)
             : (write ? MetadataPermissions.RecordsWrite : MetadataPermissions.RecordsRead);
+
+    /// <summary>The narrower right that only adds a record of the entity, or null when it has none.</summary>
+    public string? AddPermissionFor(string entity) => Provider(entity)?.AddPermission;
 
     /// <summary>
     /// The provider that stores a bound entity, or null for an entity kept in <c>metadata.records</c>. A bound entity with zero or two

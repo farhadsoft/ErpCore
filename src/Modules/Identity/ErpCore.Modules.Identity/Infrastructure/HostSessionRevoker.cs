@@ -43,8 +43,10 @@ internal sealed class HostSessionRevoker(
 
     /// <summary>
     /// Ends every session of the user in every company, then revokes their authorizations and tokens, in that order, so access
-    /// ends before the tokens are cleared. Only the user's own password reset calls it (Security T78-18): never a company route, and
-    /// never a lockout, which anybody's failed attempts can trigger. Returns the number of host sessions ended.
+    /// ends before the tokens are cleared. Only a password reset calls it (Security T78-18): the user's own, or a new first password
+    /// that a company's administrator gives a worker whose account that company made and who belongs to no other (ERPCO-782). No
+    /// other company route may, and never a lockout, which anybody's failed attempts can trigger. Returns the number of host
+    /// sessions ended.
     /// </summary>
     public async Task<int> RevokeUserAsync(Guid userId, CancellationToken cancellationToken)
     {

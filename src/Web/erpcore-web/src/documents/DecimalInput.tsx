@@ -4,7 +4,8 @@ import { normalizeDecimal } from '../metadata/fields'
 /**
  * A decimal field that reads in the company's number format while it is not being edited: the typed text stays the value, and
  * `show` only formats what is on screen (on a read-only form, always). Coming into the box selects all of it, so typing
- * replaces the old number; a second press puts the cursor inside it.
+ * replaces the old number; a second press puts the cursor inside it. A value that arrives while the box is empty and in use, a price
+ * list's for one, is selected the same way.
  */
 export function DecimalInput({
   label,
@@ -12,6 +13,7 @@ export function DecimalInput({
   disabled,
   invalid,
   describedBy,
+  autoFocus,
   show,
   onChange,
 }: {
@@ -22,6 +24,8 @@ export function DecimalInput({
   invalid?: boolean
   /** The id of the text that says more about the field, its unit for one. */
   describedBy?: string
+  /** A window opens in this box, its figure selected. */
+  autoFocus?: boolean
   show: (wire: string) => string
   onChange: (value: string) => void
 }) {
@@ -30,6 +34,9 @@ export function DecimalInput({
   const input = useRef<HTMLInputElement>(null)
   // True from a press that enters the box until the finger or the button lifts.
   const entering = useRef(false)
+  // What the box held at the last draw, and what the last key left in it.
+  const before = useRef(value)
+  const typed = useRef('')
 
   // The shown "10,00" has just become "10". That swap drops what Tab selected and leaves the cursor at the end, where 25
   // typed over 10 reads 1025.
@@ -37,9 +44,16 @@ export function DecimalInput({
     if (focused && input.current) selectAll(input.current)
   }, [focused])
 
+  useLayoutEffect(() => {
+    const arrived = before.current === '' && typed.current === '' && value !== ''
+    before.current = value
+    if (arrived && input.current && document.activeElement === input.current) selectAll(input.current)
+  }, [value])
+
   return (
     <input
       ref={input}
+      autoFocus={autoFocus}
       type="text"
       inputMode="decimal"
       aria-label={label}
@@ -47,8 +61,14 @@ export function DecimalInput({
       aria-describedby={describedBy}
       value={(focused && !disabled) || wire === '' ? value : show(wire)}
       disabled={disabled}
-      onFocus={() => setFocused(true)}
-      onBlur={() => setFocused(false)}
+      onFocus={() => {
+        if (!focused) typed.current = ''
+        setFocused(true)
+      }}
+      onBlur={(event) => {
+        // Another window took the focus and the box keeps it: on coming back the typing goes on where it stopped.
+        if (document.activeElement !== event.currentTarget) setFocused(false)
+      }}
       onMouseDown={(event) => {
         entering.current = document.activeElement !== event.currentTarget
       }}
@@ -59,7 +79,10 @@ export function DecimalInput({
         event.preventDefault()
         selectAll(event.currentTarget)
       }}
-      onChange={(event) => onChange(event.target.value)}
+      onChange={(event) => {
+        typed.current = event.target.value
+        onChange(event.target.value)
+      }}
     />
   )
 }

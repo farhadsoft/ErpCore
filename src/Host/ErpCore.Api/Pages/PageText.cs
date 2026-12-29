@@ -88,7 +88,7 @@ internal static class PageText
             "Bu ünvan təsdiqlənmiş hesaba aiddirsə, bərpa keçidi göndərilir.",
         ["The invitation is accepted. The company is available at your next sign-in."] =
             "Dəvət qəbul edildi. Şirkət növbəti girişinizdə əlçatan olacaq.",
-        ["Enter your email address and password."] = "E-poçt ünvanınızı və şifrənizi yazın.",
+        ["Enter your email or user name and your password."] = "E-poçt və ya istifadəçi adınızı və şifrənizi yazın.",
         ["You can ask for a new link below."] = "Aşağıdan yeni keçid istəyə bilərsiniz.",
         ["If that address belongs to an account that still needs confirming, a new link is on its way."] =
             "Bu ünvan hələ təsdiqlənməmiş hesaba aiddirsə, yeni keçid göndərilir.",
@@ -123,6 +123,29 @@ internal static class PageText
         ["Back to ErpCore"] = "ErpCore-a qayıt",
         ["Language"] = "Dil",
         ["open-source ERP"] = "açıq mənbəli ERP",
+        ["Email or user name"] = "E-poçt və ya istifadəçi adı",
+        ["This computer remembers the company code ({0}): the name is enough."] =
+            "Bu kompüter şirkət kodunu ({0}) xatırlayır: ad kifayətdir.",
+        ["Forget the code"] = "Kodu unut",
+        ["Workers who sign in with a user name: ask your administrator for a new first password."] =
+            "İstifadəçi adı ilə daxil olan işçilər: yeni ilk şifrəni administratordan istəyin.",
+        ["Choose your own password"] = "Öz şifrənizi seçin",
+        ["The first password works once. Now choose your own."] = "İlk şifrə bir dəfəlikdir. İndi öz şifrənizi seçin.",
+        ["Your new password"] = "Yeni şifrəniz",
+        ["At least 10 characters. Not containing your name, and not a common password."] =
+            "Ən azı 10 simvol. İçində adınız olmasın, hamının bildiyi sadə şifrə olmasın.",
+        ["Show the password"] = "Şifrəni göstər",
+        ["Save and sign in"] = "Yadda saxla və daxil ol",
+        ["New password: it has {0} characters, at least 10 are needed. Type a longer one."] =
+            "Yeni şifrə: {0} simvoldur, ən azı 10 lazımdır. Daha uzun yazın.",
+        ["New password: it has more than 128 characters. Type a shorter one."] =
+            "Yeni şifrə: 128 simvoldan uzundur. Daha qısa yazın.",
+        ["New password: it contains your name ({0}). Leave the name out."] = "Yeni şifrə: içində adınız ({0}) var. Adı çıxarın.",
+        ["New password: it is too common. Type another."] = "Yeni şifrə: çox sadədir, hamı bilir. Başqasını yazın.",
+        ["New password: same as the first one. Type another."] = "Yeni şifrə: ilk şifrə ilə eynidir. Başqasını yazın.",
+        ["This step is not valid any more. Sign in again with the first password."] =
+            "Bu addım artıq etibarlı deyil. İlk şifrə ilə yenidən daxil olun.",
+        ["Too many attempts"] = "Həddən artıq cəhd",
         [AuthRateLimitChecks.TooMany] = "Həddən artıq cəhd edildi. Sonra yenidən yoxlayın.",
     };
 
@@ -132,6 +155,7 @@ internal static class PageText
         ["Admin"] = "Administrator",
         ["Accountant"] = "Mühasib",
         ["Cashier"] = "Kassir",
+        ["Shop expenses"] = "Mağaza xərci",
         ["Sales"] = "Satış",
         ["Shop manager"] = "Satıcı-menecer",
         ["Warehouse"] = "Anbar",
@@ -151,7 +175,11 @@ internal static class PageText
             "Şifrə 12–128 simvoldan ibarət olmalı, içində latın əlifbasının böyük və kiçik hərfi, rəqəm və xüsusi simvol olmalıdır.",
         ["identity.email_not_confirmed"] = "Əvvəlcə e-poçt ünvanınızı təsdiqləyin: keçid aldığınız məktubdadır.",
         ["identity.invalid_credentials"] =
-            "E-poçt ünvanı və ya şifrə yanlışdır, ya da həddən artıq cəhd edilib. Sonra yenidən yoxlayın və ya şifrəni sıfırlayın.",
+            "E-poçt, istifadəçi adı və ya şifrə yanlışdır, ya da həddən artıq cəhd edilib. Bir az sonra yenidən yoxlayın. "
+            + "İşçi yeni ilk şifrəni administratordan istəyir; e-poçtla daxil olan şifrəni sıfırlaya bilər.",
+        ["identity.first_password_expired"] = "İlk şifrənin vaxtı bitib. Administratordan yeni ilk şifrə istəyin.",
+        ["identity.first_password_step_expired"] = "Bu addım artıq etibarlı deyil. İlk şifrə ilə yenidən daxil olun.",
+        ["identity.worker_disabled"] = "Şifrəniz yadda saxlanmadı: hesabınız deaktiv edilib. Administratora müraciət edin.",
         ["identity.invalid_token"] = "Keçid artıq etibarlı deyil. Yenisini istəyin.",
         ["identity.invitation_not_found"] = "Bu dəvət artıq etibarlı deyil.",
         ["identity.invitation_expired"] = "Bu dəvətin vaxtı bitib. Şirkətdən onu yenidən göndərməsini xahiş edin.",
@@ -187,16 +215,30 @@ internal static class PageText
                 SameSite = SameSiteMode.Lax,
                 Secure = context.Request.IsHttps,
             });
-            context.Response.Cookies.Append(PickedCookie, chosen, new CookieOptions
+
+            if (context.IsSwitchClick())
             {
-                HttpOnly = false,
-                IsEssential = true,
-                MaxAge = TimeSpan.FromDays(1),
-                SameSite = SameSiteMode.Lax,
-                Secure = context.Request.IsHttps,
-            });
+                context.Response.Cookies.Append(PickedCookie, chosen, new CookieOptions
+                {
+                    HttpOnly = false,
+                    IsEssential = true,
+                    MaxAge = TimeSpan.FromDays(1),
+                    SameSite = SameSiteMode.Lax,
+                    Secure = context.Request.IsHttps,
+                });
+            }
         }
     }
+
+    /// <summary>
+    /// Whether this page was reached from the switch itself (GH #865). A bookmarked or typed <c>?lang=</c> address is not a new
+    /// pick and must not override a later choice made in the app, and neither is the answer to a form. A browser says where a
+    /// navigation came from in <c>Sec-Fetch-Site</c> (<c>Referer</c> is switched off); it sends none over plain HTTP, and there
+    /// the address is still taken for a pick.
+    /// </summary>
+    private static bool IsSwitchClick(this HttpContext context) =>
+        HttpMethods.IsGet(context.Request.Method)
+        && context.Request.Headers["Sec-Fetch-Site"].ToString() is "" or "same-origin";
 
     /// <summary>
     /// This page in another language. The rest of the query stays, so a link with a token keeps working; a return URL is carried

@@ -90,6 +90,24 @@ public sealed class HeavyReadMiddlewareTests
         await AssertRefusedAsync(await app.GetTestClient().GetAsync("/report" + period, Ct), HeavyReadMiddleware.Busy);
     }
 
+    [Theory]
+    [InlineData("?from=2026-12-01&to=2026-12-31", true)]
+    [InlineData("?from=2026-12-01&to=2027-01-01", true)]
+    [InlineData("?from=2026-12-01&to=2027-01-02", false)]
+    [InlineData("?from=2026-12-31&to=2026-12-01", false)]
+    [InlineData("?from=2026-12-01", false)]
+    [InlineData("?to=2026-12-31", false)]
+    [InlineData("?from=2026-12-01&to=never", false)]
+    public async Task A_list_that_is_small_in_a_month_waits_only_for_a_longer_period(string period, bool small)
+    {
+        await using var app = await AppAsync(new HeavyReadLimits(WaitSeconds: 0), Figures);
+        using var turn = await app.Services.GetRequiredService<HeavyReadGate>().EnterBackgroundAsync(Ct);
+
+        var response = await app.GetTestClient().GetAsync("/month" + period, Ct);
+
+        Assert.Equal(small ? HttpStatusCode.OK : HttpStatusCode.ServiceUnavailable, response.StatusCode);
+    }
+
     [Fact]
     public async Task A_download_that_accepts_only_its_file_is_still_told_why()
     {
@@ -246,6 +264,7 @@ public sealed class HeavyReadMiddlewareTests
 
         app.UseMiddleware<HeavyReadMiddleware>();
         app.MapGet("/report", route).HeavyRead(request => request.NamesOne("one") || request.AsksOneDay());
+        app.MapGet("/month", route).HeavyRead(request => request.AsksOneMonth());
         app.MapGet("/page", route);
         await app.StartAsync(Ct);
         return app;

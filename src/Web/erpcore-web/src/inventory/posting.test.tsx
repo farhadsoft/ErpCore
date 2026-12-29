@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import axe from 'axe-core'
 import { IntlProvider } from 'react-intl'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -71,6 +71,9 @@ const TODAY = '2026-12-22'
 /** What the server answers as the company's date; a test moves it to cross midnight. */
 let calendarToday = TODAY
 
+/** Whether the company pays VAT, as the server says it today. */
+let vatPayer = true
+
 type Call = { method: string; path: string; key: string | null; body: Record<string, unknown> }
 
 /** Answers each request with the next of `answers` (the last one repeats) and keeps every call. */
@@ -79,10 +82,14 @@ function stubApi(...answers: (() => Response | Promise<Response>)[]) {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      // Which words the cost takes: not a call of the posting either.
+      if (String(input).endsWith('/api/sales/vat-status')) return json(200, { isVatPayer: vatPayer })
       // The receipt form asks for the company's date; that read is not one of the calls a test counts.
       if (String(input).endsWith('/api/identity/company/calendar')) return json(200, { today: calendarToday })
       // The receipt form reads the company's currency for the question before posting: not a call of the posting.
       if (String(input).includes('/api/identity/company')) return json(200, { baseCurrency: 'AZN' })
+      // The posted document and its warehouses are read for its paper: not calls of the posting.
+      if (/\/api\/inventory\/(documents\/d-1|warehouses)$/.test(String(input))) return json(404, { title: 'Not stubbed' })
       calls.push({
         method: init?.method ?? 'GET',
         path: new URL(String(input), window.location.origin).pathname,
@@ -584,7 +591,7 @@ describe.each(['receipt', 'issue', 'transfer'] as const)('what a posted %s says 
 
 describe('the date of a goods receipt (GH #786)', () => {
   const dateBox = () => screen.getByLabelText(az['journal.column.date']) as HTMLInputElement
-  const shownToday = () => act(async () => {})
+  const shownToday = () => waitFor(() => expect(dateBox().value).not.toBe(''))
   afterEach(() => {
     calendarToday = TODAY
   })
@@ -597,8 +604,9 @@ describe('the date of a goods receipt (GH #786)', () => {
     calendarToday = '2026-12-23'
     await act(async () => fireEvent.click(post()))
 
-    expect(dateBox().value).toBe('2026-12-23')
+    await waitFor(() => expect(dateBox().value).toBe('2026-12-23'))
     await act(async () => confirm())
+    await waitFor(() => expect(calls).toHaveLength(1))
     expect(calls[0].body).not.toHaveProperty('documentDate')
   })
 
@@ -691,7 +699,7 @@ describe('the date of a goods receipt (GH #786)', () => {
   it.each(['issue', 'transfer'] as const)('is not asked for on a %s, and none is sent', async (kind) => {
     const calls = stubApi(posted)
     show(kind)
-    await shownToday()
+    await act(async () => {})
     expect(screen.queryByLabelText(az['journal.column.date'])).toBeNull()
 
     fill(kind)
@@ -809,5 +817,23 @@ describe('what is missing is said only while it is missing (GH #881)', () => {
     expect(screen.queryByLabelText(number)).toBeNull()
     expect(screen.getByText(number).parentElement!.textContent).toBe(number + az['form.assignedOnPost'])
     expect(screen.getByLabelText(az['journal.column.date']).getAttribute('type')).toBe('date')
+  })
+})
+
+describe('a company that pays no VAT (decision 195)', () => {
+  afterEach(() => {
+    vatPayer = true
+    cleanup()
+    vi.unstubAllGlobals()
+  })
+
+  it('is asked on the goods receipt for the price it paid, never for a cost without VAT', async () => {
+    vatPayer = false
+    stubApi()
+    show('receipt')
+
+    await screen.findByText(az['posting.unitCost.hint.noVat'])
+    expect(field(`${az['posting.unitCost.noVat']} (sətir 1)`)).toBeTruthy()
+    expect(document.body.textContent).not.toContain('ƏDV-siz')
   })
 })

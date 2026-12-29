@@ -365,6 +365,37 @@ internal static class SalesEndpoints
                 + "computed exactly as create and posting compute them. It writes nothing. It needs the issue date and at least one line "
                 + "with an active product; the customer and the warehouse are not checked, because they change no amount.");
 
+        group.MapPost("/invoices/stock-check", async (InvoiceBody body, ISalesService sales, CancellationToken cancellationToken) =>
+            {
+                var parsed = Parse(body);
+                if (parsed.IsFailure)
+                {
+                    return SalesProblems.Failure(parsed.Error!);
+                }
+
+                var result = await sales.CheckStockAsync(parsed.Value, cancellationToken);
+                return result.IsSuccess ? Results.NoContent() : SalesProblems.Failure(result.Error!);
+            })
+            .RequirePermission(SalesPermissions.Post)
+            .ScopeFiltered()
+            .WithSummary("Says whether the goods of a sale are in stock, before its money is taken")
+            .WithDescription("Takes the create body. `204` when the goods of every line can leave the warehouse on the issue date, else "
+                + "the `409` posting gives: `inventory.short_on_date`, `inventory.sold_before_count` or "
+                + "`inventory.sold_before_opening` for what an earlier date does not allow, otherwise `inventory.insufficient_stock`, "
+                + "with the same lines and figures. A short sale whose date posting would refuse gets that refusal instead. It writes "
+                + "nothing and holds nothing back: posting checks again.");
+
+        group.MapPost("/invoices/{id:guid}/stock-check", async (Guid id, ISalesService sales, CancellationToken cancellationToken) =>
+            {
+                var result = await sales.CheckStockAsync(id, cancellationToken);
+                return result.IsSuccess ? Results.NoContent() : SalesProblems.Failure(result.Error!);
+            })
+            .RequirePermission(SalesPermissions.Post)
+            .ScopeFiltered()
+            .WithSummary("Says whether the goods of a stored draft are in stock")
+            .WithDescription("The same check for a draft as it is saved; its refusal names the draft as posting's does. A posted "
+                + "invoice or a credit note answers `204`.");
+
         group.MapPut("/invoices/{id:guid}", async (
                 Guid id,
                 InvoiceBody body,
@@ -414,6 +445,34 @@ internal static class SalesEndpoints
             .Idempotent<InvoiceView>("sales", InvoiceCreated)
             .WithSummary("Creates a draft credit note for a posted invoice")
             .WithDescription("An `Idempotency-Key` header makes the create repeatable: a repeat replays the first answer with Idempotent-Replay: true for 24 hours. A member limited to some warehouses writes today only: `issueDate` is left out, which means today, or is the company's today, else `409` `sales.date_not_today`.");
+
+        group.MapPost("/invoices/{id:guid}/credit-notes/preview", async (
+                Guid id,
+                CreditNoteBody body,
+                HttpContext context,
+                ISalesService sales,
+                IAuthorizationService authorization,
+                CancellationToken cancellationToken) =>
+            {
+                var parsed = Parse(body);
+                if (parsed.IsFailure)
+                {
+                    return SalesProblems.Failure(parsed.Error!);
+                }
+
+                if (parsed.Value.Kind == CreditKind.Price
+                    && !await authorization.HasPermissionAsync(context.User, SalesPermissions.CreditPrice))
+                {
+                    return SalesProblems.Failure(CreditPriceRequired);
+                }
+
+                var result = await sales.PreviewCreditNoteAsync(id, parsed.Value, cancellationToken);
+                return result.IsSuccess ? Results.Ok(SalesWire.Preview(result.Value)) : SalesProblems.Failure(result.Error!);
+            })
+            .RequirePermission(SalesPermissions.Credit)
+            .ScopeFiltered()
+            .WithSummary("Prices a credit note body without saving it")
+            .WithDescription("Takes the create body and returns the net, VAT and gross the credit note would credit, per line, in total and per VAT rate, computed exactly as the create computes them. It writes nothing; the document date and the minimum price are checked by the create only.");
 
         group.MapPost("/invoices/{id:guid}/mark-for-deletion", (Guid id, ISalesService sales, CancellationToken cancellationToken) =>
                 MarkInvoiceAsync(sales, id, marked: true, cancellationToken))
@@ -612,6 +671,13 @@ internal static class SalesEndpoints
 
     private static Result<OrderInput> Parse(OrderBody body)
     {
+        // Refused here for the same reason as an invoice: a new or changed order looks a product up for every line sent.
+        // A saved order that is longer is only read, deleted, marked or invoiced in parts, none of which comes through here.
+        if (body.Lines?.Count > VatCalculator.MaxLines)
+        {
+            return Result.Failure<OrderInput>(VatCalculator.TooManyLines);
+        }
+
         if (SalesWire.Date(body.OrderDate, "order date", "/orderDate", out var orderDate) is { } invalid)
         {
             return Result.Failure<OrderInput>(invalid);
@@ -657,6 +723,12 @@ internal static class SalesEndpoints
 
     private static Result<InvoiceInput> Parse(InvoiceBody body)
     {
+        // Refused here, before anything is read: create, change, preview and the stock check look a product up for every line sent.
+        if (body.Lines?.Count > VatCalculator.MaxLines)
+        {
+            return Result.Failure<InvoiceInput>(VatCalculator.TooManyLines);
+        }
+
         if (SalesWire.Date(body.IssueDate, "issue date", "/issueDate", out var issueDate) is { } invalid)
         {
             return Result.Failure<InvoiceInput>(invalid);

@@ -7,6 +7,7 @@ export const COLUMNS = [
   ['warehouse', 'journal.column.warehouse'],
   ['amount', 'journal.column.amount'],
   ['currency', 'journal.column.currency'],
+  ['payment', 'journal.column.payment'],
   ['order', 'journal.column.order'],
   ['status', 'journal.column.status'],
   ['comment', 'journal.column.comment'],

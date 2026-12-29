@@ -30,6 +30,11 @@ internal sealed partial class StockPostingService
     private async Task<StockRules> RulesAsync(TenantId tenantId, CancellationToken cancellationToken)
     {
         await CharacteristicPostingLock.HoldForPostingAsync(db, tenantId, cancellationToken);
+        return await ReadRulesAsync(tenantId, cancellationToken);
+    }
+
+    private async Task<StockRules> ReadRulesAsync(TenantId tenantId, CancellationToken cancellationToken)
+    {
         return await db.Settings
             .Where(settings => settings.TenantId == tenantId)
             .Select(settings => new StockRules(
@@ -102,29 +107,31 @@ internal sealed partial class StockPostingService
 
     /// <summary>
     /// The parts of the balances already locked. Every writer of a part holds its balance's lock, so this read, which comes after it,
-    /// sees what the postings it waited for have committed.
+    /// sees what the postings it waited for have committed. A check reads them <paramref name="readOnly"/>: nothing it moves is saved.
     /// </summary>
     private async Task<LockedParts> PartsAsync(
         IReadOnlyList<(Guid Warehouse, Guid Product)> pairs,
         TenantId tenantId,
         StockRules rules,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool readOnly = false)
     {
+        var writes = readOnly ? null : db;
         if (!rules.TracksParts)
         {
-            return new LockedParts(db, tenantId, []);
+            return new LockedParts(writes, tenantId, []);
         }
 
         // Every warehouse of the posting with every product of it, then only the pairs asked for: the other rows were not locked.
         var warehouses = pairs.Select(pair => new WarehouseId(pair.Warehouse)).Distinct().ToList();
         var productIds = pairs.Select(pair => pair.Product).Distinct().ToList();
         var wanted = pairs.ToHashSet();
-        var read = await db.BalanceParts
+        var read = await (readOnly ? db.BalanceParts.AsNoTracking() : db.BalanceParts)
             .Where(part => warehouses.Contains(part.WarehouseId) && productIds.Contains(part.ProductId))
             .ToListAsync(cancellationToken);
         var rows = read.Where(part => wanted.Contains((part.WarehouseId.Value, part.ProductId)));
         return new LockedParts(
-            db,
+            writes,
             tenantId,
             rows.GroupBy(part => (part.WarehouseId.Value, part.ProductId)).ToDictionary(group => group.Key, group => group.ToList()));
     }
@@ -184,7 +191,7 @@ internal sealed partial class StockPostingService
 
     /// <summary>The parts of one posting's balances, changed in memory and saved with them.</summary>
     internal sealed class LockedParts(
-        InventoryDbContext db,
+        InventoryDbContext? db,
         TenantId tenantId,
         Dictionary<(Guid Warehouse, Guid Product), List<StockBalancePart>> rows)
     {
@@ -240,7 +247,7 @@ internal sealed partial class StockPostingService
 
         private void Add(List<StockBalancePart> parts, StockBalancePart part)
         {
-            db.BalanceParts.Add(part);
+            db?.BalanceParts.Add(part);
             parts.Add(part);
         }
 

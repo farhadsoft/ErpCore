@@ -86,7 +86,7 @@ public sealed class ProductReportVisibilityTests(PostgresFixture postgres, Permi
             new { data = new { code, name = "Widget", kind = "goods", unit = "C62", vatRate = "23", isActive = true } });
         await CreatedAsync(
             "/api/inventory/receipts",
-            new { warehouseId = warehouse, lines = new[] { new { productId = product, quantity = "3", unitCost = "7.3137" } } },
+            new { warehouseId = warehouse, documentDate = "2026-01-01", lines = new[] { new { productId = product, quantity = "3", unitCost = "7.3137" } } },
             "documentId");
         var invoice = await CreatedAsync(
             "/api/sales/invoices",

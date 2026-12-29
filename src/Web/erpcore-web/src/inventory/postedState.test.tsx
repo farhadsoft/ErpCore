@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { readFileSync } from 'node:fs'
 import { IntlProvider } from 'react-intl'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -82,6 +82,8 @@ function stubApi(answers: Record<string, Answer>) {
       const route = `${init?.method ?? 'GET'} ${new URL(String(input), window.location.origin).pathname}`
       // The receipt form asks for the company's date; that read is not one of the calls a test counts.
       if (route === 'GET /api/identity/company/calendar') return Promise.resolve(json(200, { today: '2026-12-22' }))
+      // The labels of a cost ask whether the company pays VAT (decision 195): not a call of the posting.
+      if (route === 'GET /api/sales/vat-status') return Promise.resolve(json(200, { isVatPayer: true }))
       // The receipt form reads the company's currency for the question before posting: not a call of the posting.
       if (route === 'GET /api/identity/company') return Promise.resolve(json(200, { baseCurrency: 'AZN' }))
       // Before a count is posted, unposted documents are asked for: none, and not a call of the posting.
@@ -89,6 +91,9 @@ function stubApi(answers: Record<string, Answer>) {
       // And the open transfers of the warehouse (decision 57): none.
       if (route.endsWith('/open-transfers')) return Promise.resolve(json(200, []))
       calls.push(route)
+      // The question before a count is posted reads the warehouse (ERPCO-805): it holds nothing here.
+      if (route === 'GET /api/metadata/records/product') return Promise.resolve(json(200, { items: [], nextCursor: null }))
+      if (route === 'GET /api/inventory/stock') return Promise.resolve(json(200, []))
       const answer = answers[route]
       if (!answer) return Promise.resolve(json(404, { title: 'Not stubbed' }))
       return Promise.resolve(answer())
@@ -103,6 +108,9 @@ function silentUntilAborted(calls: string[]) {
     vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
       if (String(input).includes('/api/inventory/counts/unposted-documents')) return Promise.resolve(json(200, { total: 0, documents: [] }))
       if (String(input).includes('/open-transfers')) return Promise.resolve(json(200, []))
+      // The warehouse read of the question (ERPCO-805): nothing there.
+      if (String(input).includes('/api/metadata/records/product?')) return Promise.resolve(json(200, { items: [], nextCursor: null }))
+      if (String(input).includes('/api/inventory/stock?')) return Promise.resolve(json(200, []))
       calls.push(`${init?.method ?? 'GET'}`)
       return new Promise<Response>((_resolve, reject) =>
         init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))),
@@ -173,13 +181,15 @@ const expectNoPostingButtons = () => {
 }
 
 describe.each(['receipt', 'issue', 'transfer'] as const)('the %s form (GH #772)', (kind) => {
-  it('has the document toolbar while a draft: post and close first, post, close, and no save (GH #883)', () => {
+  it('has the document toolbar while a draft: post and close first, post, close, and save where drafts are kept (GH #883, ERPCO-832)', () => {
     showStock(kind)
 
     const postClose = toolbar().getByRole('button', { name: az['form.action.postClose'] })
     expect(postClose.className).toContain('primary')
     expect(postClose.getAttribute('aria-keyshortcuts')).toBe('Control+Enter')
-    expect(maybe(az['form.action.save'])).toBeNull()
+    // The server keeps no draft of an issue.
+    if (kind === 'issue') expect(maybe(az['form.action.save'])).toBeNull()
+    else expect(toolbar().getByRole('button', { name: az['form.action.save'] }).getAttribute('aria-keyshortcuts')).toBe('Control+S')
     expect(isUsable(toolbar().getByRole('button', { name: az['journal.action.post'] }))).toBe(true)
     expect(toolbar().getByRole('button', { name: az['form.close'] }).getAttribute('aria-keyshortcuts')).toBe('Escape')
   })
@@ -346,6 +356,8 @@ describe('the count form (GH #772)', () => {
     await screen.findByText(az['posting.progress'])
 
     expect(post().matches(':disabled')).toBe(true)
+    // The progress shows before the request leaves: what is on screen is saved first.
+    await waitFor(() => expect(calls.filter((call) => call === `POST ${COUNTS}/c-1/post`)).toHaveLength(1))
     fireEvent.click(post())
     expect(dialog()).toBeNull()
     expect(calls.filter((call) => call === `POST ${COUNTS}/c-1/post`)).toHaveLength(1)
@@ -405,6 +417,9 @@ describe('the count form (GH #772)', () => {
       vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
         const route = `${init?.method ?? 'GET'} ${new URL(String(input), window.location.origin).pathname}`
         if (route === `POST ${COUNTS}/unposted-documents`) return Promise.resolve(json(200, { total: 0, documents: [] }))
+        // The warehouse read of the question (ERPCO-805): nothing there.
+        if (route === 'GET /api/metadata/records/product') return Promise.resolve(json(200, { items: [], nextCursor: null }))
+        if (route === 'GET /api/inventory/stock') return Promise.resolve(json(200, []))
         calls.push(route)
         if (route === `POST ${COUNTS}`) return Promise.resolve(json(201, draftCount))
         if (route === `POST ${COUNTS}/c-1/post`) return postAnswer(init?.signal)

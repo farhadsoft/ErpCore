@@ -101,6 +101,36 @@ public sealed class MemberPriceFloorTests(PostgresFixture postgres, SharedHost h
 
         Assert.Equal("/lines/1/unitPrice", Assert.Single(problem.GetProperty("errors").EnumerateObject()).Name);
         Assert.Equal("45", Text(problem, "lowestPrice"));
+        Assert.False(problem.TryGetProperty("priceLines", out _));
+    }
+
+    [Theory]
+    [InlineData("orders", false)]
+    [InlineData("orders", true)]
+    [InlineData("invoices", false)]
+    [InlineData("invoices", true)]
+    public async Task Every_wrong_line_is_named_in_one_answer(string kind, bool update)
+    {
+        var member = await LimitedAsync("10");
+        var unpriced = await _sales.CreateProductAsync("P-2");
+        var cheap = await _sales.CreateProductAsync("P-3");
+        await SetPriceAsync(_standard, cheap, "20");
+        var id = update ? Id(await SavedAsync(Admin, kind, Body(kind, "500"))) : (Guid?)null;
+        var body = Body(kind, "500");
+        body["lines"] = new object[] { Line(_product, "95"), Line(cheap, "20", "50"), Line(unpriced, "7"), Line(_product, "89.99") };
+
+        var problem = await RefusedAsync(await SaveAsync(member, kind, id, body), TooLow);
+
+        Assert.Equal(
+            ["/lines/1/discountPercent", "/lines/2/productId", "/lines/3/unitPrice"],
+            problem.GetProperty("errors").EnumerateObject().Select(field => field.Name).Order(StringComparer.Ordinal));
+        Assert.Equal(("P-3", "18"), (Text(problem, "productCode"), Text(problem, "lowestPrice")));
+        var lines = problem.GetProperty("priceLines").EnumerateArray().ToList();
+        Assert.Equal(
+            [(1, TooLow, "P-3"), (2, NoPrice, "P-2"), (3, TooLow, "P-1")],
+            lines.Select(line => (line.GetProperty("line").GetInt32(), Text(line, "code")!, Text(line, "productCode")!)));
+        Assert.Equal(("18", "90"), (Text(lines[0], "lowestPrice"), Text(lines[2], "lowestPrice")));
+        Assert.Equal((await ListNameAsync(_standard), _sales.Today), (Text(lines[1], "listName"), Text(lines[1], "on")));
     }
 
     [Fact]
@@ -460,6 +490,40 @@ public sealed class MemberPriceFloorTests(PostgresFixture postgres, SharedHost h
     }
 
     [Fact]
+    public async Task Every_low_line_of_a_price_credit_note_is_named_by_its_place_in_the_note()
+    {
+        await _sales.TrackedAsync(() => _sales.ReceiveAsync(_warehouse, _product, 20m, 5.00m));
+        var service = await _sales.CreateProductAsync("S-1", "service");
+        await SetPriceAsync(_standard, service, "50");
+        var member = await LimitedAsync("10", role: "Accountant");
+        var body = Body("invoices", "120", date: Yesterday);
+        body["lines"] = new[] { Line(_product, "120"), Line(service, "60") };
+        var invoice = Id(await SavedAsync(Admin, "invoices", body));
+        JsonElement posted = default;
+        await _sales.TrackedAsync(async () => posted = await _sales.PostAndReadAsync(invoice));
+        var goods = Id(posted.GetProperty("lines")[0]);
+        var work = Id(posted.GetProperty("lines")[1]);
+
+        // The invoice's second line is sent first.
+        var problem = await RefusedAsync(
+            await BffHarness.PostJsonAsync(member, $"/api/sales/invoices/{invoice}/credit-notes", new
+            {
+                issueDate = Yesterday,
+                kind = "price",
+                lines = new[] { new { invoiceLineId = work, newUnitPrice = "44.99" }, new { invoiceLineId = goods, newUnitPrice = "89.99" } },
+            }),
+            TooLow);
+
+        Assert.Equal(
+            ["/lines/0/newUnitPrice", "/lines/1/newUnitPrice"],
+            problem.GetProperty("errors").EnumerateObject().Select(field => field.Name).Order(StringComparer.Ordinal));
+        Assert.Equal(
+            [(0, "S-1", "45"), (1, "P-1", "90")],
+            problem.GetProperty("priceLines").EnumerateArray()
+                .Select(line => (line.GetProperty("line").GetInt32(), Text(line, "productCode")!, Text(line, "lowestPrice")!)));
+    }
+
+    [Fact]
     public async Task A_save_without_a_user_is_refused()
     {
         await using var scope = _sales.Handler.Factory.Services.CreateAsyncScope();
@@ -519,6 +583,21 @@ public sealed class MemberPriceFloorTests(PostgresFixture postgres, SharedHost h
     [Fact]
     public async Task A_preview_is_not_refused() =>
         await ReadAsync(await BffHarness.PostJsonAsync(await LimitedAsync("10"), "/api/sales/invoices/preview", Body("invoices", "1", date: Yesterday)));
+
+    [Fact]
+    public async Task The_stock_check_of_a_limited_members_short_draft_of_yesterday_refuses_the_date_as_posting_does()
+    {
+        var older = Id(await SavedAsync(Admin, "invoices", Body("invoices", "500", date: Yesterday)));
+        var member = await LimitedAsync("10");
+
+        var check = await BffHarness.PostJsonAsync(member, $"/api/sales/invoices/{older}/stock-check", new { });
+
+        await RefusedAsync(check, WrongDate);
+        await RefusedAsync(await PostAsync(member, older), WrongDate);
+        // The same question about a sale that is not saved yet.
+        await RefusedAsync(
+            await BffHarness.PostJsonAsync(member, "/api/sales/invoices/stock-check", Body("invoices", "500", date: Yesterday)), WrongDate);
+    }
 
     private async Task<HttpClient> LimitedAsync(string? percent, Guid? list = null, string role = "Sales")
     {

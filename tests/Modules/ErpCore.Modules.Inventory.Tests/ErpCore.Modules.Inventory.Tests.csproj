@@ -5,6 +5,12 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The one way a test waits (NoAdHocWaitsTests). -->
+    <Compile Include="..\..\ErpCore.IntegrationTests\Eventually.cs" Link="Eventually.cs" />
+    <Compile Include="..\..\ErpCore.IntegrationTests\TestTimeouts.cs" Link="TestTimeouts.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="FsCheck.Xunit.v3" />
   </ItemGroup>
 

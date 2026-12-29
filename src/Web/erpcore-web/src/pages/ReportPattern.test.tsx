@@ -39,6 +39,8 @@ function stub() {
       if (String(input).endsWith('/company/calendar')) return new Response(JSON.stringify({ timeZone: 'Asia/Baku', today: new Date().toISOString().slice(0, 10) }))
       const url = new URL(String(input), 'http://localhost')
       if (url.pathname === '/api/inventory/warehouses') return new Response('[]', { status: 200 })
+      // The column names ask whether the company pays VAT (decision 195): not a read of the report.
+      if (url.pathname === '/api/sales/vat-status') return new Response(JSON.stringify({ isVatPayer: true }), { status: 200 })
       reads.push(url.pathname)
       return new Response(JSON.stringify(url.pathname === '/api/reporting/sales' ? sales : {}), { status: 200 })
     }),

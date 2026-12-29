@@ -23,6 +23,8 @@ async function ask(patch: Parameters<typeof stored>[0] = {}) {
   wrap(<InvoiceForm id="i-1" onClose={() => undefined} />)
   await screen.findByRole('button', { name: 'Hərəkətlər' })
   fireEvent.click(screen.getByRole('button', { name: 'Təsdiqlə' }))
+  // The question comes once the shop's buyers are read (GH #1583).
+  await screen.findByRole('alertdialog')
   return question()
 }
 
@@ -67,6 +69,7 @@ describe('the question before posting an invoice (GH #968)', () => {
     await screen.findByRole('button', { name: 'Hərəkətlər' })
     fireEvent.change(screen.getByRole('textbox', { name: 'Miqdar 1' }), { target: { value: '3' } })
     fireEvent.click(screen.getByRole('button', { name: 'Təsdiqlə' }))
+    await screen.findByRole('alertdialog')
     const { said, cells } = question()
     expect(cells()[1]).toEqual(['1', 'Süd 1 L', '3', 'Litr', ''])
     expect(said()).not.toContain('23,60')

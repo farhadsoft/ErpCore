@@ -1,3 +1,4 @@
+using System.Text;
 using ErpCore.SharedKernel;
 
 namespace ErpCore.Infrastructure.Import;
@@ -10,6 +11,37 @@ public static class ImportCellRules
 
     /// <summary>A cell with a value in a column whose first row is empty: nothing says what the value is.</summary>
     public static Error WithoutHeader { get; } = new("metadata.import_cell_without_header", "The cell has a value, but its column has no name in the first row.");
+
+    /// <summary>How much of a cell a refusal sends back: enough to know it in the file.</summary>
+    public const int TypedLength = 50;
+
+    /// <summary>
+    /// The start of what a cell holds, for a refusal to send back (decision 174), with a space for a control character; null for a
+    /// cell with nothing to show. The caller leaves out what its reader may not see, a cost above all.
+    /// </summary>
+    public static string? Typed(string? text)
+    {
+        if (string.IsNullOrEmpty(text))
+        {
+            return null;
+        }
+
+        var shown = new StringBuilder();
+
+        // Runes, so a pair is never cut in two and half of one is shown as the replacement character.
+        foreach (var rune in text.EnumerateRunes())
+        {
+            if (shown.Length + rune.Utf16SequenceLength > TypedLength)
+            {
+                shown.Append('…');
+                break;
+            }
+
+            shown.Append(Rune.IsControl(rune) ? " " : rune.ToString());
+        }
+
+        return shown.ToString();
+    }
 
     /// <summary>Why a cell has no value at all, whatever its column; null when it has one.</summary>
     public static Error? Unreadable(ImportCell cell) => cell.Kind switch

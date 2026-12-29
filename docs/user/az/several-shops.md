@@ -20,7 +20,7 @@ ErpCore-da mağaza **anbar** kimi açılır. Ayrıca "mağaza" qeydi yoxdur. Mə
 4. **Yadda saxla** basın.
 5. Hər mağaza üçün təkrarlayın.
 
-Bağlanan yer silinmir: **Aktiv deyil** xanasını işarələyin.
+Bağlanan yer silinmir: **Aktiv** xanasının işarəsini götürün.
 
 Dərhal ödəyən və adını deməyən alıcılara satış mağazanın pərakəndə alıcısına yazılır. Yuxarıdakı qayda ilə saxlanan mağazada o artıq var. Alıcısı olmayan köhnə mağaza üçün [piştaxta satışı](counter-sale.md) səhifəsinə baxın.
 
@@ -50,7 +50,7 @@ Yerdəyişmə dərhal baş verir və mağazadan ayrıca cavab tələb olunmur. �
 ## 5. Mağazadan satın
 
 1. **Satış > Satış sənədləri** bəndini açıb **Yarat** basın.
-2. **Müştəri** seçin, **Anbar** xanasında isə mağazanı seçin. Yeni qaimədə anbarı seçin. Cəmi bir anbarla məhdudlaşdırılmısınızsa və ya şirkətdə yalnız bir aktiv anbar varsa, həmin anbar özü dolur. Əl ilə yazırsınızsa, adı və ya kodu tam yazın: bir hissəsi yazılanda xana "Seçilməyib" qalır.
+2. **Müştəri** seçin, **Anbar** xanasında isə mağazanı seçin. Yeni qaimədə anbarı seçin. Cəmi bir anbarla məhdudlaşdırılmısınızsa və ya şirkətdə yalnız bir aktiv anbar varsa, həmin anbar özü dolur. Əl ilə yazmaq da olar: **Enter** xananın altındakı siyahıda seçilmiş sətri götürür. Xanadan çıxırsınızsa, adı və ya kodu tam yazın: bir hissəsi yazılanda xana "Seçilməyib" qalır.
 3. Məhsulları əlavə edib **Təsdiqlə** basın ([satış sənədləri](sales-documents.md)). Mağazada adlı müştəri üçün **Borca satış təsdiqlənsin?** soruşulur ([mağazadan borcla satış](counter-sale.md#mağazadan-borcla-satış)).
 
 Məhsul qaimədəki anbardan çıxır. Həmin anbarda məhsul çatmırsa, məhsul başqa mağazada olsa belə, təsdiqləmə rədd edilir. Mənfi qalığa icazə verən şirkət istisnadır ([tənzimləmələr](settings.md)).
@@ -84,7 +84,7 @@ Bir sənəddə bir anbar sayılır. Yalnız sətirlərdəki məhsulların qalı�
 | Ödəniş qeyd etmək | bəli | bəli | bəli | xeyr |
 | Kredit qaiməsi (qaytarma) | bəli | bəli | bəli | xeyr |
 
-Beşinci hazır rol, **Satıcı-menecer**, **Satış** rolunun hər işini görə bilər, üstəlik öz mağazasının bugünkü xərcini yaza bilər ([xərclər](expenses.md#mağazanın-xərcləri)). Altıncı rol, **Kassir**, yalnız piştaxta üçündür: satır, pul alır və qaytarır, müştəri əlavə edir, qaytarma edir və mağazanın xərcini yazır, amma satış və pul hesabatlarını görmür, sənəd göndərmir və yerdəyişmə qəbul etmir.
+Beşinci hazır rol, **Satıcı-menecer**, **Satış** rolunun hər işini görə bilər, üstəlik öz mağazasının bugünkü xərcini yaza bilər ([xərclər](expenses.md#mağazanın-xərcləri)). Altıncı rol, **Kassir**, yalnız piştaxta üçündür: satır, pul alır və qaytarır, yeni müştəri əlavə edir (mövcud müştərini dəyişmir), və qaytarma edir, amma xərc yazmır, satış və pul hesabatlarını görmür, sənəd göndərmir və yerdəyişmə qəbul etmir. Yeddinci rol, **Mağaza xərci**, yalnız bir icazə daşıyır: öz mağazasının kassasından ödənən xərci yazmaq. Kimə istəyirsinizsə, onu **Kassir** rolunun yanında işarələyin. Əvvəldən mövcud olan şirkətə bu rol əlavə edilmir və onun **Kassir** rolu əvvəlki kimi qalır.
 
 ## 8. İstifadəçini öz anbarları ilə məhdudlaşdırın
 
@@ -106,10 +106,13 @@ Server məhdudiyyəti istifadəçinin növbəti əməliyyatından tətbiq edir. 
 | Satış, qaytarma, ödəniş, pul qaytarılması, xərc və mal mədaxilinin tarixi | yalnız bu gün (şirkətin saat qurşağı); aşağıya baxın |
 | Məhsullar, müştərilər, qiymətlər | hamısı, əvvəlki kimi |
 | Məhsulun başqa anbarlardakı miqdarı (məhsul axtarışı) | görünür, maya dəyəri olmadan |
-| Hesabatlar, əsas göstəricilər, mühasibat, gün yekunu, audit jurnalı, istifadəçilər, AI köməkçi, ilkin qalıqlar | bağlıdır |
+| Hesabatlar, əsas göstəricilər, mühasibat, audit jurnalı, istifadəçilər, AI köməkçi, ilkin qalıqlar | bağlıdır |
+| Günün yekunu (**Satış > Ödəniş qəbzləri**) | eyni anda yalnız bir öz anbarı, hamısı birlikdə yox: onun pulu, bu gün kassasında olmalı olan məbləğ və həmin tarixdə satılıb ödənilməyənlər ([günün yekunu](sales-documents.md#günün-yekunu)) |
 | Anbar və işçi əlavə etmək və dəyişmək | bağlıdır |
 
 **Tarixlər.** Məhdudiyyətli istifadəçi yalnız bugünkü tarixlə yazır. Ekranlar başqa gün təklif etmir, server isə onu **Mağazanız yalnız bugünkü tarixlə yazır. Başqa tarix üçün ofisə müraciət edin.** bildirişi ilə rədd edir. Bu, yeni və ya dəyişdirilən qaiməyə (tərtib və satış tarixi), kredit qaiməsinə, qaralamanın təsdiqlənməsinə, ödənişə, pulun qaytarılmasına, mağaza xərcinə, geri almaya və mal mədaxilinə aiddir. Ona görə əvvəlki günün qaralamasını ofis təsdiqləyir və ya o əvvəlcə bugünkü tarixə keçirilir (kredit qaiməsinin qaralaması dəyişdirilmir: yenisini yaradın). Müştəri sifarişləri belə məhdudlaşdırılmır. Məhdudiyyəti olmayan istifadəçilər tarixi əvvəlki kimi seçir.
+
+**Kassadan pul.** Məhdudiyyətli istifadəçi proqrama görə kassada olandan artıq nağd pul verə bilməz: mağaza xərci, alıcıya qaytarılan pul və ya kassadan köçürülən pul. Bildiriş kassanı, orada olan pulu və yazılan məbləği göstərir. **Administrator** və **Mühasib** dayandırılmır.
 
 **Heç bir** anbarı olmayan məhdudiyyətli istifadəçi satış, ödəniş və anbar sənədlərini görmür və yarada bilmir. Sənəd nömrələri şirkət üzrə bir seriyadır, ona görə məhdudiyyətli istifadəçi nömrələrdə boşluq görür.
 

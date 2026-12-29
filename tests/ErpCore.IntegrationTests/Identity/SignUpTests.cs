@@ -73,8 +73,8 @@ public sealed class SignUpTests(PostgresFixture postgres) : IAsyncLifetime, ICla
 
         Assert.Equal(
             [
-                "catalog.read", "identity.employees.read", "inventory.read", "metadata.definitions.read", "parties.read", "parties.write",
-                "payments.read", "payments.refund", "payments.shop_expense", "payments.write", "sales.credit", "sales.post",
+                "catalog.read", "identity.employees.read", "inventory.read", "metadata.definitions.read", "parties.add_customer", "parties.read",
+                "payments.read", "payments.refund", "payments.write", "sales.credit", "sales.post",
                 "sales.read", "sales.write",
             ],
             rights.Order(StringComparer.Ordinal));
@@ -93,7 +93,7 @@ public sealed class SignUpTests(PostgresFixture postgres) : IAsyncLifetime, ICla
 
         // Read back the way the application reads it: as the runtime role, with the new tenant set.
         await using var app = await TestDatabase.OpenAppConnectionAsync(postgres.AppConnectionString, tenant, cancellationToken);
-        Assert.Equal(["Accountant", "Admin", "Cashier", "Sales", "Shop manager", "Warehouse"], await TestDatabase.StringsAsync(app, "SELECT name FROM identity.tenant_roles ORDER BY name", cancellationToken));
+        Assert.Equal(["Accountant", "Admin", "Cashier", "Sales", "Shop expenses", "Shop manager", "Warehouse"], await TestDatabase.StringsAsync(app, "SELECT name FROM identity.tenant_roles ORDER BY name", cancellationToken));
         Assert.Equal(["Active"], await TestDatabase.StringsAsync(app, "SELECT status FROM identity.tenant_memberships", cancellationToken));
         Assert.Equal(
             ["Admin"],
@@ -138,11 +138,10 @@ public sealed class SignUpTests(PostgresFixture postgres) : IAsyncLifetime, ICla
                 "Cashier:identity.employees.read",
                 "Cashier:inventory.read",
                 "Cashier:metadata.definitions.read",
+                "Cashier:parties.add_customer",
                 "Cashier:parties.read",
-                "Cashier:parties.write",
                 "Cashier:payments.read",
                 "Cashier:payments.refund",
-                "Cashier:payments.shop_expense",
                 "Cashier:payments.write",
                 "Cashier:sales.credit",
                 "Cashier:sales.post",
@@ -167,6 +166,7 @@ public sealed class SignUpTests(PostgresFixture postgres) : IAsyncLifetime, ICla
                 "Sales:sales.read",
                 "Sales:sales.send",
                 "Sales:sales.write",
+                "Shop expenses:payments.shop_expense",
                 "Shop manager:catalog.read",
                 "Shop manager:identity.employees.read",
                 "Shop manager:inventory.read",

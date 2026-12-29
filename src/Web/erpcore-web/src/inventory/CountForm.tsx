@@ -23,8 +23,12 @@ import { PostConfirm } from '../journal/PostConfirm'
 import { CountAsk, CountUnpostedBox } from './CountUnposted'
 import { useUnpostedCheck } from './useUnpostedCheck'
 import { CountTransfersBox, useOpenTransfers } from './CountTransfers'
+import { CountDifferences, CountSub } from './CountDifferences'
+import { expectedQuantity, useExpected } from './countExpected'
+import { byGoodsName, loadCountGoods, type CountGoods } from './useCountGoods'
 import { usePhone } from '../components/usePhone'
 import { EmployeeBar, EmployeeDialogs, EmployeeSelect } from '../employees/EmployeePicker'
+import { pinnedBar } from '../components/pinnedBar'
 import { useEmployeeChoice } from '../employees/useEmployeeChoice'
 import { normalizeDecimal } from '../metadata/fields'
 import { useRecordSummaries } from '../metadata/useRecordNames'
@@ -77,6 +81,12 @@ type LineDraft = {
   /** Said by the product's picker; a stored line's are read from the product. */
   unit?: string
   code?: string
+  /** The line says its product as text: a stored one, or one the warehouse gave (ERPCO-805). A new one has the picker. */
+  listed?: boolean
+  /** The warehouse gave the line, series and all: nothing more is read of its product until it is counted without one. */
+  filled?: boolean
+  /** The stock without a series of a product whose other stock has one. */
+  unsplit?: boolean
 }
 type Draft = { warehouseId: string; lines: LineDraft[] }
 type Confirm = 'leave' | 'post' | 'postClose' | null
@@ -103,6 +113,7 @@ function draftOf(count: Count | null, ownShop = ''): Draft {
       productLabel: '',
       countedQuantity: trimZeros(line.countedQuantity),
       series: { id: line.characteristicId ?? '', name: '', none: !line.characteristicId },
+      listed: true,
     })),
   }
 }
@@ -114,7 +125,49 @@ const inputOf = (lines: LineDraft[], book?: SeriesBook): CountLineInput[] =>
     countedQuantity: normalizeDecimal(line.countedQuantity.trim()),
   }))
 
-const snapshot = (draft: Draft) => JSON.stringify([draft.warehouseId, inputOf(draft.lines)])
+/** A line left empty is not counted (ERPCO-805): it is not sent, and its stock does not change. 0 is a count of none. */
+const isCounted = (line: LineDraft) => line.countedQuantity.trim() !== ''
+
+/** The most lines the server takes on one count. */
+const MAX_LINES = 500
+
+/** The lines of the warehouse's goods that the form does not have yet. */
+function missingLines(goods: readonly CountGoods[], lines: readonly LineDraft[], book: SeriesBook): LineDraft[] {
+  const has = (one: CountGoods) =>
+    lines.some((line) => {
+      if (line.productId !== one.productId) return false
+      const series = book.get(line.productId)
+      const name = line.series.name.trim()
+      const id = line.series.id || (series && name ? named(series.list, name)?.id : undefined)
+      // A typed name that no series has yet is none of the warehouse's lines.
+      return id ? id === one.seriesId : one.seriesId === null && name === ''
+    })
+  const split = new Set(goods.filter((one) => one.seriesId !== null).map((one) => one.productId))
+  return goods
+    .filter((one) => !has(one))
+    .map((one) => ({
+      key: newLineKey(),
+      productId: one.productId,
+      productLabel: one.name,
+      countedQuantity: '',
+      series: { id: one.seriesId ?? '', name: one.series ?? '', none: one.seriesId === null },
+      unit: one.unit || undefined,
+      code: one.code,
+      listed: true,
+      filled: true,
+      unsplit: one.seriesId === null && split.has(one.productId),
+    }))
+}
+
+/**
+ * What a save would store, so a line left empty changes nothing. Nor does the order of the lines: the server answers in
+ * its own, and the screen's is by name.
+ */
+const snapshot = (draft: Draft) =>
+  JSON.stringify([draft.warehouseId, inputOf(draft.lines.filter(isCounted)).map((line) => JSON.stringify(line)).sort()])
+
+/** Whether the server refused the warehouse itself: one that was switched off meanwhile. */
+const refusesWarehouse = (cause: unknown) => cause instanceof ProblemError && '/warehouseId' in cause.errors
 
 /** Loads the count, then hands it to the editor; a new count needs no load. */
 export function CountForm({ id, onClose, viewOnly = false, openItem }: Props) {
@@ -179,15 +232,24 @@ function CountEditor({ initial, onClose, viewOnly, openItem }: EditorProps) {
   const ownShop = onlyWarehouse(user)
   const [draft, setDraft] = useState<Draft>(() => draftOf(initial, ownShop))
   const [saved, setSaved] = useState(() => snapshot(draftOf(initial, ownShop)))
+  // A stored count comes in the server's order: its lines are put by name once their names are read.
+  const [unordered, setUnordered] = useState(initial !== null)
   // One key per create attempt of the same body: a retry after a lost answer replays that draft, an edited body is new.
   const [keys] = useState(() => new ActionKeys())
   const [confirm, setConfirm] = useState<Confirm>(null)
   const [busy, setBusy] = useState(false)
+  // The warehouse is being read for its goods: as busy as a save, but nothing is being posted.
+  const [reading, setReading] = useState(false)
+  const working = busy || reading
+  // "Show only the uncounted": the lines that were counted when it was ticked. A line does not go while it is being typed.
+  const [hidden, setHidden] = useState<ReadonlySet<string> | null>(null)
   // `cells`: the lines a refusal speaks of, in the order of its list.
-  const [error, setError] = useState<(Said & { cells?: StockCell[] }) | null>(null)
+  const [error, setError] = useState<(Said & { cells?: StockCell[]; warehouse?: boolean }) | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   // The lines of the products the last refused post named: their stock moved after they were counted.
   const [moved, setMoved] = useState<string[]>([])
+  // The lines told of their series: their box stays, whatever is typed into it.
+  const [boxed, setBoxed] = useState<ReadonlySet<string>>(new Set())
 
   const posted = count?.status === 'posted'
   // Nothing on screen can be changed: the count is posted, or the member may not write stock (GH #980).
@@ -213,7 +275,11 @@ function CountEditor({ initial, onClose, viewOnly, openItem }: EditorProps) {
   )
   // What of each product is kept by series; a count that cannot be changed only reads the names.
   const productIds = draft.lines.map((line) => line.productId)
-  const { book, reload } = useSeries(readOnly ? [] : productIds, { unnamed: true })
+  // A line the warehouse gave says its own series; one counted without any is read, as it may be told to choose one.
+  const asking = draft.lines
+    .filter((line) => !line.filled || (isCounted(line) && !line.series.id))
+    .map((line) => line.productId)
+  const { book, reload } = useSeries(readOnly ? [] : asking, { unnamed: true })
   const seriesNames = useSeriesNames(readOnly ? draft.lines.filter((line) => line.series.id).map((line) => line.productId) : [])
   const seriesName = (line: LineDraft) =>
     line.series.id
@@ -235,6 +301,17 @@ function CountEditor({ initial, onClose, viewOnly, openItem }: EditorProps) {
   )
   const nameOf = (line: LineDraft) => line.productLabel || products[line.productId]?.name || ''
   const codeOf = (line: LineDraft) => line.code ?? products[line.productId]?.code ?? null
+  /** The lines by name, as the warehouse gives them; one with no product yet stays last. */
+  const byName = (lines: readonly LineDraft[]) => {
+    const namedBy = (line: LineDraft) => ({ name: nameOf(line), code: codeOf(line) ?? '', series: seriesName(line) })
+    return [...lines].sort(
+      (a, b) => Number(!a.productId) - Number(!b.productId) || byGoodsName(namedBy(a), namedBy(b)),
+    )
+  }
+  if (unordered && !unread) {
+    setUnordered(false)
+    setDraft((current) => ({ ...current, lines: byName(current.lines) }))
+  }
   const unitOf = (line: LineDraft) => line.unit ?? products[line.productId]?.unit ?? null
   const stored = ({ productId, series }: LineDraft) =>
     count?.lines.find((line) => line.productId === productId && (line.characteristicId ?? '') === series.id)
@@ -242,10 +319,39 @@ function CountEditor({ initial, onClose, viewOnly, openItem }: EditorProps) {
   const counted = (quantity: string, productId: string) =>
     quantityText(intl, format, quantity, products[productId]?.unit ?? null)
   const missing = intl.formatMessage(message('sales.missing'))
+  const countedLines = draft.lines.filter(isCounted)
+  const lineCount = draft.lines.filter((line) => line.productId || isCounted(line)).length
+  const progress =
+    !readOnly && lineCount > 0
+      ? intl.formatMessage(message('count.progress'), { done: countedLines.length, total: lineCount })
+      : null
+  const visible = hidden ? draft.lines.filter((line) => !hidden.has(line.key)) : draft.lines
+  /** The series a line's product has in text, and "No series" for the rest of a product that has some. */
+  const seriesSaid = (line: LineDraft) => {
+    if (!line.series.id && !line.series.name.trim() && (line.unsplit || (book.get(line.productId) && line.series.none))) {
+      return intl.formatMessage(message('series.none'))
+    }
+    const name = seriesName(line)
+    return name && intl.formatMessage(message('series.value'), { series: name })
+  }
+  const nameIn = (line: LineDraft) => ({
+    key: line.key,
+    name: nameOf(line) || missing,
+    code: codeOf(line),
+    series: seriesSaid(line),
+  })
+  const questioned = confirm === 'post' || confirm === 'postClose'
+  // ERPCO-805: the expected quantities are read only for the question, in one read of the warehouse.
+  const expected = useExpected(questioned ? draft.warehouseId : '')
+  // The warnings are of the goods counted. On the form a line added by hand is warned about before its quantity, one
+  // the warehouse gave only once it is counted.
+  const warned = draft.lines
+    .filter((line) => isCounted(line) || (!questioned && !line.filled))
+    .map((line) => line.productId)
   // Decision 148: whoever can post this count is told what is not posted yet and holds its goods.
-  const unposted = useUnpostedCheck(draft.warehouseId, draft.lines.map((line) => line.productId), !readOnly)
+  const unposted = useUnpostedCheck(draft.warehouseId, warned, !readOnly)
   // Decision 57: and of the goods on the way to and from this warehouse.
-  const transfers = useOpenTransfers(draft.warehouseId, draft.lines.map((line) => line.productId), !readOnly)
+  const transfers = useOpenTransfers(draft.warehouseId, warned, !readOnly)
   const onOpenDocument =
     openItem && can(user, 'sales.read')
       ? (kind: 'invoice' | 'credit_note', documentId: string) =>
@@ -255,8 +361,8 @@ function CountEditor({ initial, onClose, viewOnly, openItem }: EditorProps) {
   function edit(patch: Partial<Draft>) {
     setNotice(null)
     setConfirm(null)
-    // The list of rows is of the lines as they were refused.
-    setError((current) => (current?.cells ? null : current))
+    // The list of rows is of the lines as they were refused, and a refused warehouse is no longer the one in the box.
+    setError((current) => (current?.cells || (current?.warehouse && 'warehouseId' in patch) ? null : current))
     setDraft((current) => ({ ...current, ...patch }))
   }
 
@@ -270,8 +376,8 @@ function CountEditor({ initial, onClose, viewOnly, openItem }: EditorProps) {
   /** The lines as the question before posting shows them: how many, and what was counted of each. */
   const postedLines = () => ({
     counted: true,
-    lines: inputOf(draft.lines).map((line, index) => {
-      const typed = draft.lines[index]
+    lines: inputOf(countedLines).map((line, index) => {
+      const typed = countedLines[index]
       const kept = Boolean(book.get(typed.productId))
       return {
         key: typed.key,
@@ -279,7 +385,7 @@ function CountEditor({ initial, onClose, viewOnly, openItem }: EditorProps) {
         code: codeOf(typed),
         unit: unitOf(typed),
         quantity: line.countedQuantity,
-        series: kept || readOnly ? seriesName(typed) : null,
+        series: kept || readOnly || typed.filled ? seriesName(typed) : null,
         unsplit: kept && !seriesName(typed) && !typed.series.id,
       }
     }),
@@ -290,29 +396,34 @@ function CountEditor({ initial, onClose, viewOnly, openItem }: EditorProps) {
     const found: Fault[] = []
     const gap = (id: string, name: string) => found.push({ id, name })
     if (!draft.warehouseId) gap('warehouse', intl.formatMessage(message('form.field.warehouse')))
-    if (draft.lines.length === 0) gap('lines', intl.formatMessage(message('form.required.lines')))
+    const said = (id: string, text: string) => found.push({ id, said: text, note: text })
+    if (countedLines.length === 0) said('nothing', intl.formatMessage(message('count.nothing')))
+    else if (countedLines.length > MAX_LINES) {
+      const filled = countedLines.length
+      said('tooMany', intl.formatMessage(message('count.tooMany'), { max: MAX_LINES, filled, extra: filled - MAX_LINES }))
+    }
     draft.lines.forEach((line, index) => {
+      if (!isCounted(line)) return
       const quantity = normalizeDecimal(line.countedQuantity.trim())
       if (!line.productId) gap(`product:${line.key}`, atLine('form.line.product', index + 1))
-      if (!quantity) gap(`counted:${line.key}`, atLine('count.counted', index + 1))
       // The column keeps four decimals; a fifth would be rounded away without a word.
-      else if (!/^\d+(\.\d{1,4})?$/.test(quantity)) {
+      if (!/^\d+(\.\d{1,4})?$/.test(quantity)) {
         found.push({ id: `badCounted:${line.key}`, key: line.key, typed: line.countedQuantity.trim() })
       }
 
       const series = book.get(line.productId)
       if (!series) return
-      const said = (id: string, text: string) =>
+      const wrongSeries = (id: string, text: string) =>
         found.push({ id: `${id}:${line.key}`, said: `${atLine('series.label', index + 1)}: ${text}`, note: text })
       const fault = countFault(line.series, unnamedOf(series), quantity)
       if (fault === 'missing') gap(`series:${line.key}`, atLine('series.label', index + 1))
-      else if (fault === 'countDownOnly') said('seriesDown', intl.formatMessage(message('series.countDownOnly')))
+      else if (fault === 'countDownOnly') wrongSeries('seriesDown', intl.formatMessage(message('series.countDownOnly')))
       const identity = seriesIdentity(line.series)
       const first = draft.lines.findIndex(
-        (other) => other.productId === line.productId && seriesIdentity(other.series) === identity,
+        (other) => isCounted(other) && other.productId === line.productId && seriesIdentity(other.series) === identity,
       )
       if (identity !== null && first < index) {
-        said('seriesTaken', intl.formatMessage(message('series.taken'), { line: first + 1 }))
+        wrongSeries('seriesTaken', intl.formatMessage(message('series.taken'), { line: first + 1 }))
       }
     })
     return found
@@ -360,15 +471,25 @@ function CountEditor({ initial, onClose, viewOnly, openItem }: EditorProps) {
           }) ?? error.items,
       }
     : listed
+  /** Puts the cursor in a line's field, showing the line first where "only the uncounted" keeps it off the screen. */
+  function toCell(cell: StockCell) {
+    if (!hidden?.has(cell.key)) return focusCell(form.current, cell)
+    setHidden(null)
+    setTimeout(() => focusCell(form.current, cell), 0)
+  }
   function goToRow(index: number) {
     const cell = alert?.cells?.[index]
-    if (cell) focusCell(form.current, cell)
+    if (cell) toCell(cell)
   }
   const [holdRefusal, showRefusal] = useShownRefusal(error)
 
   /** Names what is wrong before anything is sent; true when the draft can be saved. */
   function complete(): boolean {
     if (wrong.ask()) return true
+    const told = faults().flatMap((fault) => (fault.id.startsWith('series') ? [fault.id.slice(fault.id.indexOf(':') + 1)] : []))
+    setBoxed((current) => new Set([...current, ...told]))
+    // What is wrong may stand on a line that is not shown.
+    setHidden(null)
     showRefusal()
     setNotice(null)
     return false
@@ -388,21 +509,22 @@ function CountEditor({ initial, onClose, viewOnly, openItem }: EditorProps) {
    * `recounted` names the one line the person says they counted again, for this save only.
    */
   async function save(recounted?: string): Promise<Saved> {
-    const lines = inputOf(draft.lines, book)
-    const sent = lines.map((line, index) => (draft.lines[index].key === recounted ? { ...line, recounted: true } : line))
+    const typedLines = draft.lines.filter(isCounted)
+    const lines = inputOf(typedLines, book)
+    const sent = lines.map((line, index) => (typedLines[index].key === recounted ? { ...line, recounted: true } : line))
     const next = count
       ? await setCountLines(count.id, sent, count.version)
       : await keys.run(JSON.stringify({ warehouseId: draft.warehouseId, lines }), (idempotencyKey) =>
           createCount(draft.warehouseId, lines, idempotencyKey),
         )
     // A name typed anew is a series now: its id is read before the answer's lines are matched to those on screen.
-    const added = draft.lines.filter((line) => book.get(line.productId) && !line.series.id && line.series.name.trim())
+    const added = typedLines.filter((line) => book.get(line.productId) && !line.series.id && line.series.name.trim())
     const reread = new Map(
       await Promise.all([...new Set(added.map((line) => line.productId))].map(async (id) => [id, await reload(id)] as const)),
     )
     const idOf = (line: LineDraft) =>
       line.series.id || (named((reread.get(line.productId) ?? book.get(line.productId))?.list ?? [], line.series.name)?.id ?? '')
-    const left = [...draft.lines]
+    const left = [...typedLines]
     const take = (matches: (line: LineDraft) => boolean) => {
       const at = left.findIndex(matches)
       return at < 0 ? undefined : left.splice(at, 1)[0]
@@ -414,23 +536,55 @@ function CountEditor({ initial, onClose, viewOnly, openItem }: EditorProps) {
     fresh.lines = fresh.lines.map((line, index) => {
       const typed = same[index] ?? take((candidate) => candidate.productId === line.productId)
       if (!typed) return line
-      const name = line.series.id && !typed.series.id && !reread.get(line.productId) ? typed.series.name.trim() : ''
+      const name =
+        typed.filled || (line.series.id && !typed.series.id && !reread.get(line.productId)) ? typed.series.name.trim() : ''
       return {
         ...line,
         key: typed.key,
         productLabel: typed.productLabel,
         unit: typed.unit,
         code: typed.code,
+        listed: typed.listed,
+        filled: typed.filled,
+        unsplit: typed.unsplit,
         series: { ...line.series, name },
       }
     })
     const counted = [...fresh.lines]
     const position = (key: string) => draft.lines.findIndex((line) => line.key === key)
-    fresh.lines.sort((a, b) => position(a.key) - position(b.key))
+    // The lines not counted stay where they were: the server was not told of them.
+    const onScreen = [...fresh.lines, ...draft.lines.filter((line) => !isCounted(line))]
+    onScreen.sort((a, b) => position(a.key) - position(b.key))
     setCount(next)
-    setDraft(fresh)
+    setDraft({ ...fresh, lines: onScreen })
     setSaved(snapshot(fresh))
-    return { count: next, lines: fresh.lines, counted }
+    return { count: next, lines: onScreen.filter(isCounted), counted }
+  }
+
+  /** Adds a line for every product with stock in the warehouse, one per series; what is on the form stays. */
+  async function fill() {
+    setError(null)
+    setNotice(null)
+    setReading(true)
+    try {
+      const goods = await loadCountGoods(draft.warehouseId, new AbortController().signal)
+      if (goods.length === 0) {
+        setNotice(intl.formatMessage(message('count.fill.empty'), { warehouse: warehouseName }))
+      } else {
+        const added = missingLines(goods, draft.lines, book)
+        // An empty first line goes.
+        const kept = draft.lines.filter((line) => line.productId || isCounted(line))
+        if (added.length > 0) {
+          edit({ lines: byName([...kept, ...added]) })
+          // The names of a stored count may have arrived while this read ran: the next render sorts with them.
+          setUnordered(true)
+        }
+      }
+    } catch (cause) {
+      setError(inSentence(reason(cause), (said) => said))
+    } finally {
+      setReading(false)
+    }
   }
 
   async function onSave(recounted?: string) {
@@ -443,8 +597,12 @@ function CountEditor({ initial, onClose, viewOnly, openItem }: EditorProps) {
       if (recounted) setMoved((current) => current.filter((key) => key !== recounted))
       setNotice(intl.formatMessage(message('form.saved')))
     } catch (cause) {
-      const cells = refusedRows(cause, draft.lines)
-      setError({ ...inSentence(reason(cause), (said) => saveFailure(intl, said)), ...(cells.length > 0 ? { cells } : {}) })
+      const cells = refusedRows(cause, countedLines)
+      setError({
+        ...inSentence(reason(cause), (said) => saveFailure(intl, said)),
+        ...(cells.length > 0 ? { cells } : {}),
+        warehouse: refusesWarehouse(cause),
+      })
     } finally {
       setBusy(false)
     }
@@ -472,9 +630,9 @@ function CountEditor({ initial, onClose, viewOnly, openItem }: EditorProps) {
       // refused by its version.
       ;({ count: target, lines, counted } = await save())
     } catch (cause) {
-      const cells = refusedRows(cause, draft.lines)
+      const cells = refusedRows(cause, countedLines)
       const said = withTrace(inSentence(reason(cause), (text) => saveFailure(intl, text)), cause)
-      setError({ ...said, ...(cells.length > 0 ? { cells } : {}) })
+      setError({ ...said, ...(cells.length > 0 ? { cells } : {}), warehouse: refusesWarehouse(cause) })
       setBusy(false)
       return
     }
@@ -515,12 +673,18 @@ function CountEditor({ initial, onClose, viewOnly, openItem }: EditorProps) {
       // A shortage counts in the unit of the line that is short.
       const lacked = cause instanceof ProblemError ? cause.shortage?.productId : undefined
       const short = draft.lines.find((line) => line.productId === lacked)
-      const failed = inSentence(reason(cause, short && unitOf(short)), (said) =>
+      // A stored count keeps its warehouse, and warehouses are never deleted: the way out is to switch it on again.
+      const off = refusesWarehouse(cause)
+      const why =
+        off && warehouseName
+          ? { text: intl.formatMessage(message('count.warehouseOff'), { warehouse: warehouseName }) }
+          : reason(cause, short && unitOf(short))
+      const failed = inSentence(why, (said) =>
         intl.formatMessage(message(answered ? 'form.postError' : 'posting.unknownOutcome'), { reason: said, journal }),
       )
       // The post sends no lines: its field pointers count the stored count's order, not the one on screen.
       const cells = refusedRows(cause, lines, counted)
-      setError({ ...withTrace(failed, cause), ...(cells.length > 0 ? { cells } : {}) })
+      setError({ ...withTrace(failed, cause), ...(cells.length > 0 ? { cells } : {}), warehouse: off })
     }
     setBusy(false)
   }
@@ -541,14 +705,15 @@ function CountEditor({ initial, onClose, viewOnly, openItem }: EditorProps) {
   const { visit } = useWindowState()
   const readAt = useRef(visit)
   const apply = useEffectEvent((next: Count) => {
-    if (changed || busy || (next.version === count?.version && next.status === count.status)) return
+    if (changed || working || (next.version === count?.version && next.status === count.status)) return
     const fresh = draftOf(next, ownShop)
     setCount(next)
     setDraft(fresh)
     setSaved(snapshot(fresh))
+    setUnordered(true)
   })
   const reread = useEffectEvent((signal: AbortSignal) => {
-    if (!documentWindow || !count || posted || changed || busy) return
+    if (!documentWindow || !count || posted || changed || working) return
     getCount(count.id, signal).then(
       (next) => !signal.aborted && apply(next),
       () => undefined, // what is on screen stays, and the next action says what is wrong
@@ -569,15 +734,15 @@ function CountEditor({ initial, onClose, viewOnly, openItem }: EditorProps) {
   const status = posted ? ('posted' as const) : ('draft' as const)
 
   useDocumentKeys(form, {
-    postClose: readOnly || busy ? undefined : () => ask('postClose'),
+    postClose: readOnly || working ? undefined : () => ask('postClose'),
     save: () => {
-      if (!readOnly && !busy) void onSave()
+      if (!readOnly && !working) void onSave()
     },
     close: leave,
   })
 
   const table = useLineTable({
-    keys: draft.lines.map((line) => line.key),
+    keys: visible.map((line) => line.key),
     readOnly,
     onAdd: () => edit({ lines: [...draft.lines, blankLine()] }),
     onRemove: (key) => edit({ lines: draft.lines.filter((line) => line.key !== key) }),
@@ -585,7 +750,7 @@ function CountEditor({ initial, onClose, viewOnly, openItem }: EditorProps) {
   const current = draft.lines.find((line) => line.key === table.current)
 
   return (
-    <section className="records document" aria-busy={busy} ref={form}>
+    <section className="records document count-document" aria-busy={working} ref={form}>
       <DocumentHeading
         title={title}
         date={documentDate}
@@ -597,22 +762,23 @@ function CountEditor({ initial, onClose, viewOnly, openItem }: EditorProps) {
         {/* A posted count cannot be changed or posted again, and a member without the right can do neither: no buttons. */}
         {!readOnly && (
           <>
-            <span className="document-primary">
-              {phone && <EmployeeBar choice={employee} warehouseId={draft.warehouseId} />}
+            <span className="document-primary" ref={pinnedBar}>
+              {phone && progress && <div className="bar-sum count-foot">{progress}</div>}
+              {phone && <EmployeeBar choice={employee} />}
               <FormButton
                 text={intl.formatMessage(message('form.action.postClose'))}
                 shortcut="postClose"
                 primary
-                busy={busy}
+                busy={working}
                 onClick={() => ask('postClose')}
               />
-              <FormButton text={intl.formatMessage(message('form.action.save'))} shortcut="save" busy={busy} onClick={() => void onSave()} />
+              <FormButton text={intl.formatMessage(message('form.action.save'))} shortcut="save" busy={working} onClick={() => void onSave()} />
             </span>
-            <FormButton text={intl.formatMessage(message('journal.action.post'))} busy={busy} onClick={() => ask('post')} />
+            <FormButton text={intl.formatMessage(message('journal.action.post'))} busy={working} onClick={() => ask('post')} />
           </>
         )}
         <span className="posting-progress muted" aria-live="polite">
-          {busy ? intl.formatMessage(message('posting.progress')) : ''}
+          {busy ? intl.formatMessage(message('posting.progress')) : reading ? intl.formatMessage(message('count.fill.reading')) : ''}
         </span>
         <span className="journal-toolbar-end">
           <FormButton text={intl.formatMessage(message('form.close'))} shortcut="close" onClick={leave} />
@@ -623,8 +789,52 @@ function CountEditor({ initial, onClose, viewOnly, openItem }: EditorProps) {
       {confirm === 'leave' && <LeaveDialog onLeave={onClose} onStay={() => setConfirm(null)} />}
       {(confirm === 'post' || confirm === 'postClose') && (
         <PostConfirm
-          notice={<CountAsk unposted={unposted} transfers={transfers} />}
-          waiting={(unposted.on && unposted.fresh === undefined) || (transfers.on && transfers.fresh === undefined)}
+          notice={
+            <>
+              {!unread && expected.goods === undefined && (
+                <p role="status">{intl.formatMessage(message('count.ask.checking'))}</p>
+              )}
+              {!unread && expected.goods === null && (
+                <p className="count-read-failed">
+                  <span role="alert">{intl.formatMessage(message('count.ask.failed'))}</span>
+                  <button type="button" className="journal-button" onClick={expected.again}>
+                    {intl.formatMessage(message('count.unposted.retry'))}
+                  </button>
+                </p>
+              )}
+              {!unread && Array.isArray(expected.goods) && (
+                <CountDifferences
+                  lines={countedLines.map((line) => ({
+                    ...nameIn(line),
+                    unit: unitOf(line),
+                    counted: normalizeDecimal(line.countedQuantity.trim()),
+                    expected: expectedQuantity(
+                      expected.goods as CountGoods[],
+                      line.productId,
+                      line.series,
+                      // Of a line the warehouse gave, "no series" is the books' stock without one, never every series.
+                      line.filled ? undefined : book.get(line.productId),
+                    ),
+                  }))}
+                  uncounted={draft.lines.filter((line) => line.productId && !isCounted(line)).map(nameIn)}
+                  onLine={(key) => {
+                    setConfirm(null)
+                    setHidden(null)
+                    // After the question has gone, so the cursor is not taken back by it.
+                    setTimeout(() => focusCell(form.current, { key, field: 'quantity' }), 0)
+                  }}
+                />
+              )}
+              <CountAsk unposted={unposted} transfers={transfers} />
+            </>
+          }
+          wide
+          waiting={
+            expected.goods === undefined ||
+            expected.goods === null ||
+            (unposted.on && unposted.fresh === undefined) ||
+            (transfers.on && transfers.fresh === undefined)
+          }
           title="count.post.title"
           details={[
             [intl.formatMessage(message('confirm.detail.document')), title],
@@ -634,7 +844,8 @@ function CountEditor({ initial, onClose, viewOnly, openItem }: EditorProps) {
             ],
             [intl.formatMessage(message('employee.label')), employee.name],
           ]}
-          lines={postedLines()}
+          // Who may not read stock is asked as before: what was counted, with nothing to compare it with.
+          lines={expected.goods === 'forbidden' ? postedLines() : undefined}
           pending={
             unread
               ? {
@@ -664,11 +875,11 @@ function CountEditor({ initial, onClose, viewOnly, openItem }: EditorProps) {
       {posted ? (
         <LockedNotice>{intl.formatMessage(message('count.readonly'))}</LockedNotice>
       ) : (
-        <p className="muted">{intl.formatMessage(message('count.expectedPending'))}</p>
+        !phone && <p className="muted">{intl.formatMessage(message('count.expectedPending'))}</p>
       )}
 
       {/* Locked while a request is out: its answer replaces the draft, so anything typed meanwhile would be lost. */}
-      <fieldset className="form-body" disabled={busy}>
+      <fieldset className="form-body" disabled={working}>
         <div className="document-fields">
           {count?.number ? (
             <label>
@@ -697,10 +908,14 @@ function CountEditor({ initial, onClose, viewOnly, openItem }: EditorProps) {
               inputProps={{
                 title: count ? warehouseFixed : undefined,
                 placeholder: intl.formatMessage(message('form.select.warehouse')),
+                'aria-invalid': error?.warehouse || undefined,
               }}
               onChange={(warehouseId, name) => {
                 setPicked({ id: warehouseId, name })
-                edit({ warehouseId })
+                if (warehouseId === draft.warehouseId) return
+                // The goods the other warehouse gave and nobody counted are not this one's.
+                const lines = draft.lines.filter((line) => !line.filled || isCounted(line))
+                edit({ warehouseId, lines: lines.length > 0 ? lines : [blankLine()] })
               }}
             />
           </label>
@@ -730,8 +945,43 @@ function CountEditor({ initial, onClose, viewOnly, openItem }: EditorProps) {
             removeName={intl.formatMessage(message('form.line.remove'), {
               product: (current && nameOf(current)) || intl.formatMessage(message('form.line.noProduct')),
             })}
-          />
-        <table className="document-lines" data-cards {...table.tableProps}>
+            lead={
+              <>
+                <button
+                  type="button"
+                  className="journal-button"
+                  disabled={!draft.warehouseId}
+                  aria-describedby={draft.warehouseId ? undefined : 'count-fill-first'}
+                  onClick={() => void fill()}
+                >
+                  {intl.formatMessage(message('count.fill'))}
+                </button>
+                {!draft.warehouseId && (
+                  <span className="muted count-reason" id="count-fill-first">
+                    {intl.formatMessage(message('count.fill.first'))}
+                  </span>
+                )}
+              </>
+            }
+          >
+            {progress && (
+              <span className="count-progress">
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={hidden !== null}
+                    onChange={(event) =>
+                      setHidden(event.target.checked ? new Set(countedLines.map((line) => line.key)) : null)
+                    }
+                  />
+                  {intl.formatMessage(message('count.uncountedOnly'))}
+                </label>
+                {!phone && <strong>{progress}</strong>}
+              </span>
+            )}
+          </LineToolbar>
+          {progress && <p className="muted count-hint">{intl.formatMessage(message('count.blankHint'))}</p>}
+        <table className="document-lines count-lines" data-cards {...table.tableProps}>
           <thead>
             <tr>
               <th>{intl.formatMessage(message('form.line.no'))}</th>
@@ -742,9 +992,9 @@ function CountEditor({ initial, onClose, viewOnly, openItem }: EditorProps) {
             </tr>
           </thead>
           <tbody>
-            {draft.lines.map((line, index) => {
+            {visible.map((line) => {
               const booked = stored(line)
-              const n = index + 1
+              const n = draft.lines.indexOf(line) + 1
               const stale = !readOnly && moved.includes(line.key)
               const series = readOnly ? null : book.get(line.productId)
               const without = series ? unnamedOf(series) : null
@@ -758,12 +1008,36 @@ function CountEditor({ initial, onClose, viewOnly, openItem }: EditorProps) {
                         <ProductName product={products[line.productId] ?? { name: line.productLabel, code: null, unit: null }} />
                         {readName && <SeriesText name={readName} />}
                       </>
+                    ) : line.listed ? (
+                      <>
+                        <span className="count-name">{nameOf(line) || missing}</span>
+                        {/* A series the save was refused for is chosen here; a settled one is only said. */}
+                        {series && boxed.has(line.key) ? (
+                          <>
+                            <LineCode code={codeOf(line)} />
+                            <SeriesField
+                              series={series}
+                              mode="count"
+                              warehouseId={draft.warehouseId}
+                              unit={unitOf(line) ?? undefined}
+                              value={line.series}
+                              ariaLabel={atLine('series.label', n)}
+                              noSeries={without === null || !isZero(without)}
+                              note={seriesNote(line.key)}
+                              onChange={(value) => editLine(line.key, { series: value })}
+                            />
+                          </>
+                        ) : (
+                          <CountSub code={codeOf(line)} series={seriesSaid(line)} />
+                        )}
+                      </>
                     ) : (
                       <>
                         <ReferenceSelect
                           entity="product"
                           forLine
-                          stockAt={{ warehouseId: draft.warehouseId }}
+                          // A phone's row has no column heading to say what the box is for.
+                          inputProps={phone ? { placeholder: intl.formatMessage(message('form.line.product')) } : undefined}
                           ariaLabel={atLine('form.line.product', n)}
                           value={line.productId}
                           label={nameOf(line)}

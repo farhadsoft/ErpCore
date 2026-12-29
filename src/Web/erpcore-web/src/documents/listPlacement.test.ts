@@ -1,5 +1,7 @@
-import { describe, expect, it } from 'vitest'
-import { placeList } from './listPlacement'
+import { readFileSync } from 'node:fs'
+import { cleanup, renderHook } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { placeList, useListPlacement } from './listPlacement'
 
 const view = { top: 0, bottom: 720 }
 
@@ -18,5 +20,46 @@ describe('where the list of a reference field opens', () => {
 
   it('never gives a negative room to a field scrolled out of view', () => {
     expect(placeList({ top: 740, bottom: 772 }, { top: 0, bottom: 720 }, 100).room).toBeGreaterThanOrEqual(0)
+  })
+})
+
+describe('a list inside a pop-up window that scrolls (GH #1405)', () => {
+  afterEach(() => {
+    cleanup()
+    vi.restoreAllMocks()
+    document.body.replaceChildren()
+  })
+
+  /** An open list in a field of a scrolling window; the page's window is 768 high. */
+  function open(windowEdges: { top: number; bottom: number }, fieldEdges: { top: number; bottom: number }) {
+    const dialog = document.createElement('div')
+    dialog.style.overflow = 'auto'
+    const field = dialog.appendChild(document.createElement('div'))
+    const list = field.appendChild(document.createElement('ul'))
+    document.body.append(dialog)
+    vi.spyOn(dialog, 'getBoundingClientRect').mockReturnValue(windowEdges as DOMRect)
+    vi.spyOn(field, 'getBoundingClientRect').mockReturnValue(fieldEdges as DOMRect)
+    vi.spyOn(list, 'offsetHeight', 'get').mockReturnValue(256)
+    renderHook(() => useListPlacement({ current: list }, true))
+    return { up: list.hasAttribute('data-up'), room: list.style.getPropertyValue('--list-room') }
+  }
+
+  it('opens upward only as far as the window it is in can show', () => {
+    expect(open({ top: 400, bottom: 660 }, { top: 600, bottom: 630 })).toEqual({ up: true, room: '192px' })
+  })
+
+  it('does not open upward past the top of a short window, and keeps rows enough below, where it can scroll', () => {
+    expect(open({ top: 580, bottom: 700 }, { top: 600, bottom: 630 })).toEqual({ up: false, room: '130px' })
+  })
+})
+
+/* jsdom lays nothing out, so the rule that keeps the room and the drawn list the same size is read from the sheet (GH #1574). */
+describe('the box of an open list', () => {
+  const sheet = readFileSync(`${process.cwd()}/src/styles/components.css`, 'utf8')
+  const rule = (selector: string) => sheet.split(`\n${selector} {`)[1].split('\n}')[0]
+
+  it.each([".picker > [role='listbox']", '.picker-pop'])('counts its border and padding in the room: %s', (selector) => {
+    expect(rule(selector)).toContain('var(--list-room')
+    expect(rule(selector)).toContain('box-sizing: border-box;')
   })
 })

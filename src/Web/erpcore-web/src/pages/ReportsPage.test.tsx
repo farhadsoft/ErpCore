@@ -66,10 +66,10 @@ function stubReports(reconciliation: Reconciliation = matching, status = 200) {
   )
 }
 
-function open() {
+function open(onOpenCustomer?: (customerId: string) => void) {
   render(
     <IntlProvider locale="az" messages={az} defaultLocale="en">
-      <ReportsPage />
+      <ReportsPage onOpenCustomer={onOpenCustomer} />
     </IntlProvider>,
   )
 }
@@ -201,7 +201,28 @@ describe('the Reports page in Azerbaijani', () => {
     open()
 
     const retry = status === 403 ? '' : az['journal.retry']
-    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(az[key].replace('{reason}', 'Xəta') + retry))
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(az[key].replace('{reason}', 'Xəta (reports.failed)') + retry))
+  })
+
+  it.each([
+    ['a server that fails without a word', () => new Response('', { status: 500 })],
+    [
+      'no answer at all',
+      () => {
+        throw new TypeError('Failed to fetch')
+      },
+    ],
+  ])('says in words why the report did not come: %s (GH #1475)', async (_, answer) => {
+    stubReports()
+    const others = globalThis.fetch
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => (String(input).includes('/api/reporting/sales') ? answer() : others(input))),
+    )
+    open()
+
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toBe(az['reports.failed'].replace('{reason}', az['problem.noAnswer']) + az['journal.retry'])
   })
 
   it('says in words that a report is on its way, also above the one on screen (ERPCO-746)', async () => {
@@ -280,7 +301,7 @@ describe('the stock tab against the journal (GH #42)', () => {
     localStorage.setItem('erpcore.reports.stock..', JSON.stringify({ product: 'Ça' }))
     await openStock(counted)
 
-    expect(screen.getByText(az['reports.note.unfilteredOnly'])).toBeTruthy()
+    expect(await screen.findByText(az['reports.note.unfilteredOnly'])).toBeTruthy()
     expect(spoken().join(' ')).not.toContain('5,00')
   })
 })
@@ -437,5 +458,32 @@ describe('a shop’s retail buyer in the receivables (ERPCO-512)', () => {
     await waitFor(async () => expect((await row('Nizami')).textContent).toContain(az['retail.unpaid.mark']))
     expect((await row('Gənclik')).textContent).not.toContain(az['retail.unpaid.mark'])
     expect((await row('Bakı MMC')).textContent).not.toContain(az['retail.unpaid.mark'])
+  })
+
+  // GH #1590: from a debt to the customer who owes it.
+  it('opens the customer’s card from their name, for a member who may read customers', async () => {
+    const report = { rows: [customer('c-1', 'Bakı MMC', '100.00')], totals: bodies(matching, 'customer').receivables.totals }
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = new URL(String(input), 'http://localhost')
+        const body = url.pathname === '/api/reporting/receivables' ? { ...report, reconciliation: matching } : []
+        return new Response(JSON.stringify(url.pathname === '/api/reporting/sales' ? bodies(matching, 'customer').sales : body), { status: 200 })
+      }),
+    )
+    const opened = vi.fn()
+    session.permissions = ['reporting.sales', 'reporting.receivables', 'parties.read']
+    open(opened)
+    tab('reports.tab.receivables')
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Bakı MMC' }))
+    expect(opened).toHaveBeenCalledWith('c-1')
+
+    cleanup()
+    session.permissions = ['reporting.sales', 'reporting.receivables']
+    open(opened)
+    tab('reports.tab.receivables')
+    await screen.findByRole('cell', { name: 'Bakı MMC' })
+    expect(screen.queryByRole('button', { name: 'Bakı MMC' })).toBeNull()
   })
 })

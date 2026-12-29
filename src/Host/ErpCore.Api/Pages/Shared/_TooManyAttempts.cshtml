@@ -1,0 +1,11 @@
+@using ErpCore.Api.Hosting
+@{
+    Layout = "/Pages/Shared/_Layout.cshtml";
+    ViewData["Title"] = Context.T("Too many attempts");
+    Context.RememberLanguage();
+}
+
+<p class="message error" role="alert">@Context.T(AuthRateLimitChecks.TooMany)</p>
+<div class="links">
+    <a href="@(Context.Request.PathBase)/Account/Login">@Context.T("Back to sign in")</a>
+</div>

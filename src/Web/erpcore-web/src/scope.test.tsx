@@ -311,16 +311,13 @@ describe('what the server refuses a limited member is not offered', () => {
     expect(api.sent('GET', '/api/ledger/entries').length > 0).toBe(shown)
   })
 
-  it.each([
-    [['w-2'] as string[] | null, false],
-    [null, true],
-  ])('the day total tab (limited to %s)', (scope, shown) => {
+  it.each([[['w-2'] as string[] | null], [null]])('the day total tab is there (limited to %s)', (scope) => {
     as(scope)
     shops()
 
     wrap(<PaymentsJournal userId="u-1" />)
 
-    expect(screen.queryByRole('tab', { name: az['dayTotal.tab'] }) !== null).toBe(shown)
+    expect(screen.getByRole('tab', { name: az['dayTotal.tab'] })).toBeTruthy()
   })
 
   it.each([

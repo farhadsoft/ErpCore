@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DocumentWindowContext } from '../components/documentWindows'
 import az from '../locales/az.json'
@@ -91,6 +91,29 @@ describe('Qaytarmalar: Yarat', () => {
     await screen.findByRole('heading', { name: 'INV/2026/000001 üzrə yeni kredit qaiməsi' })
     expect(api.sent('GET', '/api/sales/invoices/i-1')).toHaveLength(1)
     expect(screen.queryByRole('dialog')).toBeNull()
+    // The closed picker hands the cursor back a frame later; it must not take it from the first quantity (ERPCO-804).
+    await act(() => new Promise((resolve) => setTimeout(resolve, 100)))
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Qaytarılan miqdar 1' }))
+  })
+
+  it('names the first goods of each invoice and counts the rest (ERPCO-804)', async () => {
+    const sold = ['Şəkər', 'Yağ', 'Un', 'Düyü'].map((productName, at) => ({ ...goods, id: `l-${at}`, productName, quantity: '2.000' }))
+    const api: ReturnType<typeof stubApi> = stubApi({
+      [`GET ${LIST}`]: () =>
+        json(200, api.calls.at(-1)?.query.get('kind') === 'invoice' ? [{ ...invoiceRow, lines: sold }] : [creditRow]),
+    })
+    wrap(
+      <InWindows>
+        <SalesDocuments kind="credit_note" />
+      </InWindows>,
+    )
+    await screen.findByText('CN/2026/000001')
+    fireEvent.click(create())
+
+    const picker = await screen.findByRole('dialog')
+    const row = (await within(picker).findByText('INV/2026/000001')).closest('tr')!
+    expect(within(picker).getByRole('columnheader', { name: az['credit.pick.goods'] })).toBeTruthy()
+    expect(row.cells[3].textContent).toBe('Şəkər ×2, Yağ ×2+2 mal')
   })
 
   it('saves the credit note from the chosen invoice and opens it', async () => {

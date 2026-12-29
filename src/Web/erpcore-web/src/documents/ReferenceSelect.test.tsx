@@ -9,7 +9,7 @@ import { wrap } from './testing'
 
 const api = vi.hoisted(() => ({ listRecords: vi.fn(), createRecord: vi.fn() }))
 
-const session = vi.hoisted(() => ({ permissions: ['*'] as string[] }))
+const session = vi.hoisted(() => ({ permissions: ['*'] as string[], article: false }))
 vi.mock('../auth/AuthProvider', () => ({ useAuth: () => ({ user: { tenantId: 't-a', permissions: session.permissions } }) }))
 vi.mock('../metadata/references', () => ({
   getDefinitionCached: async (_tenantId: string, entity: string) => ({
@@ -27,6 +27,7 @@ vi.mock('../metadata/references', () => ({
         label: { en: 'Kind', az: 'Növ' },
         options: [{ value: 'goods', label: { en: 'Goods', az: 'Mal' } }],
       },
+      ...(entity === 'product' && session.article ? [{ name: 'article', type: 'string', label: { en: 'Article', az: 'Artikul' } }] : []),
       { name: 'isActive', type: 'boolean', label: { en: 'Active', az: 'Aktiv' } },
     ],
   }),
@@ -231,6 +232,34 @@ describe('ReferenceSelect selection window', () => {
   })
 })
 
+describe('a product added from the picker with an article another one has', () => {
+  beforeEach(() => {
+    session.article = true
+  })
+  afterEach(() => {
+    session.article = false
+    vi.unstubAllGlobals()
+  })
+
+  it('is asked about before it is created (decision 188)', async () => {
+    const same = { uniqueArticle: false, total: 1, products: [{ id: 'p-2', code: 'A-2', name: 'Armud', markedForDeletion: false }] }
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(same), { headers: { 'Content-Type': 'application/json' } })))
+    fireEvent.keyDown(open(), { key: 'F4' })
+    const window = await dialog()
+    fireEvent.click(await within(window).findByRole('button', { name: 'Yarat' }))
+    fireEvent.change(within(window).getByRole('textbox', { name: /Kod/ }), { target: { value: 'N-9' } })
+    fireEvent.change(within(window).getByRole('textbox', { name: /Ad/ }), { target: { value: 'Nar' } })
+    fireEvent.change(within(window).getByRole('textbox', { name: /Artikul/ }), { target: { value: 'ZZ-9' } })
+    fireEvent.click(within(window).getByRole('button', { name: 'Yadda saxla' }))
+
+    const question = await screen.findByRole('alertdialog')
+    expect(question.textContent).toContain('A-2, Armud')
+    expect(api.createRecord).not.toHaveBeenCalled()
+    fireEvent.click(within(question).getByRole('button', { name: az['product.article.saveAnyway'] }))
+    await waitFor(() => expect(chosen).toHaveBeenLastCalledWith('p-9', 'Nar'))
+  })
+})
+
 describe('a customer added from the picker', () => {
   afterEach(() => vi.unstubAllGlobals())
 
@@ -260,6 +289,27 @@ describe('adding a record from the picker (GH #919)', () => {
 
   it('offers one with catalog.write', async () => {
     expect(await creating(['catalog.read', 'catalog.write'])).toBeTruthy()
+  })
+
+  it('offers a new customer to who only adds them (ERPCO-787)', async () => {
+    session.permissions = ['parties.read', 'parties.add_customer']
+    wrap(<ReferenceSelect entity="customer" ariaLabel="Müştəri" value="" label="" onChange={chosen} />)
+    fireEvent.keyDown(screen.getByRole('combobox', { name: 'Müştəri' }), { key: 'F4' })
+    const window = await screen.findByRole('dialog')
+
+    fireEvent.click(await within(window).findByRole('button', { name: 'Yarat' }))
+
+    expect(await within(window).findByRole('textbox', { name: /Ad/ })).toBeTruthy()
+  })
+
+  it('offers no new supplier with that right', async () => {
+    session.permissions = ['parties.read', 'parties.add_customer']
+    wrap(<ReferenceSelect entity="supplier" ariaLabel="Təchizatçı" value="" label="" onChange={chosen} />)
+    fireEvent.keyDown(screen.getByRole('combobox', { name: 'Təchizatçı' }), { key: 'F4' })
+    const window = await screen.findByRole('dialog')
+    await within(window).findByText('Armud')
+
+    expect(within(window).queryByRole('button', { name: 'Yarat' })).toBeNull()
   })
 })
 

@@ -183,7 +183,7 @@ export function PartyDetails({
         <>
           <button type="button" className="journal-button" disabled={busy} aria-label={addName} aria-keyshortcuts="Insert" onClick={add}>
             {t('parties.add')}
-            <kbd aria-hidden="true">Ins</kbd>
+            <kbd aria-hidden="true" data-key="Ins" />
           </button>
           {off ? (
             <>
@@ -207,7 +207,7 @@ export function PartyDetails({
                 onClick={() => edit?.()}
               >
                 {t('parties.edit')}
-                <kbd aria-hidden="true">F2</kbd>
+                <kbd aria-hidden="true" data-key="F2" />
               </button>
               <button
                 type="button"
@@ -218,7 +218,7 @@ export function PartyDetails({
                 onClick={() => remove?.()}
               >
                 {t('parties.delete')}
-                <kbd aria-hidden="true">Del</kbd>
+                <kbd aria-hidden="true" data-key="Del" />
               </button>
             </>
           )}

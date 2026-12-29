@@ -350,8 +350,11 @@ describe('the product form', () => {
     const select = await openProduct(calls)
     fireEvent.change(select, { target: { value: '' } })
     save()
-    await screen.findByRole('alert')
+    // By its words: the price block beside it can have an alert of its own.
+    await screen.findByText('Forbidden')
 
+    // A second save is ignored until the first one is over.
+    await waitFor(() => expect((button(text['record.save']) as HTMLButtonElement).disabled).toBe(false))
     save()
 
     await waitFor(() => expect(writes(calls).filter((call) => call.method === 'PUT')).toHaveLength(2))

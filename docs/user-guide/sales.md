@@ -27,7 +27,7 @@ The Sales module (`src/Modules/Sales/`) manages draft sales orders, draft and po
 
 ## User workflows
 
-`Shop manager` may do everything `Sales` may; it is not repeated below where `Sales` is named. `Cashier` does what a cashier's day needs (reads, saves and posts sales, credits them, records payments and refunds, records the shop's expenses) but cannot send an invoice or undo a payment.
+`Shop manager` may do everything `Sales` may; it is not repeated below where `Sales` is named. `Cashier` does what a cashier's day needs (reads, saves and posts sales, credits them, records payments and refunds) but cannot record a shop's expense in a company created from now on (that needs `Shop expenses` beside it), send an invoice or undo a payment.
 
 ### 1. Create and invoice a sales order (API)
 
@@ -38,6 +38,8 @@ Role needed: `sales.write` (`Admin`, `Accountant`, or `Sales` in `StarterRoles.c
 A new order gets its number at this first save, for example `SF/2026/0007`: one series per company and order-date year. A save that fails uses no number; a deleted order leaves a gap. The number never changes, also when the date moves to another year, and the number of a deleted order is not given again (`SalesService.cs`, `OrderNumberTests.cs`; GH #823). Orders that existed before the upgrade are numbered per company and order-date year in the order they were created (`OrderNumberMigrationTests.cs`). The order answer also carries `invoiceNumber` and the invoice answer `orderNumber`; each is empty for a document of a shop outside the reader's shops. The screen shows the number in the customer order list, in the order's title, in **Document structure**, and on an invoice made from the order (`journal/RegisterJournals.tsx`, `documents/documentName.ts`).
 3. Optionally update (`PUT /api/sales/orders/{id}`) or delete (`DELETE /api/sales/orders/{id}`) while still a draft, or list/read via `GET /api/sales/orders` and `GET /api/sales/orders/{id}`.
 Creating and changing an order check the lines the same way: each quantity above 0, price not below 0, discount 0 to 100. Otherwise `400 sales.lines_invalid`, and a refused change leaves the order as it was (`OrderLinesError` in `SalesService.cs`, `OrderLineRangeTests.cs`, PR #1134).
+
+An order, like an invoice, holds at most 500 lines. A longer one is refused with `400 sales.too_many_lines`, which says to split it into two. An order saved earlier with more lines can still be read, deleted, marked for deletion and invoiced in parts (`OrderLineRangeTests.cs`).
 A new order, or a change to one, that names an inactive or a marked-for-deletion product is refused with `sales.product_invalid` (PR #267).
 4. Convert the draft order into a draft invoice with `POST /api/sales/orders/{id}/invoice` (`{ "issueDate": "yyyy-MM-dd", "saleDate": "yyyy-MM-dd", "warehouseId": "<guid>" }`), returning `201 Created`. Without `lines` it takes everything still open; with `lines` (`orderLineId`, `quantity`, optionally `unitPrice` and `discountPercent`, or `useTodayPrice` from workflow 17) it takes part of the order, and the order stays a draft until its invoices cover it (`OrderPartSaleTests.cs`).
 
@@ -83,7 +85,7 @@ Role needed: `sales.read` to see documents, `sales.write` to create and save, `s
 1. Sign in. The app opens **Sales > Sales documents** (az **Satış > Satış sənədləri**).
 2. Result: the journal lists invoices newest first, 50 at a time; the arrows under the table turn the pages. **Sales > Returns** lists credit notes in the same journal, read-only.
 3. Click a row to select it; click the number, double-click or press Enter to open it. **Copy** opens a new invoice filled from the selected one, **Post** posts a selected draft after a confirmation, **Print** downloads the PDF of a selected posted document. A disabled button says why.
-4. **Create** opens the form: customer, warehouse, date, sale date and the lines on the **Goods** tab; **Additional** holds the due date and the VAT exemption basis, and **Comment** is below the lines. For customer, warehouse and product, type to get quick matches, or press the choose button (or F4) to open a window with a search box. Arrow keys move; Enter or a double-click chooses; Esc closes. **Create** in the window adds a new record (PR #270, `SelectionDialog.tsx`, `LookupField.tsx`). When choosing a product on a line, tick **Show stock** to add a column with the quantity on hand in the document's warehouse; the button on a row (or → on the highlighted row) lists the other warehouses. The tick is off at first and is remembered in the browser. The same tick is on every document with product lines; a price list shows the total of all warehouses (`stockColumn.tsx`).
+4. **Create** opens the form: customer, warehouse, date, sale date and the lines on the **Goods** tab; **Additional** holds the due date and the VAT exemption basis, and **Comment** is below the lines. For customer, warehouse and product, type to get quick matches, or press the choose button (or F4) to open a window with a search box. Arrow keys move; Enter or a double-click chooses; Esc closes. While text is typed, **Enter** takes the highlighted row of the list under the field (a list opened in an empty box highlights nothing): the entry whose whole name or code was typed (the upper of two), otherwise the first row. A list holds 10 rows; an entry typed in full that they leave out is put on top. Leaving the box takes the text only when it is the whole name or code of exactly one entry (PR #1549, `LookupField.tsx`, `LookupField.test.tsx`). A number box keeps a half-typed number when another window takes the focus, and a value that arrives in the focused empty box is selected, so typing replaces it (PR #1549, `DecimalInput.tsx`, `DecimalInput.test.tsx`). **Create** in the window adds a new record (PR #270, `SelectionDialog.tsx`, `LookupField.tsx`). When choosing a product on a line, tick **Show stock** to add a column with the quantity on hand in the document's warehouse; the button on a row (or → on the highlighted row) lists the other warehouses. The tick is off at first and is remembered in the browser. The same tick is on every document with product lines; a price list shows the total of all warehouses (`stockColumn.tsx`).
 5. Amount, VAT and Total come from the server while you type (preview); **Save** stores the draft. The screen calculates no money itself. **Post** or **Post and close** saves unsaved changes, then posts after a confirmation, with an `Idempotency-Key`.
 6. **Close** (Esc) asks before leaving unsaved changes. Another section, menu item or the **ErpCore** name also asks first; **Stay** keeps the form (PR #253, `App.tsx`, `App.unsaved.test.tsx`).
 
@@ -301,10 +303,13 @@ Refusals, all `409` (`SalesProblems.cs`):
 | `sales.price_date_not_allowed` | The document is not dated today | — |
 | `sales.price_not_in_list` | Neither list has a price for the product | `productCode`, `productName` |
 
+With several lines below the limit or without a price, one answer names them all: `priceLines` lists each one's `line` (from 0), `code` and extra fields, and `errors` has a pointer for each line. For the first money on an order `errors` has only `/amount`. The top level carries the code and fields of the first.
+
 What the order and invoice forms show (`useProblemTitle.ts`):
 
 - Price too low: "Your lowest price for “{product}” is {price}." in the app language, with a reference that holds the code (`refusalFacts.sales.price_below_minimum` in `locales/en.json`).
 - No price: "There is no price for this product. Ask the Admin to add one or to give you the "Price editor" role." No starter role has that name (`StarterRoles.cs`).
+- Several lines: a list with the line number and the reason of each. The lines are marked, and a click goes to the line. The sale window does the same; a price credit note lists the lines and a click goes there, without a mark. The first-money window, the unmark message and the document list only list them.
 - Wrong date: "To add or change a line, the document needs a current date."
 
 Also:
@@ -529,6 +534,16 @@ These steps are written from the code and have not been clicked through.
 5. Open the product window and press **Create**. **Expected:** a record form opens inside the window; its field labels and its **Save** button follow the UI language.
 
 Credit notes have their own steps in the next section.
+
+## How to test it in the UI (number and lookup boxes, PR #1549)
+
+These steps are written from the code and have not been clicked through. You need a user with `sales.write`, a price list, and two products whose names start the same.
+
+1. Open **Sales > Sales documents** and press **Create**.
+2. In a line's **Product** box type the first letters. **Expected:** one row in the list is highlighted.
+3. Press Enter. **Expected:** the line takes the highlighted product.
+4. In **Quantity** type `2`. Switch to another application and come back. Type `5`. **Expected:** the box reads `25`.
+5. On a new line type a product's whole name and press Enter. **Expected:** that product is taken, even if longer names are listed for the same letters.
 
 ## How to test it in the UI (credit note and draft preview, PR #289)
 

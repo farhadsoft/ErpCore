@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { useIntl } from 'react-intl'
 import { OffToolbar } from '../components/OffToolbar'
+import { pinnedBar } from '../components/pinnedBar'
 import { SoonButton } from '../components/Soon'
 import { usePhone } from '../components/usePhone'
 import { message, type MessageKey } from '../i18n/locale'
@@ -11,6 +12,13 @@ import { MoreMenu, type MoreItem } from './MoreMenu'
 /** Why each button cannot be used now, or null when it can. */
 export type InvoiceOff = Record<'post' | 'save' | 'print' | 'preview' | 'mark' | 'create' | 'structure' | 'movements', string | null>
 
+/** What the print button names: a return is not printed as "the invoice" (the menu calls it a return). */
+const PRINTS = {
+  invoice: { print: 'form.action.print', show: 'form.action.show' },
+  return: { print: 'form.action.print.return', show: 'form.action.show.return' },
+  price: { print: 'form.action.print.credit', show: 'form.action.show.credit' },
+} as const
+
 type Props = {
   title: string
   busy: boolean
@@ -20,13 +28,17 @@ type Props = {
   mayPost: boolean
   posted: boolean
   marked: boolean
+  /** Money waits to be given back under the toolbar: that button is then the only yellow one on a phone. */
+  moneyOwed?: boolean
   off: InvoiceOff
   createItems: CreateItem[]
-  /** What stands above the post button on a phone: the employee of the document (ERPCO-548). */
+  /** What stands above the post button on a phone: the sum (ERPCO-810) and the employee of the document (ERPCO-548). */
   above?: ReactNode
   onPostClose: () => void
   onPost: () => void
   onSave: () => void
+  /** A goods return, a credit note that only lowers a price, or else the invoice. */
+  paper?: keyof typeof PRINTS
   onPrint: () => void
   onPreview: () => void
   onMark: () => void
@@ -42,6 +54,7 @@ type Props = {
  */
 export function InvoiceToolbar(props: Props) {
   const { title, busy, mayWrite, mayPost, posted, marked, off, createItems } = props
+  const paper = PRINTS[props.paper ?? 'invoice']
   const intl = useIntl()
   const phone = usePhone()
   const text = (key: MessageKey) => intl.formatMessage(message(key))
@@ -54,8 +67,8 @@ export function InvoiceToolbar(props: Props) {
   // A phone shows the document first, with share, print and download there (GH #895).
   const print = (
     <FormButton
-      text={text(phone ? 'form.action.show' : 'form.action.print')}
-      primary={phone}
+      text={text(phone ? paper.show : paper.print)}
+      primary={phone && !props.moneyOwed}
       offReason={off.print}
       busy={busy}
       onClick={props.onPrint}
@@ -74,7 +87,7 @@ export function InvoiceToolbar(props: Props) {
         : [
             // A marked draft cannot be posted until the mark is off.
             ...(marked || !mayPost ? [] : [{ id: 'post', label: 'journal.action.post' as const, offReason: off.post, onChoose: props.onPost }]),
-            { id: 'print', label: 'form.action.print' as const, offReason: off.print, onChoose: props.onPrint },
+            { id: 'print', label: paper.print, offReason: off.print, onChoose: props.onPrint },
             { id: 'preview', label: 'form.action.preview' as const, offReason: off.preview, onChoose: props.onPreview },
           ]),
       // In the menu it is always off: what can be made is in the bar at the foot.
@@ -86,7 +99,7 @@ export function InvoiceToolbar(props: Props) {
 
     return (
       <div className="journal-toolbar list-toolbar phone-toolbar" role="toolbar" aria-label={title}>
-        <span className="document-primary">
+        <span className="document-primary" ref={pinnedBar}>
           {posted ? (
             <>
               {print}

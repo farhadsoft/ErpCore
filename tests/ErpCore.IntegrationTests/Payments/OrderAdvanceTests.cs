@@ -526,6 +526,39 @@ public sealed class OrderAdvanceTests(PostgresFixture postgres, RefundHost host)
     }
 
     [Fact]
+    public async Task The_first_money_names_every_low_line_of_the_order_under_the_amount()
+    {
+        var other = await _sales.CreateProductAsync("P-2", vatRate: "18");
+        await ListPriceAsync("100");
+        await ListPriceAsync("50", other);
+        var order = Id(await CreatedAsync(_sales.PostJsonAsync("/api/sales/orders", new
+        {
+            customerId = _customer,
+            orderDate = _sales.Today,
+            warehouseId = _shop,
+            lines = new[]
+            {
+                new { productId = _product, quantity = "1", unitPrice = "80.00", discountPercent = "0" },
+                new { productId = other, quantity = "1", unitPrice = "40.00", discountPercent = "0" },
+            },
+        })));
+        var seller = await MemberAsync(host.Harness, _sales.Client, "Sales");
+        var limited = await _sales.PutJsonAsync(
+            $"/api/identity/members/{await MembershipAsync(_sales.Client, seller.Email)}/selling-limit", new { maxDiscountPercent = "10" });
+        Assert.Equal(HttpStatusCode.NoContent, limited.StatusCode);
+
+        var refused = AdvanceCalls.TakeAsync(seller.Browser, order, "10.00");
+
+        await RefusedAsync(refused, HttpStatusCode.Conflict, "sales.price_below_minimum");
+        var problem = await (await refused).Content.ReadFromJsonAsync<JsonElement>(Ct);
+        Assert.Equal("/amount", Assert.Single(problem.GetProperty("errors").EnumerateObject()).Name);
+        Assert.Equal(
+            [(0, "P-1", "90"), (1, "P-2", "45")],
+            problem.GetProperty("priceLines").EnumerateArray()
+                .Select(line => (line.GetProperty("line").GetInt32(), Text(line, "productCode")!, Text(line, "lowestPrice")!)));
+    }
+
+    [Fact]
     public async Task Undoing_the_last_give_back_checks_the_limit_of_the_one_who_undoes_it()
     {
         // The order says 80 and the list 100; the accountant may undo money, but as a seller may go down to 90 only.
@@ -540,6 +573,39 @@ public sealed class OrderAdvanceTests(PostgresFixture postgres, RefundHost host)
 
         await RefusedAsync(AdvanceCalls.UndoAdvanceAsync(accountant.Browser, givenBack), HttpStatusCode.Conflict, "sales.price_below_minimum");
         await UndoneAsync(givenBack);
+    }
+
+    /// <summary>The money is in the till whoever's order it is (decision 183 limits the cashier to that till, not to the order's shop).</summary>
+    [Fact]
+    public async Task A_tills_day_names_no_order_of_a_shop_the_member_is_not_limited_to()
+    {
+        var secondShop = await _sales.CreateWarehouseAsync("SECOND");
+        var mine = await OrderAsync();
+        var theirs = await _sales.AdvanceOrderAsync(_customer, secondShop, _product, "4", "25.00");
+        Guid own = default, other = default;
+        await _sales.TrackedAsync(async () => own = await _sales.TakenAsync(mine, "30.00", "cash", till: _shop));
+        await _sales.TrackedAsync(async () => other = await _sales.TakenAsync(theirs, "20.00", "cash", till: _shop));
+        var seller = await MemberAsync(host.Harness, _sales.Client, "Sales");
+        await RestrictAsync(host.Harness, seller.Email, _shop);
+        var path = $"/api/payments/day-totals?warehouseId={_shop}";
+
+        var limited = await seller.Browser.GetFromJsonAsync<JsonElement>(path, Ct);
+        var whole = await _sales.Client.GetFromJsonAsync<JsonElement>(path, Ct);
+
+        Assert.Equal("50.00", limited.GetProperty("cash").GetProperty("in").GetString());
+        Assert.Equal("20.00", Row(limited, other).GetProperty("amount").GetString());
+        foreach (var name in new[] { "orderId", "orderNumber", "customerId" })
+        {
+            Assert.Equal(JsonValueKind.Null, Row(limited, other).GetProperty(name).ValueKind);
+            Assert.Equal(Row(whole, own).GetProperty(name).GetString(), Row(limited, own).GetProperty(name).GetString());
+        }
+
+        Assert.Equal(theirs, Row(whole, other).GetProperty("orderId").GetGuid());
+        Assert.NotNull(Row(whole, other).GetProperty("orderNumber").GetString());
+        Assert.Equal(_customer, Row(whole, other).GetProperty("customerId").GetGuid());
+
+        static JsonElement Row(JsonElement day, Guid id) =>
+            Assert.Single(day.GetProperty("rows").EnumerateArray(), row => row.GetProperty("id").GetGuid() == id);
     }
 
     private Task<Guid> OrderAsync() => _sales.AdvanceOrderAsync(_customer, _shop, _product, "4", "25.00");
@@ -589,12 +655,12 @@ public sealed class OrderAdvanceTests(PostgresFixture postgres, RefundHost host)
     private Task<HttpResponseMessage> EditAsync(Guid order, Dictionary<string, object?> body, (string Field, object Value) change) =>
         _sales.PutJsonAsync($"/api/sales/orders/{order}", new Dictionary<string, object?>(body) { [change.Field] = change.Value });
 
-    private async Task ListPriceAsync(string unitPrice)
+    private async Task ListPriceAsync(string unitPrice, Guid? product = null)
     {
         var lists = await _sales.Client.GetFromJsonAsync<JsonElement>("/api/catalog/price-lists", Ct);
         var standard = Id(lists.EnumerateArray().Single(list => list.GetProperty("isDefault").GetBoolean()));
         var priced = await _sales.PutJsonAsync(
-            $"/api/catalog/price-lists/{standard}/items", new { productId = _product, unitPrice, validFrom = _sales.Today });
+            $"/api/catalog/price-lists/{standard}/items", new { productId = product ?? _product, unitPrice, validFrom = _sales.Today });
         Assert.True(priced.IsSuccessStatusCode, await priced.Content.ReadAsStringAsync(Ct));
     }
 

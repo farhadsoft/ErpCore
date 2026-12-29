@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useIntl } from 'react-intl'
 import { useAuth } from '../auth/AuthProvider'
 import { can, isLimited } from '../auth/session'
+import { useArticleCheck } from '../catalog/useArticleCheck'
 import { MetadataForm } from '../components/MetadataForm'
 import type { SelectionRow } from '../components/SelectionDialog'
 import { groupPath, listGroups } from '../groups/api'
@@ -11,9 +12,10 @@ import { activeFields, displayField, pick } from '../metadata/fields'
 import { getDefinitionCached } from '../metadata/references'
 import type { EntityDefinition, FieldDefinition, FieldErrors, RecordPage, RecordView } from '../metadata/types'
 import { useRecordRefusal } from '../metadata/useRecordRefusal'
-import { recordWritePermission } from '../metadata/writePermission'
+import { canAddRecord, definitionToAdd } from '../metadata/writePermission'
 import { countryDefault, useCompanyCountry } from '../parties/companyCountry'
 import { LookupField, type LookupInputProps } from './LookupField'
+import type { PriceAt } from './priceColumn'
 import type { StockAt } from './stockColumn'
 
 const MAX_COLUMNS = 4
@@ -128,6 +130,7 @@ export function ReferenceSelect({
   creatable = true,
   forLine = false,
   stockAt,
+  priceAt,
   arrange,
   onChange,
   inputProps,
@@ -147,6 +150,8 @@ export function ReferenceSelect({
   forLine?: boolean
   /** With `forLine`: whose stock the product is chosen from. A user who may read stock gets the "Show stock" tick. */
   stockAt?: StockAt
+  /** With `forLine`, on a sale: the price the customer pays. A user who may write sales documents gets the column. */
+  priceAt?: PriceAt
   /** Keep it stable too, for the same reason as `only`. */
   arrange?: Pinned
   onChange: (id: string, label: string, row?: SelectionRow, left?: boolean) => void
@@ -220,15 +225,16 @@ export function ReferenceSelect({
           ? { ...stockAt, userId: user.userId, own: isLimited(user) ? (user.warehouseIds ?? []) : null }
           : undefined
       }
+      price={priceAt && can(user, 'sales.write') ? priceAt : undefined}
       columns={target ? columnsOf(target, forLine).map((field) => pick(field.label, locale)) : []}
       quickHead={target && forLine ? namedFields(target, LINE_QUICK_COLUMNS).map((field) => (field ? pick(field.label, locale) : '')) : undefined}
       search={search}
       loadGroups={loadGroups}
       createForm={
-        target && creatable && can(user, recordWritePermission(entity))
+        target && creatable && canAddRecord(user, entity)
           ? (onCreated) => (
               <CreateRecord
-                definition={only ? narrowed(target, only) : target}
+                definition={definitionToAdd(only ? narrowed(target, only) : target, user)}
                 preset={only && { [only.field]: only.value }}
                 onCreated={(record) => onCreated(rowOf(target, record, locale, forLine))}
               />
@@ -255,6 +261,8 @@ function CreateRecord({
   const [errors, setErrors] = useState<FieldErrors>({})
   const [failure, setFailure] = useState<string | null>(null)
   const country = useCompanyCountry(definition.name, true)
+  // A product made from inside a document is warned about its article as on its card; here the others are only named.
+  const articles = useArticleCheck({ active: definition.name === 'product', stored: '', refused: '/article' in errors })
 
   async function submit(data: Record<string, unknown>) {
     setBusy(true)
@@ -271,7 +279,8 @@ function CreateRecord({
   }
 
   return (
-    <>
+    <div {...articles.watch}>
+      {articles.dialog}
       {failure && (
         <p role="alert" className="error">
           {failure}
@@ -283,11 +292,12 @@ function CreateRecord({
           definition={definition}
           initial={{ isActive: true, ...countryDefault(definition, country), ...preset }}
           fieldErrors={errors}
-          busy={busy}
+          busy={busy || articles.checking}
           locale={locale}
-          onSubmit={(data) => void submit(data)}
+          notes={{ article: articles.note }}
+          onSubmit={(data) => void articles.beforeSave(data.article, () => void submit(data))}
         />
       )}
-    </>
+    </div>
   )
 }

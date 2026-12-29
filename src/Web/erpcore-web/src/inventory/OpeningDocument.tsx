@@ -13,10 +13,11 @@ import { formatDateTime } from '../i18n/format'
 import { message, type MessageKey } from '../i18n/locale'
 import { inSentence, type Said } from '../i18n/useProblemTitle'
 import { useMemberNames } from '../journal/useMemberNames'
-import { ProblemError } from '../metadata/api'
+import { ProblemError, type MovedBy } from '../metadata/api'
 import type { useRecordSummaries } from '../metadata/useRecordNames'
 import { ActionKeys } from '../sales/actionKeys'
 import { cancelOpeningStock, getStockDocument, type StockDocument } from './api'
+import { movedByText } from './movedByText'
 import type { OpenItem } from './StockPostingForm'
 import { useInventoryFailure } from './useInventoryFailure'
 import { withTrace } from './withTrace'
@@ -37,6 +38,7 @@ export function useOpeningCancel(document: StockDocument, onChange: (document: S
   const [error, setError] = useState<Said | null>(null)
   // The places, in the document's lines, of the products that have moved since.
   const [moved, setMoved] = useState<number[]>([])
+  const [movedBy, setMovedBy] = useState<MovedBy>({})
   // Who takes it back is named in the question, as on a posting (ERPCO-548).
   const employee = useEmployeeChoice(asking)
 
@@ -55,6 +57,7 @@ export function useOpeningCancel(document: StockDocument, onChange: (document: S
       if (employee.refused(cause)) {
         // The list asks for another name; the button then asks the question again (ERPCO-548).
       } else if (code === 'inventory.opening_cancel_moved' && cause instanceof ProblemError) {
+        setMovedBy(cause.movedBy ?? {})
         setMoved(
           Object.keys(cause.errors).flatMap((pointer) => {
             const found = /^\/lines\/(\d+)\//.exec(pointer)
@@ -80,7 +83,7 @@ export function useOpeningCancel(document: StockDocument, onChange: (document: S
     setBusy(false)
   }
 
-  return { asking, setAsking, busy, error, moved, cancel, employee }
+  return { asking, setAsking, busy, error, moved, movedBy, cancel, employee }
 }
 
 export type OpeningCancel = ReturnType<typeof useOpeningCancel>
@@ -149,7 +152,7 @@ export function CancelRefusal({
 }) {
   const intl = useIntl()
   const text = (key: MessageKey) => intl.formatMessage(message(key))
-  const { error, moved } = cancelling
+  const { error, moved, movedBy } = cancelling
 
   if (moved.length > 0) {
     return (
@@ -167,6 +170,7 @@ export function CancelRefusal({
                     product: products[line.productId]?.name || text('sales.missing'),
                     warehouse,
                   })}
+                  <div>{movedByText(intl, movedBy[line.productId])}</div>
                 </li>
               ) : null
             })}

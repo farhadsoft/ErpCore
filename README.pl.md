@@ -24,18 +24,19 @@ Port 8080 musi być wolny. Potem otwórz <http://localhost:8080> w Chrome, Edge 
 
 ErpCore to sterowany metadanymi system ERP dla małych i średnich firm. To modularny monolit w .NET 10 na PostgreSQL 17, z aplikacją webową w React. Najemcy są izolowani zabezpieczeniami wierszowymi PostgreSQL (row-level security), dokumenty mają numerację bez luk, a księga to dziennik podwójnego zapisu, do którego można tylko dopisywać.
 
-**Stan: przed wersją 1.0, w aktywnym rozwoju.** Wiele funkcji biznesowych działa tylko przez API i nie ma jeszcze ekranu. Kontrakty wtyczek mogą się zmieniać bez ostrzeżenia do wersji 1.0.
+**Stan: przed wersją 1.0, w aktywnym rozwoju.** Niektóre funkcje biznesowe działają tylko przez API i nie mają jeszcze ekranu. Kontrakty wtyczek mogą się zmieniać bez ostrzeżenia do wersji 1.0.
 
 ## Co działa dziś
 
 **W aplikacji webowej** (języki: angielski i azerski; strony konta idą za językiem przeglądarki). Pełna lista jest w [dzienniku zmian](CHANGELOG.md).
 
-- **Konta i firmy:** rejestracja, potwierdzenie e-maila, logowanie, reset hasła, przyjęcie zaproszenia, przełączanie firm. Ekran użytkowników i ról pozwala zapraszać osoby, ponownie wysyłać lub cofać zaproszenia, zmieniać role członka i go wyłączać.
-- **Katalogi:** klienci, dostawcy (adresy, kontakty), towary z grupami i magazyny. Listy mają wyszukiwanie i pobieranie w CSV/XLSX.
-- **Sprzedaż:** zamówienia, faktury (z zamówienia lub od zera), księgowanie, PDF, noty kredytowe, potwierdzenia płatności i oznaczanie wersji roboczej do usunięcia.
-- **Magazyn:** przyjęcie towaru, wydanie towaru, przesunięcie między magazynami i inwentaryzacja.
+- **Konta i firmy:** rejestracja, potwierdzenie e-maila, logowanie, reset hasła, przyjęcie zaproszenia, przełączanie firm. Ekran użytkowników i ról pozwala zapraszać osoby, ponownie wysyłać lub cofać zaproszenia, zmieniać role członka i go wyłączać. Pracownika bez e-maila można dodać z nazwą użytkownika i pierwszym hasłem.
+- **Katalogi:** klienci, dostawcy (adresy, kontakty), towary z grupami, jednostki miary i magazyny. Listy mają wyszukiwanie i pobieranie w CSV/XLSX. Towary i klientów można wczytać z pliku.
+- **Sprzedaż:** zamówienia, faktury (z zamówienia lub od zera), księgowanie, PDF, cenniki i ustalanie cen (także z pliku), zwroty (noty kredytowe) ze zwrotem pieniędzy oraz oznaczanie wersji roboczej do usunięcia.
+- **Pieniądze:** przyjmowanie wpłat (także całego długu klienta), potwierdzenia płatności i suma dnia, kasa i przesunięcia pieniędzy, wydatki, płatności dla dostawców i to, co jesteśmy im winni, pieniądze i należności na start. Płatności dla dostawców, zobowiązania wobec nich i stare długi są tylko dla firmy, która nie płaci VAT; stare długi klientów tylko w Azerbejdżanie i na Ukrainie.
+- **Magazyn:** przyjęcie towaru, wydanie towaru, przesunięcie między magazynami, inwentaryzacja i stany początkowe (także z pliku; tylko w Azerbejdżanie i na Ukrainie).
 - **Księga:** zapisy dziennika z zaksięgowanych dokumentów, zestawienie obrotów i sald, plan kont, karta konta i lista błędów księgowania.
-- **Raporty:** pulpit, sprzedaż, stany magazynowe i należności, z eksportem do CSV/XLSX.
+- **Raporty:** pulpit, sprzedaż, stany magazynowe i należności, z eksportem do CSV/XLSX. Także sprzedaż i dochód według towarów, ruchy magazynowe i różnice w przesunięciach.
 - **Ustawienia:** dane firmy i logo, formaty numerów i dat, stawki VAT, ujemne stany, dziennik audytu z eksportem.
 - **Studio:** własne pola dla klientów, dostawców i towarów, z podglądem, zastosowaniem i wycofaniem.
 - **Menu według roli:** członek widzi tylko to, na co pozwalają jego uprawnienia. Serwer sprawdza każde wywołanie niezależnie od menu.
@@ -47,17 +48,16 @@ Ekrany, których jeszcze nie ma, nie są pokazywane w menu.
 
 - Usuwanie zamówienia sprzedaży.
 - Wysyłanie zaksięgowanej faktury e-mailem.
-- Kody kreskowe.
-- Ponowienie nieudanego księgowania, storno dziennika i przypisanie ról kont księgi.
+- Dodawanie kodów kreskowych do towarów.
+- Storno dziennika i przypisanie ról kont księgi.
 - Lista wszystkich zapisów dziennika.
-- Wczytywanie towarów i klientów z pliku XLSX lub CSV (bez cen).
 
 **Jeszcze nie do użycia:**
 
 - Asystent konfiguracji z AI. Jest wyłączony, dopóki operator nie skonfiguruje dostawcy modelu; zob. [przewodnik](docs/ai-configurator.md).
 - Punkt końcowy MCP (`/mcp`): ma jedno narzędzie, które wymienia role firmy.
 - Moduły Rules i Importing: na razie tylko szkielet.
-- Dokumenty zakupu, kasy i banku.
+- Dokumenty zakupu, zamówienia u dostawców i zwroty do dostawców; dowody kasowe, rachunki bankowe i wyciągi bankowe.
 
 Plany kont są dołączone dla Azerbejdżanu, Niemiec (SKR03), Polski i Ukrainy, a także szablony branżowe dla handlu detalicznego i usług. To pliki danych. Nie są deklaracją zgodności z prawem ani przepisami podatkowymi żadnego kraju.
 

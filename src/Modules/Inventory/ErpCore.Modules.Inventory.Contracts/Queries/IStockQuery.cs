@@ -8,11 +8,17 @@ public interface IStockQuery
     Task<StockBalanceDto> GetBalanceAsync(Guid warehouseId, Guid productId, CancellationToken cancellationToken);
 
     /// <summary>
-    /// What was in stock at the end of <paramref name="asOf"/>, summed from the append-only movements rather than read from the current
-    /// balances, so a past date reads what was true then. A movement belongs to the company's stored date, or the UTC day for a
-    /// movement stored without one.
+    /// What was in stock at the end of <paramref name="asOf"/>, one row per warehouse and product, so a past date reads what was true
+    /// then. It is the sum of the append-only movements up to the date, or the same figure reached from the kept balances. A movement
+    /// belongs to the company's stored date, or the UTC day for a movement stored without one. A row may hold nothing.
     /// </summary>
     Task<StockAsOfReport> AsOfAsync(DateOnly asOf, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The same as <see cref="AsOfAsync"/> with one row per product, all warehouses added up in the database: its rows name no
+    /// warehouse. The parts still do.
+    /// </summary>
+    Task<StockAsOfReport> AsOfByProductAsync(DateOnly asOf, CancellationToken cancellationToken);
 
     /// <summary>
     /// What a comparison of the stock at the end of <paramref name="asOf"/> with the ledger needs, over the same movements as
@@ -150,8 +156,8 @@ public sealed record StockPartsCheck(int Mismatched)
     public bool Matches => Mismatched == 0;
 }
 
-/// <summary>One warehouse's holding of one product at a date.</summary>
-public sealed record StockAsOfRow(Guid WarehouseId, Guid ProductId, decimal Quantity, Money Value);
+/// <summary>One warehouse's holding of one product at a date; without a warehouse, what all of them hold together.</summary>
+public sealed record StockAsOfRow(Guid? WarehouseId, Guid ProductId, decimal Quantity, Money Value);
 
 /// <summary>A movement the ledger's stock rule posts, with the signed cost it posts, so the reconciliation can subtract a pending one.</summary>
 public sealed record PostableMovement(Guid Id, decimal TotalCost);

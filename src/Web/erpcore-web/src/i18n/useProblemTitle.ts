@@ -1,14 +1,18 @@
 import { useIntl } from 'react-intl'
+import { ForbiddenError } from '../auth/apiFetch'
 import { traceIdOfCause } from '../auth/problem'
 import type { FixScreen } from '../components/screenLinks'
-import type { ProblemError, ShortState, StockShortage } from '../metadata/api'
+import { onePrice, priceLines, ProblemError, type ShortState, type StockShortage, type UnitLine } from '../metadata/api'
 import en from '../locales/en.json'
 import { priceMoney } from '../catalog/priceText'
+import { unitName } from '../catalog/unitName'
 import { showTyped } from '../documents/draft'
 import { useDisplayFormat } from './displayFormat'
 import { formatDate, formatQuantity } from './format'
 import { quantityText } from '../reporting/quantityText'
+import { holderText } from './holderText'
 import { message, type MessageKey } from './locale'
+import { plainReason } from './plainReason'
 
 /** The message ids a refusal's code can have, in the order they are tried: the document screens' own, then the record pages'. */
 const CODE_KEYS = ['refusal', 'record.refusal'] as const
@@ -25,7 +29,31 @@ type Listed = { text: string; items: string[] }
 function useTranslatedProblem(): (problem: ProblemError, unit?: string | null, currency?: string) => string | Listed | null {
   const intl = useIntl()
   const format = useDisplayFormat()
-  return ({ code, shortage, price, refused, openTransfers, staleLines }, unit, currency) => {
+  const worded = (problem: ProblemError, unit?: string | null, currency?: string): string | Listed | null => {
+    const { code, shortage, price, refused, openTransfers, staleLines, unitLines } = problem
+    const several = priceLines(problem)
+    if (several) {
+      return {
+        text: intl.formatMessage(message('lineRefusal.several')),
+        items: several.map((line) =>
+          intl.formatMessage(message('lineRefusal.item'), { line: line.line + 1, reason: worded(onePrice(problem, line.price)) as string }),
+        ),
+      }
+    }
+
+    const taken = holderText(intl, problem)
+    if (taken !== null) return taken
+
+    if (unitLines) {
+      const words = ({ productName, was, now }: UnitLine) =>
+        intl.formatMessage(message('refusalFacts.sales.line_unit_stale'), { product: productName, was: unitName(intl, was), now: unitName(intl, now) })
+      if (unitLines.length === 1) return words(unitLines[0])
+      return {
+        text: intl.formatMessage(message('refusalFacts.sales.line_unit_stale.lead')),
+        items: unitLines.map((line) => intl.formatMessage(message('lineRefusal.item'), { line: line.line + 1, reason: words(line) })),
+      }
+    }
+
     if (staleLines) {
       return {
         text: intl.formatMessage(message('refusalFacts.sales.credit_stale.lead')),
@@ -120,7 +148,41 @@ function useTranslatedProblem(): (problem: ProblemError, unit?: string | null, c
     }
 
     if (price) {
+      // Goods with their series, as the sale's refusals name them.
+      const goods = (facts: { productName: string; characteristic: string | null }) =>
+        facts.characteristic
+          ? intl.formatMessage(message('series.ofProduct'), { product: facts.productName, series: facts.characteristic })
+          : facts.productName
       switch (price.code) {
+        case 'inventory.sold_before_count':
+        case 'inventory.sold_before_opening':
+          return intl.formatMessage(message(`refusalFacts.${price.code}`), {
+            code: price.productCode,
+            name: goods(price),
+            kind: price.creditNote ? 'credit' : 'invoice',
+            today: price.code === 'inventory.sold_before_count' && price.countedToday ? 'yes' : 'no',
+            date: formatDate(price.code === 'inventory.sold_before_count' ? price.countedOn : price.openedOn, format),
+            issueDate: formatDate(price.issueDate, format),
+          })
+        case 'inventory.short_on_date': {
+          const figure = (quantity: string) =>
+            unit ? quantityText(intl, format, quantity, unit) : formatQuantity(quantity, format)
+          return intl.formatMessage(message('refusalFacts.inventory.short_on_date'), {
+            code: price.productCode,
+            name: goods(price),
+            hasState: price.state ? 'yes' : 'no',
+            state: price.newState ? intl.formatMessage(message('settings.inventory.states.new')) : price.state,
+            onDate: formatDate(price.onDate, format),
+            available: figure(price.available),
+            requested: figure(price.requested),
+            missing: figure(price.missing),
+            hasStock: /^-|^0(\.0+)?$/.test(price.available) ? 'no' : 'yes',
+            hasFrom: price.enoughFrom ? 'yes' : 'no',
+            enoughFrom: price.enoughFrom && formatDate(price.enoughFrom, format),
+            issueDate: formatDate(price.issueDate, format),
+            receipt: price.receiptByDate ? 'byDate' : 'fromReceipt',
+          })
+        }
         case 'sales.price_change_not_allowed':
           return intl.formatMessage(message('refusalFacts.sales.price_change_not_allowed'), {
             product: price.productName,
@@ -157,6 +219,15 @@ function useTranslatedProblem(): (problem: ProblemError, unit?: string | null, c
         case 'identity.period_closed':
         case 'inventory.cancel_period_closed':
           return intl.formatMessage(message(`refusalFacts.${price.code}`), { date: formatDate(price.closedUntil, format) })
+        case 'payments.till_not_enough':
+          return intl.formatMessage(
+            message(price.available === undefined ? 'refusalFacts.payments.till_not_enough.unseen' : 'refusalFacts.payments.till_not_enough'),
+            {
+              shop: price.shopName,
+              amount: priceMoney(price.amount, price.currency, format),
+              available: price.available && priceMoney(price.available, price.currency, format),
+            },
+          )
         case 'payments.before_start_date':
           return intl.formatMessage(message('refusalFacts.payments.before_start_date'), { date: formatDate(price.startDate, format) })
         case 'payments.start_has_earlier_rows':
@@ -173,6 +244,11 @@ function useTranslatedProblem(): (problem: ProblemError, unit?: string | null, c
         case 'sales.retail_buyer_not_offered':
         case 'payments.retail_buyer_no_debt':
           return intl.formatMessage(message(`refusalFacts.${price.code}`), { name: price.customerName })
+        case 'sales.invoice_customer_off':
+          return intl.formatMessage(message('refusalFacts.sales.invoice_customer_off'), {
+            name: price.customerName,
+            fromOrder: price.fromOrder ? 'yes' : 'no',
+          })
         case 'sales.retail_payment_date_invalid':
           return intl.formatMessage(
             message(price.from === price.to ? 'refusalFacts.sales.retail_payment_date_invalid.day' : 'refusalFacts.sales.retail_payment_date_invalid'),
@@ -181,6 +257,17 @@ function useTranslatedProblem(): (problem: ProblemError, unit?: string | null, c
         case 'payments.retail_buyer_full_amount_required':
           return intl.formatMessage(message('refusalFacts.payments.retail_buyer_full_amount_required'), {
             amount: currency ? priceMoney(price.owed, currency, format) : showTyped(price.owed, format),
+          })
+        case 'sales.sale_date_out_of_range':
+          return intl.formatMessage(message('refusalFacts.sales.sale_date_out_of_range'), {
+            saleDate: formatDate(price.saleDate, format),
+            issueDate: formatDate(price.issueDate, format),
+            latestSaleDate: formatDate(price.latestSaleDate, format),
+          })
+        case 'sales.price_list_currency':
+          return intl.formatMessage(message('refusalFacts.sales.price_list_currency'), {
+            listCurrency: price.listCurrency,
+            baseCurrency: price.baseCurrency,
           })
         case 'sales.price_date_not_allowed':
           return intl.formatMessage(
@@ -199,6 +286,7 @@ function useTranslatedProblem(): (problem: ProblemError, unit?: string | null, c
     const key = CODE_KEYS.map((prefix) => `${prefix}.${code}`).find((id) => Object.hasOwn(en, id))
     return key === undefined ? null : intl.formatMessage(message(key as MessageKey))
   }
+  return worded
 }
 
 /**
@@ -257,6 +345,19 @@ export function useProblemTitle(): (problem: ProblemError) => string {
     // A 5xx without a code is the framework's: its title can be an exception's name.
     if (problem.status >= 500 && problem.code === undefined) return intl.formatMessage(message('problem.generic')) + referenceOf(problem)
     return untranslated(problem, []) + referenceOf(problem, true)
+  }
+}
+
+/**
+ * The headline of whatever a request threw: a refusal in the app language, a 403 as the missing right (`forbidden` is the
+ * screen's own sentence for it), and no answer as just that.
+ */
+export function useReason(forbidden: MessageKey = 'inventory.forbidden'): (cause: unknown) => string {
+  const intl = useIntl()
+  const title = useProblemTitle()
+  return (cause) => {
+    if (cause instanceof ForbiddenError) return intl.formatMessage(message(forbidden))
+    return cause instanceof ProblemError ? title(cause) : plainReason(intl, cause)
   }
 }
 

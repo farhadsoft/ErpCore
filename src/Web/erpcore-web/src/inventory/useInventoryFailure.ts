@@ -3,6 +3,7 @@ import { ForbiddenError } from '../auth/apiFetch'
 import { useDisplayFormat } from '../i18n/displayFormat'
 import { formatQuantity } from '../i18n/format'
 import { message } from '../i18n/locale'
+import { plainReason } from '../i18n/plainReason'
 import { useProblemDetail, type Said } from '../i18n/useProblemTitle'
 import { ProblemError } from '../metadata/api'
 
@@ -31,6 +32,6 @@ export function useInventoryFailure(): (cause: unknown, unit?: string | null) =>
       }
       return detail(cause, unit)
     }
-    return { text: cause instanceof Error ? cause.message : String(cause) }
+    return { text: plainReason(intl, cause) }
   }
 }

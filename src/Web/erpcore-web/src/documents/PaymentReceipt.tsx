@@ -15,7 +15,7 @@ import { usePrintSheet } from './usePrintSheet'
 const TEXTS: PrintTexts = { waiting: 'print.receipt.waiting', notReady: 'print.receipt.notReady', failed: 'print.receipt.failed' }
 const REVERSED: PrintTexts = { ...TEXTS, failed: 'print.receipt.reversed' }
 
-const FOR: Record<Receipt['target']['kind'], MessageKey> = {
+const FOR: Record<NonNullable<Receipt['target']>['kind'], MessageKey> = {
   invoice: 'print.receipt.forInvoice',
   debt: 'opening.debt.oldDocument',
   order: 'journal.column.order',
@@ -24,16 +24,16 @@ const FOR: Record<Receipt['target']['kind'], MessageKey> = {
 /** Two copies on one sheet, cut in half: no page number, unlike the other papers. */
 const PAGE = '@page { size: A4; margin: 15mm 15mm 18mm; background: white; }'
 
+type Fact = [MessageKey, ReactNode, string?]
+
 type Props = {
   of: ReceiptOf
-  /** Printed some time after the payment: what is left to pay may have changed since, so it says when it was read. */
-  later?: boolean
   /** Printed, or given up. */
   onDone: () => void
 }
 
-/** The receipt of one payment (ERPCO-772, drawn in ERPCO-773). It prints as soon as it is read; if it cannot be, it says so. */
-export function PaymentReceipt({ of, later = false, onDone }: Props) {
+/** The receipt of the money taken at once (ERPCO-772, drawn in ERPCO-773; one take on one paper, ERPCO-843). It prints as soon as it is read; if it cannot be, it says so. */
+export function PaymentReceipt({ of, onDone }: Props) {
   const [receipt, setReceipt] = useState<Receipt | null>(null)
   const [failed, setFailed] = useState<PrintTexts | null>(null)
   const company = useCompanyHead()
@@ -61,17 +61,17 @@ export function PaymentReceipt({ of, later = false, onDone }: Props) {
     <>
       <PrintNotices job={job} texts={failed ?? TEXTS} />
       {job.printedAt && receipt && company && (
-        <ReceiptSheet receipt={receipt} company={company} readAt={later ? job.printedAt : null} />
+        <ReceiptSheet receipt={receipt} company={company} readAt={job.printedAt} />
       )}
     </>
   )
 }
 
-function ReceiptSheet({ receipt, company, readAt }: { receipt: Receipt; company: CompanyHead; readAt: Date | null }) {
+function ReceiptSheet({ receipt, company, readAt }: { receipt: Receipt; company: CompanyHead; readAt: Date }) {
   const intl = useIntl()
   const format = useDisplayFormat()
   const text = (key: MessageKey) => intl.formatMessage(message(key))
-  const { payment, customer, target, left } = receipt
+  const { payment, customer, target, left, documents, amount, owedInAll } = receipt
   const money = (amount: string) => formatMoney(amount, payment.currency, format)
 
   // A payment may be entered for an earlier day: then the hour it was typed at is not the hour it was paid.
@@ -79,42 +79,65 @@ function ReceiptSheet({ receipt, company, readAt }: { receipt: Receipt; company:
   const recorded = payment.createdAt ? formatDateTime(payment.createdAt, format) : day
   const date = recorded.startsWith(day) ? recorded : day
 
-  const owed = left === null ? null : money(isNotPositive(left) ? '0.00' : left)
-  const facts: [MessageKey, ReactNode, string?][] = [
+  // A debt changes: each one on the paper says as of when, so that a later print is not read as the debt of the payment's day.
+  const asOf = intl.formatMessage(message('print.receipt.asOf'), { date: formatDateTime(readAt.toISOString(), format) })
+  const owed = (sum: string | null) =>
+    sum !== null && (
+      <>
+        <strong>{money(isNotPositive(sum) ? '0.00' : sum)}</strong>
+        {` (${asOf})`}
+      </>
+    )
+  const facts: Fact[] = [
     ['sales.column.buyer', customer],
-    ['print.receipt.amount', money(payment.amount), 'print-receipt-amount'],
+    ['print.receipt.amount', money(amount), 'print-receipt-amount'],
     ['payment.method', text(PAYMENT_METHODS[payment.method])],
-    [
+  ]
+  if (target) {
+    facts.push([
       FOR[target.kind],
       [target.number, target.date && formatDate(target.date, format), target.amount && money(target.amount)].filter(Boolean).join(' · '),
-    ],
-    [
-      'print.receipt.left',
-      owed !== null && (
-        <>
-          <strong>{owed}</strong>
-          {readAt && ` (${formatDateTime(readAt.toISOString(), format)})`}
-        </>
-      ),
-    ],
+    ])
+  }
+  const after: Fact[] = [
+    ['print.receipt.left', owed(left)],
+    ['print.receipt.owedInAll', owed(owedInAll)],
     ['print.receipt.takenBy', payment.employeeName],
   ]
+  const rows = (list: Fact[]) =>
+    list.map(
+      ([label, value, className]) =>
+        value && (
+          <tr key={label} className={className}>
+            <th scope="row">{text(label)}</th>
+            <td>{value}</td>
+          </tr>
+        ),
+    )
 
   const copy = (whose: MessageKey) => (
     <section className="print-copy">
-      <PrintHead title={text('payment.title')} number={target.number} date={date} company={company} />
+      <PrintHead title={text('payment.title')} number={target?.number ?? null} date={date} company={company} />
       <table className="print-facts">
-        <tbody>
-          {facts.map(
-            ([label, value, className]) =>
-              value && (
-                <tr key={label} className={className}>
-                  <th scope="row">{text(label)}</th>
-                  <td>{value}</td>
-                </tr>
-              ),
-          )}
-        </tbody>
+        <tbody>{rows(facts)}</tbody>
+        {documents && (
+          <tbody>
+            <tr className="print-facts-head">
+              <th colSpan={2} scope="rowgroup">
+                {text('print.receipt.paidDocuments')}
+              </th>
+            </tr>
+            {documents.map((document) => (
+              <tr key={document.documentId}>
+                <th scope="row">
+                  {document.kind === 'invoice' ? document.number : intl.formatMessage(message('journal.oldDebt'), { number: document.number })}
+                </th>
+                <td>{money(document.amount)}</td>
+              </tr>
+            ))}
+          </tbody>
+        )}
+        <tbody>{rows(after)}</tbody>
       </table>
       <PrintSignatures labels={['print.receipt.paidBy', 'print.receipt.receivedBy']} />
       <footer>

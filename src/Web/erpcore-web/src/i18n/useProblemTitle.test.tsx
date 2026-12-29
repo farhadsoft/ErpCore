@@ -7,9 +7,10 @@ import { useFailureText } from '../documents/useFailureText'
 import { useInventoryFailure } from '../inventory/useInventoryFailure'
 import az from '../locales/az.json'
 import en from '../locales/en.json'
+import pl from '../locales/pl.json'
 import uk from '../locales/uk.json'
 import { priceOf, ProblemError, readProblem } from '../metadata/api'
-import { useProblemDetail, useProblemTitle } from './useProblemTitle'
+import { useProblemDetail, useProblemTitle, useReason } from './useProblemTitle'
 
 const catalogs = { az, en, uk }
 const inLocale =
@@ -50,12 +51,38 @@ describe('a refusal in the app language, by its code (GH #591)', () => {
     'sales.exemption_basis_invalid',
     'sales.price_list_currency',
     'sales.price_list_unknown',
+    'sales.price_list_not_found',
     'numbering.year_invalid',
+    'ledger.write_contended',
+    'ledger.entry_not_found',
+    'ledger.posting_failure_not_found',
+    'ledger.opening_not_reversible',
+    'inventory.not_found',
+    'inventory.transfer_needs_document',
+    'sales.invoice_not_found',
+    'sales.order_not_found',
+    'sales.comment_invalid',
+    'sales.due_date_invalid',
+    'sales.document_integrity',
+    'sales.print_form_not_allowed',
+    'payments.advance_date_today',
   ])('says %s in Azerbaijani, not in the server\'s English (decision 174)', (code) => {
     const { result } = renderHook(() => useFailureText(), { wrapper: inLocale('az') })
 
     expect(result.current(problem(code, 'English title from the server.')).text).toBe(az[`refusal.${code}` as keyof typeof az])
     expect(CODES).toContain(code)
+  })
+
+  it.each(['az', 'en', 'uk'] as const)('says in %s that a customer or supplier was changed at the same time', (locale) => {
+    const { result } = renderHook(() => useFailureText(), { wrapper: inLocale(locale) })
+
+    expect(result.current(problem('parties.write_contended', 'English title from the server.')).text).toBe(
+      catalogs[locale]['record.refusal.parties.write_contended'],
+    )
+  })
+
+  it('says nothing of the date when only the amount cannot be read (GH #1411)', () => {
+    for (const locale of [az, en, uk, pl]) expect(locale['refusal.payments.amount_format']).not.toMatch(/tarix|date|дат|dat[aęy]/i)
   })
 
   it('words the same code differently in each language, so no locale keeps the English sentence by accident', () => {
@@ -150,5 +177,28 @@ describe('a warehouse with goods on the way (decision 174)', () => {
     const { result } = renderHook(() => useProblemDetail(), { wrapper: inLocale('az') })
 
     expect(result.current(refused).text).toContain('TR-2026-000007, TR-2026-000009')
+  })
+})
+
+describe('why a request failed, whatever it threw (GH #1660)', () => {
+  it.each(['az', 'en', 'uk'] as const)('says it in %s for a refusal, a missing right and no answer', (locale) => {
+    const { result } = renderHook(() => useReason(), { wrapper: inLocale(locale) })
+
+    expect(result.current(problem('sales.invoice_posted', 'English.'))).toBe(catalogs[locale]['refusal.sales.invoice_posted' as keyof typeof en])
+    expect(result.current(new ForbiddenError('Access denied'))).toBe(catalogs[locale]['inventory.forbidden'])
+    expect(result.current(new TypeError('Failed to fetch'))).toBe(catalogs[locale]['problem.noAnswer'])
+  })
+
+  it('takes the screen\'s own sentence for a missing right', () => {
+    const { result } = renderHook(() => useReason('sales.forbidden'), { wrapper: inLocale('az') })
+
+    expect(result.current(new ForbiddenError('Access denied'))).toBe(az['sales.forbidden'])
+  })
+
+  it('says no answer in the document and stock screens too', () => {
+    const lost = new TypeError('Failed to fetch')
+
+    expect(renderHook(() => useFailureText(), { wrapper: inLocale('az') }).result.current(lost)).toEqual({ text: az['problem.noAnswer'] })
+    expect(renderHook(() => useInventoryFailure(), { wrapper: inLocale('az') }).result.current(lost)).toEqual({ text: az['problem.noAnswer'] })
   })
 })

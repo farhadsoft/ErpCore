@@ -290,10 +290,23 @@
   }
 
   /* The bar at the foot of a journal ("Yarat") and of a document form ("Təsdiqlə və bağla", "Yadda saxla"). */
-  .records.journal:has(> fieldset .journal-button.primary, > .list-toolbar .journal-button.primary),
   .records.product-card:has(.card-form .journal-button.primary),
-  .records.document:has(.document-primary > button:not([aria-disabled='true'])) {
+  .records.journal:has(> fieldset .journal-button.primary, > .list-toolbar .journal-button.primary) {
     padding-block-end: 76px;
+  }
+
+  /* A document's bar is measured (ERPCO-810): the last line stays above it, and so does whatever is scrolled to. */
+  :root {
+    scroll-padding-block-end: var(--pinned-bar, 0px);
+  }
+
+  .records.document:has(.document-primary > button:not([aria-disabled='true'])) {
+    padding-block-end: var(--pinned-bar, 76px);
+  }
+
+  /* The page's padding already keeps a refusal clear of the bar. */
+  :root[style*='--pinned-bar'] .document [role='alert'] {
+    scroll-margin-block-end: var(--space-3);
   }
 
   .records.journal .list-toolbar .journal-button.primary,
@@ -369,7 +382,7 @@
 
   /* The "saved" message stands above the pinned bar, not over its buttons (GH #1005). */
   .document .toast {
-    inset-block-end: 84px;
+    inset-block-end: var(--pinned-bar, 84px);
   }
 
   /* The invoice's buttons (GH #820): "Daha çox" and "Bağla" in one row without a frame; the rest is inside the menu. */
@@ -532,6 +545,27 @@
     display: none;
   }
 
+  /* A line of its own: what it says on the left, its mark on the right. */
+  .journal .journal-table[data-cards] tbody td[data-card='line'] {
+    display: flex;
+    grid-column: 1 / -1;
+    justify-content: space-between;
+    gap: var(--space-3);
+  }
+
+  .journal .journal-table[data-cards] tbody td[data-card='line'] > .muted {
+    white-space: nowrap;
+  }
+
+  /* On such a card the sum stands on the number's line, and the number's tap height leaves no gap under it. */
+  .journal .journal-table[data-cards] tbody tr:has(> td[data-card='line']) > td:is([data-card='title'], [data-card='amount']) {
+    align-self: baseline;
+  }
+
+  .journal .journal-table[data-cards] tbody tr:has(> td[data-card='line']) .journal-number {
+    margin-block: calc(-1 * var(--space-2));
+  }
+
   .journal .journal-table[data-cards] tbody td.state-cell {
     order: 1;
     grid-column: 1 / -1;
@@ -625,6 +659,22 @@
 
   .invoice-header > .field-number {
     display: none;
+  }
+
+  /* The sale's line is on the first screen (ERPCO-888): what only explains it, or adds another, stands under it. */
+  .sale-lines,
+  .sale-lines .line-panel {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .sale-lines > .state-locked,
+  .sale-lines .line-toolbar {
+    order: 1;
+  }
+
+  .sale-lines .line-toolbar {
+    margin-block: var(--space-2) 0;
   }
 
   .line-position {
@@ -905,9 +955,49 @@
     display: none;
   }
 
-  /* With stock on (decision 177) the first line is the name and the quantity; the unit is said with the quantity. */
+  /* An invoice to return from (ERPCO-804): number and amount, the goods, then the date and the customer. */
+  .selection-rows table.invoice-pick tbody tr {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      'number number amount'
+      'goods goods goods'
+      'date customer customer';
+    column-gap: var(--space-1);
+  }
+
+  .selection-rows table.invoice-pick tbody td:nth-child(1) {
+    grid-area: date;
+  }
+
+  .selection-rows table.invoice-pick tbody td:nth-child(2) {
+    grid-area: number;
+    font-weight: 600;
+  }
+
+  .selection-rows table.invoice-pick tbody td:nth-child(3) {
+    grid-area: customer;
+  }
+
+  .selection-rows table.invoice-pick tbody td:nth-child(3)::before {
+    content: '· ';
+  }
+
+  .selection-rows table.invoice-pick tbody td:nth-child(4) {
+    grid-area: goods;
+    color: var(--ink);
+  }
+
+  .selection-rows table.invoice-pick tbody td:nth-child(5) {
+    grid-area: amount;
+    color: var(--ink);
+    font-size: var(--text-15);
+    font-weight: 600;
+  }
+
+  /* With stock on (decision 177, ERPCO-881) the name has a line of its own and the quantity stands under it, with its unit. */
   .selection-rows table.with-stock tbody tr::after {
-    order: -1;
+    order: 1;
     flex-basis: 100%;
     content: '';
   }
@@ -918,12 +1008,11 @@
 
   .selection-rows table.with-stock tbody td.selection-name {
     order: -3;
-    flex: 1 1 8rem;
+    flex: 1 1 100%;
   }
 
   .selection-rows table.with-stock tbody td.stock-cell {
-    order: -2;
-    margin-inline-start: auto;
+    order: 2;
     color: var(--ink);
   }
 
@@ -932,6 +1021,7 @@
   }
 
   .selection-rows table.with-stock tbody td.stock-open {
+    order: 3;
     margin-inline-start: auto;
   }
 
@@ -945,6 +1035,105 @@
 
   .selection-rows table.with-stock tbody tr {
     align-items: center;
+  }
+
+  /* The product list's price stands at the card's top right and its stock under it (ERPCO-808), each saying what it is. */
+  .journal .journal-table[data-cards] tbody td:is([data-card='price'], [data-card='stock']) {
+    grid-column: 2;
+    justify-self: end;
+  }
+
+  .journal .journal-table[data-cards] tbody td[data-card='price'] {
+    grid-row: 1;
+    font-size: var(--text-15);
+  }
+
+  .journal .journal-table[data-cards] tbody td[data-card='stock'] {
+    grid-row: 2;
+  }
+
+  /* With a price (ERPCO-808, ERPCO-881): the name on a line of its own, the price under it, then the stock. */
+  .selection-rows table.with-price tbody tr::after {
+    order: 1;
+    flex-basis: 100%;
+    content: '';
+  }
+
+  .selection-rows table.with-price tbody tr.stock-opened::after {
+    content: none;
+  }
+
+  .selection-rows table.with-price tbody tr {
+    align-items: center;
+  }
+
+  .selection-rows table.with-price tbody td.selection-name {
+    order: -3;
+    flex: 1 1 100%;
+  }
+
+  .selection-rows table.with-price tbody td.price-cell {
+    order: 0;
+    margin-inline-start: auto;
+    color: var(--ink);
+    font-weight: 600;
+  }
+
+  .selection-rows table.with-price.with-stock tbody td.selection-unit {
+    display: block;
+  }
+
+  .selection-rows table.with-price.with-stock tbody tr.stock-opened td {
+    order: 0;
+  }
+
+  /* The list under a product field (ERPCO-881): a row is the name, whole, then its code and price, then its stock. */
+  .picker-pop.with-price .picker-head,
+  .picker-pop.with-stock .picker-head {
+    display: none;
+  }
+
+  .picker .picker-pop.with-price [role='option'],
+  .picker .picker-pop.with-stock [role='option'],
+  .picker .picker-pop.with-price.with-stock [role='option'] {
+    grid-template-columns: auto auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      'name name name name'
+      'code unit . price'
+      'stock stock stock more';
+    align-items: center;
+    row-gap: 0;
+  }
+
+  .picker .picker-pop:is(.with-price, .with-stock) [role='option'] > :nth-child(1) {
+    grid-area: code;
+    color: var(--ink-3);
+  }
+
+  .picker .picker-pop:is(.with-price, .with-stock) [role='option'] > :nth-child(2) {
+    grid-area: name;
+    font-size: var(--text-15);
+  }
+
+  .picker .picker-pop:is(.with-price, .with-stock) [role='option'] > :nth-child(3) {
+    grid-area: unit;
+    color: var(--ink-3);
+  }
+
+  .picker-pop [role='option'] > .stock-cell {
+    grid-area: stock;
+    text-align: start;
+  }
+
+  .picker-pop [role='option'] > .price-cell {
+    grid-area: price;
+    text-align: end;
+    font-weight: 600;
+  }
+
+  .picker-pop [role='option'] > .stock-open {
+    grid-area: more;
+    text-align: end;
   }
 
   .stock-more {
@@ -1103,7 +1292,8 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .product-card .card-form .field-error {
+  .product-card .card-form .field-error,
+  .product-card .card-form .field-warning {
     grid-column: 1;
   }
 
@@ -2288,53 +2478,7 @@
 }
 
 @media screen and (max-width: 600px) {
-  /* The names above the post button (ERPCO-548): inside the pinned bar, on a line of their own. */
-  .document .list-toolbar .document-primary:has(> .employee-quick) {
-    flex-wrap: wrap;
-  }
-
-  .employee-quick {
-    display: flex;
-    flex-direction: column;
-    flex-basis: 100%;
-    gap: var(--space-1);
-    min-width: 0;
-    color: var(--ink-3);
-    font-size: var(--text-13);
-  }
-
-  .employee-names {
-    display: flex;
-    gap: var(--space-2);
-  }
-
-  .employee-names > .employee-name {
-    flex: 1 1 0;
-    min-width: 0;
-    min-height: 44px;
-    overflow: hidden;
-    padding-inline: var(--space-1);
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .employee-names > .employee-all {
-    min-width: 44px;
-    min-height: 44px;
-  }
-
-  .employee-names > .employee-name[aria-pressed='true'] {
-    border-color: var(--primary-border);
-    background: var(--mark);
-    color: var(--on-primary);
-    font-weight: 600;
-  }
-
-  .employee-names > .employee-name[aria-pressed='true']::before {
-    content: '✓ ' / '';
-  }
-
-  /* On a sale, and on a low screen, the chosen name is one button beside the post button. */
+  /* The chosen name is one button beside the post button (ERPCO-548, ERPCO-810). */
   .employee-folded {
     display: flex;
     min-width: 0;
@@ -2363,15 +2507,6 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-
-  /* The bar with names is taller: the last line and the "saved" message stay above it. */
-  .records.document:has(.employee-quick):has(.document-primary > button:not([aria-disabled='true'])) {
-    padding-block-end: 148px;
-  }
-
-  .document:has(.employee-quick) .toast {
-    inset-block-end: 156px;
   }
 
   /* The sheet of names comes from the foot of the screen, where the thumb is. */
@@ -2682,5 +2817,152 @@
   .price-faults li > button:not(.link-button) {
     display: block;
     text-align: start;
+  }
+}
+
+@media screen and (max-width: 600px) {
+  /* A count's line is one short row (ERPCO-805): the product, then its quantity and unit. */
+  .document .document-lines.count-lines[data-cards] tbody tr {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    padding-block: var(--space-2);
+  }
+
+  .document-lines.count-lines[data-cards] tbody td:is([data-card='title'], [data-card='entry']) {
+    grid-column: 1;
+  }
+
+  .document-lines.count-lines[data-cards] tbody td[data-field='quantity'] {
+    grid-column: 2;
+  }
+
+  /* The box is named for a screen reader; the words over every row would make the row a card again. */
+  .document-lines.count-lines[data-cards] tbody td:is([data-card='title'], [data-field='quantity'])::before {
+    content: none;
+  }
+
+  .document-lines.count-lines[data-cards] td[data-field='quantity'] input {
+    width: 6rem;
+    text-align: end;
+  }
+
+  /* One width for every unit, so the boxes stand under one another. */
+  .document-lines.count-lines[data-cards] td[data-field='quantity'] .quantity-unit {
+    width: 5.5em;
+  }
+
+  /* A line with no product has no unit to make room for: the product box gets it. */
+  .document-lines.count-lines[data-cards] td[data-field='quantity'] .quantity-unit:empty {
+    display: none;
+  }
+
+  /* The box shows where the cursor is; a frame round its cell would go round the unit too. */
+  .document-lines.count-lines[data-cards] tbody td[data-field='quantity']:is([data-current], :focus-within) {
+    box-shadow: none;
+  }
+
+  /* The sum is the first row of the pinned bar, over the buttons (ERPCO-810). */
+  .document .list-toolbar .document-primary:has(> .bar-sum) {
+    flex-wrap: wrap;
+    row-gap: var(--space-1);
+  }
+
+  .bar-sum {
+    display: flex;
+    flex: 0 0 100%;
+    align-items: center;
+    min-width: 0;
+    min-height: 28px;
+    font-size: var(--text-13);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .bar-sum > button {
+    display: flex;
+    flex: 1;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: var(--space-2);
+    min-height: 28px;
+    padding: 0;
+    border: 0;
+    box-shadow: none;
+    background: none;
+    color: var(--ink);
+    font: inherit;
+    text-align: start;
+  }
+
+  .bar-sum b {
+    font-size: 1rem;
+  }
+
+  /* A tap goes down to the totals. */
+  .bar-sum > button > span:last-child {
+    color: var(--ink-3);
+    white-space: nowrap;
+  }
+
+  .bar-sum > button > span:last-child::after {
+    content: ' ▴' / '';
+  }
+
+  .count-foot {
+    font-weight: 600;
+  }
+
+  /* The notes over a document's fields, folded into one line. */
+  .filling-notes {
+    margin-block-end: var(--space-2);
+  }
+
+  .filling-notes > summary {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: 44px;
+    color: var(--accent);
+    cursor: pointer;
+    list-style: none;
+  }
+
+  .filling-notes > summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .filling-notes > summary::before {
+    content: 'ⓘ' / '';
+  }
+
+  .filling-notes > summary::after {
+    content: '▸' / '';
+  }
+
+  .filling-notes[open] > summary::after {
+    content: '▾' / '';
+  }
+
+  /* A return's sum stands in the pinned bar above Save (ERPCO-804), and the last line stays above the taller bar. */
+  .document .list-toolbar .document-primary:has(> .bar-total) {
+    flex-wrap: wrap;
+  }
+
+  .bar-total {
+    display: flex;
+    flex-basis: 100%;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: var(--space-2);
+  }
+
+  .bar-total > :last-child {
+    font-size: 1.125rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .records.document:has(.document-primary > .bar-total ~ button) {
+    padding-block-end: 112px;
   }
 }

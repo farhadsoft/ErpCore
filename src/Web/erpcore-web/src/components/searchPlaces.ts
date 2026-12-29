@@ -55,13 +55,6 @@ export function sectionOf(sections: readonly Section[], itemId: string): string 
   return sections.find((section) => section.groups.some((group) => group.items.some((item) => item.id === itemId)))?.id
 }
 
-const PLAIN: Record<string, string> = { ə: 'e', ş: 's', ç: 'c', ö: 'o', ü: 'u', ğ: 'g' }
-
-/** Lower case with the Azerbaijani letters read as their plain neighbours, so "sifaris" finds "sifariş". */
-export function plain(text: string): string {
-  return foldSearch(text.normalize('NFC')).replace(/[əşçöüğ]/g, (letter) => PLAIN[letter])
-}
-
 export type MenuPlace = { sectionId: string; itemId: string; title: string }
 
 const MENU_HITS = 5
@@ -75,7 +68,7 @@ const MENU_MIN_LENGTH = 2
  * never offered.
  */
 export function menuPlaces(intl: IntlShape, sections: readonly Section[], query: string): MenuPlace[] {
-  const typed = plain(query)
+  const typed = foldSearch(query)
   if (typed.length < MENU_MIN_LENGTH) return []
   const words = typed.split(/\s+/).filter(Boolean)
   const screens = new Set<string>()
@@ -86,10 +79,10 @@ export function menuPlaces(intl: IntlShape, sections: readonly Section[], query:
     for (const item of section.groups.flatMap((group) => group.items)) {
       if (!item.dest || screens.has(screenOf(item.dest))) continue
       const name = intl.formatMessage(message(item.label))
-      const text = plain(`${sectionName} ${name}`)
+      const text = foldSearch(`${sectionName} ${name}`)
       if (!words.every((word) => text.includes(word))) continue
       screens.add(screenOf(item.dest))
-      const list = words.some((word) => plain(name).includes(word)) ? named : rest
+      const list = words.some((word) => foldSearch(name).includes(word)) ? named : rest
       list.push({ sectionId: section.id, itemId: item.id, title: `${sectionName} > ${name}` })
     }
   }

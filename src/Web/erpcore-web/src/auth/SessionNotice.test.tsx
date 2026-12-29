@@ -1,4 +1,5 @@
-import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react'
+import { useEffect } from 'react'
 import { IntlProvider } from 'react-intl'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import en from '../locales/en.json'
@@ -26,18 +27,31 @@ const save = () => act(() => apiFetch('/api/x', { method: 'POST' }).then(
 const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
 const dialog = () => screen.queryByRole('alertdialog')
 
+let signedIn = false
+
+/** Its effect runs once the signed-in user is read, together with those of everything beside it. */
+function SignedIn() {
+  useEffect(() => {
+    signedIn = true
+  }, [])
+  return null
+}
+
 /** Signed in as `user` through the real provider, which is who the page then belongs to; signed out right after. */
 async function start(dirty: boolean) {
   session = () => json(200, user)
   if (dirty) renderHook(() => useUnsavedChanges(true))
+  signedIn = false
   render(
     <IntlProvider locale="en" messages={en} defaultLocale="en">
       <AuthProvider>
         <SessionNotice />
+        <SignedIn />
       </AuthProvider>
     </IntlProvider>,
   )
-  await act(async () => {})
+  // Nothing under the provider is rendered until the signed-in user is read.
+  await waitFor(() => expect(signedIn).toBe(true))
   session = () => json(401, {})
 }
 

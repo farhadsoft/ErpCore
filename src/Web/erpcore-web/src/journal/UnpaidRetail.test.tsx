@@ -33,6 +33,7 @@ function api(unpaid: object = ONE, failures = 0) {
       const url = new URL(String(input), 'http://localhost')
       asked.push(url.pathname + url.search)
       if (url.pathname === '/api/payments/unpaid-retail') return failing-- > 0 ? new Response('{}', { status: 500 }) : json(unpaid)
+      if (url.pathname === '/api/payments/day-totals/unpaid') return json({ date: '2026-12-22', totals: [], invoices: [] })
       if (url.pathname === '/api/payments/day-totals')
         return json({
           date: '2026-12-22',

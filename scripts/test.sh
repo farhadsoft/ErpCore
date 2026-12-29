@@ -68,9 +68,21 @@ if [ ! -d "$log_dir" ] || [ ! -w "$log_dir" ]; then
   exit 1
 fi
 
+# A filtered run is a caller's filter or a project other than the integration suite.
+filtered=0
+if [ ${#forwarded[@]} -gt 0 ] || [ "$project" != "$integration" ]; then filtered=1; fi
+
 if [ "$mode" = all ]; then
   build_log="$log_dir/build.log"
-  if ! dotnet build -c "$configuration" >"$build_log" 2>&1; then
+  # A filtered run builds the asked project and what it references; every other run builds the solution.
+  target=()
+  [ "$filtered" = 0 ] || target=("$project")
+  # runner-test.sh reads the marker: a build that was killed leaves it, and the next run there starts from nothing.
+  [ -z "${ERPCORE_BUILD_MARKER:-}" ] || : >"$ERPCORE_BUILD_MARKER"
+  built=0
+  dotnet build ${target[@]+"${target[@]}"} -c "$configuration" >"$build_log" 2>&1 || built=$?
+  [ -z "${ERPCORE_BUILD_MARKER:-}" ] || [ "$built" -ge 128 ] || rm -f "$ERPCORE_BUILD_MARKER"
+  if [ "$built" != 0 ]; then
     cat "$build_log"
     echo "[test.sh] dotnet build failed (configuration $configuration)" >&2
     exit 1
@@ -143,7 +155,7 @@ report_failure() {
 # `--filter-class` unions, so a filtered shard split would be the whole suite again, and a bare `--project <module>` must run that
 # module alone rather than the sharded full suite. The integration project with no filter keeps the shard split, because as one
 # process it takes about twenty-five minutes instead of seven.
-if [ ${#forwarded[@]} -gt 0 ] || [ "$project" != "$integration" ]; then
+if [ "$filtered" = 1 ]; then
   log="$log_dir/filtered.log"
   label=$(basename "${project%.csproj}")
   echo "== $project ${forwarded[*]:-}"

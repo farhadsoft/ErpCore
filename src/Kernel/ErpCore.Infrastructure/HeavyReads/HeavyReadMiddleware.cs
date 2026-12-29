@@ -2,6 +2,7 @@ using ErpCore.Infrastructure.Tenancy;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Net.Http.Headers;
 
@@ -35,8 +36,7 @@ public sealed partial class HeavyReadMiddleware(RequestDelegate next, ILogger<He
         var turn = await gate.TryEnterAsync(tenant.Current, context.RequestAborted);
         if (turn is null)
         {
-            context.Response.Headers.RetryAfter = RetryAfterSeconds;
-            await RefuseAsync(context, Busy, "Another large report is running. Try again in a moment.");
+            await RefusedAsBusy(context).ExecuteAsync(context);
             return;
         }
 
@@ -48,7 +48,7 @@ public sealed partial class HeavyReadMiddleware(RequestDelegate next, ILogger<He
             context.Response.Headers.Remove(HeaderNames.ContentDisposition);
             context.Response.ContentLength = null;
             context.Response.ContentType = null;
-            await RefuseAsync(context, TooLarge, "This is too much data for one report. Choose a shorter period or add a filter.");
+            await TooLargeAnswer().ExecuteAsync(context);
             return;
         }
 
@@ -83,7 +83,7 @@ public sealed partial class HeavyReadMiddleware(RequestDelegate next, ILogger<He
     }
 
     /// <summary>The database driver and the serializer may wrap the runtime's exception in their own.</summary>
-    private static bool OutOfMemory(Exception? exception) => exception switch
+    public static bool OutOfMemory(Exception? exception) => exception switch
     {
         null => false,
         OutOfMemoryException => true,
@@ -91,13 +91,31 @@ public sealed partial class HeavyReadMiddleware(RequestDelegate next, ILogger<He
         _ => OutOfMemory(exception.InnerException),
     };
 
+    /// <summary>No place in the line; also the answer of a route with a line of its own.</summary>
+    public static IResult RefusedAsBusy(HttpContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        context.Response.Headers.RetryAfter = RetryAfterSeconds;
+        return Refusal(Busy, "Another large report is running. Try again in a moment.");
+    }
+
+    /// <summary>The answer of a route outside the line whose read did not fit in memory; it is logged as here.</summary>
+    public static IResult RefusedAsTooLarge(HttpContext context, Exception exception)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        DidNotFit(context.RequestServices.GetRequiredService<ILogger<HeavyReadMiddleware>>(), exception, context.Request.Path);
+        return TooLargeAnswer();
+    }
+
+    private static IResult TooLargeAnswer() =>
+        Refusal(TooLarge, "This is too much data for one report. Choose a shorter period or add a filter.");
+
     /// <summary>Written as a problem whatever the request's <c>Accept</c> says: a download may ask for CSV only.</summary>
-    private static Task RefuseAsync(HttpContext context, string code, string title) =>
+    private static IResult Refusal(string code, string title) =>
         Results.Problem(
-                title: title,
-                statusCode: StatusCodes.Status503ServiceUnavailable,
-                extensions: new Dictionary<string, object?> { ["code"] = code })
-            .ExecuteAsync(context);
+            title: title,
+            statusCode: StatusCodes.Status503ServiceUnavailable,
+            extensions: new Dictionary<string, object?> { ["code"] = code });
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "A read of {Path} did not fit in memory and was refused.")]
     private static partial void DidNotFit(ILogger logger, Exception exception, PathString path);

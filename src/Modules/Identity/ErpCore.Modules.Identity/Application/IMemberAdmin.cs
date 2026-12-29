@@ -102,6 +102,23 @@ internal interface IMemberAdmin
     /// <summary>The roles of the current company, with their permissions.</summary>
     Task<IReadOnlyList<RoleSummary>> RolesAsync(CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Creates the account of a worker without email, active at once, with their employee record, and returns the first password,
+    /// which can never be read again. All faults are refused at once (<see cref="WorkerFault"/>): the names, the roles (one that
+    /// administers the company or its members is for people with an email address), the locations and the limits.
+    /// </summary>
+    Task<Result<GivenPassword>> CreateWorkerAsync(CreateWorkerRequest request, Guid actingUserId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Gives a worker a new first password and ends every session and token of theirs. Errors: <c>identity.member_not_found</c>,
+    /// <c>identity.cannot_reset_own_password</c>, <c>identity.worker_password_not_allowed</c> (not an account this company made, or
+    /// it has an address or another company), <c>identity.member_disabled</c>, <c>identity.cannot_manage_higher_member</c>.
+    /// </summary>
+    Task<Result<GivenPassword>> GiveFirstPasswordAsync(Guid membershipId, Guid actingUserId, CancellationToken cancellationToken);
+
+    /// <summary>The digits workers of the current company sign in with; null before the first worker.</summary>
+    Task<string?> SignInCodeAsync(CancellationToken cancellationToken);
+
 }
 
 /// <summary>A member or invitation of the company; <paramref name="ExpiresAt"/> is set for a pending invitation only.</summary>
@@ -114,7 +131,34 @@ internal sealed record MemberSummary(
     DateTimeOffset? ExpiresAt,
     bool RestrictLocations,
     IReadOnlyList<Guid> WarehouseIds,
-    ListedSellingLimit? SellingLimit);
+    ListedSellingLimit? SellingLimit,
+    MemberWorker? Worker = null);
+
+/// <summary>
+/// What the member list adds for a worker without email; their sign-in name is <see cref="MemberSummary.Email"/>. The password is
+/// still unused while <paramref name="FirstPasswordUnused"/>, and works up to the end of <paramref name="ValidUntil"/>.
+/// </summary>
+internal sealed record MemberWorker(
+    string? PersonName,
+    string? PasswordGivenBy,
+    DateTimeOffset? PasswordGivenAt,
+    bool FirstPasswordUnused,
+    DateOnly? ValidUntil,
+    bool MayGiveNewPassword);
+
+internal sealed record CreateWorkerRequest(
+    string PersonName,
+    string UserName,
+    IReadOnlyList<string> Roles,
+    bool RestrictLocations = false,
+    IReadOnlyList<Guid>? WarehouseIds = null,
+    MemberSellingLimit? SellingLimit = null);
+
+/// <summary>A first password, answered once. <paramref name="ValidUntil"/> is the last day, in the company's time zone.</summary>
+internal sealed record GivenPassword(Guid MembershipId, string PersonName, string SignInName, string FirstPassword, DateOnly ValidUntil);
+
+/// <summary>One thing wrong with a new worker: the field (empty for the company's limits), the code, the sentence and what it names.</summary>
+internal sealed record WorkerFault(string Field, string Code, string Message, string? Value = null);
 
 /// <summary>
 /// A member's selling limit as the member list shows it. <paramref name="PriceListName"/> names the list of the id, or the company's

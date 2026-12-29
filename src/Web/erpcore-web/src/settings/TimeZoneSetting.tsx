@@ -4,6 +4,7 @@ import { useAuth } from '../auth/AuthProvider'
 import { can } from '../auth/session'
 import { usePublishCompanyZone } from '../i18n/companyFormat'
 import { message, type MessageKey } from '../i18n/locale'
+import { useReason } from '../i18n/useProblemTitle'
 import { ZONES } from '../i18n/zone'
 import { getCalendar, saveTimeZone } from './api'
 
@@ -16,6 +17,7 @@ export function TimeZoneSetting() {
   const heading = useId()
   const hint = useId()
   const t = (id: MessageKey, values?: Record<string, string>) => intl.formatMessage(message(id), values)
+  const reasonOf = useReason()
   const { user } = useAuth()
   const publish = usePublishCompanyZone()
   const [zone, setZone] = useState<string | null>(null)
@@ -42,11 +44,7 @@ export function TimeZoneSetting() {
     } catch (cause) {
       setZone(saved)
       const forbidden = cause instanceof Error && cause.name === 'ForbiddenError'
-      setError(
-        forbidden
-          ? t('settings.forbidden')
-          : t('settings.saveError', { reason: cause instanceof Error ? cause.message : String(cause) }),
-      )
+      setError(forbidden ? t('settings.forbidden') : t('settings.saveError', { reason: reasonOf(cause) }))
     } finally {
       setBusy(false)
     }

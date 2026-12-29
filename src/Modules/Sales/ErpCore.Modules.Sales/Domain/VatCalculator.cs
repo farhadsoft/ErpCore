@@ -17,7 +17,7 @@ namespace ErpCore.Modules.Sales.Domain;
 /// </summary>
 internal static class VatCalculator
 {
-    private const int MaxLines = 500;
+    public const int MaxLines = 500;
 
     public static Result<InvoiceTotals> Calculate(
         IReadOnlyList<LineInput> lines,
@@ -117,7 +117,7 @@ internal static class VatCalculator
 
         if (lines.Count > MaxLines)
         {
-            return Invalid($"An invoice has at most {MaxLines} lines.", "/lines");
+            return TooManyLines;
         }
 
         for (var index = 0; index < lines.Count; index++)
@@ -143,6 +143,16 @@ internal static class VatCalculator
     }
 
     private static decimal Round(decimal value, VatPolicy policy) => Math.Round(value, policy.Decimals, policy.Midpoint);
+
+    /// <summary>The refusal of a document with more than <see cref="MaxLines"/> lines.</summary>
+    public static Error TooManyLines
+    {
+        get
+        {
+            var message = $"A document has at most {MaxLines} lines: split it into two documents.";
+            return new("sales.too_many_lines", message, new Dictionary<string, IReadOnlyList<string>> { ["/lines"] = [message] });
+        }
+    }
 
     private static Error Invalid(string message, string field) =>
         new("sales.lines_invalid", message, new Dictionary<string, IReadOnlyList<string>> { [field] = [message] });

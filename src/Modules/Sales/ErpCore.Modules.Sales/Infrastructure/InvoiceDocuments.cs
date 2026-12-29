@@ -250,7 +250,8 @@ internal sealed partial class InvoiceDocuments(
             isDraft ? string.Empty : invoice.Number!,
             invoice.IssueDate,
             invoice.SaleDate,
-            invoice.DueDate,
+            // A credit note (a return or a lower price) asks for no payment, so it prints no payment term.
+            invoice.Kind == InvoiceKind.CreditNote ? null : invoice.DueDate,
             correctedNumber,
             invoice.Currency,
             invoice.PostedAt?.UtcDateTime ?? clock.UtcNow.UtcDateTime,

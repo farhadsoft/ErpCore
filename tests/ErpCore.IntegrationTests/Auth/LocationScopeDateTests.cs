@@ -90,7 +90,7 @@ public sealed partial class LocationScopeTests
         // The office still names the date, and may name an earlier one.
         await AssertProblemAsync(
             HttpStatusCode.BadRequest,
-            "payments.amount_format",
+            "payments.date_invalid",
             await BffHarness.PostJsonAsync(company.Client, "/api/payments/payments", new { invoiceId = invoice, amount = "5.00", method = "bank" }));
         var old = await CreatedAsync(company.Client, "/api/payments/payments", Payment(yesterday));
 

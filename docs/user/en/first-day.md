@@ -84,7 +84,7 @@ The invoice in step 8 takes this price from the list **Satış** when you choose
 
 ## 6. Opening stock: goods receipt
 
-> **Where people stop:** opening stock (typed or from a file) needs a **unit cost** greater than zero, without VAT, for every item. Rows without a cost are refused. Collect your purchase prices before you load it; if you do not know one, agree it with your accountant.
+> **Where people stop:** opening stock (typed or from a file) needs a **unit cost** greater than zero, without VAT, for every item. Rows without a cost are refused. Collect your purchase prices before you load it; if you do not know one, agree it with your accountant. If you pay no VAT, the screen and the template ask for **Unit price (what you paid)**: enter the price you paid.
 
 > **Goods you already had before ErpCore:** enter them with the **opening stock** document, or load them from a file, on the warehouse's first day and before selling. A typed document must come **before** the first receipt, issue or count of its products there. See [opening stock](opening-stock.md). This step uses a goods receipt only to show the screens.
 
@@ -104,7 +104,7 @@ The invoice in step 8 takes this price from the list **Satış** when you choose
 
    ![Goods receipt](../img/en/first-day/08-receipt.png)
 
-A receipt cannot be saved as a draft. After posting it cannot be changed.
+You can press **Save** and post the receipt later. After posting it cannot be changed.
 
 > **Use the opening stock document, not a receipt:** a goods receipt books the value as money you owe suppliers: here 300.00 AZN on account 531. It shows in **Whom we owe** until you pay it ([paying a supplier](supplier-payments.md)). The opening stock document ([opening stock](opening-stock.md)) books the value against account 000 instead. A stock count is no way round: it books the surplus as income. Tell your accountant before you enter real opening stock.
 

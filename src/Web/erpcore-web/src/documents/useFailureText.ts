@@ -1,6 +1,7 @@
 import { useIntl } from 'react-intl'
 import { ForbiddenError } from '../auth/apiFetch'
 import { message } from '../i18n/locale'
+import { plainReason } from '../i18n/plainReason'
 import { useProblemDetail, type Said } from '../i18n/useProblemTitle'
 import { ProblemError } from '../metadata/api'
 
@@ -11,6 +12,6 @@ export function useFailureText(): (cause: unknown, unit?: string | null, currenc
   return (cause, unit, currency) => {
     if (cause instanceof ForbiddenError) return { text: intl.formatMessage(message('sales.forbidden')) }
     if (cause instanceof ProblemError) return detail(cause, unit, currency)
-    return { text: cause instanceof Error ? cause.message : String(cause) }
+    return { text: plainReason(intl, cause) }
   }
 }

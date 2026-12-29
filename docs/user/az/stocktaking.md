@@ -13,18 +13,45 @@ Anbarların siyahısını aparmaq, məhsulu mədaxil, məxaric və yerdəyişmə
 
 1. **Anbar > Anbarlar** bəndini açın.
 2. **Yarat** basın və ya sətri açın. `inventory.write` icazəsi olmadıqda **Yarat** yoxdur.
-3. **Kod** və **Ad** daxil edin. Anbarı istifadədən çıxarmaq üçün **Aktiv deyil** xanasını işarələyin.
+3. **Kod** və **Ad** daxil edin. Anbarı istifadədən çıxarmaq üçün **Aktiv** xanasının işarəsini götürün. Başqa anbarın kodu qəbul edilmir: "{code} kodu artıq “{name}” anbarındadır. Başqa kod yazın." Həmin anbar istifadədən çıxarılıbsa, adından sonra "(aktiv deyil)" yazılır.
 4. **Yadda saxla** basın.
 
 ## Mədaxil, məxaric və yerdəyişmə
 
 [Anbar sənədləri](stock-documents.md) səhifəsinə baxın: üç forma, **Təsdiqlə**-dən sonra nə baş verir və təsdiqləmə alınmayanda nə etməli.
 
+## Sayım vərəqini çap etmək
+
+Sayım vərəqi rəfləri kağız üzərində saymaq üçün siyahıdır (`CountSheetDialog.tsx`, `CountPrint.tsx`, `useCountGoods.ts`, `countSheet.test.tsx`). Onu çap etmək heç nə yadda saxlamır və inventarizasiya başlatmır.
+
+1. **Anbar > İnventarizasiya** açın və **Sayım vərəqi** basın. Düymə yalnız malları görə bilən üzvə görünür.
+2. **Anbar** seçin. Siyahı bir anbara görə süzülübsə, o artıq seçilidir.
+3. **Çap** basın. Siyahının hamısı oxunandan sonra çap başlayır.
+
+**Vərəqdə nə var**
+
+- **Sayım vərəqi**, anbar, bu günün tarixi və şirkət, həmçinin **Sayımın tarixi və saatı** üçün xətt.
+- Həmin anbarda qalığı olan bütün mallar, söndürülmüş mal da, adlarına görə Azərbaycan əlifbası sırası ilə. Hər birinin kodu, vahidi və boş **Faktiki miqdar** xanası var.
+- Seriya üzrə uçotda olan malın qalığı olan hər seriyası ayrıca sətirdir. Bir neçə anbarla məhdud üzvdə bu sətirlər yalnız öz anbarları üçün ayrılır.
+- Sətirlərin sayı, imza üçün **Saydı** və **Yoxladı**, çap vaxtı.
+
+Vərəqdə uçot üzrə miqdar və maya dəyəri yoxdur. Uçotda qalığı olmayan mal vərəqdə olmur: rəfdə belə mal tapsanız, qeyd edin və inventarizasiyaya onun sətrini əlavə edin.
+
+Qalığı olmayan anbar üçün pəncərə "«…» anbarında qalığı olan mal yoxdur, ona görə çap ediləcək bir şey yoxdur. Başqa anbar seçin." yazır və **Çap** sönük olur.
+
+**İnterfeysdə necə yoxlamalı**
+
+1. **Anbar > İnventarizasiya** açın, **Sayım vərəqi** basın, qalığı olan anbar seçib **Çap** basın. Gözlənilən: boş xanaları olan, miqdarsız A4 siyahı.
+2. Qalığı olmayan anbar seçin. Gözlənilən: yuxarıdakı mətn, **Çap** sönükdür.
+3. Pəncərəni bağlayın. Gözlənilən: siyahıda yeni inventarizasiya yoxdur.
+
+Saydıqdan sonra rəqəmləri aşağıdakı kimi daxil edin.
+
 ## Qalığı saymaq
 
 1. **Anbar > İnventarizasiya** bəndini açın.
 2. **Yarat** basıb anbarı seçin. Sonra dəyişdirilmir.
-3. Hər məhsul üçün sətir əlavə edin (altında kodu, xananın yanında vahidi görünür) və **Faktiki miqdar** daxil edin (sıfır və ya çox, ən çox 4 onluq rəqəm). Mənfi ədəd həm ekranda, həm API-də rədd edilir. Əl ilə yazılan məhsul və ya anbar yalnız adı və ya kodu tam yazılanda seçilir ([anbar sənədləri](stock-documents.md)).
+3. Hər məhsul üçün sətir əlavə edin (altında kodu, xananın yanında vahidi görünür) və **Faktiki miqdar** daxil edin (sıfır və ya çox, ən çox 4 onluq rəqəm). Mənfi ədəd həm ekranda, həm API-də rədd edilir. Məhsul və ya anbarı yazmaq da olar: siz yazarkən **Enter** siyahıda seçilmiş sətri götürür, xanadan çıxsanız isə yalnız tam ad və ya kod götürülür ([anbar sənədləri](stock-documents.md)).
 4. Qaralamanı saxlamaq üçün **Yadda saxla** basın. Əlaqə kəsildiyi üçün saxlama alınmasa, təkrar cəhddən əvvəl siyahıya baxın: qaralama artıq yarana bilər. Heç nə dəyişmədən **Yadda saxla** yenidən basılanda ikinci qaralama yaranmır.
 5. **Təsdiqlə** və ya **Təsdiqlə və bağla** basın və sualda **Bəli** seçin (Enter **Bəli** demir). Sualda sətirlər və onların sayı göstərilir.
 
@@ -51,7 +78,14 @@ Proqram hər məhsulun uçot üzrə qalığını məhsul qaralamada ilk dəfə s
 - Sayım gedərkən satış davam edirsə, rəf-rəf sayın və hər sənədi dərhal təsdiqləyin.
 - İnventarizasiya başqa pəncərədə dəyişdirilibsə, saxlama rədd edilir: pəncərəni bağlayıb sənədi yenidən açın.
 
-Xidmət məhsulunun anbar qalığı olmur, ona görə sayıla bilməz. İnventarizasiyanın məhsul siyahısı xidmətləri hələ də göstərir və **Yadda saxla** qaralamanı saxlayır, amma təsdiqləmə rədd edilir: "Sənəd təsdiqlənmədi: The product '{name}' is a service and has no stock. A service product has no stock. (inventory.product_not_stocked)" Heç nə təsdiqlənmir və inventarizasiya qaralama qalır. Sətri silib yenidən təsdiqləyin. Serverin cümləsi bütün dillərdə ingiliscədir. PR #446-dan əvvəl təsdiqlənmiş inventarizasiyaları bu dəyişiklik düzəltmir.
+Xidmət məhsulunun anbar qalığı olmur, ona görə sayıla bilməz. İnventarizasiyanın məhsul siyahısı xidmətləri hələ də göstərir və **Yadda saxla** qaralamanı saxlayır, amma təsdiqləmə rədd edilir: "Sənəd təsdiqlənmədi: Xidmətin anbar qalığı olmur. Həmin sətri silin və ya xidmət olmayan məhsul seçin." Heç nə təsdiqlənmir və inventarizasiya qaralama qalır. Sətri silib yenidən təsdiqləyin. Cümlədən sonra mötərizədə dəstək üçün istinad kodu ola bilər. PR #446-dan əvvəl təsdiqlənmiş inventarizasiyaları bu dəyişiklik düzəltmir.
+
+### Anbar aktiv deyilsə
+
+Bu arada istifadədən çıxarılmış (**Aktiv** işarəsi götürülmüş) anbar üçün inventarizasiya təsdiqlənmir. Anbar xanası qırmızı haşiyə alır (`CountForm.tsx`, `postedPrint.test.tsx`).
+
+- Hələ saxlanmamış inventarizasiyada başqa anbar seçin.
+- Saxlanmış inventarizasiyanın anbarı dəyişmir. Mesajda anbarın adı yazılır. **Anbar > Anbarlar** bölməsində **Aktiv** xanasını işarələyib **Yadda saxla** basın (və ya bunu administratordan xahiş edin) və yenidən təsdiqləyin.
 
 ## Siyahıları yükləmək
 

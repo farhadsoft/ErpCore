@@ -88,6 +88,13 @@ export function MarkIcon({ mark }: { mark: Mark }) {
   )
 }
 
+/** Which of the marks an invoice carries, from the signs of the server's amounts. */
+export function markOf({ outstanding, paid }: Pick<Receivable, 'outstanding' | 'paid'>): Mark {
+  if (isNegative(outstanding)) return 'owed'
+  if (!isZero(outstanding)) return isPositive(paid) ? 'partial' : 'unpaid'
+  return isPositive(paid) ? 'paid' : 'none'
+}
+
 /** The one line that says paid, part paid, unpaid or owed back. The state is taken from the signs of the server's amounts. */
 export function PaymentStateLine({ state }: { state: NonNullable<PaymentStateRead> }) {
   const intl = useIntl()
@@ -104,21 +111,13 @@ export function PaymentStateLine({ state }: { state: NonNullable<PaymentStateRea
     )
   }
 
-  const { outstanding, paid, credited, currency } = state.receivable
+  const { outstanding, credited, currency } = state.receivable
   const money = (amount: string) => (
     <strong>
       <MoneyText amount={amount} currency={currency} />
     </strong>
   )
-  const mark: Mark = isNegative(outstanding)
-    ? 'owed'
-    : !isZero(outstanding)
-      ? isPositive(paid)
-        ? 'partial'
-        : 'unpaid'
-      : isPositive(paid)
-        ? 'paid'
-        : 'none'
+  const mark = markOf(state.receivable)
 
   const lead = (key: MessageKey) => `· ${text(key)} `
 

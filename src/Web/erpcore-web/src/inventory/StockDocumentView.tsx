@@ -6,7 +6,6 @@ import { useDocumentName, useDocumentWindow } from '../components/documentWindow
 import { Banner, LoadError, LockedNotice, Skeleton } from '../components/states'
 import { useWindowState } from '../components/windowContext'
 import { DocumentHeading, FormButton, useDocumentKeys } from '../documents/DocumentChrome'
-import { PrintNotices } from '../documents/PrintNotices'
 import { usePrintSheet } from '../documents/usePrintSheet'
 import { EmployeeDialogs } from '../employees/EmployeePicker'
 import { MoneyText, useDisplayFormat } from '../i18n/displayFormat'
@@ -27,13 +26,13 @@ import {
   useOpeningCancel,
 } from './OpeningDocument'
 import type { OpenItem } from './StockPostingForm'
-import { TransferPrint } from './TransferPrint'
 import { TransferView } from './TransferView'
-import { ReceiptPrint } from './ReceiptPrint'
+import { StockPaper } from './StockPaper'
 import { OrderLink } from './OrderLink'
 import { useInventoryFailure } from './useInventoryFailure'
 import { useStockDocumentNames } from './useStockDocumentNames'
 import { useWindowUnsaved } from '../unsaved'
+import { useVatWords } from '../sales/useVatWords'
 
 const TITLES: Record<DocumentKind, MessageKey> = {
   receipt: 'nav.item.goodsReceipt',
@@ -168,23 +167,17 @@ function Posted({
   const opening = kind === 'opening'
   // A transfer moved in one step: its paper goes with the goods, so it is the sheet without costs (ERPCO-770).
   const transfer = kind === 'transfer'
-  const onPaper = transfer || kind === 'receipt'
-  const { products, series, warehouses, company, state, readAgain } = useStockDocumentNames(document, onPaper)
-  const job = usePrintSheet({ enabled: onPaper, state, readAgain })
-  const printedAt = job.state === 'ready' ? job.printedAt : null
+  const paper = kind === 'transfer' || kind === 'receipt' ? kind : null
+  const names = useStockDocumentNames(document, paper !== null)
+  const { products, series, warehouses, state, readAgain } = names
+  const job = usePrintSheet({ enabled: paper !== null, state, readAgain })
   const cancelling = useOpeningCancel(document, onChange)
   const [movements, setMovements] = useState(false)
   const cancelled = !!document.cancelledAt
-  const text = (key: MessageKey) => intl.formatMessage(message(key))
+  const words = useVatWords(kind === 'receipt' || kind === 'opening')
+  const text = (key: MessageKey) => intl.formatMessage(message(words(key)))
   const missing = text('sales.missing')
   const warehouseName = (id: string | null) => warehouses.find((warehouse) => warehouse.id === id)?.name ?? missing
-
-  const lineSeries = Object.fromEntries(
-    document.lines.flatMap((line) => {
-      const name = series.get(line.characteristicId ?? '')
-      return name ? [[line.lineNo, name]] : []
-    }),
-  )
 
   const title = document.number ? `${text(TITLES[kind])} ${document.number}` : text(TITLES[kind])
   const date = formatDate(document.documentDate, format)
@@ -249,31 +242,10 @@ function Posted({
             onChange={onChange}
           />
         )}
-        {onPaper && <FormButton text={text('reports.print')} busy={job.waiting} onClick={job.print} />}
+        {paper && <FormButton text={text('reports.print')} busy={job.waiting} onClick={job.print} />}
         <span className="journal-toolbar-end">{close}</span>
       </div>
-      <PrintNotices job={job} />
-      {kind === 'receipt' && printedAt && (
-        <ReceiptPrint
-          document={document}
-          products={products}
-          series={lineSeries}
-          warehouse={warehouseName(document.warehouseId)}
-          company={company}
-          printedAt={printedAt}
-        />
-      )}
-      {transfer && printedAt && (
-        <TransferPrint
-          document={document}
-          products={products}
-          series={lineSeries}
-          from={warehouseName(document.warehouseId)}
-          to={warehouseName(document.targetWarehouseId)}
-          company={company}
-          printedAt={printedAt}
-        />
-      )}
+      {paper && <StockPaper kind={paper} document={document} names={names} job={job} />}
 
       {cancelled ? (
         kind === 'receipt' ? (

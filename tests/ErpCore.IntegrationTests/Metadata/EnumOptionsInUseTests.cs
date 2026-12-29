@@ -43,8 +43,8 @@ public sealed class EnumOptionsInUseTests(PostgresFixture postgres) : IAsyncLife
         // Removing the held value is refused, in the preview and in the apply.
         await RefusedAsync(_harness.PostJsonAsync(
             $"/api/metadata/entities/{entity}/overlay/preview",
-            SetOptions(1, "green", "blue")));
-        await RefusedAsync(ApplyAsync(entity, 1, SetOptions(1, "green", "blue")));
+            SetOptions(1, "green", "blue")), "red");
+        await RefusedAsync(ApplyAsync(entity, 1, SetOptions(1, "green", "blue")), "red");
 
         // An option nothing holds may go, and a new one may come.
         await ExpectAsync(HttpStatusCode.Created, ApplyAsync(entity, 1, SetOptions(1, "red", "green", "black")));
@@ -57,7 +57,7 @@ public sealed class EnumOptionsInUseTests(PostgresFixture postgres) : IAsyncLife
 
         await RefusedAsync(_harness.PostJsonAsync(
             $"/api/metadata/entities/{entity}/overlay/rollback",
-            new { baseVersion = 2, toVersion = 1 }));
+            new { baseVersion = 2, toVersion = 1 }), "black");
 
         // The value no record holds any more may now be removed.
         await ExpectAsync(HttpStatusCode.Created, ApplyAsync(entity, 2, SetOptions(2, "black")));
@@ -120,10 +120,13 @@ public sealed class EnumOptionsInUseTests(PostgresFixture postgres) : IAsyncLife
         Assert.True(response.StatusCode == expected, await response.Content.ReadAsStringAsync(Ct));
     }
 
-    private static async Task RefusedAsync(Task<HttpResponseMessage> request)
+    private static async Task RefusedAsync(Task<HttpResponseMessage> request, string option)
     {
         var response = await request;
         Assert.True(response.StatusCode == HttpStatusCode.BadRequest, await response.Content.ReadAsStringAsync(Ct));
         Assert.Equal("metadata.option_in_use", await OverlayVersioningTests.CodeAsync(response));
+        var refused = (await response.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("refusedField");
+        Assert.Equal("x_colour", refused.GetProperty("name").GetString());
+        Assert.Equal(option, refused.GetProperty("option").GetString());
     }
 }

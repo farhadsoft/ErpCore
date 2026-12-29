@@ -400,7 +400,7 @@ public sealed class SessionAuditTests(PostgresFixture postgres) : IAsyncLifetime
     {
         await using var harness = new BffHarness(postgres, new Dictionary<string, string?>
         {
-            ["RateLimiting__Strict__PermitLimit"] = "4",
+            ["RateLimiting__SignIn__PermitLimit"] = "4",
         }, services => services.AddSingleton<IStartupFilter>(new RemoteAddressStartupFilter(ClientAddress)));
         await harness.InitializeAsync();
 
@@ -460,7 +460,7 @@ public sealed class SessionAuditTests(PostgresFixture postgres) : IAsyncLifetime
     {
         await using var harness = new BffHarness(postgres, new Dictionary<string, string?>
         {
-            ["RateLimiting__Strict__PermitLimit"] = "100",
+            ["RateLimiting__SignIn__PermitLimit"] = "100",
         }, services => services.AddSingleton<IStartupFilter>(new RemoteAddressStartupFilter(ClientAddress)));
         await harness.InitializeAsync();
 

@@ -180,6 +180,53 @@ describe('products and customers from a file', () => {
     click.mockRestore()
   })
 
+  it('names a repeated article before the load and in the question to load (decision 188)', async () => {
+    const holders = [{ id: 'p-7', code: 'DT-7', name: 'Detal 7', markedForDeletion: true }]
+    const warnings = [
+      { field: 'article', column: 3, code: 'catalog.article_taken', message: 'Taken.', products: holders, total: 2 },
+      { field: 'article', column: 3, code: 'catalog.article_in_file', message: 'Twice.', rows: [4] },
+    ]
+    check = () => json(200, answer(false, [row(2, 'new'), row(3, 'new', { warnings })]))
+    await open()
+    choose()
+
+    const shown = await bodyRows()
+    // The warned row comes first among the rows of its outcome.
+    expect(shown.map((each) => Number(/^\d+/.exec(each)![0]))).toEqual([3, 2])
+    expect(shown[0]).toContain('DT-7, Detal 7 (silinməyə işarələnib); və daha 1')
+    expect(shown[0]).toContain(words['import.row.articleInFile'].replace('{rows}', '4'))
+    expect(screen.getByText(words['import.banner.warned'].replace('{count}', '1'))).toBeTruthy()
+    expect(off()).toBe(false)
+    fireEvent.click(load())
+    expect(screen.getByRole('alertdialog').textContent).toContain(`${words['import.detail.warned']}1`)
+  })
+
+  it('says of a refused row which article it carries and what to do (decision 174)', async () => {
+    const holders = [{ id: 'p-7', code: 'DT-7', name: 'Detal 7', markedForDeletion: false }]
+    const errors = [
+      { field: 'article', column: 3, code: 'catalog.article_taken', message: 'Taken.', products: holders, total: 1, article: 'ab-1' },
+      { field: 'article', column: 3, code: 'catalog.article_in_file', message: 'Twice.', rows: [4], article: 'ab-1' },
+    ]
+    check = () => json(200, answer(false, [row(3, 'invalid', { errors })]))
+    await open()
+    choose()
+
+    const [shown] = await bodyRows()
+    expect(shown).toContain(words['import.row.articleRefused'].replace('{article}', 'ab-1').replace('{products}', 'DT-7, Detal 7'))
+    expect(shown).toContain(words['import.row.articleInFileRefused'].replace('{article}', 'ab-1').replace('{rows}', '4'))
+  })
+
+  it('says how many more rows repeat an article than the server names', async () => {
+    const warnings = [{ field: 'article', column: 3, code: 'catalog.article_in_file', message: 'Twice.', rows: [3, 4], total: 1999 }]
+    check = () => json(200, answer(false, [row(2, 'new', { warnings })]))
+    await open()
+    choose()
+
+    const [shown] = await bodyRows()
+    const more = words['product.article.more'].replace('{count}', '1997')
+    expect(shown).toContain(words['import.row.articleInFile'].replace('{rows}', `3, 4, ${more}`))
+  })
+
   it('checks the chosen file and shows bad rows first, then new, then existing, each with its reason', async () => {
     check = () => json(200, answer(false, mixed))
     await open()

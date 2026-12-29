@@ -112,6 +112,27 @@ public sealed class InvoiceSendTests(PostgresFixture postgres) : IAsyncLifetime,
     }
 
     [Fact]
+    public async Task A_worker_without_email_sends_only_while_the_owner_is_confirmed()
+    {
+        var invoice = await PostedInvoiceAsync(BuyerEmail);
+        var worker = await WorkerSignInTests.CreateAsync(_sales.Client, "seller");
+        var browser = _sales.Handler.NewBrowser();
+        await WorkerSignInTests.SetOwnPasswordAsync(browser, worker);
+        await BffHarness.LoginAsync(browser, worker.SignInName, WorkerSignInTests.Own);
+        var owner = await OwnerUserIdAsync();
+        await SetConfirmedAsync(owner, confirmed: false);
+
+        var refused = await PostJsonAsync(browser, $"/api/sales/invoices/{invoice}/send", new { });
+        Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
+        Assert.Equal("sales.owner_unconfirmed", await CodeOfAsync(refused));
+
+        await SetConfirmedAsync(owner, confirmed: true);
+        var sent = await PostJsonAsync(browser, $"/api/sales/invoices/{invoice}/send", new { });
+        Assert.Equal(HttpStatusCode.Accepted, sent.StatusCode);
+        Assert.Equal(1, await DeliveryCountAsync(invoice));
+    }
+
+    [Fact]
     public async Task A_member_without_sales_send_is_forbidden()
     {
         var invoice = await PostedInvoiceAsync(BuyerEmail);

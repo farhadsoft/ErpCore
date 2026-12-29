@@ -169,8 +169,8 @@ public sealed partial class OpeningStockTests(PostgresFixture postgres, SharedHo
         var received = await ProductAsync(_company, "P-1");
         var fresh = await ProductAsync(_company, "P-2");
         var issued = await ProductAsync(_company, "P-3");
-        await _company.ReceiveAsync(main, received, 1m, 10.00m);
-        await _company.ReceiveAsync(main, issued, 1m, 10.00m);
+        await _company.ReceiveAsync(main, received, 1m, 10.00m, _company.Today);
+        await _company.ReceiveAsync(main, issued, 1m, 10.00m, _company.Today);
         Assert.Equal(
             HttpStatusCode.Created,
             (await _company.PostJsonAsync("/api/inventory/issues", new { warehouseId = main, lines = new[] { new { productId = issued, quantity = "1" } } })).StatusCode);
@@ -183,6 +183,9 @@ public sealed partial class OpeningStockTests(PostgresFixture postgres, SharedHo
         Assert.Equal(
             ["/lines/0/productId", "/lines/2/productId"],
             body.GetProperty("errors").EnumerateObject().Select(error => error.Name).Order(StringComparer.Ordinal));
+        Assert.Equal(
+            ["receipt", "issue receipt"],
+            body.GetProperty("products").EnumerateArray().Select(product => string.Join(' ', Named(product).Select(named => named.Split(' ')[0]))));
 
         // Another warehouse has not moved the product, and the refusal before it consumed no number.
         var elsewhere = await PostedAsync(await OpenAsync(_company, second, _today, Line(received, "1", "10.00")));
@@ -655,9 +658,9 @@ public sealed partial class OpeningStockTests(PostgresFixture postgres, SharedHo
         Assert.True(refused.SqlState == state, $"{sql}: {refused.SqlState} {refused.MessageText}");
     }
 
-    private async Task<SalesHarness> OpenCompanyAsync(string country, string currency)
+    private async Task<SalesHarness> OpenCompanyAsync(string country, string currency, string? taxId = null)
     {
-        var company = SalesHarness.OnHost(_harness, "opening", country, currency, taxId: null);
+        var company = SalesHarness.OnHost(_harness, "opening", country, currency, taxId);
         await company.InitializeAsync();
         return company;
     }
@@ -675,7 +678,7 @@ public sealed partial class OpeningStockTests(PostgresFixture postgres, SharedHo
     private async Task ImportChartAsync(Guid warehouse)
     {
         var product = await ProductAsync(_company, "CHART");
-        await _company.TrackedAsync(() => _company.ReceiveAsync(warehouse, product, 1m, 1.00m));
+        await _company.TrackedAsync(() => _company.ReceiveAsync(warehouse, product, 1m, 1.00m, _company.Today));
     }
 
     private static object Line(Guid product, string quantity, string? unitCost) => new { productId = product, quantity, unitCost };

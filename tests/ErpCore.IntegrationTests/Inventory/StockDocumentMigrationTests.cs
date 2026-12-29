@@ -32,6 +32,8 @@ public sealed class StockDocumentMigrationTests(PostgresFixture postgres) : ICla
 
     private const string BeforeTransitGuard = "20261225065032_AddIdempotencyKeyUser";
 
+    private const string BeforeDrafts = "20261228054429_IndexStockMovementDate";
+
     private const string ProbePassword = "probe";
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -406,6 +408,39 @@ public sealed class StockDocumentMigrationTests(PostgresFixture postgres) : ICla
             await MigrateAsync(database, target: null, role);
             await MigrateAsync(database, BeforeTransferReceipts, role);
             await MigrateAsync(database, target: null, role);
+        }
+        finally
+        {
+            await DropDatabaseAsync(database);
+            await DropRoleAsync(role);
+        }
+    }
+
+    [Fact]
+    public async Task Drafts_cannot_be_reverted_while_one_is_saved()
+    {
+        var role = await CreateRoleAsync();
+        var database = await CreateDatabaseAsync(role);
+        try
+        {
+            await MigrateAsync(database, target: null, role);
+            // An unused database goes back and forward again.
+            await MigrateAsync(database, BeforeDrafts, role);
+            await MigrateAsync(database, target: null, role);
+
+            await using var owner = new NpgsqlConnection(DatabaseConnection(database));
+            await owner.OpenAsync(Ct);
+            await TestDatabase.ExecuteAsync(owner, "SET session_replication_role = replica", Ct);
+            await TestDatabase.ExecuteAsync(
+                owner,
+                "INSERT INTO inventory.stock_documents (id, tenant_id, kind, status, document_date, warehouse_id, deletion_marked, created_at) "
+                    + $"VALUES ('{Guid.CreateVersion7()}', '{Guid.CreateVersion7()}', 'receipt', 'draft', DATE '2026-12-28', '{Guid.CreateVersion7()}', true, now())",
+                Ct);
+
+            var refused = await Assert.ThrowsAsync<PostgresException>(() => MigrateAsync(database, BeforeDrafts, role));
+
+            Assert.Equal(PostgresErrorCodes.RestrictViolation, refused.SqlState);
+            Assert.Equal(1L, await TestDatabase.CountAsync(owner, "SELECT count(*) FROM inventory.stock_documents WHERE version = 1", Ct));
         }
         finally
         {

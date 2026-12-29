@@ -1,6 +1,7 @@
 import { useIntl } from 'react-intl'
 import { wasNotSent } from '../auth/apiFetch'
 import { SessionError } from '../auth/sessionHold'
+import { holderList } from '../catalog/articles'
 import en from '../locales/en.json'
 import { useDisplayFormat } from '../i18n/displayFormat'
 import { formatQuantity } from '../i18n/format'
@@ -52,7 +53,7 @@ const HEADERS: Record<string, MessageKey> = {
 }
 
 /** One reason of a row: the column it is about, where it is about one, and what is wrong. */
-export type Reason = { column: string | null; text: string }
+export type Reason = { column: string | null; text: string; warning?: true }
 
 export function useImportText(entity: ImportEntity, definition: EntityDefinition) {
   const intl = useIntl()
@@ -68,7 +69,7 @@ export function useImportText(entity: ImportEntity, definition: EntityDefinition
   }
 
   /** A code this bundle has no words for keeps the server's sentence and the code. */
-  function errorText(error: ImportRowError, own: number): string {
+  function errorText(error: ImportRowError, own: number, warning: boolean): string {
     const unworded = `${error.message} (${error.code})`
     if (error.code === 'metadata.import_duplicate_row') {
       const others = (error.rows ?? []).filter((row) => row !== own)
@@ -81,31 +82,49 @@ export function useImportText(entity: ImportEntity, definition: EntityDefinition
       })
       return worded.length > 0 && worded.every((said) => said !== null) ? worded.join(' ') : unworded
     }
+    if (error.code === 'catalog.article_taken' && error.products) {
+      const products = holderList(intl, error.products, error.total ?? error.products.length)
+      // A refused row also says which article and what to do; a warned one is loaded as it is.
+      return warning
+        ? text('import.row.articleTaken', { products })
+        : text('import.row.articleRefused', { article: error.article ?? '', products })
+    }
+    if (error.code === 'catalog.article_in_file') {
+      const named = (error.rows ?? []).filter((row) => row !== own)
+      // The server names the first rows and counts them all: a filler article may stand on every row.
+      const more = (error.total ?? named.length) - named.length
+      const rows = [...named, ...(more > 0 ? [intl.formatMessage(message('product.article.more'), { count: more })] : [])].join(', ')
+      return warning
+        ? text('import.row.articleInFile', { rows })
+        : text('import.row.articleInFileRefused', { article: error.article ?? '', rows })
+    }
     if (Object.hasOwn(ROW_ERRORS, error.code)) return text(ROW_ERRORS[error.code])
     const key = `record.refusal.${error.code}`
     return Object.hasOwn(en, key) ? text(key as MessageKey) : unworded
   }
 
-  /** Why a row is bad, or why it is left as it is. */
-  function reasons(row: ImportRow): Reason[] {
-    if (row.errors.length > 0) {
-      return row.errors.map((error) => ({
-        column: error.field
-          ? columnName(error.field)
-          : error.column
-            ? text('import.columnNumber', { number: error.column })
-            : null,
-        text: errorText(error, row.number),
-      }))
-    }
+  const reason = (error: ImportRowError, own: number, warning = false): Reason => ({
+    column: error.field
+      ? columnName(error.field)
+      : error.column
+        ? text('import.columnNumber', { number: error.column })
+        : null,
+    text: errorText(error, own, warning),
+    ...(warning ? { warning: true as const } : {}),
+  })
 
-    if (!row.existing) return []
+  /** Why a row is bad, or why it is left as it is, and what to look at in one that is loaded. */
+  function reasons(row: ImportRow): Reason[] {
+    const warnings = (row.warnings ?? []).map((error) => reason(error, row.number, true))
+    if (row.errors.length > 0) return [...row.errors.map((error) => reason(error, row.number)), ...warnings]
+
+    if (!row.existing) return warnings
     const known: MessageKey =
       entity === 'product' ? 'import.existing.product' : row.key ? 'import.existing.customer' : 'import.existing.customerByName'
     const said: MessageKey[] = [known]
     if (row.existing.markedForDeletion) said.push('import.existing.marked')
     if (!row.existing.isActive) said.push('import.existing.inactive')
-    return said.map((key) => ({ column: null, text: text(key) }))
+    return [...said.map((key): Reason => ({ column: null, text: text(key) })), ...warnings]
   }
 
   function headerProblem({ column, header, field, problem }: HeaderProblem): string {

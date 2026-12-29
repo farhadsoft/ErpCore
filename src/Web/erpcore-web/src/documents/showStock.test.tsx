@@ -255,8 +255,13 @@ describe('"Show stock" on a product choice (decision 177)', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Məhsul: seçim' })
     fireEvent.click(await within(dialog).findByRole('button', { name: 'Digər anbarlar: Yağ filtri' }))
 
-    const opened = dialog.querySelector('.stock-detail')!
-    expect(Array.from(opened.children, (line) => line.textContent)).toEqual(['Filial96 Ədəd', 'Mağaza4 Ədəd'])
+    // The button is there before the stock is read, so the lines may come after the press.
+    await waitFor(() =>
+      expect(Array.from(dialog.querySelector('.stock-detail')!.children, (line) => line.textContent)).toEqual([
+        'Filial96 Ədəd',
+        'Mağaza4 Ədəd',
+      ]),
+    )
   })
 
   it('opens the selection window on a tap on a phone, which has no room for a list under the field', async () => {

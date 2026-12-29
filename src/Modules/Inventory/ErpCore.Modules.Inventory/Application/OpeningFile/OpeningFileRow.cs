@@ -1,18 +1,27 @@
+using System.Text.Json.Serialization;
+using ErpCore.Infrastructure.Import;
 using ErpCore.Modules.Catalog.Contracts;
 using ErpCore.Modules.Inventory.Domain;
 
 namespace ErpCore.Modules.Inventory.Application.OpeningFile;
 
 /// <summary>
-/// What is wrong with a row. <c>Field</c> and <c>Column</c> say where, and <c>Rows</c> names the other rows of the same product. A
-/// message never repeats a cost: not everyone may read one.
+/// What is wrong with a row. <c>Field</c> and <c>Column</c> say where, <c>Rows</c> names the other rows of the same product, and
+/// <c>Typed</c> is what the cell holds. A message never repeats a cost, and <see cref="WithoutCost"/> is for a caller who may not
+/// read one.
 /// </summary>
 internal sealed record OpeningRowError(
     string? Field,
     int? Column,
     string Code,
     string Message,
-    IReadOnlyList<int>? Rows = null);
+    IReadOnlyList<int>? Rows = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Typed = null)
+{
+    /// <summary>The same fault without what may be a cost: a cell of the cost column, or one under no column name at all.</summary>
+    public OpeningRowError WithoutCost() =>
+        Field == OpeningFileReader.UnitCost || Code == ImportCellRules.WithoutHeader.Code ? this with { Typed = null } : this;
+}
 
 /// <summary>A warehouse as a row names it.</summary>
 internal sealed record OpeningWarehouse(Guid Id, string Code, string Name, bool IsActive);
@@ -47,6 +56,9 @@ internal sealed class OpeningFileRow(int number)
     public decimal Quantity { get; set; }
 
     public decimal UnitCost { get; set; }
+
+    /// <summary>What the cost cell holds, for the refusal of a cost that reads as a number.</summary>
+    public string? TypedUnitCost { get; set; }
 
     /// <summary>The file holds more than four decimals in the quantity or the cost.</summary>
     public bool IsRounded { get; set; }

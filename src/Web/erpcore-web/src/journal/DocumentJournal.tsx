@@ -9,14 +9,16 @@ import { ListExportLinks } from '../components/ListExportLinks'
 import { usePhone } from '../components/usePhone'
 import { draftOf } from '../documents/draft'
 import { PdfScreen } from '../documents/PdfScreen'
-import { postRefusal } from '../documents/postRefusal'
-import type { PayRefusal } from '../documents/RetailPayDialog'
+import { keptAsDraft, postRefusal } from '../documents/postRefusal'
+import type { Change, PayRefusal } from '../documents/RetailPayDialog'
 import { leftOwed, payFigures, paymentKey, usePayRefusal } from '../documents/retailPost'
+import { PaidNotice } from '../documents/PaidNotice'
 import { PaymentDialog } from '../documents/PaymentDialog'
 import { useFailureText } from '../documents/useFailureText'
 import { useRetailBuyers } from '../documents/useRetailBuyers'
 import { useUnmarkRefusal } from '../documents/useUnmarkRefusal'
 import { saveBlob } from '../download'
+import { LoadError } from '../components/states'
 import { MoneyText, useDisplayFormat } from '../i18n/displayFormat'
 import { formatDate } from '../i18n/format'
 import { message } from '../i18n/locale'
@@ -30,6 +32,7 @@ import {
   listInvoices,
   listWarehouses,
   markInvoice,
+  onSalePosted,
   postInvoice,
   type InvoiceDetail,
   type InvoiceSummary,
@@ -49,13 +52,15 @@ import {
 } from './JournalFilters'
 import type { JournalActions } from './JournalToolbar'
 import { JournalView, type JournalColumn } from './JournalView'
+import { PaymentCell, useBalances } from './PaymentCell'
 import { MarkConfirm } from './MarkConfirm'
 import { InvoicePostConfirm } from './InvoicePostConfirm'
 import type { ShopDebt } from './PostConfirm'
 import { PageTotals } from './PageTotals'
 import { RetailListPay } from './RetailListPay'
 import { ALL_TIME, type PeriodChoice } from './period'
-import { pagerOf, seenCount, useDebounced, useJournal, useReason } from './useJournal'
+import { pagerOf, seenCount, useDebounced, useJournal } from './useJournal'
+import { useReason } from '../i18n/useProblemTitle'
 import { useMemberNames } from './useMemberNames'
 import { useWindowState } from '../components/windowContext'
 import { EmployeeDialogs } from '../employees/EmployeePicker'
@@ -109,6 +114,10 @@ export function DocumentJournal({ kind, onOpen, onCreate, onCopy, onOpenOrder, h
   const [plainId, setPlainId] = useState<string | null>(null)
   // A sale on credit just posted from the list, whose money is being taken.
   const [taking, setTaking] = useState<InvoiceDetail | null>(null)
+  // The sale just paid in cash from the list: its change and receipt (GH #1590).
+  const [sold, setSold] = useState<{ invoiceId: string; change?: Change } | null>(null)
+  // A sale posted from its own window too: that buyer's notice is not the next one's (GH #1636).
+  useEffect(() => onSalePosted(() => setSold(null)), [])
   const retail = useRetailBuyers()
   const payRefusal = usePayRefusal()
   /** The document whose PDF a phone has open over the list (GH #895). */
@@ -122,7 +131,11 @@ export function DocumentJournal({ kind, onOpen, onCreate, onCopy, onOpenOrder, h
   const mayWrite = can(user, 'sales.write')
   const mayPost = can(user, 'sales.post')
   // A credit note never carries an order or a comment, so Qaytarmalar has no such columns.
-  const columns = COLUMNS.filter(([id]) => !readOnly || (id !== 'order' && id !== 'comment'))
+  // Nor money still to take: a credit note is never paid, and the column needs the right to read money (decision 183).
+  const mayReadMoney = can(user, 'payments.read')
+  const columns = COLUMNS.filter(([id]) =>
+    id === 'payment' ? !readOnly && mayReadMoney : !readOnly || (id !== 'order' && id !== 'comment'),
+  )
   const [hidden, toggleColumn] = useHiddenColumns(kind, userId)
   const reason = useReason('sales.forbidden')
   const unmarkRefusal = useUnmarkRefusal()
@@ -168,6 +181,9 @@ export function DocumentJournal({ kind, onOpen, onCreate, onCopy, onOpenOrder, h
     [intl.formatMessage(message('confirm.detail.amount')), <MoneyText amount={row.gross} currency={row.currency} />],
   ]
   const shows = (id: ColumnId) => !hidden.has(id) && columns.some(([column]) => column === id)
+  const balances = useBalances(
+    shows('payment') ? rows.filter((row) => row.status === 'posted' && row.kind === 'invoice').map((row) => row.id) : [],
+  )
 
   // Only a row on screen can be acted on: a filtered-out one is not selected.
   const selected = rows.find((row) => row.id === selectedId) ?? null
@@ -236,7 +252,7 @@ export function DocumentJournal({ kind, onOpen, onCreate, onCopy, onOpenOrder, h
     } catch (cause) {
       const price = row.markedForDeletion ? unmarkRefusal(cause) : null
       setActionError(
-        intl.formatMessage(message('journal.mark.failed'), { reason: price ? price + referenceOf(cause) : reason(cause) }),
+        intl.formatMessage(message('journal.mark.failed'), { reason: price ? [price, ...(failure(cause).items ?? [])].join(' ') + referenceOf(cause) : reason(cause) }),
       )
     } finally {
       markBusy(row.id, false)
@@ -253,6 +269,7 @@ export function DocumentJournal({ kind, onOpen, onCreate, onCopy, onOpenOrder, h
       customer: read.customerName || missing,
       left,
       currency: read.currency,
+      customerId: can(user, 'payments.read') ? read.customerId : undefined,
       onTake: can(user, 'payments.write') ? () => void post(row, read, undefined, true) : undefined,
     }
   }
@@ -266,11 +283,14 @@ export function DocumentJournal({ kind, onOpen, onCreate, onCopy, onOpenOrder, h
     read: InvoiceDetail,
     payment?: PostPayment,
     take = false,
+    change?: Change,
   ): Promise<PayRefusal | null> {
     // The payment window stays until the answer.
     if (!payment) setConfirmId(null)
     setActionError(null)
     setRefusal(null)
+    // The last buyer's change and receipt are not the next one's.
+    setSold(null)
     // Posted already, by an attempt whose answer was lost or from another window: the list shows it.
     if (read.status !== 'draft') {
       setConfirmId(null)
@@ -285,11 +305,12 @@ export function DocumentJournal({ kind, onOpen, onCreate, onCopy, onOpenOrder, h
       )
       setConfirmId(null)
       reload()
+      if (payment?.method === 'cash') setSold({ invoiceId: row.id, change })
       // Read again for the number the post gave it; without one the window still takes the money.
       if (take) setTaking(await getInvoice(row.id).catch(() => read))
     } catch (cause) {
       const kept = payment ? payRefusal(cause, read.currency) : null
-      if (kept) return kept
+      if (kept) return { ...kept, said: keptAsDraft(intl, kept.said, cause, read.kind) }
       setConfirmId(null)
       await postRefused(row, read, cause)
     } finally {
@@ -297,6 +318,10 @@ export function DocumentJournal({ kind, onOpen, onCreate, onCopy, onOpenOrder, h
     }
     return null
   }
+
+  /** Why a draft read for its question was not posted, in the words its form would use. */
+  const refusalOf = (read: InvoiceDetail, cause: unknown) =>
+    postRefusal(intl, failure, cause, draftOf(read), can(user, 'inventory.write')).said
 
   /** Says why the post was refused; the retail refusals also do what answers them. */
   async function postRefused(row: InvoiceSummary, read: InvoiceDetail, cause: unknown) {
@@ -311,7 +336,8 @@ export function DocumentJournal({ kind, onOpen, onCreate, onCopy, onOpenOrder, h
     if (code === 'sales.retail_buyer_full_payment_required') {
       if (!can(user, 'payments.write')) {
         const why = intl.formatMessage(message('retail.noPaymentRight'))
-        setRefusal({ text: intl.formatMessage(message('form.postError'), { reason: why }) })
+        const words = { text: intl.formatMessage(message('form.postError'), { reason: why }) }
+        setRefusal(keptAsDraft(intl, words, cause, read.kind))
         return
       }
       // The list did not know the buyer for a retail one: read them again, and take the money.
@@ -324,11 +350,7 @@ export function DocumentJournal({ kind, onOpen, onCreate, onCopy, onOpenOrder, h
     }
     // Refused for the name: the list asks for another one, and the post is then asked again (ERPCO-548).
     if (employee.refused(cause)) return
-    setRefusal(
-      code === 'sales.payment_not_allowed_on_posted'
-        ? failure(cause)
-        : postRefusal(intl, failure, cause, draftOf(read), can(user, 'inventory.write')).said,
-    )
+    setRefusal(code === 'sales.payment_not_allowed_on_posted' ? failure(cause) : keptAsDraft(intl, refusalOf(read, cause), cause, read.kind))
   }
 
   const select = intl.formatMessage(message('journal.reason.select'))
@@ -392,6 +414,10 @@ export function DocumentJournal({ kind, onOpen, onCreate, onCopy, onOpenOrder, h
         return <MoneyText amount={row.gross} currency={row.currency} />
       case 'currency':
         return row.currency
+      case 'payment': {
+        const balance = balances.of.get(row.id)
+        return balance ? <PaymentCell balance={balance} phone={phone} /> : missing
+      }
       case 'order':
         return row.orderId ? (
           <button
@@ -452,7 +478,10 @@ export function DocumentJournal({ kind, onOpen, onCreate, onCopy, onOpenOrder, h
         total:
           id === 'amount'
             ? (shown: ReadonlyArray<InvoiceSummary>) => (
-                <PageTotals items={shown.map((row) => ({ amount: row.gross, currency: row.currency }))} />
+                // Posted documents only (ERPCO-801): a draft is not a sale yet.
+                <PageTotals
+                  items={shown.filter((row) => row.status === 'posted').map((row) => ({ amount: row.gross, currency: row.currency }))}
+                />
               )
             : undefined,
       })),
@@ -482,6 +511,26 @@ export function DocumentJournal({ kind, onOpen, onCreate, onCopy, onOpenOrder, h
         chooser={<ColumnChooser columns={columns} hidden={hidden} onToggle={toggleColumn} />}
         exports={<ListExportLinks list={LIST_EXPORTS.invoices} filters={filter} />}
         actionError={actionError}
+        notice={
+          <>
+            {sold && (
+              <PaidNotice
+                key={sold.invoiceId}
+                of={{ invoiceId: sold.invoiceId }}
+                change={sold.change}
+                focusClose
+                onClose={() => setSold(null)}
+              />
+            )}
+            {balances.failed && (
+              <LoadError
+                text={intl.formatMessage(message('payment.state.unreadable'))}
+                cause={balances.failed.cause}
+                onRetry={balances.failed.retry}
+              />
+            )}
+          </>
+        }
         columns={table}
         rows={rows}
         rowKey={(row) => row.id}
@@ -526,8 +575,12 @@ export function DocumentJournal({ kind, onOpen, onCreate, onCopy, onOpenOrder, h
           customer={takingFrom.name}
           shop={(confirmRow.warehouseId && warehouses.get(confirmRow.warehouseId)) || missing}
           employee={employee}
-          onPost={(read, payment) => post(confirmRow, read, payment)}
+          onPost={(read, payment, change) => post(confirmRow, read, payment, false, change)}
           onOrdinary={() => setPlainId(confirmRow.id)}
+          onShort={(read, cause) => {
+            setConfirmId(null)
+            setRefusal(refusalOf(read, cause))
+          }}
           onClose={(unsure) => {
             setConfirmId(null)
             if (unsure) reload()
@@ -555,6 +608,7 @@ export function DocumentJournal({ kind, onOpen, onCreate, onCopy, onOpenOrder, h
         <PaymentDialog
           invoiceId={taking.id}
           number={taking.number}
+          customerName={taking.buyerName ?? (taking.customerName || null)}
           warehouseId={taking.warehouseId}
           keys={postKeys}
           afterPost

@@ -99,6 +99,15 @@ const payables = {
 }
 const payable = { supplierId: 's-1', supplierName: 'Alfa MMC', owed: '1140.00', since: '2026-12-01', debts: [], currency: 'AZN' }
 
+const shopsToday = {
+  currency: 'AZN',
+  today: '2026-12-25',
+  sales: null,
+  receivables: null,
+  stock: null,
+  day: { sales: '10.00', money: '10.00', shops: [{ warehouseId: 'w-2', name: 'Mağaza', sales: '10.00', money: '10.00' }] },
+}
+
 const writes: string[] = []
 /** When set, the server holds its answer to a transfer until this resolves. */
 let transferHeld: Promise<void> | null = null
@@ -138,6 +147,8 @@ beforeEach(() => {
       if (path === `/api/sales/orders/${order.id}`) return json(order)
       if (path === `/api/payments/orders/${order.id}/advances`) return json({ currency: 'AZN', held: '0', canTake: '0', rows: [], applications: [] })
       if (path === '/api/payments/advances/held') return json(held)
+      if (path === '/api/reporting/dashboard') return json(shopsToday)
+      if (path.startsWith('/api/reporting/') || path.startsWith('/api/payments/day-totals')) return new Response('', { status: 404 })
       if (path === '/api/inventory/documents') return json({ items: String(input).includes('onTheWay') ? [onTheWay] : [], nextCursor: null })
       if (path === `/api/inventory/documents/${transfer.id}`) return json({ ...onTheWay, lines: [{ lineNo: 1, productId: 'p-1', quantity: '12', open: '12' }] })
       if (path === '/api/inventory/warehouses') return json(warehouses)
@@ -619,5 +630,25 @@ describe('a card has a window of its own too (decision 175)', () => {
     // Its window is on screen, with what was typed, and nothing was sent.
     expect(name().value).toBe('Mal 2')
     expect(writes).toEqual([])
+  })
+})
+
+describe('a shop on the key figures (ERPCO-809)', () => {
+  it.each([
+    ['', false],
+    [', also when the payments are open already', true],
+  ])('opens the payments on its day total%s', async (_case, alreadyOpen) => {
+    await start()
+    if (alreadyOpen) {
+      click(az['nav.item.paymentReceipts'])
+      expect(screen.getByRole('tab', { name: az['dayTotal.tab'] }).getAttribute('aria-selected')).toBe('false')
+    }
+    fireEvent.click(screen.getAllByRole('button', { name: az['nav.section.reports'] })[0])
+    fireEvent.click(screen.getByRole('button', { name: az['nav.item.dashboard'] }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Mağaza' }))
+
+    await waitFor(() => expect(tab(az['nav.item.paymentReceipts'])).not.toBeNull())
+    expect(screen.getByRole('tab', { name: az['dayTotal.tab'] }).getAttribute('aria-selected')).toBe('true')
+    await waitFor(() => expect(screen.getByLabelText<HTMLSelectElement>(az['payment.till']).value).toBe('w-2'))
   })
 })

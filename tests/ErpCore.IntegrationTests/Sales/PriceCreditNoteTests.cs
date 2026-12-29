@@ -50,6 +50,28 @@ public sealed class PriceCreditNoteTests(PostgresFixture postgres) : IAsyncLifet
     }
 
     [Fact]
+    public async Task A_credit_note_prints_no_payment_due_date()
+    {
+        var (invoice, line, _, _) = await PostedInvoiceAsync(3m, 20.00m);
+        var price = await _sales.PostAndReadAsync((await PriceDraftAsync(invoice, line, "18.00")).GetProperty("id").GetGuid());
+        var returned = await _sales.PostAndReadAsync(await ReturnDraftAsync(invoice, line, "1"));
+
+        // The invoice asks for payment and says by when; the two notes give money back.
+        Assert.Contains("Terminpłatności", await PrintedAsync(invoice), StringComparison.Ordinal);
+        Assert.DoesNotContain("Terminpłatności", await PrintedAsync(price.GetProperty("id").GetGuid()), StringComparison.Ordinal);
+        Assert.DoesNotContain("Terminpłatności", await PrintedAsync(returned.GetProperty("id").GetGuid()), StringComparison.Ordinal);
+    }
+
+    /// <summary>The words of a posted document's PDF with the spaces taken out, as the letters come back one by one.</summary>
+    private async Task<string> PrintedAsync(Guid document)
+    {
+        using var pdf = UglyToad.PdfPig.PdfDocument.Open(
+            await _sales.Client.GetByteArrayAsync($"/api/sales/invoices/{document}/pdf", Ct));
+        return string.Concat(pdf.GetPages().SelectMany(page => page.Letters).SelectMany(letter => letter.Value)
+            .Where(character => !char.IsWhiteSpace(character)));
+    }
+
+    [Fact]
     public async Task A_price_change_adds_no_quantity_to_the_sales_report()
     {
         var (invoice, line, _, product) = await PostedInvoiceAsync(3m, 20.00m);

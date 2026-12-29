@@ -55,6 +55,42 @@ public sealed class CreditNoteTests(PostgresFixture postgres) : IAsyncLifetime, 
     }
 
     [Fact]
+    public async Task A_credit_preview_shows_the_drafts_own_amounts_and_writes_nothing()
+    {
+        var warehouse = await _sales.CreateWarehouseAsync();
+        var customer = await _sales.CreateCustomerAsync();
+        var product = await _sales.CreateProductAsync();
+        await _sales.ReceiveAsync(warehouse, product, 7m, 0.50m);
+
+        // 7 × 1.99 at 23 %: one unit alone rounds to 0.46 VAT, but the difference of the two invoice states is what is credited.
+        var invoice = await _sales.DraftAsync(customer, warehouse, product, 7m, 1.99m);
+        var posted = await _sales.PostAndReadAsync(invoice);
+        var line = posted.GetProperty("lines").EnumerateArray().Single().GetProperty("id").GetGuid();
+        var body = new { issueDate = "2026-11-28", kind = "return", lines = new[] { new { invoiceLineId = line, quantity = "3" } } };
+
+        var previewed = await _sales.Handler.PostJsonAsync($"/api/sales/invoices/{invoice}/credit-notes/preview", body);
+        Assert.Equal(HttpStatusCode.OK, previewed.StatusCode);
+        var preview = await previewed.Content.ReadFromJsonAsync<JsonElement>(Ct);
+
+        var listed = await _sales.Handler.Client.GetAsync($"/api/sales/invoices?correctsInvoiceId={invoice}", Ct);
+        Assert.Equal(0, (await listed.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetArrayLength());
+
+        var created = await _sales.Handler.PostJsonAsync($"/api/sales/invoices/{invoice}/credit-notes", body);
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var note = await created.Content.ReadFromJsonAsync<JsonElement>(Ct);
+        foreach (var amount in new[] { "net", "vat", "gross", "currency" })
+        {
+            Assert.Equal(note.GetProperty(amount).GetString(), preview.GetProperty(amount).GetString());
+        }
+
+        var tooMany = await _sales.Handler.PostJsonAsync(
+            $"/api/sales/invoices/{invoice}/credit-notes/preview",
+            new { issueDate = "2026-11-28", lines = new[] { new { invoiceLineId = line, quantity = "8" } } });
+        Assert.Equal(HttpStatusCode.BadRequest, tooMany.StatusCode);
+        Assert.Equal("sales.credit_exceeds_invoiced", await SalesHarness.CodeOf(tooMany));
+    }
+
+    [Fact]
     public async Task Seven_one_unit_credits_sum_to_the_invoices_vat_by_the_difference_method()
     {
         var warehouse = await _sales.CreateWarehouseAsync();

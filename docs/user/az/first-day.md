@@ -82,7 +82,7 @@ ErpCore-u özünüz quraşdırmısınızsa və məktub gəlmirsə, [self-hosting
 
 ## 6. İlkin qalıq: mədaxil
 
-> **Burada dayanırlar:** ilkin qalıq (ekranda və ya fayldan) hər mal üçün sıfırdan böyük **vahidin maya dəyəri** (ƏDV-siz) istəyir. Dəyərsiz sətirlər rədd edilir. Yükləməzdən əvvəl alış qiymətlərini toplayın; bilmirsinizsə, mühasiblə razılaşın.
+> **Burada dayanırlar:** ilkin qalıq (ekranda və ya fayldan) hər mal üçün sıfırdan böyük **vahidin maya dəyəri** (ƏDV-siz) istəyir. Dəyərsiz sətirlər rədd edilir. Yükləməzdən əvvəl alış qiymətlərini toplayın; bilmirsinizsə, mühasiblə razılaşın. ƏDV ödəmirsinizsə, ekran və şablon **Vahidin qiyməti (ödədiyiniz)** soruşur: ödədiyiniz qiyməti yazın.
 
 > **ErpCore-dan əvvəl olan mallar:** onları anbarın ilk günü, satışdan əvvəl **ilkin qalıq** sənədi ilə daxil edin və ya fayldan yükləyin. Ekranda yazılan sənəd məhsullarının orada ilk mədaxilindən, məxaricindən və ya inventarizasiyasından **əvvəl** olmalıdır. [İlkin qalıqlar](opening-stock.md) səhifəsinə baxın. Bu addım mədaxili yalnız ekranları göstərmək üçün işlədir.
 
@@ -99,7 +99,7 @@ ErpCore-u özünüz quraşdırmısınızsa və məktub gəlmirsə, [self-hosting
 
    ![Mədaxil](../img/first-day/08-receipt.png)
 
-Mədaxilin qaralaması yoxdur. Təsdiqləndikdən sonra dəyişdirmək olmur.
+**Yadda saxla** basıb mədaxili sonra da təsdiqləyə bilərsiniz. Təsdiqləndikdən sonra dəyişdirmək olmur.
 
 > **Mədaxil əvəzinə ilkin qalıq sənədindən istifadə edin:** mədaxil bu dəyəri təchizatçıya borc kimi yazır: burada 531 hesabında 300,00 AZN. Ödəyənə qədər o, **Kimə borcluyuq** siyahısında qalır ([təchizatçıya ödəniş](supplier-payments.md)). İlkin qalıq sənədi ([İlkin qalıqlar](opening-stock.md)) dəyəri əvəzində 000 hesabına yazır. İnventarizasiya da yol deyil: artıq qalan hissəni gəlirə yazır. Real ilkin qalığı daxil etməzdən əvvəl mühasibə deyin.
 

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { getSalesByCustomer, getStockReport } from './api'
+import { getStockReport } from './api'
 
 /* Each further page takes its own turn on the server (ERPCO-738): one busy answer must not lose the pages already read. */
 
@@ -21,25 +21,19 @@ describe('the further pages of a report', () => {
     vi.unstubAllGlobals()
   })
 
-  it.each([
-    ['sales by customer', () => getSalesByCustomer('2026-12-01', '2026-12-27')],
-    ['stock', () => getStockReport(new URLSearchParams())],
-  ])('asks again for a busy page of %s', async (_, get) => {
+  it('asks again for a busy page', async () => {
     answers(() => page('a', 'next'), busy, busy, () => page('b', null))
-    const report = get()
+    const report = getStockReport(new URLSearchParams())
 
     await vi.advanceTimersByTimeAsync(7000)
 
     expect((await report).rows.map((row) => (row as { key?: string }).key)).toEqual(['a', 'b'])
   })
 
-  it.each([
-    ['sales by customer', () => getSalesByCustomer('2026-12-01', '2026-12-27')],
-    ['stock', () => getStockReport(new URLSearchParams())],
-  ])('asks for the whole %s report at once', async (_, get) => {
+  it('asks for the whole report at once', async () => {
     const fetch = answers(() => page('a', null))
 
-    await get()
+    await getStockReport(new URLSearchParams())
 
     expect(fetch).toHaveBeenCalledTimes(1)
     expect(String((fetch.mock.calls[0] as unknown as [unknown])[0])).toContain('all=true')

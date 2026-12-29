@@ -62,12 +62,15 @@ To test it: in **Settings > Studio** type a field name in "Add a field", then ch
 
 | Code | Message on screen | Cause and fix |
 |---|---|---|
-| `metadata.duplicate_field` (400) | "The custom field 'x_endirim' is declared twice." | A custom field with the same name already exists. |
+| `metadata.duplicate_field` (400) | "The field name x_endirim is already taken by “Endirim %”. Give the new field another name." | A custom field with the same name already exists. If it is archived, the message says so: clear its "Archive" box to use it again. |
+| `metadata.field_name_reused` (400) | "The name x_endirim belonged to a “Number” field before, and records may still hold its values, so it cannot be a “Text” field now. …" | An earlier version had this name with another type. Choose another name, or the earlier type. |
+| `metadata.personal_downgrade_refused` (400) | "The field x_endirim held personal data before, so it must stay personal. …" | Tick "Personal data (GDPR)", or choose another name. If the message names a field that is already in the table, tick its "Personal" box first, then make your change again. If two fields lost the mark in a rollback, ticking one is refused because of the other: press "Roll back" in the history on the version where both were ticked. |
 | `metadata.remove_refused` (400) | "A custom field cannot be removed; archive it instead: '<path>'." | A custom field cannot be removed — tick "Archive" instead. |
-| `metadata.option_in_use` (400) | "Records hold the option 'red' of 'x_colour', so it cannot be removed. Change those records first, or keep the option." | A record still has that value. Change the record, or keep the option. |
+| `metadata.option_in_use` (400) | "Records hold the option “red” of x_colour, so it cannot be removed. Change those records first, or keep the option: press “Cancel” under the options and open them again." | A record still has that value. Change the record, or keep the option. The message also comes when you roll back to a version without the option, or add an old choice field again without it. |
 | `metadata.overlay_stale` (409) | On the page: "Someone changed this entity; reload" + a "Reload" button (the server message: "The definition changed since it was loaded; reload and apply the change again.") | Someone else changed the definition; refresh with "Reload" and apply again. |
 | — | Studio is not in the menu | The `metadata.definitions.manage` permission is missing. |
 | (form) | "Give the field a name: letters and digits, for example \"discount\"." | The field name is empty. |
+| (form) | "The field name is too long: 51 characters with “x_”, and at most 50 fit. Shorten it." | The name is longer than 50 characters. |
 | (form) | "Precision is a whole number of decimal places, from 0 to 18." | The number of decimal places is not a whole number between 0 and 18. |
 
 **The personal-data rule:** a field marked "Personal" cannot be taken back — the tooltip on it says: "Personal data cannot be taken back: once a field holds it, the audit trail keeps blanking it out (GDPR)."

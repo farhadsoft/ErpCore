@@ -58,8 +58,8 @@ internal sealed class PriceFloorCheck(
     private static readonly Error CompanyRequired = new("sales.tenant_required", "Sales documents live inside a company.");
 
     /// <summary>
-    /// Refuses the first line the member may not sell at its price. On success the answer holds the 0-based positions of the lines an
-    /// override let through, for <see cref="AuditAsync"/>.
+    /// Refuses every line the member may not sell at its price, all in one answer (decision 174). On success the answer holds the 0-based
+    /// positions of the lines an override let through, for <see cref="AuditAsync"/>.
     /// </summary>
     public async Task<Result<IReadOnlyList<int>>> CheckAsync(PriceFloorRequest request, CancellationToken cancellationToken)
     {
@@ -99,23 +99,13 @@ internal sealed class PriceFloorCheck(
         }
 
         var prices = await ListPricesAsync(limit.PriceListId, productIds, request.PriceDate, profile, cancellationToken);
-        foreach (var index in open)
-        {
-            var line = request.Lines[index];
-            if (!prices.TryGetValue(line.ProductId, out var price))
-            {
-                return Result.Failure<IReadOnlyList<int>>(
-                    await NoPriceAsync(index, line, limit.PriceListId, request.PriceDate, profile, cancellationToken));
-            }
-
-            if (!Allows(line, price, limit.MaxDiscountPercent))
-            {
-                var lowest = PriceFloor.Lowest(price, limit.MaxDiscountPercent);
-                return Result.Failure<IReadOnlyList<int>>(await TooLowAsync(index, line, lowest, request.PriceField, cancellationToken));
-            }
-        }
-
-        return Result.Success<IReadOnlyList<int>>([]);
+        var refused = open
+            .Where(index => !prices.TryGetValue(request.Lines[index].ProductId, out var price)
+                || !Allows(request.Lines[index], price, limit.MaxDiscountPercent))
+            .ToList();
+        return refused.Count == 0
+            ? Result.Success<IReadOnlyList<int>>([])
+            : Result.Failure<IReadOnlyList<int>>(await RefusalAsync(request, refused, prices, limit, profile, cancellationToken));
     }
 
     /// <summary>The entry of the lines an override let through, by their 0-based positions; null when there are none.</summary>
@@ -395,38 +385,77 @@ internal sealed class PriceFloorCheck(
 
     private static string Day(DateOnly date) => date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
-    /// <summary>Names the member's own list while a document may use it, else the default one: the list to add the price to.</summary>
-    private async Task<Error> NoPriceAsync(
-        int index, PricedLine line, Guid? listId, DateOnly on, TenantProfile profile, CancellationToken cancellationToken)
+    /// <summary>
+    /// The refusal of the lines at these 0-based positions: a pointer for each, with the code and the facts of the first. With several, all
+    /// of them stand in <c>priceLines</c>.
+    /// </summary>
+    private async Task<Error> RefusalAsync(
+        PriceFloorRequest request,
+        List<int> refused,
+        Dictionary<Guid, decimal> prices,
+        SellingLimit limit,
+        TenantProfile profile,
+        CancellationToken cancellationToken)
     {
-        var product = await products.GetAsync(line.ProductId, cancellationToken);
+        var found = await products.GetManyAsync([.. refused.Select(index => request.Lines[index].ProductId).Distinct()], cancellationToken);
+        var listName = refused.Any(index => !prices.ContainsKey(request.Lines[index].ProductId))
+            ? await ListToFillAsync(limit.PriceListId, profile, cancellationToken)
+            : null;
+        var faults = refused
+            .Select(index =>
+            {
+                var line = request.Lines[index];
+                var product = found.GetValueOrDefault(line.ProductId);
+                return prices.TryGetValue(line.ProductId, out var price)
+                    ? TooLow(index, line, product, PriceFloor.Lowest(price, limit.MaxDiscountPercent), request.PriceField)
+                    : NoPrice(index, product, listName, request.PriceDate);
+            })
+            .ToList();
+        var extensions = new Dictionary<string, object?>(faults[0].Facts);
+        if (faults.Count > 1)
+        {
+            extensions["priceLines"] = faults
+                .Select(fault => new Dictionary<string, object?>(fault.Facts) { ["code"] = fault.Code, ["line"] = fault.Line })
+                .ToList();
+        }
+
+        return new Error(
+            faults[0].Code,
+            string.Join(' ', faults.Select(fault => fault.Message)),
+            faults.ToDictionary(fault => $"/lines/{fault.Line}/{fault.Field}", fault => (IReadOnlyList<string>)[fault.Message]),
+            extensions);
+    }
+
+    /// <summary>The name of the list to add a missing price to: the member's own while a document may use it, else the default one.</summary>
+    private async Task<string?> ListToFillAsync(Guid? listId, TenantProfile profile, CancellationToken cancellationToken)
+    {
         var list = listId is { } own && await UsableAsync(own, profile, cancellationToken)
             ? await priceLists.FindAsync(own, cancellationToken)
             : (await priceLists.ListAsync(cancellationToken)).FirstOrDefault(candidate => candidate.IsDefault);
-        var message = $"\"{product?.Name}\" has no price in your price list or the default one, so you cannot sell it.";
-        return new Error(
-            "sales.price_not_in_list",
-            message,
-            new Dictionary<string, IReadOnlyList<string>> { [$"/lines/{index}/productId"] = [message] },
-            new Dictionary<string, object?>
-            {
-                ["productCode"] = product?.Code,
-                ["productName"] = product?.Name,
-                ["listName"] = list?.Name,
-                ["on"] = Day(on),
-            });
+        return list?.Name;
     }
 
-    private async Task<Error> TooLowAsync(int index, PricedLine line, decimal lowest, string priceField, CancellationToken cancellationToken)
+    private static PriceFault NoPrice(int index, ProductInfo? product, string? listName, DateOnly on) => new(
+        index,
+        "sales.price_not_in_list",
+        "productId",
+        $"\"{product?.Name}\" has no price in your price list or the default one, so you cannot sell it.",
+        new Dictionary<string, object?>
+        {
+            ["productCode"] = product?.Code,
+            ["productName"] = product?.Name,
+            ["listName"] = listName,
+            ["on"] = Day(on),
+        });
+
+    private static PriceFault TooLow(int index, PricedLine line, ProductInfo? product, decimal lowest, string priceField)
     {
-        var product = await products.GetAsync(line.ProductId, cancellationToken);
         var amount = lowest.ToString("0.####", CultureInfo.InvariantCulture);
-        var message = $"The price of \"{product?.Name}\" after the discount is below your lowest price {amount}.";
-        var field = priceField == "unitPrice" && line.DiscountPercent > 0m ? "discountPercent" : priceField;
-        return new Error(
+        return new PriceFault(
+            index,
             BelowMinimum,
-            message,
-            new Dictionary<string, IReadOnlyList<string>> { [$"/lines/{index}/{field}"] = [message] },
+            priceField == "unitPrice" && line.DiscountPercent > 0m ? "discountPercent" : priceField,
+            $"The price of \"{product?.Name}\" after the discount is below your lowest price {amount}.",
             new Dictionary<string, object?>
             {
                 ["productCode"] = product?.Code,
@@ -434,6 +463,9 @@ internal sealed class PriceFloorCheck(
                 ["lowestPrice"] = amount,
             });
     }
+
+    /// <summary>What is wrong with the price of one line, by its 0-based position.</summary>
+    private sealed record PriceFault(int Line, string Code, string Field, string Message, Dictionary<string, object?> Facts);
 }
 
 /// <summary>What a product costs today, and the price document that set it (GH #775), null when none did.</summary>

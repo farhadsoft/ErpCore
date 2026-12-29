@@ -184,7 +184,7 @@ public sealed partial class OpeningStockTests
         var store = await _company.CreateWarehouseAsync("STORE");
         await ProductAsync(_company, "P-1");
         var product = await ProductAsync(_company, "P-2");
-        await _company.ReceiveAsync(store, product, 9m, 1m);
+        await _company.ReceiveAsync(store, product, 9m, 1m, _company.Today);
         var opening = await OpenedAsync(shop, _today, Line(product, "5", "10"));
         if (other != "cancel")
         {
@@ -232,12 +232,20 @@ public sealed partial class OpeningStockTests
         var warehouse = await _company.CreateWarehouseAsync();
         var seed = await ProductAsync(_company, "SEED");
         await using var owner = await OwnerAsync();
+        // The database computes some columns itself and takes no value for them, so the copy names the others.
+        var columns = await TestDatabase.StringsAsync(
+            owner,
+            "SELECT quote_ident(column_name) FROM information_schema.columns WHERE table_schema = 'catalog' "
+            + "AND table_name = 'products' AND is_generated = 'NEVER' ORDER BY ordinal_position",
+            Ct);
         await TestDatabase.ExecuteAsync(
             owner,
             $"""
-            INSERT INTO catalog.products
-            SELECT (jsonb_populate_record(p, jsonb_build_object('id', gen_random_uuid(), 'code', 'B-' || i))).*
-              FROM catalog.products p CROSS JOIN generate_series(1, {Lines}) i WHERE p.id = '{seed}'
+            INSERT INTO catalog.products ({string.Join(", ", columns)})
+            SELECT {string.Join(", ", columns.Select(column => "copy." + column))}
+              FROM catalog.products p CROSS JOIN generate_series(1, {Lines}) i,
+                   jsonb_populate_record(p, jsonb_build_object('id', gen_random_uuid(), 'code', 'B-' || i)) AS copy
+             WHERE p.id = '{seed}'
             """,
             Ct);
         var typed = Enumerable.Repeat(Line(seed, "1", "1"), Lines).ToArray();
@@ -266,6 +274,22 @@ public sealed partial class OpeningStockTests
                 owner,
                 $"SELECT count(*) FROM inventory.stock_balances WHERE tenant_id = '{_company.Tenant.Value}' AND (quantity <> 0 OR total_cost <> 0)",
                 Ct));
+    }
+
+    [Fact]
+    public async Task The_template_of_a_company_that_pays_no_VAT_asks_for_the_price_paid()
+    {
+        var status = await _company.PostJsonAsync("/api/sales/vat-statuses", new { effectiveFrom = "2026-01-01", isVatPayer = false });
+        Assert.Equal(HttpStatusCode.Created, status.StatusCode);
+
+        var response = await _company.Client.GetAsync($"{Route}/import/template?language=az", Ct);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var workbook = new XLWorkbook(new MemoryStream(await response.Content.ReadAsByteArrayAsync(Ct)));
+
+        Assert.Equal(
+            ["Anbar", "Kod", "Miqdar", "Vahidin qiyməti (ödədiyiniz)", "Ad"],
+            workbook.Worksheet(1).Row(1).CellsUsed().Select(cell => cell.GetString()));
+        Assert.DoesNotContain(workbook.Worksheets.SelectMany(sheet => sheet.CellsUsed()), cell => cell.GetString().Contains("ƏDV-siz", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -331,6 +355,26 @@ public sealed partial class OpeningStockTests
         var answer = (await LoadedAsync(other)).GetRawText();
         Assert.DoesNotContain("cost", answer, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("\"existing\":1", answer, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_refused_row_says_what_was_typed_and_a_cost_only_to_who_may_read_it()
+    {
+        await _company.CreateWarehouseAsync();
+        await ProductAsync(_company, "P-1");
+        var file = Encoding.UTF8.GetBytes(Header + "MAIN,NOPE,5,1\nMAIN,P-1,5,77x\n");
+        using var opener = await MemberAsync("inventory.opening");
+
+        // The check of a file, and the refusal of a load.
+        foreach (var path in (string[])["import", "import/apply"])
+        {
+            var hidden = await (await SendFileAsync(path, file, "text/csv", opener)).Content.ReadAsStringAsync(Ct);
+            Assert.Contains("\"typed\":\"NOPE\"", hidden, StringComparison.Ordinal);
+            Assert.DoesNotContain("77x", hidden, StringComparison.Ordinal);
+
+            var shown = await (await SendFileAsync(path, file, "text/csv")).Content.ReadAsStringAsync(Ct);
+            Assert.Contains("\"typed\":\"77x\"", shown, StringComparison.Ordinal);
+        }
     }
 
     [Fact]

@@ -49,9 +49,9 @@ public sealed class ReportingStockDateTests(PostgresFixture postgres) : IAsyncLi
         var warehouse = await _sales.CreateWarehouseAsync();
         var product = await _sales.CreateProductAsync("P-1");
 
-        await _sales.TrackedAsync(() => _sales.ReceiveAsync(warehouse, product, 10m, 1.00m));
+        await _sales.TrackedAsync(() => _sales.ReceiveAsync(warehouse, product, 10m, 1.00m, _sales.Today));
         _host.Clock.Advance(TimeSpan.FromMinutes(2));
-        await _sales.TrackedAsync(() => _sales.ReceiveAsync(warehouse, product, 5m, 1.30m));
+        await _sales.TrackedAsync(() => _sales.ReceiveAsync(warehouse, product, 5m, 1.30m, _sales.Today));
 
         var january = await ReadAsync($"/api/reporting/stock?asOf={_boundary:yyyy-MM-dd}");
         var januaryRow = Assert.Single(january.GetProperty("rows").EnumerateArray());
@@ -70,8 +70,8 @@ public sealed class ReportingStockDateTests(PostgresFixture postgres) : IAsyncLi
         var main = await _sales.CreateWarehouseAsync("MAIN");
         var branch = await _sales.CreateWarehouseAsync("BRANCH");
         var product = await _sales.CreateProductAsync("P-1");
-        await _sales.TrackedAsync(() => _sales.ReceiveAsync(main, product, 10m, 1.10m));
-        await _sales.TrackedAsync(() => _sales.ReceiveAsync(branch, product, 3m, 2.05m));
+        await _sales.TrackedAsync(() => _sales.ReceiveAsync(main, product, 10m, 1.10m, _sales.Today));
+        await _sales.TrackedAsync(() => _sales.ReceiveAsync(branch, product, 3m, 2.05m, _sales.Today));
 
         var day = $"asOf={_boundary:yyyy-MM-dd}";
         var flat = await ReadAsync($"/api/reporting/stock?{day}");

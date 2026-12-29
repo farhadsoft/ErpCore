@@ -21,7 +21,9 @@ internal static class InventoryProblems
                 or "inventory.characteristic_not_found" =>
                 StatusCodes.Status404NotFound,
             "inventory.already_posted" or "inventory.count_posted" or "inventory.warehouse_code_taken" or "inventory.date_not_today"
-                or "identity.employee_inactive" or "inventory.supplier_inactive" or "inventory.insufficient_stock" or "inventory.counted_since" or "inventory.opened_since" or "inventory.count_moved" or "inventory.count_stale" or "inventory.warehouse_stale"
+                or "identity.employee_inactive" or "inventory.supplier_inactive" or "inventory.insufficient_stock" or "inventory.counted_since" or "inventory.opened_since" or "inventory.sold_before_count"
+                or "inventory.sold_before_opening" or "inventory.short_on_date" or "inventory.count_moved" or "inventory.count_stale" or "inventory.warehouse_stale"
+                or "inventory.draft_stale" or "inventory.draft_posted" or "inventory.draft_marked"
                 or "inventory.write_contended"
                 or "inventory.opening_stock_moved" or "inventory.opening_stock_not_received" or "inventory.opening_chart_unready"
                 or "inventory.opening_cancel_moved" or "inventory.cancel_already_cancelled" or "inventory.cancel_not_opening"

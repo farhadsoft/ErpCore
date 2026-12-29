@@ -8,16 +8,18 @@ import { useWindowState } from '../components/windowContext'
 import { useDisplayFormat } from '../i18n/displayFormat'
 import { formatAmount, formatDate, formatDateTime, formatMoney, formatQuantity } from '../i18n/format'
 import { message, type MessageKey } from '../i18n/locale'
+import { useReason } from '../i18n/useProblemTitle'
 import { listPostingFailures } from '../ledger/api'
-import { getDashboard, getSalesByCustomer, type Dashboard, type SalesReport } from '../reporting/api'
+import { getDashboard, type Dashboard } from '../reporting/api'
 import { heavyReadRefusal } from '../reporting/heavyRead'
 import { WAY_TITLE } from '../reporting/wayTitle'
 import { hasStockStates } from '../series/api'
 import { INVOICE_PAGE_SIZE, listInvoices } from '../sales/api'
+import { useVatWords } from '../sales/useVatWords'
+import { useVatPayerToday } from '../sales/useVatPayerToday'
 
-/** How many months the period box offers, and how many customers the top list names. */
+/** How many months the period box offers. */
 const PERIODS = 12
-const TOP = 5
 
 type Text = (id: MessageKey, values?: Record<string, string | number>) => string
 
@@ -46,12 +48,15 @@ interface Attention {
 const unread = (cause: unknown) => (cause instanceof ForbiddenError ? null : undefined)
 
 /**
- * Key figures (design "Dashboard"): sales, receivables and stock as of the chosen month, a twelve-month sales chart, what needs
- * attention and the largest customers. A part the API refuses is one the member may not read, so it is not drawn at all.
+ * Key figures (design "Dashboard"): sales, receivables and stock as of the chosen month, a twelve-month sales chart, today
+ * by shop, what needs attention and the largest customers. The figures come in one answer. A part the API refuses is one the
+ * member may not read, so it is not drawn at all.
  */
-export function DashboardPage({ onOpen }: { onOpen?: (sectionId: string, itemId: string) => void }) {
+export function DashboardPage({ onOpen }: { onOpen?: (sectionId: string, itemId: string, recordId?: string) => void }) {
   const intl = useIntl()
+  const reasonOf = useReason()
   const text: Text = (id, values) => intl.formatMessage(message(id), values)
+  const payer = useVatPayerToday()
   const format = useDisplayFormat()
   // The window stays mounted: the figures are read again every time it is shown, the old ones staying until then.
   const { visit } = useWindowState()
@@ -65,7 +70,6 @@ export function DashboardPage({ onOpen }: { onOpen?: (sectionId: string, itemId:
   const [answered, setAnswered] = useState('')
   const asked = `${visit} ${refresh} ${month}`
   const [attention, setAttention] = useState<Attention>({ drafts: null, failures: null })
-  const [top, setTop] = useState<{ month: string; report: SalesReport } | null>(null)
   const { user } = useAuth()
   /** With goods states "out of stock" means nothing left that may be sold, and the tile says so in words. */
   const [states, setStates] = useState(false)
@@ -103,24 +107,6 @@ export function DashboardPage({ onOpen }: { onOpen?: (sectionId: string, itemId:
     return () => controller.abort()
   }, [visit, refresh])
 
-  const asOf = loaded?.data.today
-  const readsSales = loaded?.data.sales != null
-
-  // After the figures and not beside them, so that the home page holds one place in the line at a time (ERPCO-738).
-  useEffect(() => {
-    if (!asOf || !readsSales) return
-    const controller = new AbortController()
-    const of = asOf.slice(0, 7)
-    getSalesByCustomer(`${of}-01`, asOf, controller.signal)
-      .then((report) => {
-        if (!controller.signal.aborted) setTop({ month: of, report })
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setTop(null)
-      })
-    return () => controller.abort()
-  }, [asOf, readsSales, loaded?.at])
-
   const readsStates = can(user, 'inventory.read') && loaded?.data.stock?.value != null
 
   useEffect(() => {
@@ -139,7 +125,7 @@ export function DashboardPage({ onOpen }: { onOpen?: (sectionId: string, itemId:
   // The figures' turn did not come, or they are too many (ERPCO-738): only their place says so, the rest of the page works.
   const refused = error && error.month === month ? heavyReadRefusal(error.cause) : null
   if (error && heavyReadRefusal(error.cause) === null) {
-    return <p role="alert" className="error">{error.cause instanceof Error ? error.cause.message : String(error.cause)}</p>
+    return <p role="alert" className="error">{reasonOf(error.cause)}</p>
   }
 
   const link = (sectionId: string, itemId: string, label: string) =>
@@ -271,12 +257,12 @@ export function DashboardPage({ onOpen }: { onOpen?: (sectionId: string, itemId:
             <article className="tile">
               <h3>{text('dashboard.salesOf', { month: monthName(current) })}</h3>
               <p className="kpi">{money(data.sales.thisMonth)}</p>
-              <p className="muted">{text('dashboard.withoutVat')}</p>
+              {payer !== false && <p className="muted">{text('dashboard.withoutVat')}</p>}
             </article>
             <article className="tile">
               <h3>{text('dashboard.salesOf', { month: monthName(addMonths(current, -1)) })}</h3>
               <p className="kpi">{money(data.sales.lastMonth)}</p>
-              <p className="muted">{text('dashboard.withoutVat')}</p>
+              {payer !== false && <p className="muted">{text('dashboard.withoutVat')}</p>}
             </article>
           </>
         )}
@@ -320,9 +306,10 @@ export function DashboardPage({ onOpen }: { onOpen?: (sectionId: string, itemId:
         )}
 
         <div className="dashboard-side">
+          {data.day && <ShopsDay day={data.day} currency={data.currency} onOpenShop={onOpen && ((id) => onOpen('sales', 'sales.receipts', id))} />}
           {attentionCard}
-          {data.sales && top && top.month === current && top.report.rows.length > 0 && (
-            <TopCustomers report={top.report} month={monthName(current)} />
+          {data.sales?.top && data.sales.top.rows.length > 0 && (
+            <TopCustomers top={data.sales.top} currency={data.currency} month={monthName(current)} />
           )}
         </div>
       </div>
@@ -330,17 +317,94 @@ export function DashboardPage({ onOpen }: { onOpen?: (sectionId: string, itemId:
   )
 }
 
-/** The largest customers of the month and what the others bought together; sums are done in cents. */
-function TopCustomers({ report, month }: { report: SalesReport; month: string }) {
+/**
+ * What each shop sold and took today, and what is counted. A column the member may not read is not drawn. A shop's name opens
+ * its day total, for a member who may read the money.
+ */
+function ShopsDay({
+  day,
+  currency,
+  onOpenShop,
+}: {
+  day: NonNullable<Dashboard['day']>
+  currency: string
+  onOpenShop?: (warehouseId: string) => void
+}) {
+  const intl = useIntl()
+  const words = useVatWords()
+  const text: Text = (id, values) => intl.formatMessage(message(words(id)), values)
+  const format = useDisplayFormat()
+  const amounts = ({ sales, money }: { sales: string | null; money: string | null }) => (
+    <>
+      {day.sales != null && <td className="amount">{formatAmount(sales ?? '0', format)}</td>}
+      {day.money != null && <td className="amount">{formatAmount(money ?? '0', format)}</td>}
+    </>
+  )
+
+  const shopName = ({ warehouseId, name }: { warehouseId: string | null; name: string | null }) => {
+    const shown = name ?? text('dashboard.day.noShop')
+    return warehouseId && onOpenShop && day.money != null ? (
+      <button type="button" className="dashboard-link" onClick={() => onOpenShop(warehouseId)}>
+        {shown}
+      </button>
+    ) : (
+      shown
+    )
+  }
+
+  // Without the right to sales the page cannot say that nothing was sold.
+  if (day.sales != null && day.shops.length === 0) {
+    return (
+      <section className="dashboard-card">
+        <h3>{text('dashboard.day', { currency })}</h3>
+        <p className="muted">{text('dashboard.day.none')}</p>
+      </section>
+    )
+  }
+
+  return (
+    <section className="dashboard-card">
+      <h3>{text('dashboard.day', { currency })}</h3>
+      <table className="dashboard-table">
+        <thead>
+          <tr>
+            <th scope="col">{text('dashboard.day.shop')}</th>
+            {day.sales != null && <th scope="col" className="amount">{text('dashboard.day.sales')}</th>}
+            {day.money != null && <th scope="col" className="amount">{text('dashboard.day.money')}</th>}
+          </tr>
+        </thead>
+        <tbody>
+          {day.shops.map((shop) => (
+            <tr key={shop.warehouseId ?? ''}>
+              <th scope="row">{shopName(shop)}</th>
+              {amounts(shop)}
+            </tr>
+          ))}
+        </tbody>
+        <tfoot>
+          <tr>
+            <th scope="row">{text('dashboard.day.total')}</th>
+            {amounts(day)}
+          </tr>
+        </tfoot>
+      </table>
+      <p className="muted">
+        {[day.sales != null && text('dashboard.day.note.sales'), day.money != null && text('dashboard.day.note.money')]
+          .filter(Boolean)
+          .join(' ')}
+      </p>
+    </section>
+  )
+}
+
+/** The largest customers of the month and what the others bought together. */
+function TopCustomers({ top, currency, month }: { top: NonNullable<NonNullable<Dashboard['sales']>['top']>; currency: string; month: string }) {
   const intl = useIntl()
   const text: Text = (id, values) => intl.formatMessage(message(id), values)
   const format = useDisplayFormat()
-  const cents = (value: string) => Math.round(Number(value) * 100)
-  const rows = [...report.rows].sort((a, b) => cents(b.net) - cents(a.net))
-  const shown = rows.slice(0, TOP)
-  const total = cents(report.totals.net)
-  const rest = total - shown.reduce((sum, row) => sum + cents(row.net), 0)
-  const share = (value: number) => (total > 0 ? formatQuantity(String(Math.round((value / total) * 1000) / 10), format) : '—')
+  const total = Number(top.total)
+  const share = (net: string) =>
+    total > 0 ? formatQuantity(String(Math.round((Number(net) / total) * 1000) / 10), format) : '—'
 
   return (
     <section className="dashboard-card">
@@ -349,25 +413,25 @@ function TopCustomers({ report, month }: { report: SalesReport; month: string })
         <thead>
           <tr>
             <th scope="col">{text('dashboard.top.customer')}</th>
-            <th scope="col" className="amount">{text('dashboard.sales', { currency: report.currency })}</th>
+            <th scope="col" className="amount">{text('dashboard.sales', { currency })}</th>
             <th scope="col" className="amount">{text('dashboard.top.share')}</th>
           </tr>
         </thead>
         <tbody>
-          {shown.map((row) => (
-            <tr key={row.key}>
-              <th scope="row">{row.label}</th>
+          {top.rows.map((row) => (
+            <tr key={row.customerId}>
+              <th scope="row">{row.name}</th>
               <td className="amount">{formatAmount(row.net, format)}</td>
-              <td className="amount">{share(cents(row.net))}</td>
+              <td className="amount">{share(row.net)}</td>
             </tr>
           ))}
         </tbody>
-        {rows.length > TOP && (
+        {top.others > 0 && (
           <tfoot>
             <tr>
-              <th scope="row">{text('dashboard.top.rest', { count: rows.length - TOP })}</th>
-              <td className="amount">{formatAmount(String(rest / 100), format)}</td>
-              <td className="amount">{share(rest)}</td>
+              <th scope="row">{text('dashboard.top.rest', { count: top.others })}</th>
+              <td className="amount">{formatAmount(top.othersNet, format)}</td>
+              <td className="amount">{share(top.othersNet)}</td>
             </tr>
           </tfoot>
         )}
@@ -386,7 +450,8 @@ function gridStep(largest: number): number {
 /** Twelve monthly bars, drawn as plain SVG: the app has no chart dependency and does not need one for this. */
 function Trend({ points, current, currency }: { points: { month: string; amount: string }[]; current: string; currency: string }) {
   const intl = useIntl()
-  const text: Text = (id, values) => intl.formatMessage(message(id), values)
+  const words = useVatWords()
+  const text: Text = (id, values) => intl.formatMessage(message(words(id)), values)
   const format = useDisplayFormat()
   const [asTable, setAsTable] = useState(false)
   const scroller = useRef<HTMLDivElement>(null)

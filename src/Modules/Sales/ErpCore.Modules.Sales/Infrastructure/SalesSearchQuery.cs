@@ -12,10 +12,10 @@ internal sealed class SalesSearchQuery(SalesDbContext db, IDataScope dataScope) 
     public async Task<IReadOnlyList<SalesSearchHit>> OrdersAsync(SalesSearch search, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(search);
-        var pattern = LikePattern.ContainsFolded(search.Text);
+        var pattern = LikePattern.ContainsSearch(search.Text);
         var named = search.Customers.ToList();
         var orders = db.Orders.AsNoTracking().Where(order => named.Contains(order.CustomerId)
-            || EF.Functions.ILike(order.Number.Replace("ı", "i").Replace("İ", "i"), pattern, "\\"));
+            || EF.Functions.Like(LikePattern.Folded(order.Number), pattern, "\\"));
 
         var scope = await dataScope.GetAsync(cancellationToken);
         if (scope.IsRestricted)
@@ -44,13 +44,12 @@ internal sealed class SalesSearchQuery(SalesDbContext db, IDataScope dataScope) 
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(search);
-        var pattern = LikePattern.ContainsFolded(search.Text);
+        var pattern = LikePattern.ContainsSearch(search.Text);
         var named = search.Customers.ToList();
         var invoices = db.Invoices.AsNoTracking().Where(invoice => invoice.Kind == kind
             && (named.Contains(invoice.CustomerId)
-                || (invoice.Number != null && EF.Functions.ILike(invoice.Number.Replace("ı", "i").Replace("İ", "i"), pattern, "\\"))
-                || (invoice.BuyerName != null
-                    && EF.Functions.ILike(invoice.BuyerName.Replace("ı", "i").Replace("İ", "i"), pattern, "\\"))));
+                || EF.Functions.Like(EF.Property<string>(invoice, SalesDbContext.SearchNumber), pattern, "\\")
+                || EF.Functions.Like(EF.Property<string>(invoice, SalesDbContext.SearchBuyer), pattern, "\\")));
 
         var scope = await dataScope.GetAsync(cancellationToken);
         if (scope.IsRestricted)
@@ -60,9 +59,15 @@ internal sealed class SalesSearchQuery(SalesDbContext db, IDataScope dataScope) 
         }
 
         // Most recently created first (version-7 GUIDs order by creation), not by issue date or posting.
-        var found = await invoices
+        // The ids first, from the search index alone, then the rows: the index filters only when nothing else is asked of it.
+        var ids = await invoices
             .OrderByDescending(invoice => invoice.Id)
             .Take(search.Limit)
+            .Select(invoice => invoice.Id)
+            .ToListAsync(cancellationToken);
+        var found = await db.Invoices.AsNoTracking()
+            .Where(invoice => ids.Contains(invoice.Id))
+            .OrderByDescending(invoice => invoice.Id)
             .Select(invoice => new { invoice.Id, invoice.Number, invoice.IssueDate, invoice.CustomerId, invoice.BuyerName })
             .ToListAsync(cancellationToken);
         return

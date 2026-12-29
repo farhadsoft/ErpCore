@@ -39,6 +39,7 @@ public sealed class OverlayChangeServiceTests
 
         Assert.Equal("metadata.field_name_reused", result.Error?.Code);
         Assert.Contains("number", result.Error!.Message, StringComparison.Ordinal);
+        Assert.Equal("name=x_a type=boolean earlierType=number", Facts(result.Error));
         Assert.Empty(store.Written);
     }
 
@@ -73,6 +74,24 @@ public sealed class OverlayChangeServiceTests
             TestContext.Current.CancellationToken);
 
         Assert.Equal("metadata.personal_downgrade_refused", result.Error?.Code);
+        Assert.Equal("name=x_a", Facts(result.Error));
+    }
+
+    [Fact]
+    public async Task A_name_declared_twice_is_named_as_a_fact()
+    {
+        var store = new FakeOverlayStore();
+        store.Documents.Add(NumberField);
+        store.ActiveVersion = 1;
+
+        var result = await Service(store).ApplyAsync(
+            "customer",
+            1,
+            Patch("""[{ "op": "add", "path": "/customFields/-", "value": { "name": "x_a", "type": "number", "label": { "en": "A" } } }]"""),
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal("metadata.duplicate_field", result.Error?.Code);
+        Assert.Equal("name=x_a", Facts(result.Error));
     }
 
     [Fact]
@@ -276,6 +295,7 @@ public sealed class OverlayChangeServiceTests
         var refused = await service.ApplyAsync("x_contract", 2, Patch(SetColours("green:Green")), Ct);
 
         Assert.Equal("metadata.option_in_use", refused.Error?.Code);
+        Assert.Equal("name=x_colour option=red", Facts(refused.Error));
         Assert.Equal("x_contract.x_colour: blue,red", Assert.Single(records.Asked));
         Assert.Equal(2, store.Documents.Count);
 
@@ -300,6 +320,7 @@ public sealed class OverlayChangeServiceTests
         var rollback = await service.RollbackAsync("x_contract", 2, 1, Ct);
 
         Assert.Equal("metadata.option_in_use", rollback.Error?.Code);
+        Assert.Equal("name=x_colour option=blue", Facts(rollback.Error));
         Assert.Equal(2, store.ActiveVersion);
 
         // Version 0 has no such field: its stored values wait under the name, so nothing is taken from them yet.
@@ -308,7 +329,12 @@ public sealed class OverlayChangeServiceTests
 
         var returned = await service.ApplyAsync("x_contract", 0, Patch(AddColour), Ct);
         Assert.Equal("metadata.option_in_use", returned.Error?.Code);
+        Assert.Equal("name=x_colour option=blue", Facts(returned.Error));
     }
+
+    /// <summary>The refused field as the Studio reads it, a missing fact left out.</summary>
+    private static string Facts(Error? error) =>
+        string.Join(' ', Assert.IsType<Dictionary<string, object?>>(error?.Extensions?["refusedField"]).Select(fact => $"{fact.Key}={fact.Value}"));
 
     private const string AddColour =
         """[{ "op": "add", "path": "/customFields/-", "value": { "name": "x_colour", "type": "enum", "label": { "en": "Colour" }, "options": [{ "value": "red", "label": { "en": "Red" } }, { "value": "green", "label": { "en": "Green" } }] } }]""";

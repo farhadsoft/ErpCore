@@ -23,6 +23,7 @@ public sealed class ReportingModule : IModule
     {
         services.AddPermissions(ReportingPermissions.All);
         services.AddScoped<IReportService, ReportService>();
+        services.AddSingleton<ISharedDashboard, SharedDashboard>();
         services.AddScoped<IProductReports, ProductReports>();
         services.AddScoped<CostReads>();
         services.AddScoped<GlobalSearch>();

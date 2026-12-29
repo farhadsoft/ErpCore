@@ -345,6 +345,23 @@ describe('money on a customer order', () => {
     await waitFor(() => expect(within(dialog).getByRole('alert').textContent).toContain(said))
   })
 
+  it('names every line of the order that is under the limit when the first money is refused', async () => {
+    const low = (no: number) => ({ line: no - 1, code: 'sales.price_below_minimum', productName: `Mal ${no}`, lowestPrice: '11.00' })
+    api(nothing, {
+      [`POST ${ADVANCES}`]: () => json(409, { title: 'Refused.', ...low(1), priceLines: [low(1), low(2)] }),
+    })
+    await openOrder()
+    const dialog = await takeFromCreate()
+    amount(dialog, '500')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Yadda saxla' }))
+    const alert = await within(dialog).findByRole('alert')
+    expect(alert.textContent).toContain(az['order.money.belowFloor.several'])
+    expect(within(alert).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+      'Sətir 1: «Mal 1» üçün ən aşağı qiymətiniz: 11,00.',
+      'Sətir 2: «Mal 2» üçün ən aşağı qiymətiniz: 11,00.',
+    ])
+  })
+
   it('sends a take again with the same key after a lost answer', async () => {
     let answered = false
     const server = api(nothing, {

@@ -12,9 +12,9 @@ What is not built yet is not shown, to any role: there is no menu item or button
 |---|---|---|
 | Purchases | Purchase documents, Supplier orders, Returns to suppliers, Purchase analysis | The screens are not built yet |
 | Cash and bank | Cash receipt order, Cash payment order, Bank statements, Bank accounts, Cash flow | The screens are not built yet |
-| Goods receipt, Goods issue and Warehouse transfer journals | **Copy**, **Post**, **Mark for deletion**, **Print** | A posted stock document cannot be changed, and there is no saved draft yet |
-| A posted stock document | **Print**, **Create based on**, **Actions** | Not built yet |
-| A new stock document | **Save** | These documents have no saved draft yet |
+| Goods receipt, Goods issue and Warehouse transfer journals | **Copy**, **Post**, **Mark for deletion**, **Print** | Not built yet. A draft of a receipt or a transfer is posted and marked in its own window ([stock documents](stock-documents.md#save-a-receipt-or-a-transfer-and-post-it-later)) |
+| A posted stock document | **Create based on**, **Actions**; **Print** on a goods issue | Not built yet. A goods receipt and a transfer have **Print** ([stock documents](stock-documents.md#print-a-posted-goods-receipt)) |
+| A new goods issue | **Save** | It has no saved draft yet |
 
 ## Backend ready, no screen
 
@@ -30,7 +30,7 @@ What is not built yet is not shown, to any role: there is no menu item or button
 
 ## No screen at all (planned)
 
-- **On stock documents:** no saved draft, copy, print or deletion mark yet ([stock documents](stock-documents.md#not-on-screen-yet)).
+- **On stock documents:** no copy yet, and no saved draft or print for a goods issue ([stock documents](stock-documents.md#not-on-screen-yet)).
 - **The e-qaimə panel:** does not exist (A2 rollout step 7; #102 blocked).
 - **The Onboarding screen** does not exist.
 

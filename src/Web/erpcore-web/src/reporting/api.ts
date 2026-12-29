@@ -139,10 +139,22 @@ export interface ReceivablesReport {
 export interface Dashboard {
   today: string
   currency: string
-  sales: { thisMonth: string | null; lastMonth: string | null; trend: { month: string; amount: string }[] } | null
+  sales: {
+    thisMonth: string | null
+    lastMonth: string | null
+    trend: { month: string; amount: string }[]
+    /** The largest customers of the month by sales without VAT, and what the others bought together. */
+    top?: { rows: { customerId: string; name: string; net: string }[]; others: number; othersNet: string; total: string } | null
+  } | null
   receivables: { open: string | null; overdue: string | null } | null
   /** The value is null without the right to see costs. */
   stock: { value: string | null; outOfStockProducts: number | null; onTheWay?: WayTotal[] } | null
+  /** Today by shop, not for a past month. The sales or the money are null without the right to them; a null shop is none named. */
+  day?: {
+    sales: string | null
+    money: string | null
+    shops: { warehouseId: string | null; name: string | null; sales: string | null; money: string | null }[]
+  } | null
 }
 
 async function read<T>(path: string, signal?: AbortSignal): Promise<T> {
@@ -193,20 +205,9 @@ export function getDashboard(signal?: AbortSignal, asOf?: string): Promise<Dashb
   return read<Dashboard>(asOf ? `/api/reporting/dashboard?asOf=${asOf}` : '/api/reporting/dashboard', signal)
 }
 
-/** The whole sales report by customer, in one turn: the server orders the rows by key, so a top list needs them all. */
-export async function getSalesByCustomer(from: string, to: string, signal?: AbortSignal): Promise<SalesReport> {
-  const query = new URLSearchParams({ from, to, groupBy: 'customer', all: 'true' })
-  const report = await read<SalesReport>(`/api/reporting/sales?${query}`, signal)
-  const rows = [...report.rows]
-  let cursor = report.nextCursor
-  while (cursor) {
-    query.set('cursor', cursor)
-    const page = await readNextPage<SalesReport>(`/api/reporting/sales?${query}`, signal)
-    rows.push(...page.rows)
-    cursor = page.nextCursor
-  }
-
-  return { ...report, rows, nextCursor: null }
+/** Today by shop on its own, without waiting for the other figures; for a member who may read both the sales and the money. */
+export function getShopsDay(signal?: AbortSignal): Promise<{ today: string; currency: string; day: NonNullable<Dashboard['day']> }> {
+  return read('/api/reporting/dashboard/day', signal)
 }
 
 /** The two ids a report can be narrowed to; an empty one is no filter and is not sent. */

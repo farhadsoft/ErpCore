@@ -182,7 +182,7 @@ public sealed class ProductReportTests(PostgresFixture postgres, SharedHost shar
         await SetPriceAsync(sale, priced, "4", "2026-01-01");
         var received = await _sales.PostJsonAsync(
             "/api/inventory/receipts",
-            new { warehouseId = shop, lines = ids.Select(id => new { productId = id, quantity = "5", unitCost = "1" }) });
+            new { warehouseId = shop, documentDate = "2026-01-01", lines = ids.Select(id => new { productId = id, quantity = "5", unitCost = "1" }) });
         Assert.Equal(HttpStatusCode.Created, received.StatusCode);
         await SellAsync(customer, shop, "2026-10-05", [.. ids.Select((id, index) => (id, 1m, 10m + index))]);
 

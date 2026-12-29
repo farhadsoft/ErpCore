@@ -44,7 +44,7 @@ Serverin operatoru qeydiyyatı bağlaya bilər (`Identity:SignUp:Enabled=false`)
 
    Demo quraşdırmada real SMTP yoxdur: məktublar tətbiqin jurnalına (log) yazılır, link oradan götürülür. Production-da məktub həqiqətən göndərilir. Linki heç vaxt başqası ilə paylaşmayın. Təsdiqdən sonra onu yenidən açsanız, yalnız ünvanın təsdiqləndiyi göstərilir.
 
-5. **Giriş səhifəsində daxil olun:** `/Account/Login` (başlıq "Sign in" — "Daxil ol"). "Email" ("E-poçt") və "Password" ("Şifrə") sahələrini doldurub "Sign in" ("Daxil ol") düyməsini basın. SPA-ya daxil olmamışdan əvvəl sizi `/bff/login` yönləndirməsi qarşılayır.
+5. **Giriş səhifəsində daxil olun:** `/Account/Login` (başlıq "Sign in" — "Daxil ol"). "Email or user name" ("E-poçt və ya istifadəçi adı") və "Password" ("Şifrə") sahələrini doldurub "Sign in" ("Daxil ol") düyməsini basın. E-poçtu olmayan işçi istifadəçi adını yazır (bax [invitations.md](invitations.md#e-poçtu-olmayan-işçilər)). Şəkil köhnədir: orada sahə "E-poçt" adlanır. SPA-ya daxil olmamışdan əvvəl sizi `/bff/login` yönləndirməsi qarşılayır.
 
    ![](../img/getting-started/05-login.png)
 
@@ -60,7 +60,7 @@ Serverin operatoru qeydiyyatı bağlaya bilər (`Identity:SignUp:Enabled=false`)
 
 - Şirkət yaradıldı, siz onun ilk **Administrator** istifadəçisisiniz (bütün icazələr).
 - E-poçt təsdiqləndi, giriş işləyir, çıxışdan sonra yenidən daxil ola bilərsiniz.
-- Şirkətdə altı hazır rol var: Administrator, Mühasib, Kassir, Satış, Satıcı-menecer, Anbar — rollar haqqında ətraflı [navigation](navigation.md) və [not-yet-on-screen](not-yet-on-screen.md) səhifələrində.
+- Şirkətdə yeddi hazır rol var: Administrator, Mühasib, Kassir, Satış, Satıcı-menecer, Mağaza xərci, Anbar — rollar haqqında ətraflı [navigation](navigation.md) və [not-yet-on-screen](not-yet-on-screen.md) səhifələrində.
 
 ## Tez-tez rast gəlinən xətalar
 
@@ -77,10 +77,10 @@ Mesajlar cədvəldə ingiliscə verilib (Azərbaycan dilli brauzerdə tərcümə
 | `identity.invalid_password` | "The password must have at most 128 characters." və ya Identity-nin öz mesajı (məsələn "Passwords must be at least 12 characters.") | Şifrə 12 simvoldan qısa və ya 128-dən uzundur, yaxud onda böyük hərf, kiçik hərf, rəqəm və ya xüsusi simvol çatışmır. |
 | `identity.email_taken` | (səhifədə görünmür) | Ünvan artıq mövcuddur: səhifə yeni hesabla eyni "Check your email…" cavabını verir, mövcud hesabın sahibinə isə ayrıca məktub gedir. |
 | `identity.email_not_confirmed` | "Confirm your email address first: the link is in the message you received." (giriş səhifəsində əlavə: "You can ask for a new link below.") | E-poçt təsdiqlənməyib; [account](account.md) səhifəsindən yeni link istəyin. |
-| `identity.invalid_credentials` | "The email address or the password is not correct, or there were too many attempts. Try again later or reset your password." | E-poçt və ya şifrə səhvdir, ya da çox uğursuz cəhd olub. Səhifə hər halda eyni cavabı verir. Bir cihazdan 5 uğursuz cəhddən sonra hesaba həmin cihazdan 15 dəqiqə girmək olmur; istənilən cihazlardan cəmi 20 uğursuz cəhddən sonra hesab 15 dəqiqə kilidlənir. Gözləyin və ya şifrəni sıfırlayın. |
+| `identity.invalid_credentials` | "The email, user name or password is not correct, or there were too many attempts. Try again in a while. A worker asks the administrator for a new first password; with an email you can reset your password." | E-poçt, istifadəçi adı və ya şifrə səhvdir, ya da çox uğursuz cəhd olub. Səhifə hər halda eyni cavabı verir. Bir cihazdan 5 uğursuz cəhddən sonra hesaba həmin cihazdan 15 dəqiqə girmək olmur; istənilən cihazlardan cəmi 20 uğursuz cəhddən sonra hesab 15 dəqiqə kilidlənir. Gözləyin və ya şifrəni sıfırlayın; istifadəçi adı ilə daxil olan işçi administratordan yeni ilk şifrə istəyir. |
 | `identity.invalid_token` | "The link is not valid any more. Ask for a new one." | Təsdiq linki köhnəlib və ya səhvdir; yeni link istəyin. |
 
-**Sürət limiti (429):** hesab səhifələri bir ünvan üçün **60 saniyədə 10 sorğu**, bir e-poçt üçün **300 saniyədə 5 sorğu** buraxır. Limit dolanda səhifə "Too many attempts. Try again later." ("Həddən artıq cəhd edildi. Sonra yenidən yoxlayın.") mesajını və 429 statusunu qaytarır. Bir dəqiqə gözləyin.
+**Sürət limiti (429):** giriş səhifəsi və işçinin şifrə seçdiyi səhifə bir ünvan üçün **60 saniyədə 30 sorğu**, qalan hesab səhifələri **10 sorğu** buraxır. Bir e-poçt üçün də **300 saniyədə 5 sorğu** limiti var (giriş səhifəsində: bir ünvandan bir e-poçt və ya istifadəçi adı üçün). Limit dolanda səhifə "Too many attempts. Try again later." ("Həddən artıq cəhd edildi. Sonra yenidən yoxlayın.") mesajını və 429 statusunu qaytarır. Bir dəqiqə gözləyin.
 
 ## Əlaqəli səhifələr
 

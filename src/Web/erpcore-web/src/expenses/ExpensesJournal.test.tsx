@@ -195,6 +195,8 @@ describe('recording an expense', () => {
     }
     fill()
     await alertIn(dialog)
+    // A second submit is ignored until the first one is over.
+    await waitFor(() => expect(dialog.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled).toBe(false))
     submit(dialog)
     fireEvent.click(await screen.findByRole('button', { name: az['expense.another'] }))
     fill()
@@ -236,10 +238,10 @@ describe('recording an expense', () => {
     expect(said).not.toContain('qeydə alınmadı')
     expect(text(dialog.querySelector('.expense-last'))).toContain('Sətir 9')
     expect(text(dialog.querySelector('.expense-last'))).toContain('20.12.2026')
-    const asked = reads.slice(before).map((url) => Object.fromEntries(url.searchParams))
-    expect(asked).toContainEqual({ from: '2026-12-20', to: '2026-12-20' })
+    const asked = () => reads.slice(before).map((url) => Object.fromEntries(url.searchParams))
+    expect(asked()).toContainEqual({ from: '2026-12-20', to: '2026-12-20' })
     // The list behind is read again too.
-    expect(asked).toContainEqual(expect.objectContaining({ from: '2026-12-01', warehouseId: 'w-2' }))
+    await waitFor(() => expect(asked()).toContainEqual(expect.objectContaining({ from: '2026-12-01', warehouseId: 'w-2' })))
 
     // Another article is another expense: the warning has to outlive that choice.
     pick(dialog, az['expense.article.rent'])

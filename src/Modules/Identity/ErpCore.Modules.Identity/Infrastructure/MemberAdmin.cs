@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using ErpCore.Infrastructure.Auditing;
 using ErpCore.Infrastructure.Authorization;
+using ErpCore.Infrastructure.RateLimiting;
 using ErpCore.Infrastructure.Tenancy;
 using ErpCore.Modules.Catalog.Contracts;
 using ErpCore.Modules.Identity.Application;
@@ -13,6 +14,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Hybrid;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
 namespace ErpCore.Modules.Identity.Infrastructure;
@@ -35,7 +37,9 @@ internal sealed partial class MemberAdmin(
     IHttpContextAccessor http,
     HostSessionRevoker sessions,
     IWarehouseQuery warehouses,
-    IPriceListQuery priceLists) : IMemberAdmin
+    IPriceListQuery priceLists,
+    IServiceScopeFactory scopes,
+    AuthRateLimits limits) : IMemberAdmin
 {
     public async Task<IReadOnlyList<MemberSummary>> ListAsync(CancellationToken cancellationToken)
     {
@@ -45,13 +49,14 @@ internal sealed partial class MemberAdmin(
                 join user in db.Users on membership.UserId equals user.Id
                 where membership.TenantId == tenant
                 orderby membership.CreatedAt
-                select new { membership.Id, membership.UserId, user.Email, membership.Status, membership.ExpiresAt })
+                select new { membership.Id, membership.UserId, Email = user.Email ?? user.UserName, membership.Status, membership.ExpiresAt })
             .ToListAsync(cancellationToken);
 
         var ids = members.Select(member => member.Id).ToList();
         var roleNames = await RolesByMembershipAsync(ids, cancellationToken);
         var scopes = await ScopesAsync(ids, cancellationToken);
-        var limits = await ListedLimitsAsync(ids, cancellationToken);
+        var sellingLimits = await ListedLimitsAsync(ids, cancellationToken);
+        var workers = await WorkersAsync(cancellationToken);
 
         return
         [
@@ -64,7 +69,8 @@ internal sealed partial class MemberAdmin(
                 member.Status == MembershipStatus.Invited ? member.ExpiresAt : null,
                 scopes.ContainsKey(member.Id),
                 scopes.GetValueOrDefault(member.Id, []),
-                limits.GetValueOrDefault(member.Id))),
+                sellingLimits.GetValueOrDefault(member.Id),
+                workers.GetValueOrDefault(member.UserId))),
         ];
     }
 
@@ -77,7 +83,7 @@ internal sealed partial class MemberAdmin(
                 where membership.TenantId == tenant
                     && (membership.Status == MembershipStatus.Active || membership.Status == MembershipStatus.Disabled)
                 orderby membership.CreatedAt
-                select new { membership.UserId, user.Email })
+                select new { membership.UserId, Email = user.Email ?? user.UserName })
             .ToListAsync(cancellationToken);
 
         return [.. names.Select(name => new MemberName(name.UserId, name.Email ?? string.Empty))];
@@ -213,6 +219,18 @@ internal sealed partial class MemberAdmin(
         if (await UngrantedAsync(wanted.Select(role => role.Id).ToList(), tenant, actingUserId, cancellationToken) is { Count: > 0 } unheld)
         {
             return Result.Failure(new Error("identity.cannot_grant_unheld_permission", $"You do not hold {string.Join(", ", unheld)} yourself."));
+        }
+
+        // A worker's password can be given by any member administrator, so a worker never holds a role that administers.
+        var worker = await db.Users
+            .Where(user => user.Id == membership.UserId && user.WorkerOfTenantId != null)
+            .Select(user => user.UserName)
+            .SingleOrDefaultAsync(cancellationToken);
+        if (worker is not null && await EmailOnlyRolesAsync(wanted, tenant, cancellationToken) is { Count: > 0 } administering)
+        {
+            return Result.Failure(new Error(
+                "identity.role_needs_email",
+                $"{worker}: the roles were not changed. Only a person who signs in with an email address may have the role {string.Join(", ", administering)}. Untick it."));
         }
 
         var staysAdmin = await GrantsAllAsync(wanted.Select(role => role.Id).ToList(), tenant, cancellationToken);

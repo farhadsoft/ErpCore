@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CountForm } from '../inventory/CountForm'
 import az from '../locales/az.json'
 import { resetUnsavedChanges } from '../unsaved'
-import { fakeSeries, json, VOILE, type Sent } from './testing'
+import { fakeSeries, held, json, VOILE, type Sent } from './testing'
 import { useSeries } from './useSeries'
 
 vi.setConfig({ testTimeout: 15_000 })
@@ -129,10 +129,11 @@ describe('the series of a count line (plan 58 part B)', () => {
     fill(1, '4')
 
     fireEvent.focus(await series())
-    // L-2301 is switched off but holds 4; nothing is without a series, so that is not offered.
+    // L-2301 is switched off but holds 4; nothing is without a series, so that is not offered. A count is blind: no
+    // quantity is said beside a series (ERPCO-805).
     expect(options().map((option) => option.textContent)).toEqual([
-      'L-2301 · qalıq 4\u00a0Metr',
-      'L-2409 · qalıq 6\u00a0Metr',
+      'L-2301',
+      'L-2409',
       'L-2410',
     ])
     fireEvent.click(options()[1])
@@ -289,10 +290,80 @@ describe('the series of a count line (plan 58 part B)', () => {
     withCount(count([stored('s-2409', '4')]))
     show('c-1')
 
-    await waitFor(async () => expect((await series()).value).toBe('L-2409'))
+    expect(await screen.findByText(/Seriya: L-2409/)).toBeTruthy()
     counted(1, '5')
 
     expect(await savedLines(api)).toEqual([{ productId: VOILE, characteristicId: 's-2409', countedQuantity: '5' }])
+  })
+
+  it('keeps the box of a line told of its series while a name is typed into it (ERPCO-805)', async () => {
+    // Nothing is without a series any more, so the stored line has to be told one.
+    const api = saves({ total: total('10') })
+    withCount(count([stored(null, '3')]))
+    show('c-1')
+    await screen.findByText(new RegExp(az['series.none']))
+
+    save()
+    fireEvent.change(await series(), { target: { value: 'L' } })
+    fireEvent.change(await series(), { target: { value: 'L-2500' } })
+
+    expect((await series()).value).toBe('L-2500')
+    expect(await savedLines(api)).toEqual([{ productId: VOILE, characteristic: 'L-2500', countedQuantity: '3' }])
+  })
+
+  /** A new count of w-1 filled from the warehouse. */
+  function filled() {
+    show()
+    type(az['form.field.warehouse'], 'w-1')
+    fireEvent.click(screen.getByRole('button', { name: az['count.fill'] }))
+  }
+
+  it('asks the series of a filled line counted above what has none (ERPCO-805)', async () => {
+    // 4 lie in the warehouse, none of them in a series yet.
+    const api = saves({ stock: [held('s-2410', '5.0000', 'w-2')], total: total('4') })
+    filled()
+    await screen.findByText('Voile')
+    counted(1, '7')
+    await screen.findByText(new RegExp(az['series.none']))
+
+    save()
+
+    expect((await series()).getAttribute('aria-invalid')).toBe('true')
+    expect(screen.getAllByText(new RegExp(az['series.countDownOnly'].slice(0, -1)))).toHaveLength(2)
+    expect(api.sent).toEqual([])
+
+    await choose(1, 'L-2409')
+    expect(await savedLines(api)).toEqual([{ productId: VOILE, characteristicId: 's-2409', countedQuantity: '7' }])
+  })
+
+  it('fills a product split between a series and none, and expects of each only its own (ERPCO-805)', async () => {
+    const parts = [
+      { state: 'New', canBeSold: true, quantity: '4' },
+      { characteristicId: 's-2409', characteristic: 'L-2409', state: 'New', canBeSold: true, quantity: '6' },
+    ]
+    const api = saves({ stock: [held('s-2409', '6')], total: [{ productId: VOILE, warehouseId: 'w-1', quantity: '10', parts }] })
+    filled()
+    await screen.findAllByText('Voile')
+    counted(1, '3')
+    counted(2, '6')
+
+    fireEvent.click(toolbar().getByRole('button', { name: az['journal.action.post'] }))
+    const question = within(screen.getByRole('alertdialog'))
+    const table = await question.findByRole('table')
+    const figures = [...table.querySelectorAll('tbody td')].slice(1).map((cell) => cell.textContent?.replace(/\s/g, ' '))
+    expect(figures).toEqual(['4', '3', expect.stringMatching(/^−1 /)])
+    fireEvent.click(question.getByRole('button', { name: 'Voile' }))
+
+    counted(1, '7')
+    save()
+    await choose(1, 'L-2410')
+
+    // The line says the series chosen for it, no longer "No series".
+    expect((await series()).value).toBe('L-2410')
+    expect(await savedLines(api)).toEqual([
+      { productId: VOILE, characteristicId: 's-2410', countedQuantity: '7' },
+      { productId: VOILE, characteristicId: 's-2409', countedQuantity: '6' },
+    ])
   })
 
   it('says the series of each posted line, with its own expected quantity', async () => {
@@ -322,13 +393,13 @@ describe('the series of a count line (plan 58 part B)', () => {
     saves({ total: total('20') })
     withCount(count([stored('s-2409', '4'), stored(null, '3')]))
     show('c-1')
-    await waitFor(async () => expect((await series()).value).toBe('L-2409'))
+    await screen.findByText(/Seriya: L-2409/)
 
     fireEvent.click(toolbar().getByRole('button', { name: az['journal.action.post'] }))
 
     const question = within(screen.getByRole('alertdialog'))
-    expect(await question.findByText('Seriya: L-2409')).toBeTruthy()
-    expect(question.getByText(az['series.none'])).toBeTruthy()
+    expect(await question.findByText(/Seriya: L-2409/)).toBeTruthy()
+    expect(question.getByText(new RegExp(az['series.none']))).toBeTruthy()
   })
 
   it('marks the lines whose stock moved and counts one of them again', async () => {
@@ -341,13 +412,15 @@ describe('the series of a count line (plan 58 part B)', () => {
     })
     withCount(body)
     show('c-1')
-    await waitFor(async () => expect((await series()).value).toBe('L-2409'))
+    await screen.findByText(/Seriya: L-2409/)
 
     fireEvent.click(toolbar().getByRole('button', { name: az['journal.action.post'] }))
-    fireEvent.click(
-      await within(screen.getByRole('alertdialog')).findByRole('button', { name: az['journal.confirm.yes'] }),
-    )
+    const yes = await within(screen.getByRole('alertdialog')).findByRole<HTMLButtonElement>('button', { name: az['journal.confirm.yes'] })
+    await waitFor(() => expect(yes.disabled).toBe(false))
+    fireEvent.click(yes)
     const again = await screen.findByRole('button', { name: `${az['count.recounted']} (sətir 2)` })
+    // The form stays held until the refused post is over.
+    await waitFor(() => expect(again.matches(':disabled')).toBe(false))
     fireEvent.click(again)
     await screen.findByText(az['form.saved'])
 

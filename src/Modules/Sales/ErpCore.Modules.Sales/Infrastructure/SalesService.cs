@@ -35,6 +35,7 @@ internal sealed partial class SalesService(
     ITenantContext tenant,
     IClock clock,
     IPartyQuery parties,
+    IPartyNameQuery partyNames,
     IEmployeeDirectory employees,
     IProductQuery products,
     IPriceListQuery priceLists,
@@ -78,6 +79,8 @@ internal sealed partial class SalesService(
     private static readonly Error Marked = new(
         "sales.document_marked",
         "The document is marked for deletion; unmark it first.");
+
+    private static readonly Error NotPosted = new("sales.invoice_not_posted", "Only a posted invoice is corrected with a credit note.");
 
     /// <summary>The stable answer to a sale from an order with nothing left, whoever lost the race for it.</summary>
     private static readonly Error AlreadyInvoiced = new("sales.order_already_invoiced", "The order is already invoiced.");
@@ -176,10 +179,10 @@ internal sealed partial class SalesService(
 
         if (Search(filter.Query) is { } text)
         {
-            var known = await query.Select(order => order.CustomerId).Distinct().ToListAsync(cancellationToken);
-            var matching = await CustomersNamedAsync(known, text, cancellationToken);
-            var pattern = LikePattern.ContainsFolded(text);
-            query = query.Where(order => matching.Contains(order.CustomerId) || EF.Functions.ILike(order.Number, pattern, "\\"));
+            var matching = await partyNames.EveryIdByNameAsync(text, cancellationToken);
+            var pattern = LikePattern.ContainsSearch(text);
+            query = query.Where(order =>
+                matching.Contains(order.CustomerId) || EF.Functions.Like(LikePattern.Folded(order.Number), pattern, "\\"));
         }
 
         // Newest first: the ids are version-7 GUIDs, so the id order is the creation order, and the cursor is the last id of a page.
@@ -210,24 +213,6 @@ internal sealed partial class SalesService(
 
     /// <summary>PostgreSQL text cannot hold U+0000, and no control character belongs in a search box (as in the global search).</summary>
     private static bool SearchInvalid(string? query) => query is not null && query.Any(char.IsControl);
-
-    /// <summary>
-    /// The customers among <paramref name="candidates"/> whose current name contains <paramref name="text"/>, case-insensitively. Names
-    /// live in Parties, so they are read for the customers this company's documents name and matched here; no other module's table is
-    /// queried.
-    /// </summary>
-    private async Task<List<Guid>> CustomersNamedAsync(List<Guid> candidates, string text, CancellationToken cancellationToken)
-    {
-        if (candidates.Count == 0)
-        {
-            return [];
-        }
-
-        // The Azerbaijani ı and İ fold to i first, as the record lists do; I and i are then one by ignoring case.
-        var names = await parties.GetNamesAsync(candidates, cancellationToken);
-        var needle = LikePattern.Fold(text);
-        return [.. names.Where(pair => LikePattern.Fold(pair.Value).Contains(needle, StringComparison.OrdinalIgnoreCase)).Select(pair => pair.Key)];
-    }
 
     public async Task<Result<OrderView>> GetOrderAsync(Guid id, CancellationToken cancellationToken)
     {
@@ -702,7 +687,15 @@ internal sealed partial class SalesService(
             query = query.Where(invoice => invoice.Id < new InvoiceId(before));
         }
 
-        var invoices = await query.OrderByDescending(invoice => invoice.Id).Take(take).ToListAsync(cancellationToken);
+        query = query.OrderByDescending(invoice => invoice.Id).Take(take);
+        if (Search(filter.Query) is not null)
+        {
+            // The ids first, from the search index alone, then the rows: the index filters only when nothing else is asked of it.
+            var ids = await query.Select(invoice => invoice.Id).ToListAsync(cancellationToken);
+            query = db.Invoices.AsNoTracking().Where(invoice => ids.Contains(invoice.Id)).OrderByDescending(invoice => invoice.Id);
+        }
+
+        var invoices = await query.ToListAsync(cancellationToken);
         var lines = await InvoiceLinesOfAsync([.. invoices.Select(invoice => invoice.Id)], cancellationToken);
         var names = await parties.GetNamesAsync([.. invoices.Select(invoice => invoice.CustomerId).Distinct()], cancellationToken);
         var listNames = await PriceListNamesAsync(invoices.Select(invoice => invoice.PriceListId), cancellationToken);
@@ -791,14 +784,13 @@ internal sealed partial class SalesService(
 
         if (Search(filter.Query) is { } text)
         {
-            var known = await query.Select(invoice => invoice.CustomerId).Distinct().ToListAsync(cancellationToken);
-            var matching = await CustomersNamedAsync(known, text, cancellationToken);
-            // Folded as the record lists are, so qızıl finds QIZIL.
-            var pattern = LikePattern.ContainsFolded(text);
+            var matching = await partyNames.EveryIdByNameAsync(text, cancellationToken);
+            // Without the letters of Azerbaijani too, so sefeq finds Şəfəq; the stored columns are folded the same way.
+            var pattern = LikePattern.ContainsSearch(text);
             query = query.Where(invoice =>
                 matching.Contains(invoice.CustomerId)
-                || (invoice.Number != null && EF.Functions.ILike(invoice.Number, pattern, "\\"))
-                || (invoice.BuyerName != null && EF.Functions.ILike(invoice.BuyerName.Replace("ı", "i").Replace("İ", "i"), pattern, "\\")));
+                || EF.Functions.Like(EF.Property<string>(invoice, SalesDbContext.SearchNumber), pattern, "\\")
+                || EF.Functions.Like(EF.Property<string>(invoice, SalesDbContext.SearchBuyer), pattern, "\\"));
         }
 
         return Result.Success(query);
@@ -898,6 +890,127 @@ internal sealed partial class SalesService(
         }
 
         return Result.Success(new InvoiceAvailabilityView(invoice.Id.Value, invoice.WarehouseId, lines));
+    }
+
+    public async Task<Result> CheckStockAsync(InvoiceInput input, CancellationToken cancellationToken)
+    {
+        if (tenant.Current is null)
+        {
+            return Result.Failure(TenantRequired);
+        }
+
+        if (input.WarehouseId == Guid.Empty)
+        {
+            return Result.Success();
+        }
+
+        if (!await dataScope.SeesAsync(input.WarehouseId, cancellationToken))
+        {
+            return Result.Failure(SalesScope.OutOfScope);
+        }
+
+        // Only goods leave stock: each of them with its place among the lines sent, which a refusal points at.
+        var goods = new List<StockPostingLine>();
+        var places = new List<int>();
+        var sent = input.Lines ?? [];
+        foreach (var (index, line) in sent.Index())
+        {
+            if (await products.GetAsync(line.ProductId, cancellationToken) is not { } product)
+            {
+                return Result.Failure(ProductInvalid(index));
+            }
+
+            if (product.Kind == ProductKinds.Goods)
+            {
+                goods.Add(new StockPostingLine(
+                    line.ProductId, PriceFloor.Stored(line.Quantity), null, CharacteristicId: line.CharacteristicId));
+                places.Add(index);
+            }
+        }
+
+        var checkedGoods = await stock.CheckIssueAsync(input.WarehouseId, goods, input.IssueDate, cancellationToken);
+        if (checkedGoods.IsSuccess)
+        {
+            return checkedGoods;
+        }
+
+        return Result.Failure(
+            await DateRefusalAsync(input.IssueDate, input.SaleDate, cancellationToken)
+            ?? OnInvoiceLines(checkedGoods.Error!, sent.Count, places));
+    }
+
+    public async Task<Result> CheckStockAsync(Guid id, CancellationToken cancellationToken)
+    {
+        var invoice = await db.Invoices.AsNoTracking().FirstOrDefaultAsync(entity => entity.Id == new InvoiceId(id), cancellationToken);
+        if (invoice is null || !await dataScope.SeesAsync(invoice.WarehouseId, cancellationToken))
+        {
+            return Result.Failure(InvoiceNotFound(id));
+        }
+
+        if (invoice.Kind != InvoiceKind.Invoice || !invoice.IsDraft)
+        {
+            return Result.Success();
+        }
+
+        var lines = await db.InvoiceLines.AsNoTracking()
+            .Where(line => line.InvoiceId == invoice.Id)
+            .OrderBy(line => line.LineNo)
+            .ToListAsync(cancellationToken);
+        var goods = lines.Where(line => line.ProductKind == ProductKinds.Goods).ToList();
+        var checkedGoods = await stock.CheckIssueAsync(
+            invoice.WarehouseId,
+            [.. goods.Select(line => new StockPostingLine(line.ProductId, line.Quantity, null, CharacteristicId: line.CharacteristicId))],
+            invoice.IssueDate,
+            cancellationToken);
+        if (checkedGoods.IsSuccess)
+        {
+            return checkedGoods;
+        }
+
+        // Posting refuses the date before it looks at goods, so the check says that first: stock advice would be no use (GH #1636).
+        if (await DateRefusalAsync(invoice.IssueDate, invoice.SaleDate, cancellationToken) is { } dated)
+        {
+            return Result.Failure(dated);
+        }
+
+        var refused = OnInvoiceLines(checkedGoods.Error!, lines.Count, [.. goods.Select(line => lines.IndexOf(line))]);
+        var buyer = await parties.GetAsync(invoice.CustomerId, cancellationToken);
+        return Result.Failure(await OnSaleAsync(refused, invoice, buyer, cancellationToken));
+    }
+
+    /// <summary>The date refusals posting gives an invoice before it looks at its goods, in posting's order.</summary>
+    private async Task<Error?> DateRefusalAsync(DateOnly issueDate, DateOnly? saleDate, CancellationToken cancellationToken)
+    {
+        var today = await TodayAsync(cancellationToken);
+        if (issueDate > today)
+        {
+            return AfterToday(issueDate, today.Value);
+        }
+
+        if (await DayRefusalAsync(issueDate, saleDate, cancellationToken) is { } backDated)
+        {
+            return backDated;
+        }
+
+        if (today is { } day && await priceFloor.PostingDateAsync(issueDate, day, cancellationToken) is { } notToday)
+        {
+            return notToday;
+        }
+
+        // The closing date is read only under its lock, which this short transaction gives back at once.
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        var closing = await closingDate.LockAsync(transaction.GetDbTransaction(), cancellationToken);
+        return ClosedPeriod.Refusal(issueDate, closing, "/issueDate");
+    }
+
+    private static Error AfterToday(DateOnly issueDate, DateOnly today)
+    {
+        var message = string.Create(
+            CultureInfo.InvariantCulture, $"The issue date {issueDate:yyyy-MM-dd} is after today ({today:yyyy-MM-dd}).");
+        return new Error(
+            "sales.issue_date_out_of_order",
+            message,
+            new Dictionary<string, IReadOnlyList<string>> { ["/issueDate"] = [message] });
     }
 
     public Task<Result<InvoiceView>> CreateInvoiceAsync(InvoiceInput input, CancellationToken cancellationToken) =>
@@ -1260,6 +1373,48 @@ internal sealed partial class SalesService(
         }
     }
 
+    public async Task<Result<InvoicePreview>> PreviewCreditNoteAsync(Guid invoiceId, CreditNoteInput input, CancellationToken cancellationToken)
+    {
+        if (tenant.Current is null)
+        {
+            return Result.Failure<InvoicePreview>(TenantRequired);
+        }
+
+        var corrected = await db.Invoices.AsNoTracking()
+            .FirstOrDefaultAsync(entity => entity.Id == new InvoiceId(invoiceId), cancellationToken);
+        if (corrected is null || !await dataScope.SeesAsync(corrected.WarehouseId, cancellationToken))
+        {
+            return Result.Failure<InvoicePreview>(InvoiceNotFound(invoiceId));
+        }
+
+        if (corrected.Kind != InvoiceKind.Invoice || corrected.Status != InvoiceStatus.Posted)
+        {
+            return Result.Failure<InvoicePreview>(NotPosted);
+        }
+
+        var original = await db.InvoiceLines.AsNoTracking()
+            .Where(line => line.InvoiceId == corrected.Id)
+            .OrderBy(line => line.LineNo)
+            .ToListAsync(cancellationToken);
+        var state = await CreditStateAsync(corrected.Id.Value, cancellationToken);
+        var policy = await vatPolicies.GetAsync(input.IssueDate ?? corrected.IssueDate, cancellationToken);
+        var profile = await profiles.GetCurrentAsync(cancellationToken);
+        if (policy is null || profile is null)
+        {
+            return Result.Failure<InvoicePreview>(new Error("sales.vat_policy_missing", "The company has no VAT policy on the document's date."));
+        }
+
+        // The dates and the price floor are not asked: they change no amount, and the save refuses them.
+        var computed = PriceCredit(input, original, state, policy, profile.BaseCurrency);
+        return computed.IsFailure
+            ? Result.Failure<InvoicePreview>(computed.Error!)
+            : Result.Success(new InvoicePreview(
+                profile.BaseCurrency.Code,
+                WithAmounts(computed.Value.Requested, computed.Value.Amounts),
+                computed.Value.Amounts.Totals,
+                corrected.IsVatPayer));
+    }
+
     public async Task<Result<InvoiceView>> CreateCreditNoteAsync(Guid invoiceId, CreditNoteInput input, CancellationToken cancellationToken)
     {
         if (tenant.Current is not { } tenantId)
@@ -1276,7 +1431,7 @@ internal sealed partial class SalesService(
 
         if (corrected.Kind != InvoiceKind.Invoice || corrected.Status != InvoiceStatus.Posted)
         {
-            return Result.Failure<InvoiceView>(new Error("sales.invoice_not_posted", "Only a posted invoice is corrected with a credit note."));
+            return Result.Failure<InvoiceView>(NotPosted);
         }
 
         var original = await db.InvoiceLines.AsNoTracking()
@@ -1284,7 +1439,6 @@ internal sealed partial class SalesService(
             .OrderBy(line => line.LineNo)
             .ToListAsync(cancellationToken);
         var state = await CreditStateAsync(corrected.Id.Value, cancellationToken);
-        var credited = Returned(state);
 
         // A return is written on the day the goods come back: with no date sent, a member limited to shops gets today (decision 94).
         if (input.IssueDate is null
@@ -1320,10 +1474,83 @@ internal sealed partial class SalesService(
             return Result.Failure<InvoiceView>(closed);
         }
 
+        var computed = PriceCredit(input, original, state, policy, profile.BaseCurrency);
+        if (computed.IsFailure)
+        {
+            return Result.Failure<InvoiceView>(computed.Error!);
+        }
+
+        var correctedLines = computed.Value.Requested;
+        var amounts = computed.Value.Amounts;
+
+        // A new price is a sale price again: compared on the invoice's own day, and no document date is asked for (decision 83). A return
+        // keeps the price the goods were sold at.
+        List<PricedLine> selling = input.Kind == CreditKind.Price
+            ? [.. correctedLines.Select(line => new PricedLine(line.ProductId, line.Quantity, line.NewUnitPrice!.Value, line.DiscountPercent))]
+            : [];
+        IReadOnlyList<int> below = [];
+        if (input.Kind == CreditKind.Price)
+        {
+            var allowed = await priceFloor.CheckAsync(
+                new PriceFloorRequest(selling, [], corrected.IssueDate, tenant.UserId, DateField: null, PriceField: "newUnitPrice"),
+                cancellationToken);
+            if (allowed.IsFailure)
+            {
+                return Result.Failure<InvoiceView>(allowed.Error!);
+            }
+
+            below = allowed.Value;
+        }
+
+        var priced = WithAmounts(correctedLines, amounts);
+
+        var note = Invoice.CreateDraft(
+            tenantId,
+            InvoiceKind.CreditNote,
+            corrected.CustomerId,
+            input.IssueDate ?? corrected.IssueDate,
+            null,
+            corrected.WarehouseId,
+            profile.BaseCurrency,
+            corrected.Id.Value,
+            creditKind: input.Kind,
+            createdBy: tenant.UserId,
+            // A correction keeps its invoice's treatment, whatever the status is today or on the note's own date (GH #89).
+            isVatPayer: corrected.IsVatPayer);
+        if (note.IsFailure)
+        {
+            return Result.Failure<InvoiceView>(note.Error!);
+        }
+
+        note.Value.SetExemptionBasis(corrected.ExemptionBasis);
+        note.Value.SetTotals(amounts.Totals);
+        await db.Invoices.AddAsync(note.Value, cancellationToken);
+        var rows = priced.Select((line, index) => InvoiceLine.Create(tenantId, note.Value.Id, index + 1, line)).ToList();
+        await db.InvoiceLines.AddRangeAsync(rows, cancellationToken);
+        var view = View(note.Value, rows);
+        await idempotency.RecordAsync(db, view);
+        await db.SaveChangesAsync(cancellationToken);
+        await priceFloor.AuditAsync(db, note.Value.Id.Value, selling, below, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return Result.Success(view);
+    }
+
+    /// <summary>
+    /// The lines a credit note asks for, checked against what is left on the invoice, and their amounts: one path for the draft that
+    /// is saved and for the preview before it, so the two cannot differ (ERPCO-804).
+    /// </summary>
+    private static Result<PricedCredit> PriceCredit(
+        CreditNoteInput input,
+        IReadOnlyList<InvoiceLine> original,
+        Dictionary<Guid, CreditLineState> state,
+        VatPolicy policy,
+        Currency currency)
+    {
+        var credited = Returned(state);
         var requested = input.Lines ?? [];
         if (requested.Count == 0)
         {
-            return Result.Failure<InvoiceView>(new Error("sales.lines_invalid", "A credit note corrects at least one line.", null));
+            return Result.Failure<PricedCredit>(new Error("sales.lines_invalid", "A credit note corrects at least one line.", null));
         }
 
         var correctedLines = new List<LineDraft>(requested.Count);
@@ -1404,7 +1631,7 @@ internal sealed partial class SalesService(
 
         if (faults.Count > 0)
         {
-            return Result.Failure<InvoiceView>(LineFaults(faults));
+            return Result.Failure<PricedCredit>(LineFaults(faults));
         }
 
         // Q15-A, the difference method: what the invoice printed before this credit minus what it prints after it.
@@ -1413,71 +1640,27 @@ internal sealed partial class SalesService(
             credited,
             [.. correctedLines.Select(line => new CreditRequest(line.CorrectsLineId!.Value.Value, line.Quantity, line.NewUnitPrice))],
             policy,
-            profile.BaseCurrency);
+            currency);
         if (amounts.IsFailure)
         {
-            return Result.Failure<InvoiceView>(amounts.Error!);
+            return Result.Failure<PricedCredit>(amounts.Error!);
         }
 
-        // A new price is a sale price again: compared on the invoice's own day, and no document date is asked for (decision 83). A return
-        // keeps the price the goods were sold at.
-        List<PricedLine> selling = input.Kind == CreditKind.Price
-            ? [.. correctedLines.Select(line => new PricedLine(line.ProductId, line.Quantity, line.NewUnitPrice!.Value, line.DiscountPercent))]
-            : [];
-        IReadOnlyList<int> below = [];
-        if (input.Kind == CreditKind.Price)
-        {
-            var allowed = await priceFloor.CheckAsync(
-                new PriceFloorRequest(selling, [], corrected.IssueDate, tenant.UserId, DateField: null, PriceField: "newUnitPrice"),
-                cancellationToken);
-            if (allowed.IsFailure)
-            {
-                return Result.Failure<InvoiceView>(allowed.Error!);
-            }
-
-            below = allowed.Value;
-        }
-
-        var amountsById = amounts.Value.Lines.ToDictionary(line => line.Id);
-        var priced = correctedLines
-            .Select(line => line with
-            {
-                Net = amountsById[line.CorrectsLineId!.Value.Value].Net,
-                Vat = amountsById[line.CorrectsLineId!.Value.Value].Vat,
-                Gross = amountsById[line.CorrectsLineId!.Value.Value].Gross,
-            })
-            .ToList();
-
-        var note = Invoice.CreateDraft(
-            tenantId,
-            InvoiceKind.CreditNote,
-            corrected.CustomerId,
-            input.IssueDate ?? corrected.IssueDate,
-            null,
-            corrected.WarehouseId,
-            profile.BaseCurrency,
-            corrected.Id.Value,
-            creditKind: input.Kind,
-            createdBy: tenant.UserId,
-            // A correction keeps its invoice's treatment, whatever the status is today or on the note's own date (GH #89).
-            isVatPayer: corrected.IsVatPayer);
-        if (note.IsFailure)
-        {
-            return Result.Failure<InvoiceView>(note.Error!);
-        }
-
-        note.Value.SetExemptionBasis(corrected.ExemptionBasis);
-        note.Value.SetTotals(amounts.Value.Totals);
-        await db.Invoices.AddAsync(note.Value, cancellationToken);
-        var rows = priced.Select((line, index) => InvoiceLine.Create(tenantId, note.Value.Id, index + 1, line)).ToList();
-        await db.InvoiceLines.AddRangeAsync(rows, cancellationToken);
-        var view = View(note.Value, rows);
-        await idempotency.RecordAsync(db, view);
-        await db.SaveChangesAsync(cancellationToken);
-        await priceFloor.AuditAsync(db, note.Value.Id.Value, selling, below, cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
-        return Result.Success(view);
+        return Result.Success(new PricedCredit(correctedLines, amounts.Value));
     }
+
+    private static List<LineDraft> WithAmounts(IReadOnlyList<LineDraft> lines, CreditAmounts amounts)
+    {
+        var byId = amounts.Lines.ToDictionary(line => line.Id);
+        return [.. lines.Select(line => line with
+        {
+            Net = byId[line.CorrectsLineId!.Value.Value].Net,
+            Vat = byId[line.CorrectsLineId!.Value.Value].Vat,
+            Gross = byId[line.CorrectsLineId!.Value.Value].Gross,
+        })];
+    }
+
+    private sealed record PricedCredit(IReadOnlyList<LineDraft> Requested, CreditAmounts Amounts);
 
     public async Task<Result<InvoiceView>> SetInvoiceDeletionMarkAsync(Guid id, bool marked, CancellationToken cancellationToken)
     {
@@ -1643,6 +1826,13 @@ internal sealed partial class SalesService(
             return Refuse(invoice, notHere);
         }
 
+        // A draft outlives its check at saving: the customer may have been switched off since. A customer never loses the role, so
+        // that is all there is to ask again. A credit note still posts: a return or a price correction is owed to them all the same.
+        if (invoice.Kind == InvoiceKind.Invoice && buyer is not { IsActive: true })
+        {
+            return Refuse(invoice, CustomerSwitchedOff(buyer, order is not null));
+        }
+
         // One credit note at a time per corrected invoice: the remaining quantities read below are only true under this lock, so two
         // drafts over the same units cannot both post and push the credited total past the invoice.
         if (invoice.Kind == InvoiceKind.CreditNote && invoice.CorrectsInvoiceId is { } correctedId)
@@ -1656,9 +1846,7 @@ internal sealed partial class SalesService(
         var today = CompanyTime.Today(clock.UtcNow, profile.TimeZone);
         if (invoice.IssueDate > today)
         {
-            return Refuse(invoice, new Error(
-                "sales.issue_date_out_of_order",
-                $"The issue date {invoice.IssueDate:yyyy-MM-dd} is after today ({today:yyyy-MM-dd})."));
+            return Refuse(invoice, AfterToday(invoice.IssueDate, today));
         }
 
         // Without a date the money came in today.
@@ -1718,9 +1906,7 @@ internal sealed partial class SalesService(
         // refusal here: the researched limit is a warning, and no code enforces warnings in v0.1.
         if (profile.CountryCode == "PL" && invoice.SaleDate > invoice.IssueDate.AddDays(60))
         {
-            return Refuse(invoice, new Error(
-                "sales.sale_date_out_of_range",
-                $"The sale date {invoice.SaleDate:yyyy-MM-dd} is more than 60 days after the issue date {invoice.IssueDate:yyyy-MM-dd}."));
+            return Refuse(invoice, SaleDateTooLate(invoice.SaleDate, invoice.IssueDate));
         }
 
         // Q24: the base currency is the country's until foreign-currency documents exist.
@@ -1788,12 +1974,13 @@ internal sealed partial class SalesService(
         if (invoice.Kind != InvoiceKind.CreditNote)
         {
             var units = await products.GetUnitCodesAsync([.. lines.Select(line => line.ProductId).Distinct()], cancellationToken);
-            var changed = lines.FirstOrDefault(line => units.TryGetValue(line.ProductId, out var unit) && unit != line.UnitCode);
-            if (changed is not null)
+            var changed = lines.Index()
+                .Where(row => units.TryGetValue(row.Item.ProductId, out var unit) && unit != row.Item.UnitCode)
+                .Select(row => new UnitChange(row.Index, row.Item.ProductName, row.Item.UnitCode, units[row.Item.ProductId]))
+                .ToList();
+            if (changed.Count > 0)
             {
-                return Refuse(invoice, new Error(
-                    "sales.line_unit_stale",
-                    $"Line {changed.LineNo}: the product's unit changed after the draft was saved. Check the quantity and save the draft again."));
+                return Refuse(invoice, UnitsChanged(changed));
             }
         }
 
@@ -2039,18 +2226,21 @@ internal sealed partial class SalesService(
                     null,
                     [.. goods.Select(line => new StockPostingLine(
                         line.ProductId, line.Quantity, correctedCosts[line.CorrectsLineId!.Value.Value], CharacteristicId: line.CharacteristicId))],
-                    $"sales:credit:{invoice.Id.Value}")
+                    $"sales:credit:{invoice.Id.Value}",
+                    DocumentDate: invoice.IssueDate)
                 : new StockPosting(
                     StockMovementKinds.Issue,
                     invoice.WarehouseId,
                     null,
                     [.. goods.Select(line => new StockPostingLine(line.ProductId, line.Quantity, null, CharacteristicId: line.CharacteristicId))],
-                    $"sales:invoice:{invoice.Id.Value}");
+                    $"sales:invoice:{invoice.Id.Value}",
+                    DocumentDate: invoice.IssueDate);
 
             var posted = await stock.PostAsync(posting, dbTransaction, cancellationToken);
             if (posted.IsFailure)
             {
-                return Refuse(invoice, await OnSaleAsync(OnInvoiceLines(posted.Error!, lines, goods), invoice, buyer, cancellationToken));
+                var onLines = OnInvoiceLines(posted.Error!, lines.Count, [.. goods.Select(line => lines.IndexOf(line))]);
+                return Refuse(invoice, await OnSaleAsync(onLines, invoice, buyer, cancellationToken));
             }
 
             // One movement per line, in the line order, so the cost of each line is the movement's.
@@ -2223,6 +2413,22 @@ internal sealed partial class SalesService(
         $"Line {row} ({product}) is not goods, so it cannot be returned. Lower its price with a price change credit note.",
         product);
 
+    /// <summary>A draft line whose product has another unit than its quantity was typed in; the line counts from 0.</summary>
+    private sealed record UnitChange(int Line, string ProductName, string Was, string Now);
+
+    /// <summary>Every line whose product changed its unit, with both units and a pointer at its quantity (decision 174).</summary>
+    private static Error UnitsChanged(IReadOnlyList<UnitChange> changed)
+    {
+        static string Sentence(UnitChange change) =>
+            $"Line {change.Line + 1} ({change.ProductName}): the unit changed from {change.Was} to {change.Now} after the draft was saved.";
+
+        return new Error(
+            "sales.line_unit_stale",
+            $"{string.Join(' ', changed.Select(Sentence))} Check the quantity and save the draft again.",
+            changed.ToDictionary(change => $"/lines/{change.Line}/quantity", change => (IReadOnlyList<string>)[Sentence(change)]),
+            new Dictionary<string, object?> { ["unitLines"] = changed });
+    }
+
     /// <summary>One wrong line of a request: the row counts from 1, as sent.</summary>
     private sealed record LineFault(
         int Row,
@@ -2362,25 +2568,28 @@ internal sealed partial class SalesService(
     /// A stock refusal counts the lines it was sent, which are the goods only; the invoice's own lines are what the screen shows, so
     /// each <c>/lines/{i}/…</c> pointer is moved to the line it means.
     /// </summary>
-    private static Error OnInvoiceLines(Error error, List<InvoiceLine> lines, List<InvoiceLine> goods)
+    private static Error OnInvoiceLines(Error error, int lineCount, List<int> places)
     {
-        if (error.Fields is null || goods.Count == lines.Count)
+        if (error.Fields is null || places.Count == lineCount)
         {
             return error;
         }
 
+        // The lists of a refusal name each line's own place too, as its pointer has it.
         var extensions = error.Extensions;
-        if (extensions?.GetValueOrDefault("shortages") is List<Dictionary<string, object?>> shortages)
+        foreach (var list in new[] { "shortages", "dateFaults" })
         {
-            // Each short line's own place, as its pointer has it.
-            extensions = new Dictionary<string, object?>(extensions)
+            if (extensions?.GetValueOrDefault(list) is List<Dictionary<string, object?>> entries)
             {
-                ["shortages"] = shortages
-                    .Select(shortage => shortage.GetValueOrDefault("line") is int line && line < goods.Count
-                        ? new Dictionary<string, object?>(shortage) { ["line"] = lines.IndexOf(goods[line]) }
-                        : shortage)
-                    .ToList(),
-            };
+                extensions = new Dictionary<string, object?>(extensions)
+                {
+                    [list] = entries
+                        .Select(entry => entry.GetValueOrDefault("line") is int line && line < places.Count
+                            ? new Dictionary<string, object?>(entry) { ["line"] = places[line] }
+                            : entry)
+                        .ToList(),
+                };
+            }
         }
 
         return error with
@@ -2393,19 +2602,21 @@ internal sealed partial class SalesService(
         {
             var parts = pointer.Split('/');
             return parts is ["", "lines", var at, ..]
-                && int.TryParse(at, NumberStyles.None, CultureInfo.InvariantCulture, out var index) && index < goods.Count
-                    ? string.Join('/', ["", "lines", lines.IndexOf(goods[index]).ToString(CultureInfo.InvariantCulture), .. parts[3..]])
+                && int.TryParse(at, NumberStyles.None, CultureInfo.InvariantCulture, out var index) && index < places.Count
+                    ? string.Join('/', ["", "lines", places[index].ToString(CultureInfo.InvariantCulture), .. parts[3..]])
                     : pointer;
         }
     }
 
     /// <summary>
-    /// A refusal for lack of stock names the sale it stopped (decision 174). A draft has no number yet, so it is told by its date,
+    /// A refusal of the goods names the document it stopped (decision 174). A draft has no number yet, so it is told by its date,
     /// customer and warehouse; whoever posts it reads all three on the invoice.
     /// </summary>
     private async Task<Error> OnSaleAsync(Error error, Invoice invoice, PartyInfo? buyer, CancellationToken cancellationToken)
     {
-        if (error.Code != "inventory.insufficient_stock" || await WarehouseNameAsync(invoice.WarehouseId, cancellationToken) is not { } warehouse)
+        if (error.Code is not ("inventory.insufficient_stock" or "inventory.short_on_date" or "inventory.sold_before_count"
+                or "inventory.sold_before_opening")
+            || await WarehouseNameAsync(invoice.WarehouseId, cancellationToken) is not { } warehouse)
         {
             return error;
         }
@@ -2414,7 +2625,7 @@ internal sealed partial class SalesService(
         var customer = buyer?.Name;
         return error with
         {
-            Message = $"Draft invoice of {date}{(customer is null ? string.Empty : $" for {customer}")}, warehouse {warehouse}: {error.Message}",
+            Message = $"Draft {(invoice.Kind == InvoiceKind.CreditNote ? "credit note" : "invoice")} of {date}{(customer is null ? string.Empty : $" for {customer}")}, warehouse {warehouse}: {error.Message}",
             Extensions = new Dictionary<string, object?>(error.Extensions!)
             {
                 ["issueDate"] = date,
@@ -2459,15 +2670,26 @@ internal sealed partial class SalesService(
         }
 
         var found = new List<ProductInfo>(requested.Count);
+        var retired = new List<int>();
         foreach (var (index, line) in requested.Index())
         {
             var product = await products.GetAsync(line.ProductId, cancellationToken);
             if (product is null || !product.IsActive)
             {
-                return Result.Failure<(IReadOnlyList<LineDraft>, InvoiceTotals, bool)>(ProductInvalid(index));
+                retired.Add(index);
+                continue;
             }
 
             found.Add(product);
+        }
+
+        if (retired.Count > 0)
+        {
+            // The first line's words, and a pointer at every such line (decision 174).
+            return Result.Failure<(IReadOnlyList<LineDraft>, InvoiceTotals, bool)>(ProductInvalid(retired[0]) with
+            {
+                Fields = retired.SelectMany(index => ProductInvalid(index).Fields!).ToDictionary(),
+            });
         }
 
         // Read once per save: the same answer prices the lines and is stored on the document (GH #89).
@@ -2602,11 +2824,17 @@ internal sealed partial class SalesService(
             return TenantRequired;
         }
 
-        return list.Currency == profile.BaseCurrency.Code
-            ? null
-            : new Error(
-                "sales.price_list_currency",
-                $"The price list is in {list.Currency}, and the company's documents are in {profile.BaseCurrency.Code}.");
+        if (list.Currency == profile.BaseCurrency.Code)
+        {
+            return null;
+        }
+
+        var message = $"The price list is in {list.Currency}, and the company's documents are in {profile.BaseCurrency.Code}.";
+        return new Error(
+            "sales.price_list_currency",
+            message,
+            new Dictionary<string, IReadOnlyList<string>> { ["/priceListId"] = [message] },
+            new Dictionary<string, object?> { ["listCurrency"] = list.Currency, ["baseCurrency"] = profile.BaseCurrency.Code });
     }
 
     public Task<IReadOnlyList<PriceListInfo>> ListPriceListsAsync(CancellationToken cancellationToken) =>
@@ -2638,7 +2866,44 @@ internal sealed partial class SalesService(
         }
 
         var prices = await priceLists.PricesAsync(priceListId, productIds, on, cancellationToken);
-        return Result.Success(new PriceLookup(list.Currency, prices, await priceFloor.LowestAsync(productIds, cancellationToken)));
+        var payer = await vatStatuses.IsPayerOnAsync(on, cancellationToken);
+        return Result.Success(new PriceLookup(
+            list.Currency,
+            prices,
+            await priceFloor.LowestAsync(productIds, cancellationToken),
+            payer,
+            payer ? await WithVatAsync(prices, on, cancellationToken) : null));
+    }
+
+    /// <summary>
+    /// What a customer pays for one of each priced product on the date, by the calculator that prices a document: one product per
+    /// call, so no product's rounding reaches another's. A product whose rate the date's policy does not have is left out.
+    /// </summary>
+    private async Task<IReadOnlyDictionary<Guid, decimal>> WithVatAsync(
+        IReadOnlyDictionary<Guid, PriceListPrice> prices,
+        DateOnly on,
+        CancellationToken cancellationToken)
+    {
+        var withVat = new Dictionary<Guid, decimal>(prices.Count);
+        var policy = await vatPolicies.GetAsync(on, cancellationToken);
+        var profile = await profiles.GetCurrentAsync(cancellationToken);
+        if (policy is null || profile is null || prices.Count == 0)
+        {
+            return withVat;
+        }
+
+        var found = await products.GetManyAsync([.. prices.Keys], cancellationToken);
+        foreach (var (productId, price) in prices)
+        {
+            if (found.TryGetValue(productId, out var product)
+                && VatCalculator.Calculate([new LineInput(1, price.UnitPrice, 0, product.VatRateCode)], policy, profile.BaseCurrency) is
+                { IsSuccess: true, Value: var totals })
+            {
+                withVat[productId] = totals.Gross;
+            }
+        }
+
+        return withVat;
     }
 
     private async Task<Error?> CustomerAsync(Guid customerId, CancellationToken cancellationToken)
@@ -2652,6 +2917,19 @@ internal sealed partial class SalesService(
         return party is { IsCustomer: true, IsActive: true }
             ? null
             : new Error("sales.customer_invalid", "The customer is not an active customer of this company.");
+    }
+
+    /// <summary>
+    /// Why a saved draft is not posted for a customer switched off since, and what to do. An order's invoice keeps the order's
+    /// customer, so it is not told to choose another.
+    /// </summary>
+    private static Error CustomerSwitchedOff(PartyInfo? buyer, bool fromOrder)
+    {
+        var name = buyer?.Name ?? "The customer";
+        var todo = fromOrder
+            ? $"The invoice keeps the order's customer: turn {name} on again, or ask an administrator to, then post it."
+            : $"Choose another customer and save the draft, or turn {name} on again and post it.";
+        return OnBuyer(buyer, "sales.invoice_customer_off", $"{name} is switched off. {todo}", ("fromOrder", fromOrder));
     }
 
     /// <summary>A shop's retail buyer orders in that shop only (ERPCO-512); any other customer in every shop.</summary>
@@ -3754,8 +4032,26 @@ internal sealed partial class SalesService(
         }
 
         var trimmed = basis.Trim();
-        return trimmed.Length > 200 || trimmed.Any(char.IsControl)
-            ? new Error("sales.exemption_basis_invalid", "The exemption basis is at most 200 characters and carries no control characters.")
-            : null;
+        if (trimmed.Length <= 200 && !trimmed.Any(char.IsControl))
+        {
+            return null;
+        }
+
+        const string message = "The exemption basis is at most 200 characters and carries no control characters.";
+        return new Error(
+            "sales.exemption_basis_invalid",
+            message,
+            new Dictionary<string, IReadOnlyList<string>> { ["/exemptionBasis"] = [message] });
+    }
+
+    /// <summary>The Polish limit on the sale date (Q18), with what was written and the latest day allowed (decision 174).</summary>
+    private static Error SaleDateTooLate(DateOnly saleDate, DateOnly issueDate)
+    {
+        var message = $"The sale date {saleDate:yyyy-MM-dd} is more than 60 days after the issue date {issueDate:yyyy-MM-dd}.";
+        return new Error(
+            "sales.sale_date_out_of_range",
+            message,
+            new Dictionary<string, IReadOnlyList<string>> { ["/saleDate"] = [message] },
+            new Dictionary<string, object?> { ["saleDate"] = saleDate, ["issueDate"] = issueDate, ["latestSaleDate"] = issueDate.AddDays(60) });
     }
 }

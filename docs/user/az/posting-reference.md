@@ -39,6 +39,8 @@ Azərbaycan hesablar planı sadələşdirilmiş müvəqqəti variantdır və "dr
 
 Tarix: qaimənin **verilmə tarixi**. Təsvir (yeni yazılışlar): Azərbaycan şirkəti üçün `Satış qaiməsi {nömrə}`, digər ölkələrdə `Sales invoice {nömrə}`. Artıq jurnalda olan yazılışlar öz mətnini saxlayır.
 
+Mal da anbardan həmin tarixdə çıxır: anbar hərəkəti **Təsdiqlə** basdığınız günün yox, verilmə tarixinin tarixini alır ([tarix və anbar qalığı](sales-documents.md#tarix-və-anbar-qalığı)).
+
 | Debet | Kredit | Məbləğ |
 |---|---|---|
 | 211 | | Yekun məbləğ |
@@ -54,6 +56,8 @@ Nümunə (uydurma rəqəmlər): 100 AZN qiymətlə 10 vahid, üstəgəl 18% ƏDV
 ## Kredit qaiməsi
 
 Tarix: kredit qaiməsinin **verilmə tarixi**. Təsvir: `Kredit qaiməsi {nömrə}` (Azərbaycan), `Sales credit note {nömrə}` (digər ölkələr). Qaimə yazılışının tərəfləri dəyişdirilmiş formasıdır, yalnız qaytarılan (azaldılan) məbləğlər üçün.
+
+Qaytarılan mal anbara həmin tarixdə qayıdır. Qaimənin öz anbar hərəkəti yerində qalır.
 
 | Debet | Kredit | Məbləğ |
 |---|---|---|

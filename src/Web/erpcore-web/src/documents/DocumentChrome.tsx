@@ -11,6 +11,7 @@ export function DocumentHeading({
   date,
   status,
   unsaved,
+  saved,
   note,
 }: {
   title: string
@@ -18,6 +19,8 @@ export function DocumentHeading({
   date?: string | null
   status?: { state: RowState; text: string } | null
   unsaved: boolean
+  /** What a document with nothing unsaved says of itself, in the same place. */
+  saved?: string
   /** A line under the title, such as the money held on an order. */
   note?: ReactNode
 }) {
@@ -35,6 +38,7 @@ export function DocumentHeading({
         </span>
       )}
       {unsaved && <span className="muted">{intl.formatMessage(message('form.unsaved'))}</span>}
+      {!unsaved && saved && <span className="muted">{saved}</span>}
       {note && <p className="document-note">{note}</p>}
     </div>
   )

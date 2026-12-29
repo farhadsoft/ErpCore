@@ -44,7 +44,7 @@ describe('the question before posting an invoice', () => {
     await screen.findAllByDisplayValue('2026-12-05')
     fireEvent.click(await screen.findByRole('button', { name: post }))
 
-    const dialog = screen.getByRole('alertdialog')
+    const dialog = await screen.findByRole('alertdialog')
     await waitFor(() => expect(said(dialog)).toContain(total))
     expect(said(dialog)).not.toMatch(/Amount|(?<!Yekun )Məbləğ/)
   })

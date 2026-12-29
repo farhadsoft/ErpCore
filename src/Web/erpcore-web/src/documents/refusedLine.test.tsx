@@ -31,6 +31,19 @@ const invalid = (element: HTMLElement) => element.getAttribute('aria-invalid') =
 const rowOf = (element: HTMLElement) => element.closest('tr')!
 const alerts = () => screen.queryAllByRole('alert').map((alert) => alert.textContent)
 
+/** Two lines refused for their price in one answer (GH #1428): the first is too low, the second has no price at all. */
+const LOW = { line: 0, code: 'sales.price_below_minimum', productCode: 'P-1', productName: 'Süd 1 L', lowestPrice: '12.5' }
+const NONE = { line: 1, code: 'sales.price_not_in_list', productCode: 'P-2', productName: 'Çay', listName: 'Satış', on: '2026-12-22' }
+const twoPrices = () =>
+  json(409, {
+    title: 'Refused',
+    ...LOW,
+    priceLines: [LOW, NONE],
+    errors: { '/lines/0/unitPrice': ['Refused'], '/lines/1/productId': ['Refused'] },
+  })
+const LOW_WORDS = '«Süd 1 L» (P-1) üçün ən aşağı qiymətiniz: 12,50.'
+const NONE_WORDS = '«Satış» qiymət növündə 22.12.2026 tarixinə «Çay» (P-2) üçün qiymət yoxdur.'
+
 /** A new order with a blank first row and two filled rows below it. */
 async function newOrder(answer: () => Response) {
   const server = stubApi({ [`GET ${ORDERS}`]: () => json(200, []), [`POST ${ORDERS}`]: answer, ...PREVIEW })
@@ -135,6 +148,24 @@ describe('a refused order line', () => {
     expect(invalid(field('Endirim (%) 2'))).toBe(true)
   })
 
+  it('lists every line refused for its price, each with its own reason, and goes to the one clicked', async () => {
+    await newOrder(twoPrices)
+    save()
+    const alert = await screen.findByRole('alert')
+
+    expect(alert.textContent).toContain('Sənəd saxlanmadı: Aşağıdakı sətirləri düzəldin.')
+    const items = within(alert).getAllByRole('button').map((item) => item.textContent)
+    expect(items).toHaveLength(2)
+    expect(items[0]).toBe(`Sətir 2: ${LOW_WORDS}`)
+    expect(items[1]).toContain('Sətir 3: ')
+    expect(items[1]).toContain(NONE_WORDS)
+    expect(invalid(field('Qiymət 2'))).toBe(true)
+    expect(invalid(screen.getByRole('button', { name: 'Məhsul 3' }))).toBe(true)
+
+    fireEvent.click(within(alert).getByRole('button', { name: /^Sətir 2: / }))
+    expect(document.activeElement).toBe(field('Qiymət 2'))
+  })
+
   it('drops the mark when the form is edited', async () => {
     await newOrder(refusal(409, '/lines/1/unitPrice'))
     save()
@@ -179,7 +210,7 @@ async function shortPost(lines = [line]) {
   wrap(<InvoiceForm id="i-1" onClose={() => undefined} />)
   await screen.findByRole('heading', { name: 'Qaimə (qaralama)' })
   fireEvent.click(screen.getByRole('button', { name: 'Təsdiqlə' }))
-  fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Bəli' }))
+  fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Bəli' }))
   return screen.findByRole('alertdialog', { name: 'Xəta' })
 }
 
@@ -244,6 +275,78 @@ describe('a refused invoice line', () => {
     expect(invalid(field('Qiymət 1'))).toBe(true)
   })
 
+  it.each(['save', 'post'])('lists every line refused for its price on a %s and goes to the one clicked', async (when) => {
+    const lines = [line, { ...line, id: 'l-2', lineNo: 2 }]
+    stubApi({
+      'GET /api/sales/invoices/i-1': () => json(200, stored({ lines })),
+      'PUT /api/sales/invoices/i-1': twoPrices,
+      'POST /api/sales/invoices/i-1/post': twoPrices,
+      ...PREVIEW,
+    })
+    wrap(<InvoiceForm id="i-1" onClose={() => undefined} />)
+    await screen.findByRole('heading', { name: 'Qaimə (qaralama)' })
+    if (when === 'save') {
+      type('Miqdar 1', '3')
+      save()
+    } else {
+      fireEvent.click(screen.getByRole('button', { name: 'Təsdiqlə' }))
+      fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Bəli' }))
+    }
+    const box = await screen.findByRole('alertdialog', { name: 'Xəta' })
+
+    expect(box.textContent).toContain(`${when === 'save' ? 'Sənəd saxlanmadı' : 'Sənəd təsdiqlənmədi'}: Aşağıdakı sətirləri düzəldin.`)
+    expect(box.textContent).toContain(`Sətir 1: ${LOW_WORDS}`)
+    expect(box.textContent).toContain(NONE_WORDS)
+    fireEvent.click(within(box).getByRole('button', { name: /^Sətir 1: / }))
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(invalid(field('Qiymət 1'))).toBe(true)
+    expect(invalid(screen.getByRole('button', { name: 'Məhsul 2' }))).toBe(true)
+    await waitFor(() => expect(document.activeElement).toBe(field('Qiymət 1')))
+  })
+
+  it('lists every line refused for the earlier date and goes to the field of the one clicked (GH #889)', async () => {
+    const goods = { productCode: 'P-1', productName: 'Süd 1 L', characteristic: null, issueDate: '2026-12-20', creditNote: false }
+    const counted = { ...goods, line: 0, code: 'inventory.sold_before_count', countedOn: '2026-12-22', countedToday: false }
+    const short = {
+      ...goods,
+      line: 1,
+      code: 'inventory.short_on_date',
+      available: '2',
+      requested: '5',
+      missing: '3',
+      onDate: '2026-12-21',
+      enoughFrom: null,
+      receiptByDate: true,
+      state: null,
+      newState: false,
+    }
+    const lines = [line, { ...line, id: 'l-2', lineNo: 2 }]
+    stubApi({
+      'GET /api/sales/invoices/i-1': () => json(200, stored({ lines })),
+      'PUT /api/sales/invoices/i-1': () => json(200, stored({ lines, version: 4 })),
+      'POST /api/sales/invoices/i-1/post': () =>
+        json(409, {
+          title: 'Refused',
+          ...counted,
+          dateFaults: [counted, short],
+          errors: { '/lines/0/productId': ['Refused'], '/lines/1/quantity': ['Refused'] },
+        }),
+      ...PREVIEW,
+    })
+    wrap(<InvoiceForm id="i-1" onClose={() => undefined} />)
+    await screen.findByRole('heading', { name: 'Qaimə (qaralama)' })
+    fireEvent.click(screen.getByRole('button', { name: 'Təsdiqlə' }))
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Bəli' }))
+    const box = await screen.findByRole('alertdialog', { name: 'Xəta' })
+
+    expect(box.textContent).toContain('Sətir 1: P-1 Süd 1 L 22.12.2026 tarixində sayılıb')
+    expect(box.textContent).toContain('Sətir 2: P-1 Süd 1 L: 21.12.2026 tarixində qalıq 2')
+    fireEvent.click(within(box).getByRole('button', { name: /^Sətir 2: / }))
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(invalid(field('Miqdar 2'))).toBe(true)
+    await waitFor(() => expect(document.activeElement).toBe(field('Miqdar 2')))
+  })
+
   it('marks the issue date for its pointer', async () => {
     stubApi({
       'GET /api/sales/invoices/i-1': () => json(200, stored()),
@@ -270,7 +373,7 @@ describe('a refused invoice line', () => {
     await screen.findByRole('heading', { name: 'Qaimə (qaralama)' })
     type('Miqdar 1', '3')
     fireEvent.click(screen.getByRole('button', { name: 'Təsdiqlə' }))
-    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Bəli' }))
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Bəli' }))
     const box = await screen.findByRole('alertdialog', { name: 'Xəta' })
 
     expect(box.textContent).toContain('Sənəd təsdiqlənmədi (sətir 1): ')

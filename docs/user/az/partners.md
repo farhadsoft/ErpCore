@@ -8,7 +8,8 @@ Müştəri və təchizatçı qeydlərini yaratmaq, redaktə etmək və siyahıya
 
 ## İlkin şərtlər
 
-- İcazələr: oxumaq üçün `parties.read`, yaratmaq/redaktə üçün `parties.write`. Administrator, Mühasib, Kassir, Satış və Satıcı-menecer rollarında hər ikisi var; Anbar rolunda yalnız oxumaq var.
+- İcazələr: oxumaq üçün `parties.read`, yaratmaq/redaktə üçün `parties.write`. Administrator, Mühasib, Satış və Satıcı-menecer rollarında hər ikisi var; Anbar rolunda yalnız oxumaq var.
+- **Kassir** yalnız yeni müştəri yarada bilər (`parties.add_customer`). Yeni kartda **Kredit limiti** və **Qrup** yoxdur, saxlanılmış kartı isə Kassir dəyişə, silməyə işarələyə bilməz; ünvan, əlaqə şəxsi və təchizatçı da əlavə edə bilməz. VÖEN artıq başqa qeyddədirsə, mesaj həmin qeydin adını və bunu kimin düzəldə biləcəyini yazır.
 - Şirkət seçilmiş olmalıdır (yuxarı paneldəki şirkət menyusu).
 - AZ tərəfdaşı üçün VÖEN **10 rəqəmdir**; PL üçün NIP (10 rəqəm, yoxlama rəqəmi ilə), UA üçün EDRPOU/РНОКПП, DE üçün USt-IdNr. yoxlanılır.
 
@@ -84,7 +85,7 @@ Satış sifarişində və ya qaimədə müştəri seçiləndə sahənin yanında
 
 ## Siyahıda axtarış
 
-Siyahının üstündəki **Axtarış** qutusuna yazın. Siyahı yazdıqca serverdə süzülür, ona görə bütün səhifələrdə axtarılır. **Axtarış sahəsi**-ndə **Bütün sahələr** və ya bir mətn sahəsi seçilir. `i`, `ı`, `I` və `İ` eyni hərf sayılır. **CSV** və **XLSX** süzülmüş siyahını yükləyir. Uyğun qeyd yoxdursa, "Heç nə tapılmadı." yazılır.
+Siyahının üstündəki **Axtarış** qutusuna yazın. Siyahı yazdıqca serverdə süzülür, ona görə bütün səhifələrdə axtarılır. **Axtarış sahəsi**-ndə **Bütün sahələr** və ya bir mətn sahəsi seçilir. `i`, `ı`, `I` və `İ` eyni hərf sayılır; `e` və `ə`, `s` və `ş`, `c` və `ç`, `o` və `ö`, `u` və `ü`, `g` və `ğ` də eyni sayılır: "sefeq" yazanda "Şəfəq" tapılır. **CSV** və **XLSX** süzülmüş siyahını yükləyir. Uyğun qeyd yoxdursa, "Heç nə tapılmadı." yazılır.
 
 ## Siyahını yükləmək
 
@@ -107,6 +108,31 @@ Filtrin yanındakı **CSV** və **XLSX** müştəri və ya təchizatçı siyahı
 - Təchizatçıya aid VÖEN qəbul olunmur: həmin təchizatçının kartında müştəri rolunu əlavə edin (**Müştəri kimi əlavə et**).
 - Ekran yükləmənin yarıda kəsildiyini yazırsa və ya aydın cavab almırsa, **Faylı yenidən yoxla** basıb eyni faylı yükləyin: yazılan sətirlər keçiləcək, qalanları əlavə olunacaq.
 
+## Müştəri məlumatlarının silinməsini istəyəndə
+
+ErpCore-da "bu müştərini sil" əməliyyatı yoxdur. Müştəri heç vaxt silinmir, yalnız söndürülür. Kartın üstündən əllə başqa məlumat yazmaq olar. Təsdiqlənmiş qaimələr və ehtiyat nüsxələr köhnə məlumatı saxlayır. Bu, hüquqi məsləhət deyil: nəyin saxlanmalı olduğunu mühasibinizdən soruşun.
+
+Başlamazdan əvvəl müştərinin və əlaqə şəxslərinin adını, VÖEN-ini, e-poçtunu və telefonunu qeyd edin. Onlar 4-cü addımda lazımdır.
+
+1. **Açıq sənədləri bağlayın, sonra pulu yoxlayın.** Bu ardıcıllığı saxlayın:
+   - Müştərinin qaralama qaimələrini təsdiqləyin və ya silinməyə işarələyin. 3-cü addımdan sonra saxlanmış qaralama qaiməni yalnız kart yenidən aktiv edildikdə və ya qaralamada başqa müştəri seçildikdə təsdiqləmək olar.
+   - **Satış > Müştəri sifarişləri** səhifəsini açın və müştərini seçin. Hər açıq sifarişdə qalan miqdara qaimə yazıb onu təsdiqləyin, ya da sifarişi silinməyə işarələyin. İşarələməzdən əvvəl sifarişdəki pulu qaytarın və yolda olan malı qəbul edin. 3-cü addımdan sonra açıq sifarişi redaktə etmək və ondan qaimə yazmaq olmur, malı isə rezervdə qalır.
+   - **Hesabatlar > Debitor borcları** açın (administrator və ya mühasib) və müştərini seçin. Müştərinin borcu və **Kredit qalığı** olmamalıdır.
+   - **Satış > Ödəniş qəbzləri** səhifəsində **Sifarişlərdəki pul** tabını açın: bu müştərinin heç bir sifarişində pul qalmamalıdır.
+   - Tərəfdaş həm də təchizatçıdırsa, **Alış > Kimə borcluyuq** bölməsini yoxlayın.
+
+   Bunların hamısını 2-ci addımdan əvvəl edin: ondan sonra bu ekranlar yeni adı göstərir.
+2. **Kartın üstündən yazın** (`parties.write` lazımdır; kassir bunu edə bilməz). **Satış > Müştərilər** səhifəsində müştərini açın. **Ad**-ı neytral mətnlə əvəz edin, məsələn "Silinmiş müştəri 1". **VÖEN**, **E-poçt**, **Telefon** və şirkətinizin şəxsi məlumat saxlayan əlavə sahələrini boşaldın. **Yadda saxla** basın. **Əlaqə şəxsləri** və **Ünvanlar** cədvəllərində hər sətri seçib **Sil** basın.
+3. **Kartı söndürün.** **Aktiv** işarəsini götürün və **Yadda saxla** basın. Bu müştəriyə yeni sifariş və ya qaimə yadda saxlamaq olmur. Kart siyahıda qalır, **Aktiv** sütunu boş olur. Həm də təchizatçı olan tərəfdaşın bir ümumi işarəsi var, ona görə təchizatçı da söndürülür.
+4. **Server operatorundan dəyişiklik tarixçəsini təmizləməyi xahiş edin.** Tarixçə adları, e-poçtları, telefonları, VÖEN-ləri, ünvanları və sənəd şərhlərini `[personal]` kimi saxlayır. Başqa mətn yazıldığı kimi saxlanır, məsələn səbəb və ya şəxsi kimi işarələnməmiş əlavə sahə. Operator onu köhnə dəyərlərlə silir: [Erasing a data subject](../../self-hosting.md#erasing-a-data-subject-gdpr-art-17) (ingilis dilində). Hər dəyərdə ən azı 5 simvol olmalıdır, ona görə dörd hərfli və ya daha qısa adı silmək olmur. Telefon nömrəsini yazıldığı şəkildə verin.
+5. **Müştəriyə nəyin qaldığını deyin və müraciəti qeyd edin.**
+   - Təsdiqlənmiş qaimələr və kredit qaimələri adı, VÖEN-i, e-poçtu və ünvanı təsdiq anındakı kimi saxlayır. Onların PDF faylları da.
+   - Tərəfdaş həm də təchizatçıdırsa, təsdiqlənmiş mal mədaxili və təchizatçı ödənişləri də adı saxlayır.
+   - Göndərilmiş qaimələrin siyahısı alanın e-poçtunu saxlayır.
+   - Təsdiqlənmiş sənədlərdəki şərh və səbəblər qalır.
+   - Ehtiyat nüsxələr məlumatı götürüldüyü andakı kimi saxlayır. Nüsxədən bərpa müştərini geri gətirir: bərpadan sonra 2–4-cü addımları təkrarlayın. Bax: [Backup](../../self-hosting.md#backup) (ingilis dilində).
+   - Endirilmiş CSV və XLSX faylları və göndərilmiş e-məktublar proqramdan kənardadır. Onları əllə silin.
+
 ## Gözlənilən nəticə
 
 - Müştəri və təchizatçı qeydləri siyahıda görünür, redaktə olunur.
@@ -119,7 +145,7 @@ Filtrin yanındakı **CSV** və **XLSX** müştəri və ya təchizatçı siyahı
 | Kod | Ekrandakı mesaj | Səbəb və həll |
 |---|---|---|
 | `parties.tax_id_invalid` | "VÖEN bu ölkə üçün yararsızdır." | Vergi nömrəsi ölkə formatına uyğun deyil. AZ: 10 rəqəm. |
-| `parties.tax_id_taken` (409) | "Bu VÖEN ilə tərəfdaş artıq var; yenisini yaratmaq əvəzinə ona çatışmayan rolu əlavə edin." | Mövcud tərəfdaşı açıb çatışmayan rolu əlavə edin: [Həm müştəri, həm təchizatçı](#həm-müştəri-həm-təchizatçı). |
+| `parties.tax_id_taken` (409) | "{code} VÖEN-i artıq “{name}” tərəfdaşındadır. Nömrəni yoxlayın; eyni şirkətdirsə, onun kartını açın və çatışmayan rolu orada əlavə edin." | Mövcud tərəfdaşı açıb çatışmayan rolu əlavə edin: [Həm müştəri, həm təchizatçı](#həm-müştəri-həm-təchizatçı). Həmin tərəfdaş aktiv deyilsə, mesajda adından sonra "(aktiv deyil)" yazılır. |
 | `parties.group_not_empty` (409) | "Qrup boş deyil: əvvəlcə alt qruplarını, müştəri və təchizatçılarını köçürün." | Onları başqa yerə köçürün, sonra silin. |
 | `parties.group_cycle` (422) | "Qrupu özünün və ya alt qrupunun içinə köçürmək olmaz." | Başqa yer seçin. |
 | `parties.group_too_deep` (422) | "Qruplar ən çox 5 səviyyə ola bilər." | Qrupu daha yuxarı səviyyəyə qoyun. |

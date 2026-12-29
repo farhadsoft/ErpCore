@@ -45,7 +45,10 @@ internal static class OpeningFileReader
         // Templates made before the column was renamed say "Characteristic", which is the column's own name, or one of the last two.
         Column(Characteristic, "Series", "Seriya", "Серія", "Seria", "Характеристика", "Cecha"),
         Column(Quantity, "Quantity", "Miqdar", "Кількість", "Ilość"),
-        Column(UnitCost, "Unit cost (excl. VAT)", "Maya dəyəri (ƏDV-siz)", "Собівартість (без ПДВ)", "Koszt jednostkowy (bez VAT)"),
+        // The template of a company that pays no VAT asks for the price paid (decision 195): those names are read too.
+        Column(
+            UnitCost, "Unit cost (excl. VAT)", "Maya dəyəri (ƏDV-siz)", "Собівартість (без ПДВ)", "Koszt jednostkowy (bez VAT)",
+            "Unit price (what you paid)", "Vahidin qiyməti (ödədiyiniz)", "Ціна за одиницю (яку ви сплатили)", "Cena jednostkowa (zapłacona)"),
         Column(ProductName, "Name", "Ad", "Назва", "Nazwa"),
     ];
 
@@ -87,7 +90,8 @@ internal static class OpeningFileReader
                 if (row.Warehouse is not { IsActive: true })
                 {
                     row.Errors.Add(new OpeningRowError(
-                        Warehouse, null, "inventory.opening_row_warehouse", "The company has no active warehouse with this code."));
+                        Warehouse, null, "inventory.opening_row_warehouse", "The company has no active warehouse with this code.",
+                        Typed: ImportCellRules.Typed(warehouse)));
                 }
             }
 
@@ -100,12 +104,14 @@ internal static class OpeningFileReader
             if (row.Product is not { IsActive: true } product)
             {
                 row.Errors.Add(new OpeningRowError(
-                    Code, null, "inventory.opening_row_product", "The company has no active product with this code."));
+                    Code, null, "inventory.opening_row_product", "The company has no active product with this code.",
+                    Typed: ImportCellRules.Typed(code)));
             }
             else if (product.Kind == ProductKinds.Service)
             {
                 row.Errors.Add(new OpeningRowError(
-                    Code, null, "inventory.opening_row_service", "The product is a service, and a service has no stock."));
+                    Code, null, "inventory.opening_row_service", "The product is a service, and a service has no stock.",
+                    Typed: ImportCellRules.Typed(code)));
             }
             else
             {
@@ -128,7 +134,8 @@ internal static class OpeningFileReader
                     null,
                     "metadata.import_duplicate_row",
                     $"The file holds this product{(same.Key.ValueKey is null ? "" : " with this value")} in this warehouse more than once: rows {string.Join(", ", numbers)}.",
-                    Rows: numbers));
+                    Rows: numbers,
+                    Typed: ImportCellRules.Typed(row.ProductCode)));
             }
         }
     }
@@ -183,7 +190,8 @@ internal static class OpeningFileReader
             }
         }
 
-        void Refuse(string code, string message) => row.Errors.Add(new OpeningRowError(Characteristic, null, code, message));
+        void Refuse(string code, string message) => row.Errors.Add(new OpeningRowError(
+            Characteristic, null, code, message, Typed: ImportCellRules.Typed(row.CharacteristicText)));
     }
 
     /// <summary>
@@ -249,10 +257,11 @@ internal static class OpeningFileReader
                     row.Quantity = NumberOf(row, Quantity, index, cell);
                     break;
                 case UnitCost:
+                    row.TypedUnitCost = ImportCellRules.Typed(cell.Text);
                     row.UnitCost = NumberOf(row, UnitCost, index, cell);
                     break;
                 case null when !cell.IsEmpty:
-                    row.Errors.Add(At(null, index, ImportCellRules.WithoutHeader));
+                    row.Errors.Add(At(null, index, ImportCellRules.WithoutHeader, cell));
                     break;
             }
         }
@@ -261,7 +270,8 @@ internal static class OpeningFileReader
         if (row.Errors.Count == 0 && row.TotalCost > StockLimits.Total)
         {
             row.Errors.Add(new OpeningRowError(
-                UnitCost, null, "inventory.opening_row_range", "The quantity times the unit cost is too large to store."));
+                UnitCost, null, "inventory.opening_row_range", "The quantity times the unit cost is too large to store.",
+                Typed: row.TypedUnitCost));
         }
 
         return row;
@@ -271,7 +281,7 @@ internal static class OpeningFileReader
     {
         if (cell.IsEmpty)
         {
-            row.Errors.Add(At(field, index, new Error("inventory.opening_row_required", "A row needs a warehouse code and a product code.")));
+            row.Errors.Add(At(field, index, new Error("inventory.opening_row_required", "A row needs a warehouse code and a product code."), cell));
             return null;
         }
 
@@ -287,7 +297,7 @@ internal static class OpeningFileReader
             return cell.Text;
         }
 
-        row.Errors.Add(At(field, index, problem));
+        row.Errors.Add(At(field, index, problem, cell));
         return null;
     }
 
@@ -320,7 +330,7 @@ internal static class OpeningFileReader
 
         if (problem is not null)
         {
-            row.Errors.Add(At(field, index, problem));
+            row.Errors.Add(At(field, index, problem, cell));
             return 0m;
         }
 
@@ -328,7 +338,7 @@ internal static class OpeningFileReader
         if (rounded == 0m && written != 0m && field == Quantity)
         {
             // As zero the row would count as empty and be left out without a word. A cost that rounds to zero is refused as a missing cost.
-            row.Errors.Add(At(field, index, new Error("inventory.opening_row_range", "The quantity is too small to store.")));
+            row.Errors.Add(At(field, index, new Error("inventory.opening_row_range", "The quantity is too small to store."), cell));
             return 0m;
         }
 
@@ -336,7 +346,8 @@ internal static class OpeningFileReader
         return rounded;
     }
 
-    private static OpeningRowError At(string? field, int index, Error problem) => new(field, index + 1, problem.Code, problem.Message);
+    private static OpeningRowError At(string? field, int index, Error problem, ImportCell cell) =>
+        new(field, index + 1, problem.Code, problem.Message, Typed: ImportCellRules.Typed(cell.Text));
 
     /// <summary>A column, its label in each language, and the labels it had before, which are still read.</summary>
     private static ImportName Column(string name, string en, string az, string uk, string pl, params string[] former)

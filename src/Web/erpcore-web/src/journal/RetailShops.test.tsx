@@ -1,9 +1,10 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { IntlProvider } from 'react-intl'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { WarehouseForm } from '../inventory/WarehouseForm'
 import az from '../locales/az.json'
+import { postInvoice } from '../sales/api'
 import { InWindows } from '../documents/testingWindows'
 import { EntityPage } from '../pages/EntityPage'
 import { WarehousesJournal } from './CatalogJournals'
@@ -128,6 +129,25 @@ describe('a warehouse whose kind becomes "shop"', () => {
     expect(writes).toEqual(['/api/inventory/warehouses/w-2', '/api/parties/retail-buyers/w-2'])
   })
 
+  it('stops saying that saving will make the buyer, also when the buyer list cannot be read again', async () => {
+    let reads = 0
+    stubApi((method, url) => {
+      if (method === 'PUT' && url.pathname === '/api/inventory/warehouses/w-2') return json(genclik)
+      if (method === 'GET' && url.pathname === '/api/parties/retail-buyers' && reads++ > 0) return json({ title: 'Alınmadı.' }, 500)
+      return undefined
+    })
+    show(<WarehouseForm initial={depot as never} onClose={() => {}} />)
+    await screen.findByRole('checkbox', { name: az['retail.admin.toggle'] })
+    fireEvent.change(screen.getByLabelText(az['journal.column.kind']), { target: { value: 'shop' } })
+    const willCreate = az['retail.admin.willCreate'].replace('{name}', 'Pərakəndə alıcı, Gənclik')
+    await screen.findByText(willCreate)
+
+    fireEvent.click(screen.getByRole('button', { name: az['form.action.save'] }))
+
+    await screen.findByText(az['form.saved'])
+    expect(screen.queryByText(willCreate)).toBeNull()
+  })
+
   it('leaves the buyer to the server for a member who may not set it', async () => {
     signedIn.permissions = ['parties.read', 'inventory.write']
     const api = stubApi((method, url) => (method === 'PUT' && url.pathname === '/api/inventory/warehouses/w-2' ? json(genclik) : undefined))
@@ -185,6 +205,7 @@ describe('the list’s "Post" of a shop’s sale on credit', () => {
     const window_ = await screen.findByRole('dialog', { name: az['payment.title'] })
     expect(bodyOf(api.sent('POST', '/api/sales/invoices/i-1/post')[0])).toEqual({ version: 4 })
     await waitFor(() => expect(window_.textContent).toContain('INV/2026/000001 təsdiqləndi'))
+    await waitFor(() => expect(window_.textContent).toContain(`${az['form.field.customer']}Demo Müştəri MMC`))
     expect(within(window_).getByRole('button', { name: new RegExp(az['shopDebt.keep']) })).toBeTruthy()
   })
 })
@@ -250,6 +271,93 @@ describe('the list’s "Post"', () => {
       version: 4,
       payment: { method: 'cash', amount: '23.60', date: today() },
     })
+  })
+
+  // GH #1590: the list is what the cashier sees after the sale, so the change and the receipt are said there.
+  it('says the change and offers the receipt over the list after a sale paid in cash', async () => {
+    signedIn.permissions = ['sales.write', 'sales.post', 'parties.read', 'payments.write', 'payments.read']
+    stubApi((method, url) => {
+      if (url.pathname === '/api/sales/invoices') return json([row])
+      if (url.pathname === '/api/sales/invoices/i-1') return json(read)
+      if (method === 'POST' && url.pathname === '/api/sales/invoices/i-1/post') return json({})
+      return undefined
+    })
+    show(<DocumentJournal kind="invoice" />)
+    await screen.findByText(NIZAMI)
+    await waitFor(() => expect(document.querySelector('tbody tr')).not.toBeNull())
+    fireEvent.click(document.querySelector('tbody tr')!)
+    fireEvent.click(screen.getByRole('button', { name: az['journal.action.post'] }))
+    const window_ = await screen.findByRole('dialog', { name: az['payment.title'] })
+    await waitFor(() => expect(within(window_).getByLabelText<HTMLInputElement>(az['payment.date']).value).toBe(today()))
+    fireEvent.change(within(window_).getByRole('textbox', { name: az['payment.received'] }), { target: { value: '30' } })
+    fireEvent.click(within(window_).getByRole('button', { name: new RegExp(az['retail.pay.post']) }))
+
+    expect(await screen.findByRole('button', { name: az['print.receipt.action'] })).toBeTruthy()
+    expect(document.querySelector('.paid-notice')!.textContent).toMatch(/Qaytarılacaq\s+6,40\s₼/)
+
+    const notice = document.querySelector<HTMLElement>('.paid-notice')!
+    fireEvent.click(within(notice).getByRole('button', { name: az['print.receipt.close'] }))
+    expect(document.querySelector('.paid-notice')).toBeNull()
+  })
+
+  it('takes the last buyer’s change and receipt off the list when the next sale is posted', async () => {
+    signedIn.permissions = ['sales.write', 'sales.post', 'parties.read', 'payments.write', 'payments.read']
+    const api = stubApi((method, url) => {
+      if (url.pathname === '/api/sales/invoices') return json([row, { ...row, id: 'i-2' }])
+      if (url.pathname === '/api/sales/invoices/i-1') return json(read)
+      if (url.pathname === '/api/sales/invoices/i-2') return json({ ...read, id: 'i-2' })
+      if (method === 'POST' && url.pathname.endsWith('/post')) return json({})
+      return undefined
+    })
+    show(<DocumentJournal kind="invoice" />)
+    await waitFor(() => expect(document.querySelectorAll('tbody tr')).toHaveLength(2))
+    await waitFor(() => expect(api.sent('GET', '/api/parties/retail-buyers')).not.toHaveLength(0))
+    const sell = async (index: number) => {
+      // The list is read again after a sale.
+      await waitFor(() => expect(document.querySelectorAll('tbody tr')).toHaveLength(2))
+      fireEvent.click(document.querySelectorAll('tbody tr')[index])
+      fireEvent.click(screen.getByRole('button', { name: az['journal.action.post'] }))
+      const window_ = await screen.findByRole('dialog', { name: az['payment.title'] })
+      await waitFor(() => expect(within(window_).getByLabelText<HTMLInputElement>(az['payment.date']).value).toBe(today()))
+      return window_
+    }
+
+    const first = await sell(0)
+    fireEvent.change(within(first).getByRole('textbox', { name: az['payment.received'] }), { target: { value: '30' } })
+    fireEvent.click(within(first).getByRole('button', { name: new RegExp(az['retail.pay.post']) }))
+    await waitFor(() => expect(document.querySelector('.paid-notice')).not.toBeNull())
+
+    const second = await sell(1)
+    fireEvent.change(within(second).getByRole('combobox', { name: az['payment.method'] }), { target: { value: 'card' } })
+    fireEvent.click(within(second).getByRole('button', { name: new RegExp(az['retail.pay.post']) }))
+
+    await waitFor(() => expect(api.sent('POST', '/api/sales/invoices/i-2/post')).toHaveLength(1))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(document.querySelector('.paid-notice')).toBeNull()
+  })
+
+  it('takes it off also when the next sale is posted from its own window (GH #1636)', async () => {
+    signedIn.permissions = ['sales.write', 'sales.post', 'parties.read', 'payments.write', 'payments.read']
+    stubApi((method, url) => {
+      if (url.pathname === '/api/sales/invoices') return json([row])
+      if (url.pathname === '/api/sales/invoices/i-1') return json(read)
+      if (method === 'POST' && url.pathname.endsWith('/post')) return json({})
+      return undefined
+    })
+    show(<DocumentJournal kind="invoice" />)
+    await screen.findByText(NIZAMI)
+    await waitFor(() => expect(document.querySelector('tbody tr')).not.toBeNull())
+    fireEvent.click(document.querySelector('tbody tr')!)
+    fireEvent.click(screen.getByRole('button', { name: az['journal.action.post'] }))
+    const window_ = await screen.findByRole('dialog', { name: az['payment.title'] })
+    await waitFor(() => expect(within(window_).getByLabelText<HTMLInputElement>(az['payment.date']).value).toBe(today()))
+    fireEvent.click(within(window_).getByRole('button', { name: new RegExp(az['retail.pay.post']) }))
+    await waitFor(() => expect(document.querySelector('.paid-notice')).not.toBeNull())
+
+    // What the sale's own window calls; the list behind it only hears of it.
+    await act(() => postInvoice('i-9', 1, 'key-9'))
+
+    expect(document.querySelector('.paid-notice')).toBeNull()
   })
 
   it('sends another method as another request after a lost answer, and the same choice with the same key', async () => {

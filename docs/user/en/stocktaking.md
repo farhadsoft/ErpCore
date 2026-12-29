@@ -13,18 +13,45 @@ Keep the list of warehouses, receive, issue and transfer stock, and record a phy
 
 1. Open **Warehouse > Warehouses**.
 2. Press **Create**, or open a row. Without `inventory.write` there is no **Create**.
-3. Enter **Code** and **Name**. Tick **Inactive** to retire a warehouse.
+3. Enter **Code** and **Name**. Clear **Active** to retire a warehouse. A code another warehouse has is refused: "The code {code} is already on the warehouse “{name}”. Type another code." If that warehouse is retired, "(not active)" follows its name.
 4. Press **Save**.
 
 ## Receive, issue or transfer stock
 
 See [stock documents](stock-documents.md): the three forms, what happens after **Post**, and what to do when posting fails.
 
+## Print a count sheet
+
+A count sheet is a list to count the shelves with, on paper (`CountSheetDialog.tsx`, `CountPrint.tsx`, `useCountGoods.ts`, `countSheet.test.tsx`). Printing it saves nothing and does not start a count.
+
+1. Open **Warehouse > Stocktaking** and press **Count sheet**. The button shows only to a member who may read products.
+2. Choose the **Warehouse**. If the list is filtered to one warehouse, it is already chosen.
+3. Press **Print**. Printing starts when the whole list has been read.
+
+**What is on the paper**
+
+- **Count sheet**, the warehouse, today's date and the company, with a line for **Date and time of the count**.
+- Every product with stock in that warehouse, also a switched-off one, by name in Azerbaijani alphabetical order. Each has its code, unit and an empty **Counted quantity** box.
+- A product kept by series has one line for each series in stock. A member who is limited to some warehouses gets these lines only for their own warehouses.
+- The number of lines, **Counted by** and **Checked by** to sign, and the time of printing.
+
+The sheet shows no quantity from the books and no cost. A product without stock in the books is not on it: if you find one on the shelf, write it down and add its line to the count.
+
+For a warehouse with no stock the window says "No product has stock in “…”, so there is nothing to print. Choose another warehouse." and **Print** is off.
+
+**How to test it in the UI**
+
+1. Open **Warehouse > Stocktaking**, press **Count sheet**, choose a warehouse that has stock and press **Print**. Expected: an A4 list with empty boxes and no quantities.
+2. Choose a warehouse with no stock. Expected: the message above, and **Print** is off.
+3. Close the window. Expected: no new count in the list.
+
+After counting, enter the figures as below.
+
 ## Count stock
 
 1. Open **Warehouse > Stocktaking**.
 2. Press **Create** and choose the warehouse. It cannot be changed afterwards.
-3. Add a line for each product (its code stands under it, its unit beside the box) and enter the **Counted quantity** (zero or more, at most 4 decimals). A negative number is refused: the screen says "A counted quantity is zero or a positive number with at most 4 decimals", and the API answers "A counted quantity is zero or more." A typed product or warehouse is chosen only when it is the whole name or code ([stock documents](stock-documents.md#receipt-issue-and-transfer)).
+3. Add a line for each product (its code stands under it, its unit beside the box) and enter the **Counted quantity** (zero or more, at most 4 decimals). A negative number is refused: the screen says "A counted quantity is zero or a positive number with at most 4 decimals", and the API answers "A counted quantity is zero or more." You can also type a product or warehouse: while you type, **Enter** takes the highlighted row of the list, and if you leave the box instead, only a whole name or code is taken ([stock documents](stock-documents.md#receipt-issue-and-transfer)).
 4. Press **Save** to keep a draft. If **Save** fails because the connection dropped, look in the list before you try again: a draft may already be there. Pressing **Save** again without changing anything does not make a second draft.
 5. Press **Post** or **Post and close** and confirm with "Yes" (Enter does not confirm). The question lists the lines and their number.
 
@@ -51,7 +78,14 @@ The program keeps the book quantity of each product from the moment the product 
 - If you sell while you count, count shelf by shelf and post each count at once.
 - If the count was changed in another window, saving is refused: close the window and open the count again.
 
-A service product has no stock, so it cannot be counted. The product list on a count still offers services and **Save** keeps the draft, but posting is refused: "The document was not posted: The product '{name}' is a service and has no stock. A service product has no stock. (inventory.product_not_stocked)" Nothing is posted and the count stays a draft. Remove the line and post again. The server's sentence is in English in every language. A count posted before PR #446 is not corrected by it.
+A service product has no stock, so it cannot be counted. The product list on a count still offers services and **Save** keeps the draft, but posting is refused: "The document was not posted: A service has no stock. Remove its line or choose a product that is not a service." Nothing is posted and the count stays a draft. Remove the line and post again. A support reference in brackets may follow. A count posted before PR #446 is not corrected by it.
+
+### When the warehouse is switched off
+
+A count cannot be posted for a warehouse that was retired meanwhile (**Active** cleared). The warehouse box gets a red border (`CountForm.tsx`, `postedPrint.test.tsx`).
+
+- On a count that is not saved yet, choose another warehouse.
+- A saved count keeps its warehouse. The message names it. Tick **Active** under **Warehouse > Warehouses** and press **Save**, or ask an administrator to, and post again.
 
 ## Download the lists
 

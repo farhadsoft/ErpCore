@@ -73,6 +73,17 @@ export function multiplyAndRound(a: string, b: string, places: number): string |
   return decimalString(leftSign === rightSign ? units : -units, places)
 }
 
+/**
+ * What one unit costs with VAT at `percent`, before any discount: the price rounded to two decimals, plus its VAT rounded
+ * the same way, half away from zero, as the server's `VatCalculator` prices one unit. `null` when either is not a decimal
+ * string or is below zero.
+ */
+export function priceWithVat(price: string, percent: string): string | null {
+  const net = shareAndRound(price, '1', '1', 2)
+  const vat = net === null ? null : shareAndRound(net, percent, '100', 2)
+  return net === null || vat === null ? null : addDecimals([net, vat])
+}
+
 /** One total per currency, in the order the currencies first appear: two currencies are never added together. */
 export function totalsByCurrency(
   items: ReadonlyArray<{ amount: string; currency: string }>,

@@ -24,7 +24,10 @@ function renderMembers(locale: 'az' | 'en' = 'en') {
 }
 
 /** The table row of one address. */
-const row = async (email: string) => (await screen.findByRole('cell', { name: email })).closest('tr') as HTMLTableRowElement
+// The name cell starts with the address; a seller's cell goes on with what is left open (decision 194).
+const named = (email: string) => new RegExp(`^${email}`)
+const row = async (email: string) =>
+  (await screen.findByRole('cell', { name: named(email) })).closest('tr') as HTMLTableRowElement
 
 /** Opens the warehouses dialog of one address. */
 async function open(email: string) {
@@ -340,6 +343,16 @@ describe('Users: the warehouses chosen in the invitation (GH #620)', () => {
     expect(api.posts()[0].body).toEqual({ email: 'new@example.az', roles: ['Sales', 'Admin'] })
   })
 
+  it('asks for a warehouse when "Only chosen warehouses" has none ticked (ERPCO-782)', async () => {
+    membersApi()
+    renderMembers()
+    const invite = await filled('Sales')
+
+    fireEvent.click(radio(invite, 'Only chosen warehouses'))
+
+    expect(within(invite).getByRole('note').textContent).toBe(en['members.scope.chooseOne'])
+  })
+
   it('counts a chosen limit as unsaved', async () => {
     membersApi()
     renderMembers()
@@ -392,7 +405,7 @@ describe('Users: an invitation with no warehouse ticked, and the lines under the
     const box = await screen.findByRole('checkbox', { name: 'Sales' })
     expect(document.getElementById(box.getAttribute('aria-describedby') ?? '')?.textContent).toBe(sales)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Change the roles of sales@example.az' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Change roles: sales@example.az' }))
     expect(within(screen.getByRole('dialog')).getByText(sales)).toBeTruthy()
   })
 })

@@ -152,13 +152,14 @@ describe('chart of accounts (ERPCO-252)', () => {
     expect(api.writes()[0].body).toMatchObject({ code: '102', parentCode: null })
   })
 
-  it("shows the server's refusal and marks the field it names, keeping what was typed", async () => {
+  it.each([
+    ['/code', az['accounts.code'], az['accounts.refused.code']],
+    ['/name', az['accounts.name'], az['accounts.refused.name']],
+    ['/type', az['accounts.type'], az['accounts.refused.type']],
+  ])('says in the app language what is wrong with %s, marks that field and keeps what was typed', async (pointer, marked, said) => {
     stubApi((call) =>
       call.method === 'POST'
-        ? json(
-            { title: 'An account code is 1 to 20 characters.', code: 'ledger.account_invalid', errors: { '/code': ['Invalid value.'] } },
-            400,
-          )
+        ? json({ title: 'Refused by the server.', code: 'ledger.account_invalid', errors: { [pointer]: ['Invalid value.'] } }, 400)
         : json(chart),
     )
     show()
@@ -169,10 +170,49 @@ describe('chart of accounts (ERPCO-252)', () => {
     type(az['accounts.name'], 'Təkrar')
     fireEvent.click(button(az['settings.save']))
 
-    expect((await within(dialog()).findByRole('alert')).textContent).toContain('1 to 20 characters')
-    expect(field(az['accounts.code']).getAttribute('aria-invalid')).toBe('true')
-    expect(field(az['accounts.name']).getAttribute('aria-invalid')).toBeNull()
+    expect((await within(dialog()).findByRole('alert')).textContent).toBe(said)
+    for (const label of [az['accounts.code'], az['accounts.name'], az['accounts.type']]) {
+      expect(field(label).getAttribute('aria-invalid')).toBe(label === marked ? 'true' : null)
+    }
     expect(field(az['accounts.name']).value).toBe('Təkrar')
+  })
+
+  it.each([
+    ['22', '22 kodu artıq «Hesab adı 22» hesabındadır. Başqa kod yazın.'],
+    // Added by someone else after the chart was read, so its name is not known here.
+    ['777', '777 kodlu hesab artıq var. Başqa kod yazın.'],
+  ])('names the code that is taken and the account that has it: %s (GH #1655)', async (code, said) => {
+    stubApi((call) => (call.method === 'POST' ? json({ title: 'Refused by the server.', code: 'ledger.code_taken' }, 409) : json(chart)))
+    show()
+    await loaded()
+
+    fireEvent.click(button(`+ ${az['journal.action.create']}`))
+    type(az['accounts.code'], code)
+    type(az['accounts.name'], 'Yeni')
+    fireEvent.click(button(az['settings.save']))
+
+    expect((await within(dialog()).findByRole('alert')).textContent).toBe(said)
+    expect(field(az['accounts.code']).getAttribute('aria-invalid')).toBe('true')
+  })
+
+  it('names the parent account that is not in the chart (GH #1655)', async () => {
+    stubApi((call) =>
+      call.method === 'POST'
+        ? json({ title: 'Refused by the server.', code: 'ledger.account_invalid', errors: { '/parentCode': ['Invalid value.'] } }, 400)
+        : json(chart),
+    )
+    show()
+    await loaded()
+
+    fireEvent.click(button(`+ ${az['journal.action.create']}`))
+    type(az['accounts.code'], '222')
+    type(az['accounts.name'], 'Yeni')
+    type(az['accounts.parent'], '22')
+    fireEvent.click(await screen.findByRole('option', { name: '22 Hesab adı 22' }))
+    fireEvent.click(button(az['settings.save']))
+
+    expect((await within(dialog()).findByRole('alert')).textContent).toContain('22 kodlu üst hesab hesablar planında yoxdur.')
+    expect(field(az['accounts.parent']).getAttribute('aria-invalid')).toBe('true')
   })
 
   it('edits the name and whether the account is active; code, type and parent stay as they are', async () => {

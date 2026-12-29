@@ -6,8 +6,7 @@ import { can } from '../auth/session'
 import { useDisplayFormat } from '../i18n/displayFormat'
 import { formatDateTime } from '../i18n/format'
 import { message, type MessageKey } from '../i18n/locale'
-import { useProblemTitle } from '../i18n/useProblemTitle'
-import { ProblemError } from '../metadata/api'
+import { useReason } from '../i18n/useProblemTitle'
 import { listPostingFailures, retryPostingFailures, type RetryAllResult } from './api'
 import { ReadFailure } from './ReadFailure'
 import { sourceTypeName } from './sourceType'
@@ -21,7 +20,7 @@ import { EmptyState, Skeleton } from '../components/states'
 export function PostingFailures() {
   const intl = useIntl()
   const format = useDisplayFormat()
-  const problemTitle = useProblemTitle()
+  const reasonOf = useReason()
   const [withResolved, setWithResolved] = useState(false)
   const failures = useRead(String(withResolved), (signal) => listPostingFailures(!withResolved, signal))
   const rows = failures.data
@@ -42,7 +41,7 @@ export function PostingFailures() {
           cause instanceof ForbiddenError
             ? label('postingFailures.retryForbidden')
             : label('postingFailures.retryFailed', {
-                reason: cause instanceof ProblemError ? problemTitle(cause) : cause instanceof Error ? cause.message : String(cause),
+                reason: reasonOf(cause),
               }),
       })
     }

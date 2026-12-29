@@ -6,6 +6,8 @@ A one-week trial script for a small shop owner: goods receipt, sale, payment, re
 
 **Work in a trial company, not a real one.** This page promises nothing about legality: tax and accounting duties stay with the company, so ask your accountant if in doubt.
 
+**Before you update to 0.1.14, enter the opening cash of each till** (Admin): **Cash and bank > Opening money and debts** ([how](tills.md#enter-the-opening-money)). From 0.1.14 a seller limited to shops cannot pay more cash out of a till than the program holds in it. In a real company, the accountant has to confirm account `000` before opening money is entered.
+
 ## 8 February, Monday: setup and goods receipt
 
 ### Once, before Monday
@@ -138,6 +140,7 @@ Tick each line on paper. "Screen" says whether the step can be done by clicking.
 |---|---|---|---|---|
 | ☐ | 8 Feb | VAT status, company and tax number | Yes | Settings > Company, Tax |
 | ☐ | 8 Feb | Two warehouses | Yes | Warehouse > Warehouses |
+| ☐ | 8 Feb | Opening cash of each till (before you update to 0.1.14) | Yes | Cash and bank > Opening money and debts |
 | ☐ | 8 Feb | Check the price lists | Yes | Sales > Price lists |
 | ☐ | 8 Feb | Product with its price | Yes | Warehouse > Products |
 | ☐ | 8 Feb | Supplier, customer | Yes | Purchases > Suppliers, Sales > Customers |

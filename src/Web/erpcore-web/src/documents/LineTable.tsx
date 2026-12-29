@@ -141,11 +141,14 @@ export function useLineTable({
 export function LineToolbar({
   table,
   removeName,
+  lead,
   children,
 }: {
   table: ReturnType<typeof useLineTable>
   /** The delete button's full name, which says which line goes. */
   removeName: string
+  /** A button of the form that comes before add. */
+  lead?: ReactNode
   /** The form's own buttons over its lines, after add and delete. */
   children?: ReactNode
 }) {
@@ -153,6 +156,7 @@ export function LineToolbar({
   if (table.readOnly) return null
   return (
     <div className="line-toolbar">
+      {lead}
       <button type="button" className="journal-button" aria-keyshortcuts="Insert" onClick={table.add}>
         {intl.formatMessage(message('form.line.add'))}
         <kbd aria-hidden="true">Ins</kbd>
@@ -166,7 +170,7 @@ export function LineToolbar({
         onClick={table.remove}
       >
         {intl.formatMessage(message('form.line.delete'))}
-        <kbd aria-hidden="true">Del</kbd>
+        <kbd aria-hidden="true" data-key="Del" />
       </button>
       {children}
       {table.position && (

@@ -2,9 +2,12 @@ import { useCallback } from 'react'
 import { useIntl } from 'react-intl'
 import { SelectionDialog, type SelectionRow } from '../components/SelectionDialog'
 import { useDisplayFormat } from '../i18n/displayFormat'
-import { formatDate, formatMoney } from '../i18n/format'
+import { formatDate, formatMoney, formatTrimmedQuantity } from '../i18n/format'
 import { message } from '../i18n/locale'
-import { listInvoices } from '../sales/api'
+import { listInvoices, type InvoiceLine } from '../sales/api'
+
+/** How many goods a row names before it counts the rest. */
+const NAMED = 2
 
 /**
  * The window "Create" of Qaytarmalar opens: the company's posted invoices, newest first, searched by number or customer. It only
@@ -18,17 +21,32 @@ export function InvoicePicker({ onChoose, onClose }: { onChoose: (invoiceId: str
   const search = useCallback(
     async (query: string): Promise<SelectionRow[]> => {
       const invoices = await listInvoices(null, undefined, { kind: 'invoice', status: 'posted', q: query.trim() || undefined })
+      const missing = intl.formatMessage(message('sales.missing'))
+      const goodsOf = (line: InvoiceLine) => {
+        const product = line.productName ?? missing
+        const name = line.characteristic
+          ? intl.formatMessage(message('series.ofProduct'), { product, series: line.characteristic })
+          : product
+        return `${name} ×${formatTrimmedQuantity(line.quantity, format)}`
+      }
       return invoices.map((invoice) => {
-        const number = invoice.number ?? intl.formatMessage(message('sales.missing'))
+        const number = invoice.number ?? missing
+        // What can come back; an invoice of services only is told apart by those.
+        const lines = invoice.lines ?? []
+        const goods = lines.filter((line) => line.productKind !== 'service')
+        const named = goods.length > 0 ? goods : lines
+        const rest = named.length - NAMED
         return {
           id: invoice.id,
           label: number,
           cells: [
             formatDate(invoice.issueDate, format),
             number,
-            invoice.buyerName ?? (invoice.customerName || intl.formatMessage(message('sales.missing'))),
+            invoice.buyerName ?? (invoice.customerName || missing),
+            named.slice(0, NAMED).map(goodsOf).join(', '),
             formatMoney(invoice.gross, invoice.currency, format),
           ],
+          note: rest > 0 ? { at: 3, text: intl.formatMessage(message('credit.pick.more'), { n: rest }) } : undefined,
         }
       })
     },
@@ -42,9 +60,11 @@ export function InvoicePicker({ onChoose, onClose }: { onChoose: (invoiceId: str
         intl.formatMessage(message('journal.column.date')),
         intl.formatMessage(message('journal.column.number')),
         intl.formatMessage(message('journal.column.customer')),
+        intl.formatMessage(message('credit.pick.goods')),
         intl.formatMessage(message('journal.column.amount')),
       ]}
       search={search}
+      tableClass="invoice-pick"
       initialQuery=""
       onChoose={(row) => onChoose(row.id)}
       onClose={onClose}

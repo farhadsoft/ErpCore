@@ -24,18 +24,19 @@ scripts/local-up.sh --seed
 
 ErpCore kiçik və orta bizneslər üçün metadata ilə idarə olunan ERP-dir. Sistem .NET 10 modul monolitidir: PostgreSQL 17, React veb tətbiqi. Şirkətlər PostgreSQL-in sətir səviyyəli təhlükəsizliyi (row-level security) ilə bir-birindən ayrılır, sənədlər fasiləsiz nömrələnir, mühasibat kitabı isə yalnız əlavə edilən ikiqat yazılışlı jurnaldır.
 
-**Vəziyyət: 1.0-dan əvvəl, fəal inkişafda.** Bir çox biznes funksiyası yalnız API ilə işləyir, hələ ekranı yoxdur. Plagin müqavilələri 1.0-a qədər xəbərdarlıqsız dəyişə bilər.
+**Vəziyyət: 1.0-dan əvvəl, fəal inkişafda.** Bəzi biznes funksiyaları yalnız API ilə işləyir, hələ ekranı yoxdur. Plagin müqavilələri 1.0-a qədər xəbərdarlıqsız dəyişə bilər.
 
 ## Bu gün nə işləyir
 
 **Veb tətbiqdə** (dillər: ingilis və azərbaycan; hesab səhifələri brauzerin dilinə uyğun gəlir). Tam siyahı [dəyişikliklər jurnalındadır](CHANGELOG.md).
 
-- **Hesablar və şirkətlər:** qeydiyyat, e-poçtun təsdiqi, giriş, parolun sıfırlanması, dəvətin qəbulu, şirkət dəyişdirmə. İstifadəçilər və rollar ekranında insanlar dəvət olunur, dəvətlər təkrar göndərilir və ya ləğv edilir, üzvün rolları dəyişdirilir və üzv söndürülür.
-- **Kataloqlar:** müştərilər, təchizatçılar (ünvanlar, əlaqə şəxsləri), qruplarla məhsullar və anbarlar. Siyahılarda axtarış və CSV/XLSX yükləmə var.
-- **Satışlar:** sifarişlər, qaimələr (sifarişdən və ya sıfırdan), təsdiqləmə, PDF, kredit qaimələri, ödəniş qəbzləri və qaralamanın silinmək üçün işarələnməsi.
-- **Anbar:** mal qəbulu, mal buraxılışı, anbarlar arasında köçürmə və inventarizasiya.
+- **Hesablar və şirkətlər:** qeydiyyat, e-poçtun təsdiqi, giriş, parolun sıfırlanması, dəvətin qəbulu, şirkət dəyişdirmə. İstifadəçilər və rollar ekranında insanlar dəvət olunur, dəvətlər təkrar göndərilir və ya ləğv edilir, üzvün rolları dəyişdirilir və üzv söndürülür. E-poçtu olmayan işçi istifadəçi adı və ilk parolla əlavə edilir.
+- **Kataloqlar:** müştərilər, təchizatçılar (ünvanlar, əlaqə şəxsləri), qruplarla məhsullar, ölçü vahidləri və anbarlar. Siyahılarda axtarış və CSV/XLSX yükləmə var. Məhsullar və müştərilər fayldan yüklənə bilər.
+- **Satışlar:** sifarişlər, qaimələr (sifarişdən və ya sıfırdan), təsdiqləmə, PDF, qiymət növləri və qiymətlərin təyin edilməsi (fayldan da), pulun geri verilməsi ilə qaytarmalar (kredit qaimələri) və qaralamanın silinmək üçün işarələnməsi.
+- **Pul:** ödəniş qəbulu (müştərinin bütün borcu da), ödəniş qəbzləri və günün yekunu, kassa və pul köçürmələri, xərclər, təchizatçılara ödənişlər və onlara olan borclar, başlanğıc pul və köhnə borclar. Təchizatçılara ödənişlər, onlara olan borclar və köhnə borclar yalnız ƏDV ödəməyən şirkət üçündür; müştərilərin köhnə borcları yalnız Azərbaycan və Ukraynada.
+- **Anbar:** mal qəbulu, mal buraxılışı, anbarlar arasında köçürmə, inventarizasiya və ilkin qalıqlar (fayldan da; yalnız Azərbaycan və Ukraynada).
 - **Mühasibat kitabı:** təsdiqlənmiş sənədlərin yazdığı jurnal yazıları, sınaq balansı, hesablar planı, hesab kartı və jurnala yazılmayan əməliyyatların siyahısı.
-- **Hesabatlar:** idarə paneli, satışlar, anbar qalıqları və debitor borcları; CSV/XLSX ixracı ilə.
+- **Hesabatlar:** idarə paneli, satışlar, anbar qalıqları və debitor borcları; CSV/XLSX ixracı ilə. Həmçinin məhsul üzrə satış və gəlir, anbar hərəkətləri və yerdəyişmə fərqləri.
 - **Parametrlər:** şirkət məlumatları və loqo, nömrə və tarix formatları, ƏDV dərəcələri, mənfi qalıq, audit jurnalı və ixracı.
 - **Studio:** müştərilər, təchizatçılar və məhsullar üçün fərdi sahələr; baxış, tətbiq və geri qaytarma ilə.
 - **Rola görə menyu:** üzv yalnız icazələrinin verdiyi bölmələri görür. Menyu nə göstərirsə göstərsin, server hər sorğunu yoxlayır.
@@ -47,17 +48,16 @@ Hələ hazır olmayan ekranlar menyuda göstərilmir.
 
 - Satış sifarişinin silinməsi.
 - Təsdiqlənmiş qaimənin e-poçtla göndərilməsi.
-- Ştrix kodlar.
-- Jurnala yazılmayan əməliyyatın təkrarı, jurnalın ləğvi və mühasibat hesab rollarının təyini.
+- Məhsullara ştrix kod əlavə edilməsi.
+- Jurnalın ləğvi və mühasibat hesab rollarının təyini.
 - Bütün jurnal yazılarının siyahısı.
-- Məhsul və müştərilərin XLSX və ya CSV faylından yüklənməsi (qiymətlərsiz).
 
 **Hələ istifadəyə yararlı deyil:**
 
 - Süni intellektlə konfiqurasiya köməkçisi. Operator model provayderini qurana qədər söndürülüb; bax: [bələdçi](docs/ai-configurator.md).
 - MCP son nöqtəsi (`/mcp`): yalnız bir alət var, şirkətin rollarını siyahılayır.
 - Rules və Importing modulları: hələ yalnız skeletdir.
-- Satınalma, kassa və bank sənədləri.
+- Satınalma sənədləri, təchizatçı sifarişləri və təchizatçıya qaytarmalar; kassa orderləri, bank hesabları və bank çıxarışları.
 
 Azərbaycan, Almaniya (SKR03), Polşa və Ukrayna üçün hesablar planları, həmçinin pərakəndə və xidmət sahələri üçün şablonlar daxildir. Bunlar məlumat fayllarıdır. Heç bir ölkənin hüquqi və ya vergi tələblərinə uyğunluq iddiası deyil.
 

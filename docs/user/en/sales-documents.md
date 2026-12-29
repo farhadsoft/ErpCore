@@ -14,9 +14,11 @@ Find, create, post and print invoices on screen, and view credit notes. Added by
 
 Open **Sales > Sales documents**. It is also the first screen after sign-in.
 
-- Columns: **Status** (an icon with **Draft**, **Posted** or **To delete**), **Date**, **Number** (`—` for a draft), **Customer**, **Warehouse**, **Amount**, **Currency**, **Order**, **Comment**, **Employee** (who the document names), **Entered by** (the email of the user who created the document; `—` if that is not known or you may not see the company's members). **Order** is a link on an invoice made from a customer order; it shows the order's number, opens that order, and **Close** brings you back.
+- Columns: **Status** (an icon with **Draft**, **Posted** or **To delete**), **Date**, **Number** (`—` for a draft), **Customer**, **Warehouse**, **Amount**, **Currency**, **Payment**, **Order**, **Comment**, **Employee** (who the document names), **Entered by** (the email of the user who created the document; `—` if that is not known or you may not see the company's members). **Order** is a link on an invoice made from a customer order; it shows the order's number, opens that order, and **Close** brings you back.
+- **Payment** is on the sales list only and needs `payments.read`. For a posted invoice it says **Not paid**, **Left {amount}** (partly paid; on a phone **Partly paid · left {amount}**), **Paid in full**, **Nothing to pay** or **To give back to the buyer:** with the amount. A draft shows `—`.
 - **Columns** (toolbar) hides or shows any column except **Number** and **Date**; hiding **Status** leaves its icon. The choice is remembered in this browser for each user, separately for sales and returns. Returns have no **Order** or **Comment** column. **Customer orders** has its own **Columns** button, with **Comment** and **Entered by** too; **Number** and **Date** cannot be hidden there either.
-- A document you can post has an **Employee** field (on a phone: on a sale the chosen name beside the post button, which opens the list; on a credit note a row of names above the button): it starts with the name chosen last on this device, otherwise your own, and you can change it before posting. A posted document shows it.
+- A document you can post has an **Employee** field (on a phone: the chosen name beside the post button, which opens the list): it starts with the name chosen last on this device, otherwise your own, and you can change it before posting. A posted document shows it.
+- On a phone the bar at the foot of a sale you can post also says the **Total** and the number of lines; a tap goes to the totals.
 - Newest documents come first, 50 to a page; the arrows under the table turn the pages. The row count shows "+" while there are more.
 - **Total, this page** adds the amounts of the rows on screen, one line for each currency. It is not the total of the whole list.
 - Click a row to select it (or move with the arrow keys). Click the number, double-click the row or press Enter to open it.
@@ -40,12 +42,24 @@ While a save or post is on its way, the invoice and order fields are locked. The
 ## Create an invoice
 
 1. Press **Create**. The form is titled "New invoice".
-2. Choose the **Customer**, the **Warehouse**, the **Date** and the **Sale date** (both are today by default; today is the date in the company's [time zone](settings.md), not your device's). Type part of a name, or press the choose button (or F4) to open a selection window: search, move with the arrow keys, press Enter or double-click to choose, Esc to close. **Create** in the window adds a new record; it is offered only with the right to add one (customer `parties.write`, product `catalog.write`, warehouse `inventory.write`). The **Product** field on each line works the same way. If you type without picking from the list and leave the box (or press Enter), the text is taken only when it is the whole name or code of exactly one record; otherwise the box is shown empty with **Not chosen: “…”. Pick from the list.**
-3. On the **Goods** tab, for each line choose the **Product** and enter **Quantity** (1 by default), **Price** and, if needed, **Discount (%)**. Decimals may be typed with a comma or a dot. **Add line** (Ins) adds a line, **Delete line** (Del) removes the current one. Move between rows with the arrow keys; F2 edits a cell and Esc returns to the row. Empty lines are ignored.
+2. Choose the **Customer**, the **Warehouse**, the **Date** and the **Sale date** (both are today by default; today is the date in the company's [time zone](settings.md), not your device's). Type part of a name and pick from the list under the field, or press the choose button (or F4) to open a selection window: search, move with the arrow keys, press Enter or double-click to choose, Esc to close. **Create** in the window adds a new record; it is offered only with the right to add one (customer `parties.write`, product `catalog.write`, warehouse `inventory.write`). The **Product** field on each line works the same way. While you type, **Enter** takes the highlighted row of that list: the one whose whole name or code you typed (the upper one if two have it), otherwise the first. A record you typed in full is put on top if the ten rows would leave it out. If you leave the box without picking, the text is taken only when it is the whole name or code of exactly one record; otherwise the box is shown empty with **Not chosen: “…”. Pick from the list.**
+3. On the **Goods** tab, for each line choose the **Product** and enter **Quantity** (1 by default), **Price** and, if needed, **Discount (%)**. Decimals may be typed with a comma or a dot. If you switch to another window in the middle of a number, typing goes on with it when you come back. If a price appears while you are in an empty **Price** box, it is selected, so what you type replaces it. The price is typed without VAT; where the company is a VAT payer, the line under the box reads what one costs with VAT, before the discount (**With VAT**, `DocumentLines.tsx`, `LinePriceWithVat.test.tsx`). **Add line** (Ins) adds a line, **Delete line** (Del) removes the current one. Move between rows with the arrow keys; F2 edits a cell and Esc returns to the row. Empty lines are ignored.
 4. If needed: **Additional** tab — **Due date** and **VAT exemption basis**; below the table, **Comment** (up to 1000 characters; it is not printed on the PDF).
 5. Amount, VAT and Total appear while you type; the server calculates them. Press **Save** to keep the draft.
 6. Press **Post** or **Post and close** and confirm with "Yes" (Enter does not confirm; Esc cancels). Unsaved changes are saved first. A posted document gets its number and can no longer be changed; it is corrected with a credit note.
 7. For a posted invoice, **Print: Invoice** downloads the PDF.
+
+### The date and the stock
+
+The goods leave stock on the invoice's **Date**, and the returned goods of a credit note come back on the credit note's date. A past day's stock report counts them on that day. Documents posted earlier are not changed.
+
+A date before today is refused when, for any line:
+
+- the goods were counted on or after that date (`inventory.sold_before_count`);
+- the goods' opening stock in that warehouse is dated after it (`inventory.sold_before_opening`);
+- on some day from that date to today there would be fewer than none left (`inventory.short_on_date`). The message says the day, the quantity missing and from which date it would do. A company that allows negative stock is not refused for this.
+
+The message names every such line and what to do; a click on it goes to the line. Today's date is always accepted by these rules. Goods you receive today cannot be sold with an earlier date: give the goods receipt the day the goods arrived.
 
 **Selling at the counter.** For a shop's retail buyer, posting also takes the money, in a payment window instead of the question of step 6: [counter sale](counter-sale.md).
 
@@ -55,13 +69,17 @@ On a phone, **Post and close** and **Save** (on a posted invoice, **Print: Invoi
 
 **Close** (Esc) returns to the list. **Save** also works with Ctrl+S and **Post and close** with Ctrl+Enter; posting always asks for confirmation. If there are unsaved changes it asks "Changes are not saved. Do you want to leave?". Opening another section or item from the menu, or the **ErpCore** name, asks nothing: the document stays in its window as you left it. Closing that window from its tab asks the same question.
 
-**Show stock when you choose a product.** Where a product is chosen on a line (the list under the field, or the selection window), you can tick **Show stock** (`documents/stockColumn.tsx`, `showStock.test.tsx`).
-1. Open a document with product lines: invoice, customer order, receipt, issue, transfer, opening stock or stock count. Choose the **Warehouse** first: without one the list says "Choose a warehouse to see stock."
-2. Tick **Show stock**. One more column shows the quantity on hand in the document's warehouse, or "none". A service shows "Service". If the line already holds more than the warehouse has, the column says "<quantity> · not enough" (only on documents that take or order goods: invoice, order, issue, transfer).
-3. Press the button on a row (or → on the highlighted row) to see the other warehouses, without choosing the product.
-4. Quantities only: no cost and no price. On a transfer the warehouse is the sending one. A price document shows the total of all warehouses; a member limited to some warehouses sees the total of their own.
+**Price and stock when you choose a product.** On an invoice and on a customer order, the list under the product field and the selection window show each product's price and stock, with nothing to tick (`documents/priceColumn.tsx`, `documents/stockColumn.tsx`, `priceStock.test.tsx`).
+- **Price with VAT** is what the buyer pays for one, from the document's price list on its date. A company that is not a VAT payer on that date sees **Price**. A product the list does not price says "no price". The column needs `sales.write`. The line itself still holds the price without VAT.
+- The stock column shows the quantity on hand in the document's warehouse, or "none". A service shows "Service". If the line already holds more than the warehouse has, it says "<quantity> · not enough". It needs `inventory.read`. Choose the **Warehouse** first: without one there is no stock to show.
+
+**Show stock on a warehouse document.** On a receipt, issue, transfer, opening stock or stock count you can tick **Show stock** where you choose a product (`showStock.test.tsx`).
+1. Choose the **Warehouse** first: without one the list says "Choose a warehouse to see stock."
+2. Tick **Show stock**. One more column shows the quantity on hand in the document's warehouse, or "none". A service shows "Service". If the line already holds more than the warehouse has, the column says "<quantity> · not enough" (only on documents that take goods out: issue, transfer).
+3. Press the button on a row (or → on the highlighted row) to see the other warehouses, without choosing the product. This works on invoices and orders too.
+4. Quantities only: no cost. On a transfer the warehouse is the sending one. A price document shows the total of all warehouses; a member limited to some warehouses sees the total of their own.
 5. The tick is off at first. It is remembered for each user in that browser. It needs `inventory.read`: without it there is no tick. If the stock cannot be read, the column shows a dash and you can still choose the product.
-6. On a phone, a tap on the product field of a line opens the full-screen selection window. There the column reads "Not in stock" instead of "none".
+6. On a phone, a tap on the product field of a line opens the full-screen selection window. There the price is at the top right of each product with the stock under it, and the stock column reads "Not in stock" instead of "none".
 
 On a posted invoice, **Actions** shows its journal entries and stock movements. **Create based on** records a payment (needs `payments.write`) or makes a [credit note](#returns-credit-notes) (needs `sales.credit`). It offers only what your rights allow; with neither right there is no **Create based on** button.
 
@@ -69,11 +87,11 @@ A posted invoice says under its totals (on a phone, under its status) whether it
 
 ### A company that is not a VAT payer
 
-When the company is not a VAT payer on the document's date, a draft invoice has no VAT column and one **Total** column, and the form says why above the lines. An order, the question before posting and the posted document show no VAT either, and prices are what the buyer pays. A posted document keeps what it was posted with, whatever the company's status is today.
+When the company is not a VAT payer on the document's date, a draft invoice has no VAT column and one **Total** column, and the form says why above the lines (on a phone, under the line). An order, the question before posting and the posted document show no VAT either, and prices are what the buyer pays. A posted document keeps what it was posted with, whatever the company's status is today.
 
 ### Print with or without tax numbers
 
-A company of Azerbaijan that was not a VAT payer has two papers for such an invoice and its credit notes. On **Print**, **Show: Invoice** and **Preview (PDF)** the question **Print form** asks which one: **With tax number** or **Without tax number**, which leaves out the tax number of the seller and of the buyer. Nothing is remembered: the question comes each time. There is no question, and the full paper prints, for a document with VAT, for a company of another country, and where neither the company nor the customer has a tax number (on a posted document: the numbers written on it). On a phone you choose first; **Share**, **Print** and **Download** then use that file.
+A company of Azerbaijan that was not a VAT payer has two papers for such an invoice and its credit notes. On **Print**, **Show: Invoice** (on a credit note **Show: Return** or **Show: Credit note**) and **Preview (PDF)** the question **Print form** asks which one: **With tax number** or **Without tax number**, which leaves out the tax number of the seller and of the buyer. Nothing is remembered: the question comes each time. There is no question, and the full paper prints, for a document with VAT, for a company of another country, and where neither the company nor the customer has a tax number (on a posted document: the numbers written on it). On a phone you choose first; **Share**, **Print** and **Download** then use that file.
 
 ## Price list on an order or invoice
 
@@ -174,9 +192,50 @@ You need `payments.write` (roles Admin, Accountant, Cashier, Sales and Shop mana
 
 1. Open a posted invoice.
 2. Press **Create based on** and choose **Payment receipt**.
-3. The window shows the invoice total, the credit notes (only when there are some), what was paid, and **Still to be paid**. Check the date, the method (**Cash**, **Card** or **Bank**; it starts at **Cash**) and the amount. With more than one active warehouse, cash and card also ask for the **Till**: it starts at the invoice's warehouse. Then press **Save** (Enter). You see "Payment recorded." A date after today (in the company's time zone) is refused with "The date cannot be after today." (`payments.date_future`, 400); nothing is recorded. While the payment is on its way a second Enter sends nothing.
+3. The window shows the invoice total, the credit notes (only when there are some), what was paid, and **Still to be paid**. Check the date, the method (**Cash**, **Card** or **Bank**; it starts at **Cash**) and the amount. An amount has at most two decimal places; with more, the window says "Enter the amount as a number with at most two decimal places, for example 10.50." With more than one active warehouse, cash and card also ask for the **Till**: it starts at the invoice's warehouse. For **Cash** there is also an optional **Money received** box: under it stands the **Change**, or **Short by**; the figure is not saved. Then press **Save** (Enter). You see "Payment recorded." A date after today (in the company's time zone) is refused with "The date cannot be after today." (`payments.date_future`, 400); nothing is recorded. While the payment is on its way a second Enter sends nothing.
 
 **Sales > Payment receipts** lists the payments, the money returned to buyers, and the money taken and given back on customer orders with the order's number. Whoever may read customers also sees the customer's name; others see a dash.
+
+## Print a payment receipt
+
+The receipt is the paper for money a buyer paid. It is one A4 page with two identical copies, **Buyer’s copy** and **Shop’s copy**, each with lines to sign. It is not a cash register receipt (`PaymentReceipt.tsx`, `PaymentReceipt.test.tsx`).
+
+**Right after you take the money.** The screen keeps the line "Payment recorded." with **Print receipt** and **Close**. Press **Print receipt**. You can press it again for another paper. You get this line:
+
+- after **Create based on > Payment receipt** on an invoice;
+- after a [counter sale](counter-sale.md) that you posted on the invoice with **Post**;
+- after **Post** on the invoice, then **Post and take payment**, for a [sale on debt from a shop](counter-sale.md#sell-on-debt-from-a-shop);
+- after **Take payment** on an [old debt](old-debts.md);
+- after [a customer’s whole debt is taken as one sum](old-debts.md#take-a-customers-whole-debt-as-one-sum).
+
+There is no such line when you post with **Post and close**, when you post from the invoice list, or for money on a customer order. Print the receipt from the list then.
+
+**Later, from the list** (`payments.read`).
+
+1. Open **Sales > Payment receipts**. It starts on the **Entries** tab.
+2. Select the row of the money you took.
+3. Press **Print receipt**.
+
+Money given back, a reversed payment and a reversing entry have no receipt: **Print receipt** is off and says why.
+
+**What is on the paper**
+
+- The company, the title **Payment receipt**, the number of the invoice, the order or the old document, and the date of the payment. The time is shown too when the payment was entered that same day. A receipt has no number of its own.
+- **Buyer**, **Amount paid**, **Method**, **For invoice** (or **Old document**, or **Order**), **Left to pay** and **Taken by**. A line with nothing to say is left out. Money on an order has no **Left to pay**.
+- Money that paid several documents at once is one receipt: **Amount paid** is all of it, **Documents paid** lists each document’s number and sum, then **Customer still owes in all**. There is no document number in the title. A long list puts the shop’s copy on a second page.
+- A receipt of one document says **Customer still owes in all** only when the customer owes more than what is left on that document.
+- A member limited to some shops who may not see every document of that money gets one receipt for each document.
+- **Left to pay** is what is owed when you print, not when the money was taken. The date and time it is owed as of are next to it, also on a receipt printed right after the payment.
+- A member who is limited to some warehouses gets a receipt for an old debt without **Left to pay**.
+- **Paid by** and **Received by**, to sign.
+
+If the receipt cannot be loaded, the screen says so. The payment is recorded: do not enter it again. Press **Print receipt** again.
+
+**How to test it in the UI**
+
+1. As a Sales member, open a posted invoice that is not fully paid. Press **Create based on > Payment receipt**, enter a part of the amount and press **Save**. Expected: "Payment recorded." with **Print receipt**.
+2. Press **Print receipt**. Expected: one page with two copies, the amount you typed and the rest as **Left to pay**.
+3. Open **Sales > Payment receipts**, select that row and press **Print receipt**. Expected: the same receipt, with today's date and time next to **Left to pay**.
 
 ## Give money back
 
@@ -195,12 +254,29 @@ More than the buyer is owed is refused, and the most you may give is shown under
 
 You need `payments.read` (roles Admin, Accountant, Cashier, Sales and Shop manager).
 
-1. Open **Sales > Payment receipts** and choose the **Day total** tab. It starts at today; change the date with the arrows, the date box or **Today**.
-2. With more than one warehouse, you can choose one **Till**.
-3. The screen shows **Money in**, **Returned to buyers**, **Undone** and **Result** for cash, card and bank, the same figures by person and till, and then the entries of the date. Entries recorded that day for another date are listed apart and are not in the total. Money taken on a customer order counts on the day it was taken.
+1. Open **Sales > Day total** (it is also the **Day total** tab of **Payment receipts**). It starts at today; change the date with the arrows, the date box or **Today**.
+2. With more than one warehouse, you can choose one **Till**. A member limited to some warehouses always has one of their own chosen and cannot choose all tills together; with only one warehouse the screen says **Till:** and its name.
+3. Under **Money recorded today** (or **Money recorded for** the date) the screen shows **Money in**, **Returned to buyers**, **Undone** and **Result** for cash, card and bank, the same figures by person and till, and then the entries of the date. Entries recorded that day for another date are listed apart and are not in the total. Money taken on a customer order counts on the day it was taken.
 4. **Paid from advances** lists the orders whose money an invoice used on that date. It is not added to the totals, because the money was counted when it was taken.
 
-This is not the cash in the drawer: there is no opening balance and there are no expenses. Admin and Accountant see the names of other people; others see **You** on their own lines and a dash on the rest.
+**The end of one shop's day.** When one till is chosen, two more parts stand above the money:
+
+- **Should be in the till**, for today only: **Start of the day**, what moved the money and **Now**. Lines that are zero are left out. It is shown to a member limited to that shop, and to members with `payments.out` (see [tills](tills.md)). For another date the screen says "What should be in the till is shown for today only."
+- **Sold today, not paid** (for another date **Sold on** the date**, still not paid**): how many invoices and how much is left, then each invoice with its customer, **Amount** and **Left**. **Record payment** (needs `payments.write`) takes the money there; the number opens the invoice (needs `sales.read`). When nothing is owed it says "Everything sold today is paid."
+
+**On paper.** **Print** gives an A4 sheet of one till's day, with the figures read again as you press it. If all tills are shown together, choose one first. The sheet has:
+
+- the shop and the cashier: the employee last chosen on this device, or your own name;
+- for today, and only for those who see **Should be in the till**: every line of it, zeros too, and room to write **Counted** and **Difference** by hand;
+- the money by method;
+- each invoice of the date that is not paid, with its amount, what was paid and what is left. Goods given back stand under the customer as **Credit notes**;
+- places to sign for the one who hands the till over and the one who receives it.
+
+If a part cannot be read, nothing is printed and the screen says so. Press **Print** again.
+
+In a company with one warehouse a member without a limit has no **Till** to choose, so these two parts are not shown.
+
+The money by method is not the cash in the drawer: there is no opening balance, there are no expenses, and card and bank payments are not part of the cash in the till. Admin and Accountant see the names of other people; others see **You** on their own lines and a dash on the rest.
 
 ## Money on orders
 
@@ -219,16 +295,20 @@ The row you reversed stays and is marked **Reversed**. A new row **Reversal** wi
 
 ## Not enough stock
 
-A posting that needs more than the warehouse holds is refused. The message names the product: "Not enough stock of {name} ({code}): {available} available, {requested} requested." A product without a code has no brackets. The quantities follow the company's number format. Lower the quantity or bring the goods into the warehouse, then post again.
+A posting that needs more than the warehouse holds is refused. The message names the product. On a stock document: "Not enough stock of {name} ({code}): {available} available, {requested} requested." On a sales invoice it names the invoice and the warehouse too: "Draft invoice of {date}, {customer}: warehouse “{warehouse}” has {available} of {name} ({code}); {requested} requested." When several goods are short, all of them are listed. A product without a code has no brackets. The quantities follow the company's number format.
+
+Lower the quantity or, if the wrong warehouse is chosen, choose the right one, then post again. If the goods are in the warehouse but not in stock, they have to be received (`inventory.write`). To a member without that right (a Cashier, for example) the sales screen says to ask the warehouse keeper or an administrator.
+
+On a sales invoice the goods are checked as soon as you press **Post**: when some are short, the same message appears before the window that takes the money. A sale refused at posting stays saved as a draft, and the message says so. The totals under the sales list and the credit note list count posted documents only.
 
 ## Returns (credit notes)
 
-**Sales > Returns** lists credit notes; open one to view or print it. Creating one on screen was added by PR #289. It needs `sales.credit`; posting needs `sales.post` and `sales.credit` (starter roles Admin, Accountant, Sales and Shop manager). Lowering a price with no goods back also needs `sales.credit_price` (Admin and Accountant). Without it you credit returned goods only, and an invoice of services alone offers no credit note.
+**Sales > Returns** lists credit notes; open one to view or print it. Creating one on screen was added by PR #289. It needs `sales.credit`; posting needs `sales.post` and `sales.credit` (starter roles Admin, Accountant, Cashier, Sales and Shop manager). Lowering a price with no goods back also needs `sales.credit_price` (Admin and Accountant). Without it you credit returned goods only, and an invoice of services alone offers no credit note.
 
 With `sales.credit`, **Create** (Ins) on the **Returns** list opens the **Choose the invoice to return** window: choose a posted invoice, and the credit note form of step 1 opens. Without that right the list has no **Create**.
 
 1. Open a posted invoice. Press **Create based on** and choose **Return (credit note)**. The form is titled "New credit note for {number}".
-2. Choose the type: **Goods return** or **Price reduction**. Check the issue date (today by default). It cannot be before the invoice's date: saving or posting is then refused. A draft dated before its invoice is marked for deletion and created again. A member limited to some warehouses writes today's date only ([several shops](several-shops.md#8-limit-a-member-to-their-own-warehouses)).
+2. With `sales.credit_price`, choose the **Type**: **Goods return** or **Price reduction**. Without that right there is no choice and the form is a return. Check the issue date (today by default). It cannot be before the invoice's date: saving or posting is then refused. A draft dated before its invoice is marked for deletion and created again. A member limited to some warehouses writes today's date only ([several shops](several-shops.md#8-limit-a-member-to-their-own-warehouses)).
 3. For a return, type the quantity returned on each line that applies. Services are not listed: "A service cannot be returned; reduce its price instead." For a price reduction, type the new price.
    Each line also shows **Still creditable** (the invoiced quantity minus what posted returns took) and **Current price** (the price of the latest posted price reduction, else the invoice price). Draft credit notes are not counted. A return cannot be more than **Still creditable**, and a new price must be lower than **Current price** (PR #450).
 4. Press **Save**. Amounts are calculated when the draft is saved. The saved draft opens.
@@ -255,7 +335,7 @@ On an unposted invoice or credit note, press **Preview (PDF)** (PR #289). The bu
 
 ## The PDF on a phone
 
-On a phone, **Print** does not download the file at once: the PDF opens on a screen of its own, and on a posted invoice or credit note the button is called **Show: Invoice**. **Share** hands the file to the apps on the phone (it is not offered where the browser cannot share a file), **Print** prints it and **Download** saves it. Double tap or pinch to enlarge; **Close** or the phone's Back returns to the document. **Preview (PDF)** of a draft opens the same screen with **Download** only.
+On a phone, **Print** does not download the file at once: the PDF opens on a screen of its own, and on a posted invoice the button is called **Show: Invoice** (on a posted credit note **Show: Return**, or **Show: Credit note** for a price reduction). **Share** hands the file to the apps on the phone (it is not offered where the browser cannot share a file), **Print** prints it and **Download** saves it. Double tap or pinch to enlarge; **Close** or the phone's Back returns to the document. **Preview (PDF)** of a draft opens the same screen with **Download** only.
 
 ## Common errors
 
@@ -268,7 +348,11 @@ On a phone, **Print** does not download the file at once: the PDF opens on a scr
 | "The document was not posted: The issue date is after today." | The date is after today in the company's time zone | Use today or an earlier date |
 | "The document was not posted: The issue date is earlier than the latest posted invoice (date)…" (`sales.issue_date_before_last`) | An invoice with a later date is already posted this year, in any warehouse | Use that date or a later one. If that day has not come yet (possible after an upgrade or a change of time zone), post on that day |
 | "The document was not posted: This credit note is dated earlier than the latest posted credit note (date)…" (`sales.credit_note_date_before_last`) | A credit note with a later date is already posted, and a saved credit note cannot be changed | Create a new credit note dated that day or later and mark this one for deletion |
-| "The document was not posted: A product's unit changed after this draft was saved; open the draft, check the quantity and save it again." (`sales.line_unit_stale`, 400) | The unit of a product on a line was changed after the draft was saved | Open the draft, check the quantity and save it again. |
+| "The document was not posted: … was counted on (date), so it cannot leave stock on (date)…" (`inventory.sold_before_count`) | The goods were counted on or after the document's date | Date the invoice after the count, or today if the count was today; for a credit note, create a new one dated the same way and mark this one for deletion |
+| "The document was not posted: … has opening stock from (date)…" (`inventory.sold_before_opening`) | The document is dated before the goods' opening stock | Use that date or a later one; for a credit note, create a new one and mark this one for deletion |
+| "The document was not posted: … on (date) there were … in stock…" (`inventory.short_on_date`) | On some day from the document's date to today the warehouse did not have enough | Use the date or the quantity the message gives, or first enter the missing goods with a goods receipt dated on or before the document |
+| "The document was not posted (line {line}): {product}: the unit changed from “{was}” to “{now}” after this draft was saved. Check the quantity and save the draft again." Several such lines are listed one by one (`sales.line_unit_stale`, 400) | The unit of a product on a line was changed after the draft was saved | Open the draft, check the quantity and save it again. |
+| "The document was not saved: Correct the lines listed below. …", each line with "This product is inactive or marked for deletion. Choose another product or delete the line." (`sales.product_invalid`, 400). With one such line, the sentence itself gives the reason and the line number | Products on the lines are no longer active or are marked for deletion | Change or delete every marked line, then save again |
 | "You do not have access to sales documents." | Your role has no permission | Ask an Admin |
 
 ## Related pages

@@ -3,6 +3,7 @@ using ErpCore.Infrastructure.Import;
 using ErpCore.Modules.Catalog.Contracts;
 using ErpCore.Modules.Identity.Contracts;
 using ErpCore.Modules.Inventory.Application.OpeningFile;
+using ErpCore.Modules.Inventory.Contracts;
 using ErpCore.Modules.Inventory.Domain;
 using ErpCore.Modules.Ledger.Contracts;
 using ErpCore.SharedKernel;
@@ -32,6 +33,7 @@ internal sealed partial class OpeningStockImportService(
     IOpeningStockReadiness ledger,
     IClock clock,
     IEmployeeDirectory employees,
+    ICostAccess costs,
     IDbContextOutbox<InventoryDbContext> outbox,
     IIdempotencyRecorder idempotency,
     ImportLock importLock,
@@ -102,10 +104,13 @@ internal sealed partial class OpeningStockImportService(
                     return Result.Failure<OpeningFileLoad>(read.Error!);
                 }
 
+                // Asked before the transaction: a refusal of the rows leaves out what may be a cost.
+                var seesCost = await costs.CanReadAsync(cancellationToken);
+
                 // A row that is wrong by itself refuses the file already, so nothing has to be locked to say so.
                 if (read.Value.Rows.Any(row => row.Errors.Count > 0))
                 {
-                    return Refused(await CheckAsync(read.Value, cancellationToken));
+                    return Refused(await CheckAsync(read.Value, cancellationToken), seesCost);
                 }
 
                 // A value is saved on Catalog's connection, so the new ones are made before the transaction, and only once the whole
@@ -113,7 +118,7 @@ internal sealed partial class OpeningStockImportService(
                 var checkedRows = await CheckAsync(read.Value, cancellationToken);
                 if (checkedRows.Any(row => row.Outcome == OpeningOutcomes.Invalid))
                 {
-                    return Refused(checkedRows);
+                    return Refused(checkedRows, seesCost);
                 }
 
                 if (await CreateValuesAsync(checkedRows, cancellationToken) is { } problem)
@@ -125,7 +130,7 @@ internal sealed partial class OpeningStockImportService(
                 var employee = await EmployeeStamp.ResolveAsync(employees, employeeId, cancellationToken);
                 return employee.IsFailure
                     ? Result.Failure<OpeningFileLoad>(employee.Error!)
-                    : await PostAsync(read.Value, company.Value, employee.Value, cancellationToken);
+                    : await PostAsync(read.Value, company.Value, employee.Value, seesCost, cancellationToken);
             },
             cancellationToken);
     }
@@ -134,6 +139,7 @@ internal sealed partial class OpeningStockImportService(
         OpeningFile file,
         (TenantId Tenant, Currency Currency, string TimeZone) company,
         EmployeeSummary employee,
+        bool seesCost,
         CancellationToken cancellationToken)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
@@ -161,7 +167,7 @@ internal sealed partial class OpeningStockImportService(
             if (rows.Any(row => row.Outcome == OpeningOutcomes.Invalid))
             {
                 db.ChangeTracker.Clear();
-                return Refused(rows);
+                return Refused(rows, seesCost);
             }
 
             // A row that became one to add only now has no value made for it: stock changed while the file was being loaded.
@@ -338,7 +344,7 @@ internal sealed partial class OpeningStockImportService(
             file.Rows,
             await stock.OpeningStateAsync([.. file.Rows.Where(row => row.Errors.Count == 0)], file.AsOf, cancellationToken));
 
-    private static Result<OpeningFileLoad> Refused(IReadOnlyList<OpeningCheckedRow> rows) =>
+    private static Result<OpeningFileLoad> Refused(IReadOnlyList<OpeningCheckedRow> rows, bool seesCost) =>
         Result.Failure<OpeningFileLoad>(new Error(
             "metadata.import_rows_invalid",
             "Some rows are not right, so nothing was loaded.",
@@ -348,7 +354,12 @@ internal sealed partial class OpeningStockImportService(
                 ["rows"] = rows
                     .Where(row => row.Outcome == OpeningOutcomes.Invalid)
                     .Take(RefusedRows)
-                    .Select(row => new { row = row.Row.Number, outcome = row.Outcome, errors = row.Errors })
+                    .Select(row => new
+                    {
+                        row = row.Row.Number,
+                        outcome = row.Outcome,
+                        errors = seesCost ? row.Errors : [.. row.Errors.Select(error => error.WithoutCost())],
+                    })
                     .ToList(),
             }));
 

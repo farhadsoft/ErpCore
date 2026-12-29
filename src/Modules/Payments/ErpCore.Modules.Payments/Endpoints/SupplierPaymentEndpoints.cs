@@ -166,14 +166,22 @@ internal static class SupplierPaymentEndpoints
                 }
 
                 var lines = new List<SupplierOpeningDebtLine>(body.Lines?.Count ?? 0);
-                foreach (var line in body.Lines ?? [])
+                var unread = new LineFaults();
+                for (var index = 0; index < body.Lines?.Count; index++)
                 {
-                    if (line is null || !DecimalText.TryParseAmount(line.Amount, out var amount))
+                    if (body.Lines[index] is { } line && DecimalText.TryParseAmount(line.Amount, out var amount))
                     {
-                        return PaymentsProblems.Failure(AmountFormat(lines.Count));
+                        lines.Add(new SupplierOpeningDebtLine(line.SupplierId, amount));
                     }
+                    else if (unread.Count < LineFaults.MostUnread)
+                    {
+                        unread.Add(index, "amount", "payments.amount_format", "An amount is a decimal string with at most two decimals.");
+                    }
+                }
 
-                    lines.Add(new SupplierOpeningDebtLine(line.SupplierId, amount));
+                if (unread.Any)
+                {
+                    return PaymentsProblems.Failure(unread.Refusal());
                 }
 
                 var result = await debts.RecordAsync(lines, cancellationToken);
@@ -183,7 +191,7 @@ internal static class SupplierPaymentEndpoints
             .ScopeRefused()
             .Idempotent<SupplierOpeningDebtsSaved>("payments", Saved)
             .WithSummary("Records what the company already owed its suppliers on its start date")
-            .WithDescription("Needs an `Idempotency-Key` header. `lines` holds 1 to 100 suppliers with the `amount` owed, saved all or none; a refusal of one line has `line` (from 1). A supplier has one opening debt: 409 `payments.supplier_debt_exists` for a second one. Each is booked on the start date, opening balances against the debts to suppliers. Only for a company that has set its start date (409 `payments.start_date_missing`) and is not a VAT payer on it or today (409 `payments.supplier_debts_vat_payer`); 400 `identity.period_closed` while the start date is in the closed period.");
+            .WithDescription("Needs an `Idempotency-Key` header. `lines` holds 1 to 100 suppliers with the `amount` owed, saved all or none; a refusal of lines has `line` (from 1) of the first wrong one and an `errors` pointer for each wrong field, and with more than one fault `lineFaults` lists their `line`, `field` and `code`. A supplier has one opening debt: 409 `payments.supplier_debt_exists` for a second one. Each is booked on the start date, opening balances against the debts to suppliers. Only for a company that has set its start date (409 `payments.start_date_missing`) and is not a VAT payer on it or today (409 `payments.supplier_debts_vat_payer`); 400 `identity.period_closed` while the start date is in the closed period.");
 
         group.MapPost("/supplier-opening-debts/{id:guid}/reverse", async (
                 Guid id,
@@ -207,17 +215,6 @@ internal static class SupplierPaymentEndpoints
             .WithDescription("Needs an `Idempotency-Key` header. Adds a second row with the opposite amount and the same date, whatever today is; then the debt can be typed again. `reason` is 1 to 500 characters on one line. 409 `payments.supplier_debt_paid` when a payment went to this debt, also when other debts would cover it: undo the payment first. 409 while the debt is not in the books, and 400 `identity.period_closed` while its date is in the closed period.");
 
         return group;
-    }
-
-    /// <summary>Names the line, as every other refusal of one line does.</summary>
-    private static Error AmountFormat(int index)
-    {
-        const string Message = "An amount is a decimal string with at most two decimals.";
-        return new Error(
-            "payments.amount_format",
-            Message,
-            new Dictionary<string, IReadOnlyList<string>> { [$"/lines/{index}/amount"] = [Message] },
-            new Dictionary<string, object?> { ["line"] = index + 1 });
     }
 
     /// <summary>The answer to a payment or its undo; the idempotency key stores exactly this, inside the same transaction.</summary>

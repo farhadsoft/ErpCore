@@ -386,7 +386,8 @@ describe('stock screen: when it reads', () => {
 
     await waitFor(() => expect(cells()[0][3]).toBe('3'))
     expect(rows()).toHaveLength(1)
-    expect(stockRequests()).toHaveLength(2)
+    // Milk's own reads: an older search of the test before can still be reading when this one starts.
+    expect(stockRequests().filter((url) => url.searchParams.get('productId') === 'p-milk')).toHaveLength(2)
   })
 
   it('says the stock could not be loaded, and tries again', async () => {

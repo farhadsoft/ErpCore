@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { useIntl } from 'react-intl'
 import { useAuth } from '../auth/AuthProvider'
+import { useProductListColumns } from '../catalog/productListColumns'
 import { useDisplayFormat } from '../i18n/displayFormat'
 import { formatMoney } from '../i18n/format'
 import { message } from '../i18n/locale'
@@ -33,6 +34,12 @@ function filterOf({ field, text }: Search, group: string | null | undefined): Se
   return { ...(text && !field ? { q: text } : {}), ...(where.length > 0 ? { where } : {}) }
 }
 
+/** The fields' cells with the extra ones put in at `at`. */
+function withExtra(fields: FieldDefinition[], at: number, draw: (field: FieldDefinition, index: number) => ReactNode, extra: ReactNode[]) {
+  const drawn = fields.map(draw)
+  return [...drawn.slice(0, at), ...extra, ...drawn.slice(at)]
+}
+
 /** One page of records as a table: the definition's fields in force, a sortable header, and keyset buttons for the neighbours. */
 export function RecordList({
   definition,
@@ -46,6 +53,7 @@ export function RecordList({
   locale,
   aside,
   onCreate,
+  focusSearch = false,
 }: {
   definition: EntityDefinition
   onOpen: (id: string) => void
@@ -67,6 +75,8 @@ export function RecordList({
   aside?: ReactNode
   /** What the empty list offers as its next step: the same action as the journal's Create button. */
   onCreate?: () => void
+  /** The list opens with the cursor in its search box. */
+  focusSearch?: boolean
 }) {
   const intl = useIntl()
   const { user } = useAuth()
@@ -171,6 +181,10 @@ export function RecordList({
   const hiding = page !== null && items.length !== page.items.length
   const seen = (showMarked ? (page?.offset ?? 0) : 0) + items.length
   const count = intl.formatMessage(message('journal.count.records'), { n: `${seen}${page?.nextCursor ? '+' : ''}` })
+  // A product is listed with what it costs a customer and how much of it is there (ERPCO-808), before "Active".
+  const extra = useProductListColumns(definition.name === 'product' ? items : undefined)
+  const extraAt = fields.findIndex((field) => field.name === 'isActive')
+  const insertAt = extraAt < 0 ? fields.length : extraAt
   const numeric = (field: FieldDefinition) => (NUMERIC.has(field.type) ? 'amount' : undefined)
   const nameOf = (record: RecordView) =>
     fields
@@ -220,6 +234,8 @@ export function RecordList({
                 </select>
                 <input
                   type="search"
+                  autoFocus={focusSearch}
+                  data-list-keys={focusSearch || undefined}
                   maxLength={200}
                   aria-label={intl.formatMessage(message('records.search.text'))}
                   placeholder={intl.formatMessage(message('records.search.text'))}
@@ -234,10 +250,11 @@ export function RecordList({
               {refusal.text(error.cause)}
             </p>
           )}
+          {extra.note && <p className="muted list-note">{extra.note}</p>}
           <table className="journal-table" data-cards>
             <thead>
               <tr>
-                {fields.map((field) => (
+                {withExtra(fields, insertAt, (field) => (
                   <th
                     key={field.name}
                     className={numeric(field)}
@@ -253,7 +270,11 @@ export function RecordList({
                       pick(field.label, locale)
                     )}
                   </th>
-                ))}
+                ), extra.columns.map((column) => (
+                  <th key={column.key} className="amount">
+                    {column.head}
+                  </th>
+                )))}
               </tr>
             </thead>
             <tbody>
@@ -273,7 +294,7 @@ export function RecordList({
                       onRowKey(event, () => onOpen(record.id), () => onSelect(record.id, marked, nameOf(record)))
                     }
                   >
-                    {fields.map((field, index) => {
+                    {withExtra(fields, insertAt, (field, index) => {
                       const shown = cell(field, record)
                       return (
                         // On a phone the row is a card: the first field is its title, a figure sits beside it, an empty one is left out.
@@ -291,13 +312,17 @@ export function RecordList({
                           )}
                         </td>
                       )
-                    })}
+                    }, extra.columns.map((column) => (
+                      <td key={column.key} className={column.className} data-card={column.key} data-label={column.head}>
+                        {column.cell(record)}
+                      </td>
+                    )))}
                   </tr>
                 )
               })}
               {page !== null && items.length === 0 && (
                 <tr>
-                  <td colSpan={fields.length}>
+                  <td colSpan={fields.length + extra.columns.length}>
                     {search.text ? (
                       intl.formatMessage(message('records.search.none'))
                     ) : (

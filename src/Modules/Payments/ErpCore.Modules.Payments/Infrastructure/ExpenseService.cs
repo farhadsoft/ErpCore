@@ -34,7 +34,8 @@ internal sealed class ExpenseService(
     IDbContextOutbox<PaymentsDbContext> outbox,
     IIdempotencyRecorder idempotency,
     IDataScope dataScope,
-    ExpenseArticleService articles) : IExpenseService
+    ExpenseArticleService articles,
+    TillCover cover) : IExpenseService
 {
     /// <summary>The number series of expenses: XR/2026/0001.</summary>
     internal const string Series = "XR";
@@ -168,6 +169,11 @@ internal sealed class ExpenseService(
         if (article is not { Active: true })
         {
             return Result.Failure<ExpenseView>(article is null ? CategoryInvalid : ArticleRetired);
+        }
+
+        if (await cover.RefusalAsync(method, shop.Value?.Id, input.Amount, profile.BaseCurrency.Code, cancellationToken) is { } uncovered)
+        {
+            return Result.Failure<ExpenseView>(uncovered);
         }
 
         var ensured = await numbers.EnsureAsync(Series, Series, date.Year, dbTransaction, cancellationToken);

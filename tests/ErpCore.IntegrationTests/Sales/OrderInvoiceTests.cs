@@ -91,6 +91,32 @@ public sealed class OrderInvoiceTests(PostgresFixture postgres) : IAsyncLifetime
         }
     }
 
+    [Fact]
+    public async Task An_orders_invoice_for_a_customer_switched_off_since_says_to_turn_them_on()
+    {
+        var converted = await ConvertAsync(await DraftOrderAsync());
+        Assert.Equal(HttpStatusCode.Created, converted.StatusCode);
+        var invoice = await converted.Content.ReadFromJsonAsync<JsonElement>(Ct);
+        var customer = $"/api/metadata/records/customer/{invoice.GetProperty("customerId").GetGuid()}";
+        var record = await _harness.Client.GetFromJsonAsync<JsonElement>(customer, Ct);
+        var saved = await _harness.PutJsonAsync(customer, new
+        {
+            version = record.GetProperty("version").GetInt32(),
+            data = new { name = "Acme Sp. z o.o.", kind = "legal", country = "PL", taxId = "1111111111", isActive = false },
+        });
+        Assert.True(saved.IsSuccessStatusCode, await saved.Content.ReadAsStringAsync(Ct));
+
+        var refused = await _harness.PostAsync(invoice.GetProperty("id").GetGuid());
+
+        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+        using var problem = JsonDocument.Parse(await refused.Content.ReadAsStringAsync(Ct));
+        Assert.Equal("sales.invoice_customer_off", problem.RootElement.GetProperty("code").GetString());
+        Assert.True(problem.RootElement.GetProperty("fromOrder").GetBoolean());
+        Assert.Equal(
+            "Acme Sp. z o.o. is switched off. The invoice keeps the order's customer: turn Acme Sp. z o.o. on again, or ask an administrator to, then post it.",
+            problem.RootElement.GetProperty("title").GetString());
+    }
+
     private async Task<Guid> DraftOrderAsync()
     {
         _warehouse = await _harness.CreateWarehouseAsync();

@@ -18,7 +18,10 @@ type Answers = Partial<
     | 'limit'
     | 'setLimit'
     | 'liftLimit'
-    | 'priceLists',
+    | 'priceLists'
+    | 'code'
+    | 'createWorker'
+    | 'firstPassword',
     () => Response
   >
 >
@@ -49,6 +52,14 @@ const member = (id: string, email: string, status: Member['status'], expiresAt: 
   warehouseIds: [],
   sellingLimit: null,
 })
+
+export const GIVEN = {
+  membershipId: 'm-new',
+  personName: 'Aysel Quliyeva',
+  signInName: 'kassir3@482915',
+  firstPassword: 'k7mp-3xtq-9fhe',
+  validUntil: '2027-01-03',
+}
 
 export const SHOPS = [
   { id: 'w-1', code: 'WH-1', name: 'Əsas anbar', isActive: true },
@@ -123,6 +134,11 @@ export function membersApi(
       members = members.map((m) => (m.membershipId !== id ? m : roles ? { ...m, roles } : { ...m, status: 'Disabled' }))
       return new Response(null, { status: 204 })
     }
+    if (path === '/api/identity/members/sign-in-code') return answers.code?.() ?? json(200, { code: null })
+    if (init?.method === 'POST' && path === '/api/identity/members/workers') return answers.createWorker?.() ?? json(201, GIVEN)
+    if (init?.method === 'POST' && path.endsWith('/first-password')) return answers.firstPassword?.() ?? json(200, GIVEN)
+    if (path === '/api/identity/company') return json(200, { name: 'Bərəkət MMC' })
+    if (path === '/api/identity/company/calendar') return json(200, { today: '2026-12-27' })
     if (init?.method === 'POST' && path === '/api/identity/members/invitations') {
       return answers.invite?.() ?? json(201, { membershipId: 'm-new' })
     }

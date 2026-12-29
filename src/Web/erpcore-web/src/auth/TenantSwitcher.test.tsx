@@ -139,14 +139,14 @@ describe('TenantSwitcher', () => {
     expect(reload).not.toHaveBeenCalled()
   })
 
-  it('shows the host’s reason when the switch is forbidden, in place of the control', async () => {
+  it('says that the company is no longer theirs when the switch is forbidden, in place of the control', async () => {
     answer(json(200, twoCompanies), json(403, { title: 'You are not a member of that company.' }))
     renderSwitcher()
 
     await choose('Abşeron Servis MMC')
 
     const alert = await screen.findByRole('alert')
-    expect(alert.textContent).toBe('You are not a member of that company.')
+    expect(alert.textContent).toBe(en['shell.company.switchForbidden'])
     expect(screen.queryByRole('button')).toBeNull()
     expect(reload).not.toHaveBeenCalled()
   })

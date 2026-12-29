@@ -163,6 +163,9 @@ if (app.Environment.IsDevelopment())
 
 if (args.Contains("--migrate"))
 {
+    // The console logger writes from a thread of its own, which dies with the process: without this dispose the last line,
+    // the reason for exit 1, can be lost.
+    await using var flushed = app;
     try
     {
         await DatabaseMigrator.MigrateAllAsync(app.Services, app.Configuration, app.Lifetime.ApplicationStopping);
@@ -177,6 +180,7 @@ if (args.Contains("--migrate"))
 
 if (app.Services.GetServices<IOwnerCommand>().FirstOrDefault(command => args.Contains(command.Argument)) is { } ownerCommand)
 {
+    await using var flushed = app;
     try
     {
         await DatabaseMigrator.RunAsync(ownerCommand, app.Configuration, app.Lifetime.ApplicationStopping);
@@ -215,6 +219,7 @@ if (app.Configuration.GetValue("Database:MigrateOnStartup", false))
         // Same shape as --migrate: a refusal such as a migrations role that row-level security filters is the operator's to fix,
         // so the container exits 1 with the reason instead of a raw stack trace.
         app.Logger.MigrationsFailed(exception);
+        await app.DisposeAsync();
         return 1;
     }
 }

@@ -75,19 +75,23 @@ public sealed class InvoiceDownloadTests(PostgresFixture postgres, GoldenCompany
     {
         await using var connection = new NpgsqlConnection(postgres.MigrationsConnectionString);
         await connection.OpenAsync(Ct);
-        await using var command = new NpgsqlCommand(
-            """
-            INSERT INTO sales.invoices
-            SELECT copy.*
+        // The database computes some columns itself and takes no value for them, so the copy names the others.
+        var columns = await TestDatabase.StringsAsync(
+            connection,
+            "SELECT quote_ident(column_name) FROM information_schema.columns WHERE table_schema = 'sales' "
+            + "AND table_name = 'invoices' AND is_generated = 'NEVER' ORDER BY ordinal_position",
+            Ct);
+        Assert.Equal(copies, await TestDatabase.ExecuteAsync(
+            connection,
+            $"""
+            INSERT INTO sales.invoices ({string.Join(", ", columns)})
+            SELECT {string.Join(", ", columns.Select(column => "copy." + column))}
             FROM sales.invoices AS invoice,
-                 generate_series(1, @copies) AS n,
+                 generate_series(1, {copies}) AS n,
                  jsonb_populate_record(invoice, jsonb_build_object(
                      'id', gen_random_uuid(), 'comment', 'copy ' || n, 'status', 'draft', 'number', NULL, 'posted_at', NULL)) AS copy
-            WHERE invoice.id = @id
+            WHERE invoice.id = '{golden.Data.Invoice}'
             """,
-            connection);
-        command.Parameters.AddWithValue("copies", copies);
-        command.Parameters.AddWithValue("id", golden.Data.Invoice);
-        Assert.Equal(copies, await command.ExecuteNonQueryAsync(Ct));
+            Ct));
     }
 }

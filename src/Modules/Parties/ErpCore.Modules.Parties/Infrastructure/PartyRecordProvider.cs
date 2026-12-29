@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json.Nodes;
+using ErpCore.Infrastructure.Authorization;
 using ErpCore.Infrastructure.Import;
 using ErpCore.Infrastructure.Records;
 using ErpCore.Infrastructure.Tenancy;
@@ -22,6 +23,8 @@ internal sealed class PartyRecordProvider(
     ITenantContext tenant,
     IClock clock,
     IDbContextOutbox<PartiesDbContext> outbox,
+    ITenantAccessResolver access,
+    TenantContext caller,
     bool customer) : IRecordProvider
 {
     /// <summary>The base fields the definition owns; every other submitted key is a company's custom value.</summary>
@@ -33,11 +36,95 @@ internal sealed class PartyRecordProvider(
 
     private const string UniqueTaxIdIndex = "ux_parties_tenant_country_tax_id";
 
+    /// <summary>The starter roles that hold <c>parties.write</c>, as a refusal names them.</summary>
+    private const string WhoMayWrite = "A member with the role Sales, Shop manager, Accountant or Admin";
+
+    /// <summary>The fields a new customer cannot fill without the write right, and what a refusal calls them.</summary>
+    private static readonly (string Field, string Label)[] ClosedToAddFields = [("creditLimit", "credit limit"), (GroupField, "group")];
+
     public string Entity => customer ? "customer" : "supplier";
 
     public string ReadPermission => PartiesPermissions.Read;
 
     public string WritePermission => PartiesPermissions.Write;
+
+    /// <summary>A customer can be added without the write right; a supplier cannot.</summary>
+    public string? AddPermission => customer ? PartiesPermissions.AddCustomer : null;
+
+    public async Task<Result<RecordSnapshot>> AddAsync(
+        JsonObject data,
+        IReadOnlyCollection<string> personalCustomFields,
+        CancellationToken ct)
+    {
+        if (!customer)
+        {
+            throw new NotSupportedException("'supplier' has no right that only adds.");
+        }
+
+        if (ClosedToAdd(data) is { } closed)
+        {
+            return Result.Failure<RecordSnapshot>(closed);
+        }
+
+        var created = await CreateAsync(data, personalCustomFields, ct);
+        return created.Error is { Code: "parties.tax_id_taken", Extensions: { } extensions }
+            ? Result.Failure<RecordSnapshot>(await TakenForAddAsync((Guid)extensions["existingPartyId"]!, ct))
+            : created;
+    }
+
+    /// <summary>The refusal of a filled value that only the write right may set, every such field at once.</summary>
+    private static Error? ClosedToAdd(JsonObject data)
+    {
+        var fields = new Dictionary<string, IReadOnlyList<string>>();
+        foreach (var (field, label) in ClosedToAddFields)
+        {
+            if (data[field] is not null)
+            {
+                fields[$"/{field}"] = [$"Your role adds a customer without a {label}: leave it empty. {WhoMayWrite} can set it."];
+            }
+        }
+
+        return fields.Count == 0
+            ? null
+            : new Error(
+                "parties.add_only_field",
+                $"Your role adds a customer without a credit limit or a group: leave them empty. {WhoMayWrite} can set them.",
+                fields);
+    }
+
+    /// <summary>
+    /// A tax ID that another party holds, said to a caller who can neither add a role nor turn a record on: which party it is and
+    /// what to do about it.
+    /// </summary>
+    private async Task<Error> TakenForAddAsync(Guid existingPartyId, CancellationToken ct)
+    {
+        var existing = await db.Parties.AsNoTracking()
+            .Where(party => party.Id == new PartyId(existingPartyId))
+            .Select(party => new { party.Name, party.IsCustomer, party.IsActive })
+            .SingleAsync(ct);
+
+        var (code, message) = existing switch
+        {
+            { IsCustomer: true, IsActive: true } => (
+                "parties.tax_id_taken_customer",
+                $"The customer \"{existing.Name}\" already has this tax ID: choose it instead of adding it again."),
+            { IsCustomer: true } => (
+                "parties.tax_id_taken_inactive_customer",
+                $"The customer \"{existing.Name}\" already has this tax ID and is not active. {WhoMayWrite} can make it active again."),
+            { IsActive: false } => (
+                "parties.tax_id_taken_inactive_supplier",
+                $"The supplier \"{existing.Name}\" already has this tax ID and is not active. {WhoMayWrite} can make it active again and a customer too."),
+            _ => (
+                "parties.tax_id_taken_supplier",
+                $"The supplier \"{existing.Name}\" already has this tax ID. {WhoMayWrite} can make it a customer too."),
+        };
+
+        return new Error(
+            code,
+            message,
+            new Dictionary<string, IReadOnlyList<string>> { ["/taxId"] = [message] },
+            new Dictionary<string, object?> { ["existingPartyId"] = existingPartyId, ["party"] = existing.Name });
+    }
 
     public async Task<RecordSnapshot?> GetAsync(Guid id, CancellationToken ct)
     {
@@ -210,15 +297,28 @@ internal sealed class PartyRecordProvider(
                 ? null
                 : await db.Parties.AsNoTracking()
                     .Where(other => other.Country == party.Country && other.TaxId == party.TaxId)
-                    .Select(other => (Guid?)other.Id.Value)
+                    .Select(other => new { Id = other.Id.Value, other.Name, other.IsActive })
                     .FirstOrDefaultAsync(ct);
 
-            var message = $"A party with tax ID {party.TaxId} already exists; add the missing role to it instead.";
+            // The write right does not include the read right: only who may read parties is told which one it is.
+            // The id is left out as well: adding a role by id needs the write right alone and answers the whole party.
+            var named = existing is not null
+                && await AuthorizationSetup.HasPermissionAsync(access, caller, PartiesPermissions.Read, ct);
+            var who = !named ? "A party" : $"The party \"{existing!.Name}\"{(existing.IsActive ? string.Empty : " (not active)")}";
+            var message = $"{who} already has the tax ID {party.TaxId}; add the missing role to it instead.";
             return Result.Failure<RecordSnapshot>(new Error(
                 "parties.tax_id_taken",
                 message,
                 new Dictionary<string, IReadOnlyList<string>> { ["/taxId"] = [message] },
-                existing is null ? null : new Dictionary<string, object?> { ["existingPartyId"] = existing }));
+                !named
+                    ? null
+                    : new Dictionary<string, object?>
+                    {
+                        ["existingPartyId"] = existing!.Id,
+                        ["party"] = existing.Name,
+                        ["partyActive"] = existing.IsActive,
+                        ["taxId"] = party.TaxId,
+                    }));
         }
         catch (DbUpdateException exception) when (PartyGroupKeys.Violated(exception, PartyGroupKeys.PartyGroupForeignKey))
         {

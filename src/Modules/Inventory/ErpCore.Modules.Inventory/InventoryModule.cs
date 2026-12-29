@@ -29,6 +29,7 @@ public sealed class InventoryModule : IModule
         services.AddPermissions(InventoryPermissions.All);
 
         // One posting service, published as the contract Sales uses and as the concrete type the count path needs.
+        services.AddScoped<StockMoveDocuments>();
         services.AddScoped<StockPostingService>();
         services.AddScoped<IStockService>(provider => provider.GetRequiredService<StockPostingService>());
         services.AddScoped<IStockDocumentService, StockDocumentService>();
@@ -40,6 +41,11 @@ public sealed class InventoryModule : IModule
         services.TryAddSingleton<ImportLock>();
         services.TryAddSingleton<ImportSlot>();
         services.AddScoped<IStockQuery, StockQuery>();
+        services.AddSingleton<StockBalancesStatus>();
+        services.AddScoped<KeptBalances>();
+        services.AddSingleton<StockBalancesCheck>();
+        services.AddHostedService<StockBalancesCheckService>();
+        services.AddHealthChecks().AddCheck<StockBalancesStatus>("stock_balances", tags: ["ready"]);
         services.AddScoped<IStockSearchQuery, StockSearchQuery>();
         services.AddScoped<IJournalDueQuery, StockJournalDue>();
         services.AddScoped<ISalesCostQuery, SalesCostQuery>();

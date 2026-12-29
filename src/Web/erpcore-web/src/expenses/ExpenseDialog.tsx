@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { useIntl } from 'react-intl'
+import { usePhone } from '../components/usePhone'
 import { ProblemText } from '../components/ProblemText'
 import { DecimalInput } from '../documents/DecimalInput'
 import { DocumentDialog } from '../documents/DocumentDialog'
@@ -61,6 +62,7 @@ type Props = {
 export function ExpenseDialog({ atShop = false, warehouseId, currency, keys, onChanged, onClose }: Props) {
   const intl = useIntl()
   const format = useDisplayFormat()
+  const phone = usePhone()
   const reason = useFailureText()
   const lostAnswer = useLostAnswer()
   const ids = useId()
@@ -233,12 +235,23 @@ export function ExpenseDialog({ atShop = false, warehouseId, currency, keys, onC
               {label('expense.atShop.noArticles')}
             </p>
           )}
-          {articles?.map((article) => (
-            <label key={article.code}>
+          {articles?.map((article, index) => (
+            // A pick by mouse goes on to the amount; arrows and Space stay among the articles. Not on a phone: its keyboard.
+            <label
+              key={article.code}
+              onClick={(event) => {
+                if (phone || event.detail === 0) return
+                const amountBox = event.currentTarget.closest('form')?.querySelector<HTMLInputElement>('input[inputmode="decimal"]')
+                // After the label has given its radio the cursor.
+                requestAnimationFrame(() => amountBox?.focus())
+              }}
+            >
               <input
                 type="radio"
                 name={`${ids}article`}
                 value={article.code}
+                // The window opens on its first question.
+                autoFocus={index === 0}
                 checked={category === article.code}
                 onChange={() => {
                   setCategory(article.code)

@@ -65,7 +65,8 @@ describe('Home (UI redesign v1)', () => {
     expect(onOpen).toHaveBeenLastCalledWith('sales', ALL_ITEMS.find((item) => item.label === 'nav.item.priceLists')?.id)
   })
 
-  it('shows no figures', () => {
+  it('shows no figures to a member who may not read today by shop', () => {
+    session.permissions = ['sales.read', 'payments.read']
     renderHome()
 
     expect(screen.queryByRole('table')).toBeNull()

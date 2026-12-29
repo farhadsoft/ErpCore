@@ -1,4 +1,5 @@
 using ErpCore.Infrastructure.Persistence;
+using ErpCore.Modules.Identity.Contracts;
 using ErpCore.Modules.Identity.Domain;
 using ErpCore.SharedKernel;
 using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
@@ -21,6 +22,9 @@ internal sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> opti
 {
     /// <summary>One employee record per user and company; a lost race shows up as a violation of this index.</summary>
     public const string EmployeeUserIndex = "ix_employees_tenant_id_user_id";
+
+    /// <summary>Two companies never share a sign-in code; a lost race shows up as a violation of this index.</summary>
+    public const string SignInCodeIndex = "ix_tenants_sign_in_code";
 
     public DbSet<Tenant> Tenants => Set<Tenant>();
 
@@ -93,12 +97,23 @@ internal sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> opti
             entity.Property(e => e.Iban).HasMaxLength(34);
             entity.Property(e => e.SecondTaxId).HasMaxLength(20);
             entity.Property(e => e.LegalForm).HasMaxLength(50);
+            entity.Property(e => e.SignInCode).HasMaxLength(SignInNames.CompanyCodeLength);
+            entity.HasIndex(e => e.SignInCode).IsUnique().HasDatabaseName(SignInCodeIndex);
 
             // The database default keeps every existing company issuing; the sentinel true lets EF send an explicit false.
             entity.Property(e => e.IssueEQaime).HasColumnName("issue_eqaime").HasDefaultValue(true).HasSentinel(true);
 
             // Existing companies get the one-day default; the check keeps a value written past the service inside the bounds.
             entity.Property(e => e.SessionLifetimeHours).HasDefaultValue(Tenant.DefaultSessionLifetimeHours).HasSentinel(Tenant.DefaultSessionLifetimeHours);
+        });
+
+        builder.Entity<AppUser>(entity =>
+        {
+            // Unique in the database too: the framework's own check reads before it writes, so two sign-ups could race past it.
+            entity.HasIndex(e => e.NormalizedEmail).HasDatabaseName("EmailIndex").IsUnique();
+            entity.Property(e => e.WorkerOfTenantId).HasColumnName("worker_of");
+            entity.HasIndex(e => e.WorkerOfTenantId);
+            entity.HasOne<Tenant>().WithMany().HasForeignKey(e => e.WorkerOfTenantId).OnDelete(DeleteBehavior.Restrict);
         });
 
         builder.Entity<TenantMembership>(entity =>

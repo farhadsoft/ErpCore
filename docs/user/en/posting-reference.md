@@ -39,6 +39,8 @@ A company can point a role at another account (`PUT /api/ledger/roles/{role}`, p
 
 Date: the **issue date** of the invoice. Description (new entries): `Satış qaiməsi {number}` for a company in Azerbaijan, `Sales invoice {number}` in other countries. Entries posted before keep the text they have.
 
+The goods leave the warehouse on the same date: the stock movement takes the issue date, not the day you press **Post** ([the date and the stock](sales-documents.md#the-date-and-the-stock)).
+
 | Debit | Credit | Amount |
 |---|---|---|
 | 211 | | Total with VAT |
@@ -54,6 +56,8 @@ Example (invented figures): 10 units at 100 AZN plus 18% VAT, average cost 60 AZ
 ## Sales credit note
 
 Date: the **issue date** of the credit note. Description: `Kredit qaiməsi {number}` (Azerbaijan), `Sales credit note {number}` (other countries). The invoice's entry with the sides swapped, for the credited amounts only.
+
+Returned goods come back into stock on the same date. The invoice's own stock movement stays where it was.
 
 | Debit | Credit | Amount |
 |---|---|---|

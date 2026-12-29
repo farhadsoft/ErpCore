@@ -180,7 +180,7 @@ public sealed class DebtPaymentTests(PostgresFixture postgres, RefundHost host) 
         await RefusedAsync(
             company.PostJsonAsync(Payments, new { openingDebtId = debt, amount = "1.00", method = "bank" }),
             HttpStatusCode.BadRequest,
-            "payments.amount_format");
+            "payments.date_invalid");
 
         await CloseAsync(Start);
         await RefusesAsync("identity.period_closed", date: Start);

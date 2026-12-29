@@ -149,7 +149,8 @@ internal static class OpeningFileCheck
                 OpeningOutcomes.Invalid,
                 book,
                 [new OpeningRowError(
-                    OpeningFileReader.UnitCost, null, "inventory.opening_row_cost", "Opening stock needs a unit cost greater than zero.")]);
+                    OpeningFileReader.UnitCost, null, "inventory.opening_row_cost", "Opening stock needs a unit cost greater than zero.",
+                    Typed: row.TypedUnitCost)]);
         }
 
         return new OpeningCheckedRow(row, outcome, book, []);

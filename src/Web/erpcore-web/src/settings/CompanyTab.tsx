@@ -1,6 +1,8 @@
 import { useId, useState } from 'react'
 import { useIntl } from 'react-intl'
 import { message, type MessageKey } from '../i18n/locale'
+import { useReason } from '../i18n/useProblemTitle'
+import { ProblemError } from '../metadata/api'
 import { ClosedUntilSetting } from './ClosedUntilSetting'
 import { getCompany, saveCompany, uploadLogo, type Company } from './api'
 import { SettingsForm } from './SettingsForm'
@@ -34,7 +36,7 @@ function required(field: keyof Company, draft: Company): boolean {
 
 export function CompanyTab() {
   const intl = useIntl()
-  const t = (id: MessageKey) => intl.formatMessage(message(id))
+  const t = (id: MessageKey, values?: Record<string, string>) => intl.formatMessage(message(id), values)
   const [hasLogo, setHasLogo] = useState(false)
   const [baseCurrency, setBaseCurrency] = useState('')
   const currencyHint = useId()
@@ -55,9 +57,17 @@ export function CompanyTab() {
     },
   })
 
+  /** The boxes hold the length limits, so what the server can still refuse is a name of spaces only or the email address. */
+  function refused(cause: unknown, sent: Company): string | null {
+    if (!(cause instanceof ProblemError) || cause.code !== 'identity.company_invalid') return null
+    const email = sent.email.trim()
+    if (sent.name.trim() === '') return t('settings.saveError', { reason: t('settings.company.nameMissing') })
+    return email === '' ? null : t('settings.saveError', { reason: t('settings.company.emailInvalid', { typed: email }) })
+  }
+
   return (
     <>
-      <SettingsForm form={form}>
+      <SettingsForm form={form} refused={refused}>
         {(draft) => {
           const input = (field: keyof Company) => (
             <label key={field}>
@@ -109,6 +119,7 @@ export function CompanyTab() {
 function Logo({ hasLogo, onSaved }: { hasLogo: boolean; onSaved: () => void }) {
   const intl = useIntl()
   const logoHeading = useId()
+  const reasonOf = useReason()
   const t = (id: MessageKey, values?: Record<string, string>) => intl.formatMessage(message(id), values)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -122,11 +133,7 @@ function Logo({ hasLogo, onSaved }: { hasLogo: boolean; onSaved: () => void }) {
     } catch (cause) {
       // A 403 arrives as the server's short title; say what it means instead.
       const forbidden = cause instanceof Error && cause.name === 'ForbiddenError'
-      setError(
-        forbidden
-          ? t('settings.forbidden')
-          : t('settings.saveError', { reason: cause instanceof Error ? cause.message : String(cause) }),
-      )
+      setError(forbidden ? t('settings.forbidden') : t('settings.saveError', { reason: reasonOf(cause) }))
     } finally {
       setBusy(false)
     }

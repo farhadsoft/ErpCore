@@ -1,30 +1,19 @@
-import { useId, useState, useSyncExternalStore, type FormEvent } from 'react'
+import { useState, type FormEvent } from 'react'
 import { Button, Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components'
 import { useIntl } from 'react-intl'
+import { Skeleton } from '../components/states'
 import { useWindowState } from '../components/windowContext'
 import { message, type MessageKey } from '../i18n/locale'
+import { useReason } from '../i18n/useProblemTitle'
 import { ProblemError } from '../metadata/api'
 import type { Employee } from './api'
 import type { EmployeeChoice } from './useEmployeeChoice'
 
 /*
- * The one picker of the employee on a document (ERPCO-548). A wide screen has an ordinary field, a phone has a row of names
- * above the post button. On a sale, and on a low phone screen, the chosen name stands alone beside the post button and opens
- * the list (ERPCO-762). Each form owns a choice (useEmployeeChoice) and hands it to these.
+ * The one picker of the employee on a document (ERPCO-548). A wide screen has an ordinary field; on a phone the chosen name
+ * stands beside the post button and opens the list (ERPCO-810). Each form owns a choice (useEmployeeChoice) and hands it to
+ * these.
  */
-
-/** How many names the row on a phone holds; the rest are behind "…". */
-const IN_ROW = 3
-/** Under this height the row of names would hide the line being typed, so it folds into one button. */
-const LOW = '(max-height: 699px)'
-
-const low = () => (typeof window.matchMedia === 'function' ? window.matchMedia(LOW) : null)
-
-function watchHeight(changed: () => void) {
-  const media = low()
-  media?.addEventListener?.('change', changed)
-  return () => media?.removeEventListener?.('change', changed)
-}
 
 /** An employee of no particular shop works at every one. */
 const worksAt = (employee: Employee, warehouseId: string) =>
@@ -32,16 +21,6 @@ const worksAt = (employee: Employee, warehouseId: string) =>
 
 /** Whether there is a name to show at all: without the list and without a remembered name there is nothing to draw. */
 const hasNames = (choice: EmployeeChoice) => choice.shown && (choice.chosen !== null || choice.people.length > 0)
-
-/** The first name; the surname's initial only where two on screen are alike. */
-function shortNames(names: string[]): string[] {
-  const words = names.map((name) => name.trim().split(/\s+/))
-  return words.map(([first, ...rest], index) =>
-    rest.length > 0 && words.some(([other], at) => at !== index && other === first)
-      ? `${first} ${rest[rest.length - 1][0]}.`
-      : first,
-  )
-}
 
 /** The labelled field: a wide screen's header, and the return form. */
 export function EmployeeSelect({
@@ -84,85 +63,21 @@ export function EmployeeSelect({
   )
 }
 
-/** The row above the post button on a phone, or the chosen name beside it: where one line is asked for, or the screen is low. */
-export function EmployeeBar({
-  choice,
-  warehouseId = '',
-  oneLine = false,
-}: {
-  choice: EmployeeChoice
-  warehouseId?: string
-  oneLine?: boolean
-}) {
+/** The chosen name on a phone: one button in the pinned bar beside the post button, which opens the list. */
+export function EmployeeBar({ choice }: { choice: EmployeeChoice }) {
   const intl = useIntl()
-  const labelId = useId()
-  const lowScreen = useSyncExternalStore(watchHeight, () => low()?.matches === true)
-  const folded = oneLine || lowScreen
-  const [row, setRow] = useState<string[]>([])
-  const { chosen, people, recent } = choice
-  const chosenId = chosen?.id ?? null
-  const byId = new Map(people.map((person) => [person.id, person]))
-  const here = people.filter((person) => worksAt(person, warehouseId))
-  const onThisPlace = (id: string) => id === chosenId || here.some((person) => person.id === id)
-  const wanted = [...new Set([chosenId, ...recent, ...here.map((person) => person.id)])]
-    .filter((id): id is string => id !== null && byId.has(id) && onThisPlace(id))
-    .slice(0, IN_ROW)
-  // The names stay where they are while the form is open: a tap must not move them under the finger.
-  const keeps =
-    row.length === wanted.length && row.every((id) => byId.has(id) && onThisPlace(id)) && (!chosenId || !byId.has(chosenId) || row.includes(chosenId))
-  const ids = keeps ? row : wanted
-  if (!keeps && wanted.join() !== row.join()) setRow(wanted)
-
   if (!hasNames(choice)) return null
-
-  const label = intl.formatMessage(message('employee.label'))
-  if (folded) {
-    const name = chosen ? shortNames([chosen.name])[0] : '—'
-    return (
-      <div className="employee-folded">
-        <button
-          type="button"
-          aria-label={intl.formatMessage(message('employee.folded'), { name: chosen?.name ?? '—' })}
-          onClick={choice.open}
-        >
-          <span>{label}</span>
-          <strong>{name} ▾</strong>
-        </button>
-      </div>
-    )
-  }
-
-  // A name the list does not hold (the own name after "Later", or a list that did not load) has its own button.
-  const loose = chosen && !(chosenId && byId.has(chosenId)) ? chosen : null
-  const inRow = ids.map((id) => byId.get(id)!).slice(0, loose ? IN_ROW - 1 : IN_ROW)
-  const names = shortNames([...(loose ? [loose.name] : []), ...inRow.map((person) => person.name)])
-
+  const { chosen } = choice
   return (
-    <div className="employee-quick" role="group" aria-labelledby={labelId}>
-      <span id={labelId}>{label}</span>
-      <div className="employee-names">
-        {loose && (
-          <button type="button" className="journal-button employee-name" aria-pressed>
-            {names[0]}
-          </button>
-        )}
-        {inRow.map((person, index) => (
-          <button
-            key={person.id}
-            type="button"
-            className="journal-button employee-name"
-            aria-pressed={person.id === chosenId}
-            onClick={() => choice.choose(person.id)}
-          >
-            {names[index + (loose ? 1 : 0)]}
-          </button>
-        ))}
-        {people.length > 0 && (
-          <button type="button" className="journal-button employee-all" aria-label={intl.formatMessage(message('employee.all'))} onClick={choice.open}>
-            …
-          </button>
-        )}
-      </div>
+    <div className="employee-folded">
+      <button
+        type="button"
+        aria-label={intl.formatMessage(message('employee.folded'), { name: chosen?.name ?? '—' })}
+        onClick={choice.open}
+      >
+        <span>{intl.formatMessage(message('employee.label'))}</span>
+        <strong>{chosen ? chosen.name.trim().split(/\s+/)[0] : '—'} ▾</strong>
+      </button>
     </div>
   )
 }
@@ -199,6 +114,7 @@ function FullList({
   title: MessageKey
 }) {
   const intl = useIntl()
+  const reason = useReason('journal.forbidden')
   const [everywhere, setEverywhere] = useState(false)
   const here = choice.people.filter((person) => worksAt(person, warehouseId))
   const others = choice.people.filter((person) => !worksAt(person, warehouseId))
@@ -231,6 +147,17 @@ function FullList({
                 ? intl.formatMessage(message('employee.refused.inactive'), { name: refusal.name })
                 : intl.formatMessage(message('employee.refused.unknown'))}
             </p>
+          )}
+          {choice.unread === 'reading' && <Skeleton />}
+          {choice.unread !== null && choice.unread !== 'reading' && (
+            <>
+              <p role="alert" className="error">
+                {intl.formatMessage(message('journal.error'), { reason: reason(choice.unread.cause) })}
+              </p>
+              <Button className="journal-button" onPress={choice.readAgain}>
+                {intl.formatMessage(message('journal.retry'))}
+              </Button>
+            </>
           )}
           {here.length > 0 && (
             <>

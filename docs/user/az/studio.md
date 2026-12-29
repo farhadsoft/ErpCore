@@ -62,12 +62,15 @@ Yoxlamaq üçün: **Tənzimləmələr > Studio** açın, yeni sahə əlavə etm�
 
 | Kod | Ekrandakı mesaj | Səbəb və həll |
 |---|---|---|
-| `metadata.duplicate_field` (400) | "The custom field 'x_endirim' is declared twice." | Eyni adlı xüsusi sahə artıq var. |
+| `metadata.duplicate_field` (400) | "x_endirim sahə adı artıq “Endirim %” sahəsinindir. Yeni sahəyə başqa ad verin." | Eyni adlı xüsusi sahə artıq var. Sahə arxivdədirsə, mesaj bunu deyir: yenidən istifadə etmək üçün onun "Arxiv" işarəsini götürün. |
+| `metadata.field_name_reused` (400) | "x_endirim adı əvvəllər “Rəqəm” növlü sahənin olub və qeydlərdə onun dəyərləri qala bilər, ona görə indi “Mətn” növlü sahə ola bilməz. …" | Əvvəlki versiyada bu ad başqa növlə olub. Başqa ad və ya əvvəlki növü seçin. |
+| `metadata.personal_downgrade_refused` (400) | "x_endirim sahəsində əvvəllər şəxsi məlumat olub, ona görə o, şəxsi qalmalıdır. …" | "Şəxsi məlumat (GDPR)" işarəsini qoyun və ya başqa ad seçin. Mesajda cədvəldə artıq olan sahənin adı varsa, əvvəlcə onun "Şəxsi" işarəsini qoyun, sonra dəyişikliyi yenidən edin. Versiyaya qayıdanda iki sahə bu işarəni itiribsə, birini işarələmək o birinə görə rədd edilir: tarixçədə hər ikisinin işarəli olduğu versiyada "Bu versiyaya qayıt" düyməsini basın. |
 | `metadata.remove_refused` (400) | "A custom field cannot be removed; archive it instead: '<path>'." | Xüsusi sahə silinə bilməz — "Arxiv" seçimini işarələyin. |
-| `metadata.option_in_use` (400) | "Records hold the option 'red' of 'x_colour', so it cannot be removed. Change those records first, or keep the option." | Qeydlərdən biri hələ bu dəyəri saxlayır. Qeydi dəyişin və ya seçimi saxlayın. |
+| `metadata.option_in_use` (400) | "Qeydlərdə x_colour sahəsinin “red” seçimi istifadə olunur, ona görə silinə bilməz. Əvvəlcə həmin qeydləri dəyişin və ya seçimi saxlayın: seçimlərin altında “Ləğv et” düyməsini basıb onları yenidən açın." | Qeydlərdən biri hələ bu dəyəri saxlayır. Qeydi dəyişin və ya seçimi saxlayın. Bu mesaj həmin seçimin olmadığı versiyaya qayıdanda və ya köhnə seçim sahəsini onsuz yenidən əlavə edəndə də çıxır. |
 | `metadata.overlay_stale` (409) | Səhifədə: "Bu obyekti başqası dəyişib; yenidən yükləyin" + "Yenidən yüklə" düyməsi (server mesajı: "The definition changed since it was loaded; reload and apply the change again.") | Tərifi başqası dəyişib; "Yenidən yüklə" ilə təzələyib yenidən tətbiq edin. |
 | — | Menyuda Studio bəndi yoxdur | `metadata.definitions.manage` icazəsi yoxdur. |
 | (forma) | "Sahəyə ad verin: latın hərfləri və rəqəmlər, məsələn \"discount\"." | Sahə adı boşdur. |
+| (forma) | "Sahənin adı çox uzundur: “x_” ilə birlikdə 51 simvol, ən çoxu 50 ola bilər. Adı qısaldın." | Ad 50 simvoldan uzundur. |
 | (forma) | "Dəqiqlik onluq rəqəmlərin sayıdır: 0-dan 18-ə qədər." | Ondalıq yer sayı 0–18 arası tam ədəd deyil. |
 
 **Şəxsi məlumat qaydası:** "Şəxsi" işarələnmiş sahə geri alına bilməz — üzərindəki izah deyir: "Şəxsi məlumat işarəsi geri götürülmür: sahədə belə məlumat olubsa, audit jurnalı onu gizlətməyə davam edir (GDPR)."

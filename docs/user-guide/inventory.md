@@ -10,10 +10,11 @@ The Inventory module (`src/Modules/Inventory/`) manages warehouses, append-only 
 |---|---|---|
 | Transactional `Idempotency-Key` on `POST /api/inventory/receipts`, `POST /api/inventory/issues`, and `POST /api/inventory/transfers` | DONE | `src/Kernel/ErpCore.Infrastructure/Idempotency/IdempotencyFilter.cs`, `IdempotencyStore.cs`, `IdempotencyRecorder.cs`, `src/Modules/Inventory/ErpCore.Modules.Inventory/Endpoints/InventoryEndpoints.cs`, `Infrastructure/StockPostingService.cs`; `IdempotencyRouteTests.cs`, `IdempotencyConstraintTests.cs`, `IdempotencyLockReleaseTests.cs` (PR #151, GH #128) |
 | Warehouses (`GET/POST/PUT /api/inventory/warehouses`) | DONE | `InventoryEndpoints.cs` (`StockPostingTests.cs`); screen: **Warehouses** in the Warehouse section lists, creates and edits them (`inventory/Warehouses.tsx`, `WarehouseForm.tsx`; PR #274) |
-| Stock receipts, issues, transfers, balances, and movements (`/api/inventory/{receipts,issues,transfers,balances,movements}`) | DONE (no drafts) | `InventoryEndpoints.cs` (`StockPostingTests.cs`, `StockConcurrencyTests.cs`, `StockMovedOutboxTests.cs`). On screen: **Warehouse > Goods receipt**, **Goods issue**, **Warehouse transfer** (`inventory/StockPostingForm.tsx`, `posting.test.tsx`, PR #338); balances in **Reports**; read-only **Stock movements** (PR #243) |
+| Stock receipts, issues, transfers, balances, and movements (`/api/inventory/{receipts,issues,transfers,balances,movements}`) | DONE (drafts: next row) | `InventoryEndpoints.cs` (`StockPostingTests.cs`, `StockConcurrencyTests.cs`, `StockMovedOutboxTests.cs`). On screen: **Warehouse > Goods receipt**, **Goods issue**, **Warehouse transfer** (`inventory/StockPostingForm.tsx`, `posting.test.tsx`, PR #338); balances in **Reports**; read-only **Stock movements** (PR #243) |
+| Goods receipt and warehouse transfer drafts (`/api/inventory/documents/drafts`) | DONE (server and screen; not checked in a browser; no draft of a goods issue) | `InventoryEndpoints.cs` (`MapDrafts`), `StockDocumentService.Drafts.cs`, migration `AddStockDocumentDrafts`; `StockDraftTests.cs` (PR #1632). On screen: `inventory/StockPostingForm.tsx`, `inventory/useStockDraft.ts`, `journal/StockDocumentsJournal.tsx`, `stockDraft.test.tsx` (PR #1635); [workflow](#save-a-receipt-or-a-transfer-and-post-it-later) |
 | Cancel a wrong posted goods receipt (`POST /api/inventory/receipts/{id}/cancel`) | DONE (server and screen; not checked in a browser) | UI: **Cancel document** on a posted receipt (`inventory/CancelReceipt.tsx`, `cancelReceipt.test.tsx`); `ReceiptCancelTests.cs`, `CancelReceiptCostingTests.cs`; [details](#8-cancel-a-wrong-goods-receipt-ui) |
 | Document numbers, company document date and zero-cost warnings (receipt `MD`, issue `MX`, transfer `YR`, count `IV`) | DONE (server and screen) | `Domain/StockDocument.cs`, `Infrastructure/StockDocumentService.cs`, `StockPostingService.cs`, `Endpoints/InventoryWire.cs`; `StockDocumentTests.cs`, `StockDocumentMigrationTests.cs` (PR #842) |
-| Stock document journals and posted view | DONE (no drafts, copy, print or deletion mark) | `GET /api/inventory/documents`, `/documents/{id}` (`inventory.read`); `journal/StockDocumentsJournal.tsx`, `inventory/StockDocumentView.tsx`; `StockDocumentReadTests.cs`, `StockDocuments.test.tsx` |
+| Stock document journals and posted view | DONE (drafts of receipts and transfers stand above the posted documents; no copy; only a draft can be marked for deletion; the journals have no print; a posted goods receipt or transfer has **Print**, a goods issue has none) | `GET /api/inventory/documents`, `/documents/{id}` (`inventory.read`); `journal/StockDocumentsJournal.tsx`, `inventory/StockDocumentView.tsx`; `StockDocumentReadTests.cs`, `StockDocuments.test.tsx` |
 | Stock counts (`POST /api/inventory/counts`, `PUT /api/inventory/counts/{id}/lines`, `POST /api/inventory/counts/{id}/post`) | DONE | `InventoryEndpoints.cs` (`CountPostingTests.cs`); screen: **Warehouse > Stocktaking** (`inventory/CountForm.tsx`; PR #274). Count differences post to the ledger (GH #42). Before posting, the screen names unposted invoices and returns that hold a counted product (`POST /api/inventory/counts/unposted-documents`, `CountUnpostedTests.cs`) |
 | Stock count list and read (`GET /api/inventory/counts`, `GET /api/inventory/counts/{id}`) | DONE | `InventoryEndpoints.cs`, `InventoryService.cs`, `CountReadTests.cs` (PR #252); screen: `journal/CountsJournal.tsx` (PR #274) |
 | Inventory settings (`GET/PUT /api/inventory/settings`) | DONE | UI: **Settings > Warehouse settings** (`settings/InventoryTab.tsx`, PR #285); API in `InventoryEndpoints.cs` (`InventoryPermissions.SettingsManage`) |
@@ -36,11 +37,45 @@ Role needed: `inventory.write` (`Admin` or `Warehouse` in `StarterRoles.cs`) to 
 5. Inspect balances with `GET /api/inventory/balances?warehouseId=<guid>&productId=<guid>` and keyset-paginated movements with `GET /api/inventory/movements?warehouseId=<guid>&productId=<guid>&limit=50&cursor=<guid>`. Since PR #235 movements come **newest first**, `cursor` means "older than this id" (behaviour change), `from` and `to` (`yyyy-MM-dd`, inclusive, days by the company's time zone; a movement recorded before GH #53 counts on its UTC day) bound the list, and each row carries `warehouseName` (`InventoryEndpoints.cs`, `InventoryService.cs`).
 6. To list only the movements one sales document posted, add `sourceType=sales.invoice` or `sales.credit_note` and `sourceId=<document id>`. Both are required together (PR #248, `InventoryEndpoints.cs`; see [Sales, workflow 7](sales.md#7-see-what-one-sales-document-posted-api)).
 
+#### Save a receipt or a transfer and post it later
+
+Role needed: `inventory.write` (`Admin` or `Warehouse`) to save, post and mark; `inventory.read` to list and open.
+
+On screen:
+
+1. Open **Warehouse > Goods receipt** or **Warehouse transfer** and press **Create**. Choose the warehouse, then press **Save** (az **Yadda saxla**) or Ctrl+S. Result: "Saved. Not in stock yet."
+2. The draft stands first in that journal, marked **Draft**, without a number. Open it to go on.
+3. **Post** saves what is on screen and then posts. Result: a numbered document, and stock changes.
+4. **Mark for deletion** sets a draft aside; **Unmark** brings it back.
+5. The draft keeps its **Employee**. It opens with the name it was saved with, also for a colleague. It changes if you choose another name, or if that name was switched off or refused by the server (PR #1678; `employees/useEmployeeChoice.ts`, `inventory/StockPostingForm.tsx`, test `inventory/stockDraft.test.tsx`).
+
+Limit: a member without `identity.employees.read` sends no name, so the server puts their own on a draft they save (`useEmployeeChoice.ts`, `EmployeeStamp.cs`).
+
+How to test the employee on a draft (PR #1678; not tried in a browser):
+
+1. Sign in as `Admin`. In **Settings > Employees**, add two employees for all shops: `Test A` and `Test B`.
+2. Open **Warehouse > Goods receipt** and press **Create**. Choose the warehouse and one product, choose **Employee** `Test B`, press **Save**, then close the window.
+3. Press **Create** again, choose **Employee** `Test A`, then close this form without saving. The device now remembers `Test A`.
+4. Open the saved draft from the journal. **Expected:** **Employee** is `Test B`.
+5. Change the quantity, press **Save**, close and open it again. **Expected:** still `Test B`.
+
+How to test it in the UI: [stock documents](../user/en/stock-documents.md#save-a-receipt-or-a-transfer-and-post-it-later).
+
+Through the API:
+
+1. Save with `POST /api/inventory/documents/drafts`: `{ "kind": "receipt", "warehouseId": "<guid>", "lines": [{ "productId": "<guid>" }] }`. Result: `201` with the draft. It has no number and stock does not change.
+2. Find it with `GET /api/inventory/documents/drafts` (filters `kind`, `warehouseId`).
+3. Change it with `PUT /api/inventory/documents/drafts/{id}`: the whole draft again, with the `version` you read. If someone else saved first: `409 inventory.draft_stale`.
+4. Post with `POST /api/inventory/documents/drafts/{id}/post` and `{ "version": <n> }`. Result: a numbered receipt or transfer with the same `id`, and stock changes. If something is missing, every unfinished line is named at once.
+5. To set it aside, `POST …/{id}/mark-for-deletion`. It stays in the list and is not posted until `…/unmark-for-deletion`. There is no route that deletes it.
+
+Fields, refusals and cost rights: [API appendix](../user/en/api-appendix.md). Source: `StockDocumentService.Drafts.cs`; tests: `StockDraftTests.cs`.
+
 ### 2. Run a physical stock count and manage negative-stock policy (API)
 
 Role needed: `inventory.write` for stock counts; `inventory.settings.manage` (`Admin` or `Accountant`) for settings.
 
-1. Start a draft count with `POST /api/inventory/counts` (`{ "warehouseId": "<guid>", "lines": [{ "productId": "<guid>", "countedQuantity": "8" }] }`), update lines if needed with `PUT /api/inventory/counts/{id}/lines`, and post differences with `POST /api/inventory/counts/{id}/post` (`CountPostingTests.cs`). A counted quantity below zero is refused with `400 inventory.posting_invalid` on create and on line replace; zero is a valid count (PR #314, `StockPostingTests.cs`).
+1. Start a draft count with `POST /api/inventory/counts` (`{ "warehouseId": "<guid>", "lines": [{ "productId": "<guid>", "countedQuantity": "8" }] }`), update lines if needed with `PUT /api/inventory/counts/{id}/lines`, and post differences with `POST /api/inventory/counts/{id}/post` (`CountPostingTests.cs`). A counted quantity below zero is refused with `400 inventory.posting_invalid` on create and on line replace; zero is a valid count (PR #314, `StockPostingTests.cs`). A new count that names an unknown or switched-off warehouse is refused with `404 inventory.warehouse_not_found`, pointer `/warehouseId`: "This warehouse was not found or is switched off. Choose another." (`InventoryService.cs`, `ForeignIdTests.cs`, PR #1519).
 2. Read or update negative-stock policy with `GET /api/inventory/settings` and `PUT /api/inventory/settings` (`{ "allowNegativeStock": false }`).
 3. List counts with `GET /api/inventory/counts` (`inventory.read`). Filter by `status` (`draft` or `posted`), `warehouseId`, and `from`/`to` (the day the count was started, by the company's time zone). Newest first, at most 500.
 4. Read one count with `GET /api/inventory/counts/{id}`. After posting, each line shows `expectedQuantity` and `difference` (counted minus expected).
@@ -53,7 +88,7 @@ Role needed: `inventory.write` (`Admin` or `Warehouse`).
 
 1. Open **Warehouse > Warehouses** (az **Anbar > Anbarlar**).
 2. Press **Create**, or open a row. The title is "New warehouse" or "Warehouse {code}".
-3. Enter **Code** (at most 32 characters) and **Name** (at most 200). A new warehouse may leave **Code** empty: the program gives it, unless the company's warehouse code rule is off. Tick **Inactive** to retire a warehouse. Press **Save** (`inventory/WarehouseForm.tsx`).
+3. Enter **Code** (at most 32 characters) and **Name** (at most 200). A new warehouse may leave **Code** empty: the program gives it, unless the company's warehouse code rule is off. Clear **Active** to retire a warehouse. Press **Save** (`inventory/WarehouseForm.tsx`).
 4. If another save of the same warehouse happens at the same moment, one succeeds and the other gets `409 inventory.warehouse_stale`; reload and try again (PR #426, `InventoryWriteRaceTests.cs`).
 
 ### 4. Count stock (UI)
@@ -63,7 +98,7 @@ Role needed: `inventory.read` to see, `inventory.write` to save and post. Merged
 1. Open **Warehouse > Stocktaking** (az **Anbar > İnventarizasiya**). The list shows date, warehouse, number of lines and status. **Period** and **Filter** (status, warehouse) narrow it.
 2. Press **Create**. The form is titled "New stock count". Choose an active warehouse. It cannot change after the count is created.
 3. Add lines: **Product** and **Counted quantity** (zero or more, at most 4 decimals). Press **Save** to keep a draft.
-4. Press **Post** or **Post and close** and confirm. Unsaved changes are saved first. Stock is adjusted to the counted quantities. If the stock of a product changed after it was counted, posting is refused, the line is marked and offers **Counted again** (`CountMovedTests.cs`). A count with a service product is refused and stays a draft; remove that line (the product picker still offers services, `inventory/CountForm.tsx`, PR #446).
+4. Press **Post** or **Post and close** and confirm. Unsaved changes are saved first. Stock is adjusted to the counted quantities. If the stock of a product changed after it was counted, posting is refused, the line is marked and offers **Counted again** (`CountMovedTests.cs`). If the warehouse was switched off meanwhile, posting is refused and the message says to switch it on under **Warehouses** (`inventory/postedPrint.test.tsx`). A count with a service product is refused and stays a draft; remove that line (the product picker still offers services, `inventory/CountForm.tsx`, PR #446).
 5. Result: the posted count is read-only and shows **Expected** and **Difference** per line. A count cannot be posted from the list.
 
 **Retrying a new count (PR #439, GH #279).** If the answer to the first **Save** is lost, pressing **Save** again does not make a second draft:
@@ -81,7 +116,7 @@ Role needed: `inventory.write` and `inventory.read` (`Admin` or `Warehouse`). Th
 1. Open **Warehouse > Goods receipt** (az **Anbar > Mədaxil**), **Goods issue** (**Məxaric**) or **Warehouse transfer** (**Anbarlar arası yerdəyişmə**). Its journal opens. Press **Create**.
 2. Choose the **Warehouse**. A transfer has **From warehouse** and **To warehouse**, which must differ. Only active warehouses are offered.
 3. On each line choose a **Product** (goods only; services are not offered, PR #346) and a **Quantity** (above zero, at most 4 decimals). **Add line** adds more. A receipt also asks **Unit cost without VAT**, in the company's base currency. An issue or transfer uses the average cost of the source warehouse.
-4. Press **Post** and confirm. There is no draft, and a posted document cannot be changed. A posted goods receipt can be cancelled ([workflow 8](#8-cancel-a-wrong-goods-receipt-ui)); a goods issue or a warehouse transfer cannot.
+4. Press **Post** and confirm. A posted document cannot be changed. A receipt or a transfer can also be saved first and posted later ([below](#save-a-receipt-or-a-transfer-and-post-it-later)); a goods issue cannot. A posted goods receipt can be cancelled ([workflow 8](#8-cancel-a-wrong-goods-receipt-ui)); a goods issue or a warehouse transfer cannot.
 5. Result: "Posted", with the document's number and date; it is listed in its own journal (**Goods receipt**, **Goods issue** or **Warehouse transfer**). Stock changes at once; see **Warehouse > Stock movements**. A receipt or issue then reaches the ledger in the background (receipt: debit inventory, credit goods received not invoiced; issue: debit cost of goods sold, credit inventory). A posted stock count books each difference (surplus: debit inventory, credit `stock_count_gain`; shortage: debit `stock_count_loss`, credit inventory). A transfer does not post to the ledger (`PostingRules.For(StockMoved)`).
 6. **Create** starts the next document. If the server gives no clear answer, press **Post** again: the form cannot post the same document twice.
 
@@ -145,6 +180,7 @@ These steps are written from the code and have not been clicked through.
 6. **Warehouse > Warehouses** > **Create**, code `SECOND`, name `Second store`, **Save**.
 7. **Warehouse > Warehouse transfer**, **Create**: **From warehouse** **Hauptlager**, **To warehouse** **Second store**, the same product, quantity `3`, **Post**, confirm. **Expected:** "Posted."
 8. **Warehouse > Stock movements**. **Expected:** two transfer rows, `3` out of **Hauptlager** and `3` into **Second store**.
+9. Post another goods receipt with **Post**. Press **Print** on the form (PR #1537). **Expected:** an A4 sheet with the new number. A goods issue posted the same way has no **Print**.
 
 ## How to test it in the UI (warehouses and stocktaking, PR #274)
 
@@ -155,6 +191,7 @@ These steps are written from the code and have not been clicked through.
 3. **Warehouse > Stocktaking** > **Create**. Choose **Hauptlager**, choose a product, enter counted quantity `5`, **Save**. **Expected:** "Saved." and a note that the difference is worked out on posting.
 4. **Post**, **Continue**. **Expected:** the count is **Posted** and each line shows **Expected** and **Difference**.
 5. **Warehouse > Stock movements**. **Expected:** an adjustment for the difference, if it is not zero.
+6. Create a count for `Test store`, add a line and **Save**. In another tab, clear **Active** on `Test store` and press **Save**. Post the count (PR #1537). **Expected:** a red border on the warehouse box, and a message that names the warehouse and says to switch it on. Tick **Active**, press **Save** and post again. **Expected:** the count is **Posted**.
 
 ## How to test it in the UI (`Idempotency-Key`, PR #151)
 
@@ -245,7 +282,8 @@ Warehouse limits are opt-in: a member with no limit does everything their role a
 - **Sending side:** goods come back, or are written off, at the cost they were sent with. These actions cannot be undone. Only **Receive returned goods** has a note field on screen (`TransferConfirmReturn.tsx`); **Return to sender** and **Write off** have none (`TransferQuestions.tsx`).
 - **Reports:** goods on the way are not part of a warehouse's own quantity. The stock report shows them in their own groups: inside the total value without a warehouse filter, apart from it with one. The **Stock value** card on the home page names the part on the way.
 - **Print:** a posted transfer opened from the journal has a **Print** button, whatever the setting, and **Ctrl+P** prints the same A4 sheet (`documents/usePrintSheet.ts`, `inventory/TransferPrint.tsx`). No cost. The number and `n / m` are on every page. The line count and the quantity per unit print once, under the last line. Until a receipt, return or write-off is recorded it has two signature lines, and an **Arrived** column when receiving must be confirmed. After that it says where each quantity went, with neither.
-  - **No button:** the screen right after **Post** has none, and Ctrl+P there prints the screen (`inventory/StockPostingForm.tsx`). The receive and returned-goods forms have none either, but Ctrl+P and the browser's print menu give the sheet there. A member limited to the receiving warehouse lands on the receive form at once (`inventory/TransferView.tsx`).
+  - **Right after Post:** the form of a new transfer or goods receipt has the same **Print** button and **Ctrl+P** (`inventory/PostedPrint.tsx`). The sheet shows the stored document. There is no button after **Post and close**, or when the server answers that the document was already posted: open it from the journal (`inventory/StockPostingForm.tsx`). Tests: `postedPrint.test.tsx`.
+  - **No button:** the receive and returned-goods forms have none, but Ctrl+P and the browser's print menu give the sheet there. A member limited to the receiving warehouse lands on the receive form at once (`inventory/TransferView.tsx`).
   - **Names first:** Print and Ctrl+P wait for the products, series, warehouses and company head (`inventory/useStockDocumentNames.ts`). If a product, series or warehouse read fails, the screen says so and nothing prints; pressing **Print** reads again. A failed company head read prints the sheet without it (`settings/useCompanyHead.ts`). The browser's menu print cannot be stopped: before the names are there it gives a one-sentence page (`documents/PrintNotices.tsx`). Tests: `transferActions.test.tsx`.
 
 ### How to test it in the UI
@@ -283,6 +321,6 @@ Tests: `TransferDifferencesTests.cs` (Inventory unit), `TransferDifferencesRepor
 - A goods receipt dated before the company's start date is refused (`400 payments.before_start_date`, `StockPostingService.cs`). The start date is set under **Cash and bank > Opening money and debts** ([payments.md](payments.md), workflow 9); a company without one is not affected.
 - **Series:** **Reports > Stock balances** (**Series and states**) and the product search show stock by series for each warehouse, quantity only: reserved, free and value are not kept by series (`reporting/StockReportTable.tsx`, `inventory/StockLookup.tsx`, `StockReport.test.tsx`, `StockLookup.test.tsx`). The warehouse and grand-total lines of the report carry no series or state figures. The product card adds up each series over the warehouses the member reads, and a document line shows what its warehouse has (`series/CardSeries.tsx`, `series/SeriesField.tsx`). A series is switched off, not deleted.
 
-- **Receipts, issues and transfers on screen:** no saved drafts, no comment field on the new form, and no copy, print or deletion mark. Closing a document resets the journal's filters and page (GH #863). Inventory settings are on **Settings > Warehouse settings** ([identity.md](identity.md), PR #285). The count form refuses a negative counted quantity, but the server accepts one (GH #273).
+- **Receipts, issues and transfers on screen:** no saved draft of a goods issue, no copy, no comment field on a new transfer, and no deletion mark on a posted document. The journals have no print, and a goods issue has no sheet. Closing a document resets the journal's filters and page (GH #863). Inventory settings are on **Settings > Warehouse settings** ([identity.md](identity.md), PR #285). The count form refuses a negative counted quantity, but the server accepts one (GH #273).
 - **Ledger posting:** transfers are not posted, on purpose: they net to zero inside the one inventory account. The one exception is a write-off of goods on the way (Dr 701 / Cr 205, `PostingRules.cs`). Count differences are posted; counts posted before that are never booked (GH #42). Service products accepted in stock counts is GH #44.
 - **Idempotency follow-ups:** payload fingerprinting, transient refusal replay, and endpoint path normalisation are tracked in GH #147; PostgreSQL TCP keepalives in deploy are tracked in GH #148.

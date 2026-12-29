@@ -6,7 +6,7 @@ export type CountRead<T> = {
   on: boolean
   /** The answer to the read in hand: null when it failed, undefined while it is out. */
   fresh: T | null | undefined
-  /** The last answer for the same warehouse and products, which stays on the form while a new one is read. */
+  /** The last answer for this warehouse, which stays on the form while a new one is read, whatever the products. */
   last: T | null | undefined
   /** Another number for every read. */
   read: number
@@ -44,10 +44,12 @@ export function useCountRead<T>(
   }, [load, asked, read])
 
   const same = answer?.asked === asked ? answer : null
+  // Counting another line asks for another product: the box must not give way to "checking" each time (ERPCO-805).
+  const known = asked && answer?.asked.startsWith(`${warehouseId} `) ? answer : null
   return {
     on: asked !== '',
     fresh: same?.read === read ? same.found : undefined,
-    last: same?.found,
+    last: known?.found,
     read,
     again: useCallback(() => setAttempt((previous) => previous + 1), []),
   }

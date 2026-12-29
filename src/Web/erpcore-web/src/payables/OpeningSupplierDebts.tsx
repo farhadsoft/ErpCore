@@ -12,15 +12,15 @@ import { useAsked } from '../documents/useAsked'
 import { useFailureText } from '../documents/useFailureText'
 import { useGoToField } from '../documents/useGoToField'
 import { useLostAnswer } from '../documents/useLostAnswer'
+import { useRefusedLines } from '../documents/useRefusedLines'
 import { MoneyText, useDisplayFormat } from '../i18n/displayFormat'
 import { formatMoney } from '../i18n/format'
 import { message, type MessageKey } from '../i18n/locale'
 import type { Said } from '../i18n/useProblemTitle'
 import { addDecimals } from '../journal/decimal'
 import { ReverseForm } from '../journal/ReverseForm'
-import { useReason } from '../journal/useJournal'
+import { useReason } from '../i18n/useProblemTitle'
 import { useRead } from '../ledger/useRead'
-import { ProblemError } from '../metadata/api'
 import { normalizeDecimal } from '../metadata/fields'
 import { ActionKeys } from '../sales/actionKeys'
 import { useVatPayerToday } from '../sales/useVatPayerToday'
@@ -162,17 +162,18 @@ function Entry({ currency, keys, onChanged }: { currency: string; keys: ActionKe
   const format = useDisplayFormat()
   const failure = useFailureText()
   const lostAnswer = useLostAnswer()
+  const refusedLines = useRefusedLines()
   const id = useId()
   const label = (key: MessageKey) => intl.formatMessage(message(key))
   const [lines, setLines] = useState<Line[]>(() => [emptyLine(0)])
   const [error, setError] = useState<Said | null>(null)
-  const [refused, setRefused] = useState<Fault | null>(null)
+  const [refused, setRefused] = useState<Fault[]>([])
   const [busy, setBusy] = useState(false)
   const form = useRef<HTMLFormElement>(null)
 
   const change = (key: number, patch: Partial<Line>) => {
     setError(null)
-    setRefused((current) => (current?.key === key ? null : current))
+    setRefused((current) => current.filter((fault) => fault.key !== key))
     setLines((current) => current.map((line) => (line.key === key ? { ...line, ...patch } : line)))
   }
 
@@ -204,7 +205,7 @@ function Entry({ currency, keys, onChanged }: { currency: string; keys: ActionKe
   // With nothing typed, the first line is the one asked about. All faults at once; each goes when its value is corrected.
   const checked = (filled.length > 0 ? filled : lines.slice(0, 1)).flatMap(check)
   const asked = useAsked(checked.map((fault) => ({ ...fault, id: `${fault.key}:${fault.field}` })))
-  const faults = [...asked.left, ...(refused ? [{ ...refused, id: 'refused' }] : [])]
+  const faults = [...asked.left, ...refused.map((fault) => ({ ...fault, id: `refused:${fault.key}:${fault.field}` }))]
   const faultOf = (key: number, field: Fault['field']) => faults.find((fault) => fault.key === key && fault.field === field)
   const reasonId = (fault: { id: string }) => `${id}${fault.id}`
   const goTo = useGoToField(form, busy)
@@ -221,7 +222,7 @@ function Entry({ currency, keys, onChanged }: { currency: string; keys: ActionKe
     // The debts are on their way: a second Enter must not send them again.
     if (busy) return
     setError(null)
-    setRefused(null)
+    setRefused([])
     if (!asked.ask()) {
       goTo(checked[0].key, checked[0].field)
       return
@@ -233,13 +234,14 @@ function Entry({ currency, keys, onChanged }: { currency: string; keys: ActionKe
       onChanged('form.saved')
     } catch (cause) {
       const lost = lostAnswer(cause, 'lost.checkList')
-      // The server counts the lines it was sent: the one on screen is named.
-      const at = cause instanceof ProblemError ? /^\/?lines\/(\d+)\/(\w+)/.exec(Object.keys(cause.errors)[0] ?? '') : null
-      const line = at ? filled[Number(at[1])] : undefined
-      if (!lost && line && at) {
-        const field = at[2] === 'amount' ? 'amount' : 'supplier'
-        setRefused({ key: line.key, field, said: failure(cause) })
-        goTo(line.key, field)
+      // The server counts the lines it was sent: the ones on screen are named.
+      const named = lost ? [] : refusedLines(cause, failure(cause))
+      const wrong = named.flatMap(({ index, field, said }): Fault[] =>
+        filled[index] ? [{ key: filled[index].key, field: field === 'amount' ? 'amount' : 'supplier', said }] : [],
+      )
+      if (wrong.length > 0) {
+        setRefused(wrong)
+        goTo(wrong[0].key, wrong[0].field)
       } else setError(lost ?? failure(cause))
       // They may be recorded after all: the list is read again.
       if (lost) onChanged(null)

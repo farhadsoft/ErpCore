@@ -1,4 +1,5 @@
 @page
+@using System.Globalization
 @model LoginModel
 @inject ErpCore.Api.Hosting.SignUpSwitch SignUp
 @{
@@ -9,10 +10,22 @@
     <p class="message @(Model.IsError ? "error" : "info")" role="alert">@Model.Message</p>
 }
 <form method="post">
+    @if (Model.RememberedCode is not null)
+    {
+        @* Enter presses a form's first button: without this one it would press "Forget the code", which stands above "Sign in". *@
+        <button type="submit" class="default-submit" tabindex="-1" aria-hidden="true"></button>
+    }
     <input type="hidden" asp-for="ReturnUrl" />
     <div class="field">
-        <label asp-for="Email">@HttpContext.T("Email")</label>
-        <input asp-for="Email" type="email" autocomplete="username" required />
+        <label asp-for="Email">@HttpContext.T("Email or user name")</label>
+        <input asp-for="Email" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" inputmode="email" required />
+        @if (Model.RememberedCode is { } code)
+        {
+            <span class="hint">
+                @string.Format(CultureInfo.InvariantCulture, HttpContext.T("This computer remembers the company code ({0}): the name is enough."), code)
+                <button type="submit" class="textlink" asp-page-handler="Forget" formnovalidate>@HttpContext.T("Forget the code")</button>
+            </span>
+        }
     </div>
     <div class="field">
         <label asp-for="Password">@HttpContext.T("Password")</label>

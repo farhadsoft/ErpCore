@@ -23,6 +23,8 @@ public sealed class EndpointAuthorizationTests(PostgresFixture postgres) : IAsyn
         "/connect/revoke",
         "/bff/login",
         "/Account/Login",
+        // A worker's own first password, before any session: open, but it changes nothing without the sign-in page's ticket.
+        "/Account/OwnPassword",
         "/Account/SignUp",
         "/Account/ConfirmEmail",
         "/Account/ForgotPassword",

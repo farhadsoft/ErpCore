@@ -104,6 +104,9 @@ describe.each(Object.keys(places) as (keyof typeof places)[])('the print form as
     print()
     await answer('print.form.simple')
     await waitFor(() => expect(papers(calls)).toHaveLength(1))
+    // A second press is ignored until the first paper has been handed to the browser.
+    await waitFor(() => expect(HTMLAnchorElement.prototype.click).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name: /^Çap(: Qaimə)?$/ }).disabled).toBe(false))
     print()
     await answer('print.form.full')
     await waitFor(() => expect(papers(calls)).toEqual(['pdf?form=simple', 'pdf?']))

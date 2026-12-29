@@ -92,6 +92,30 @@ public sealed class SeriesSaleTests(PostgresFixture postgres, SharedHost host)
     }
 
     [Fact]
+    public async Task The_stock_check_asks_for_a_missing_series_as_posting_does()
+    {
+        // A draft saved before the product was kept by series, whose goods are all held by one now.
+        var product = await _company.CreateProductAsync("P-2");
+        var line = new { productId = product, quantity = "1", unitPrice = "10", discountPercent = "0" };
+        var draft = (await DraftAsync(line)).GetProperty("id").GetGuid();
+        await TickAsync(product);
+        await ReceiveValueAsync(await ValueAsync(product, "Ag"), "5", product: product);
+
+        var stored = await RefusedAsync(
+            await _company.PostJsonAsync($"{Invoices}/{draft}/stock-check", new { }),
+            "inventory.characteristic_required",
+            HttpStatusCode.BadRequest);
+        await RefusedAsync(
+            await _company.PostJsonAsync($"{Invoices}/stock-check", Invoice(line)),
+            "inventory.characteristic_required",
+            HttpStatusCode.BadRequest);
+        var posting = await RefusedAsync(
+            await _company.PostAsync(draft), "inventory.characteristic_required", HttpStatusCode.BadRequest);
+
+        Assert.Equal(posting.GetProperty("errors").GetRawText(), stored.GetProperty("errors").GetRawText());
+    }
+
+    [Fact]
     public async Task A_credit_note_names_the_series_as_its_invoice_printed_it()
     {
         var invoice = (await DraftAsync(Line("3", _silver))).GetProperty("id").GetGuid();
@@ -366,14 +390,14 @@ public sealed class SeriesSaleTests(PostgresFixture postgres, SharedHost host)
                 $"/api/catalog/products/{_product}/characteristics/{value}", new { value = name, isActive = true, version }),
             HttpStatusCode.OK);
 
-    private async Task ReceiveValueAsync(Guid value, string quantity, Guid? warehouse = null) =>
+    private async Task ReceiveValueAsync(Guid value, string quantity, Guid? warehouse = null, Guid? product = null) =>
         await JsonAsync(
             await _company.PostJsonAsync(
                 "/api/inventory/receipts",
                 new
                 {
                     warehouseId = warehouse ?? _warehouse,
-                    lines = new[] { new { productId = _product, quantity, unitCost = "4", characteristicId = value } },
+                    lines = new[] { new { productId = product ?? _product, quantity, unitCost = "4", characteristicId = value } },
                 }),
             HttpStatusCode.Created);
 

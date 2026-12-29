@@ -15,7 +15,7 @@ const definition = {
   label: { en: 'Product' },
   fields: [
     { name: 'code', type: 'string', label: { en: 'Code' } },
-    { name: 'name', type: 'string', label: { en: 'Name' }, required: true },
+    { name: 'name', type: 'string', label: { en: 'Name' }, required: true, filterable: true },
     { name: 'vatRate', type: 'string', label: { en: 'VAT rate', az: 'ƏDV dərəcəsi' }, required: true, maxLength: 8 },
     { name: 'isActive', type: 'boolean', label: { en: 'Active' } },
   ],
@@ -44,7 +44,7 @@ const rates = [
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 
-function stub(options: { vatRates?: unknown; heldRate?: string; rates?: unknown } = {}) {
+function stub(options: { vatRates?: unknown; heldRate?: string; rates?: unknown; payer?: boolean } = {}) {
   const writes: { method: string; url: string; body: Record<string, unknown> }[] = []
   const stored = { id: 'p-1', version: 3, data: { code: 'A-1', name: 'Alma', vatRate: options.heldRate ?? 'STD', isActive: true } }
   vi.stubGlobal(
@@ -57,6 +57,7 @@ function stub(options: { vatRates?: unknown; heldRate?: string; rates?: unknown 
         writes.push({ method, url: url.pathname, body: JSON.parse(String(init?.body)) as Record<string, unknown> })
         return json({ ...stored, version: 4 })
       }
+      if (url.pathname === '/api/sales/vat-status') return json({ isVatPayer: options.payer ?? true })
       if (url.pathname === '/api/catalog/vat-rates') return options.vatRates === undefined ? json(options.rates ?? rates) : json({}, 500)
       if (url.pathname === '/api/metadata/entities/product') return json(definition)
       if (url.pathname === '/api/metadata/records/product/p-1') return json(stored)
@@ -160,5 +161,59 @@ describe('the product form VAT rate', () => {
 
     expect(await screen.findByText('Old · 12%')).toBeTruthy()
     expect(screen.queryByText('OLD')).toBeNull()
+  })
+})
+
+describe('the product list (ERPCO-882)', () => {
+  it('shows no VAT rate in a company that pays no VAT', async () => {
+    stub({ payer: false })
+    renderPage()
+
+    expect(await screen.findByText('Alma')).toBeTruthy()
+    await waitFor(() => expect(screen.queryByRole('columnheader', { name: /ƏDV dərəcəsi/ })).toBeNull())
+    expect(screen.queryByText('Standard · 18%')).toBeNull()
+  })
+
+  it('opens with the cursor in its search', async () => {
+    stub()
+    renderPage()
+
+    await screen.findByText('Alma')
+    expect(document.activeElement).toBe(screen.getByRole('searchbox'))
+  })
+
+  it('creates a product on Ins while the cursor is in the search', async () => {
+    stub()
+    renderPage()
+
+    await screen.findByText('Alma')
+    fireEvent.keyDown(screen.getByRole('searchbox'), { key: 'Insert' })
+    expect((await select()).value).toBe('STD')
+  })
+
+  it('opens the selected product on F2 from the search, and leaves Delete to the field', async () => {
+    stub({ heldRate: 'RED' })
+    renderPage()
+
+    fireEvent.click((await screen.findByText('Alma')).closest('tr')!)
+    const search = screen.getByRole('searchbox')
+    // Not cancelled: the field still deletes its own text.
+    expect(fireEvent.keyDown(search, { key: 'Delete' })).toBe(true)
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    fireEvent.keyDown(search, { key: 'F2' })
+    expect((await select()).value).toBe('RED')
+  })
+
+  it('leaves the cursor alone on a phone, where the keyboard would cover the list', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === 'screen and (max-width: 600px)',
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }))
+    stub()
+    renderPage()
+
+    await screen.findByText('Alma')
+    expect(document.activeElement).not.toBe(screen.getByRole('searchbox'))
   })
 })

@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using ErpCore.Infrastructure.Auditing;
 using ErpCore.Modules.Identity.Domain;
+using ErpCore.SharedKernel;
 using Microsoft.AspNetCore.Http;
 
 namespace ErpCore.Modules.Identity.Infrastructure;
@@ -65,6 +66,21 @@ internal static class IdentityAuditEvents
             ],
             actorUserId,
             tenantId,
+            now,
+            Activity.Current?.TraceId.ToString());
+
+    /// <summary>
+    /// What happens to the account of a worker without email (ERPCO-782): <c>worker_created</c>, <c>password_given</c> and
+    /// <c>password_chosen</c>, a row of the company. Ids only, never a name or a password.
+    /// </summary>
+    public static AuditRecord Worker(string action, Guid userId, TenantId company, Guid? actorUserId, HttpContext? http, DateTimeOffset now) =>
+        new(
+            "identity.worker",
+            userId.ToString(),
+            action,
+            [new AuditFieldChange("userId", null, userId.ToString()), .. AuditNetwork.Fields(http)],
+            actorUserId,
+            company.Value,
             now,
             Activity.Current?.TraceId.ToString());
 

@@ -39,6 +39,12 @@ public sealed class ReceiptCancelPaidTests(PostgresFixture postgres, RefundHost 
 
         var cancelled = await company.PostJsonAsync($"/api/inventory/receipts/{second}/cancel", new { reason = "Wrong supplier" });
         Assert.True(cancelled.StatusCode == HttpStatusCode.OK, await cancelled.Content.ReadAsStringAsync(Ct));
+
+        // Its row in the journal keeps the sum it was posted with; the page leaves it out of the total.
+        var journal = JsonDocument.Parse(await company.Client.GetStringAsync("/api/inventory/documents?kind=receipt", Ct)).RootElement;
+        var row = journal.GetProperty("items").EnumerateArray().Single(item => item.GetProperty("id").GetGuid() == second);
+        Assert.Equal("40.00", row.GetProperty("totalCost").GetProperty("amount").GetString());
+        Assert.NotEqual(JsonValueKind.Null, row.GetProperty("cancelledAt").ValueKind);
     }
 
     [Fact]

@@ -147,8 +147,8 @@ public sealed class JournalFilterTests(PostgresFixture postgres) : IAsyncLifetim
         var product = await _sales.CreateProductAsync();
         // Read the day on both sides of the receipts, so a run across the company's midnight cannot put them in the "other" day.
         var dayBefore = CompanyTime.Today(DateTimeOffset.UtcNow, "Europe/Warsaw");
-        await _sales.ReceiveAsync(warehouse, product, 5m, 1m);
-        await _sales.ReceiveAsync(warehouse, product, 3m, 1m);
+        await _sales.ReceiveAsync(warehouse, product, 5m, 1m, _sales.Today);
+        await _sales.ReceiveAsync(warehouse, product, 3m, 1m, _sales.Today);
 
         var page = await _sales.Client.GetFromJsonAsync<JsonElement>($"/api/inventory/movements?productId={product}", Ct);
         var items = page.GetProperty("items").EnumerateArray().ToList();

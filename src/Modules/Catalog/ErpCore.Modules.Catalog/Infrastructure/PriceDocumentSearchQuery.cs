@@ -10,9 +10,9 @@ internal sealed class PriceDocumentSearchQuery(CatalogDbContext db) : IPriceDocu
     public async Task<IReadOnlyList<PriceDocumentSearchHit>> ByNumberAsync(string text, int limit, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
-        var pattern = LikePattern.ContainsFolded(text);
+        var pattern = LikePattern.ContainsSearch(text);
         var found = await db.PriceSettingDocuments.AsNoTracking()
-            .Where(document => document.Number != null && EF.Functions.ILike(document.Number.Replace("ı", "i").Replace("İ", "i"), pattern, "\\"))
+            .Where(document => document.Number != null && EF.Functions.Like(LikePattern.Folded(document.Number), pattern, "\\"))
             .OrderByDescending(document => document.DocumentDate)
             .ThenByDescending(document => document.CreatedAt)
             .Take(limit)

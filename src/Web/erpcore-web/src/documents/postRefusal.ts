@@ -1,9 +1,10 @@
 import type { IntlShape } from 'react-intl'
 import { message, type MessageKey } from '../i18n/locale'
 import { inSentence, type Said } from '../i18n/useProblemTitle'
-import { oneShort, ProblemError, type StockShortage } from '../metadata/api'
+import { oneShort, oneUnit, ProblemError, type StockShortage, type UnitLine } from '../metadata/api'
+import type { InvoiceDetail } from '../sales/api'
 import { isBlankLine, unitOfLine, type Draft } from './draft'
-import { lineSaid } from './lineSaid'
+import { lineSaid, priceItems } from './lineSaid'
 import { refusedAt, refusedLine, type Refused, type RefusedCell } from './refusedAt'
 
 /**
@@ -50,6 +51,38 @@ function shortItems(
   })
 }
 
+/** Each line whose product changed its unit, under its number in the table, with its quantity to go to. */
+function unitItems(
+  intl: IntlShape,
+  reason: (cause: unknown) => Said,
+  cause: ProblemError,
+  all: UnitLine[],
+  sent: Draft,
+): { item: string; cell?: RefusedCell }[] {
+  const lines = sent.lines.filter((row) => !isBlankLine(row))
+  return all.map((changed) => {
+    const row = lines[changed.line]
+    const number = row ? sent.lines.indexOf(row) + 1 : changed.line + 1
+    return {
+      item: intl.formatMessage(message('lineRefusal.item'), { line: number, reason: reason(oneUnit(cause, changed)).text }),
+      cell: row && { field: 'quantity', key: row.key, line: number },
+    }
+  })
+}
+
+/** Refusals after which the sale is not known to be a draft: it is posted, or its first post is still running. */
+const MAY_BE_POSTED = ['sales.invoice_posted', 'sales.payment_not_allowed_on_posted', 'idempotency.in_progress']
+
+/**
+ * A sale the server refused to post stays a draft, and says so (ERPCO-801). A return says nothing of it, and neither does a
+ * lost answer or a fault: then nothing is known.
+ */
+export function keptAsDraft(intl: IntlShape, said: Said, cause: unknown, kind: InvoiceDetail['kind']): Said {
+  if (kind !== 'invoice' || !(cause instanceof ProblemError) || cause.status >= 500 || MAY_BE_POSTED.includes(cause.code ?? '')) return said
+  const note = intl.formatMessage(message('form.keptAsDraft'))
+  return { ...said, next: said.next ? `${note} ${said.next}` : note }
+}
+
 /**
  * Why a sales document was not posted, as its form and its list both say it (GH #814): the sentence, with the line the refusal
  * points at and a shortage in that line's unit; the next step for a short stock; and apart from them what support needs.
@@ -70,12 +103,14 @@ export function postRefusal(
   const lacked = cause instanceof ProblemError ? cause.shortage?.productId : undefined
   const short = sent.lines.find((row) => row.productId === lacked)
   const several = cause instanceof ProblemError && cause.shortage?.all ? shortItems(intl, reason, cause, cause.shortage.all, sent) : null
-  // With several short lines each says its own number and product, so the sentence above them names no line.
-  const worded = several
-    ? { ...reason(cause), items: several.map(({ item }) => item) }
+  const units = cause instanceof ProblemError && cause.unitLines && cause.unitLines.length > 1 ? unitItems(intl, reason, cause, cause.unitLines, sent) : null
+  const listed = several ?? units ?? priceItems(intl, reason, cause, sent)
+  // With several wrong lines each says its own number and product, so the sentence above them names no line.
+  const worded = listed
+    ? { ...reason(cause), items: listed.map(({ item }) => item) }
     : lineSaid(intl, reason(cause, short && unitOfLine(short)), cause, refused, sent)
   const failed = inSentence(worded, (said) =>
-    intl.formatMessage(message(several || line === undefined ? 'form.postError' : 'form.postError.line'), { reason: said, line }),
+    intl.formatMessage(message(listed || line === undefined ? 'form.postError' : 'form.postError.line'), { reason: said, line }),
   )
   const lacking = cause instanceof ProblemError && cause.code === 'inventory.insufficient_stock'
   // Another series of the same goods may have enough, so the advice for a short series is another line, not a receipt.
@@ -83,6 +118,6 @@ export function postRefusal(
   return {
     said: lacking ? { ...failed, next: intl.formatMessage(message(advice)) } : failed,
     refused,
-    itemCells: several?.map(({ cell }) => cell),
+    itemCells: listed?.map(({ cell }) => cell),
   }
 }

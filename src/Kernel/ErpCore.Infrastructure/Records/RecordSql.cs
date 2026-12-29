@@ -10,8 +10,13 @@ namespace ErpCore.Infrastructure.Records;
 /// The columns of a module's own table that hold what a filter, the search or a sort reads, so that <c>data</c> is built only for the
 /// rows that pass. <paramref name="Fields"/> maps each field the table holds to the column of the source that carries its text, as
 /// <c>data -&gt;&gt; field</c> would read it; <paramref name="Rest"/> is the source's jsonb column holding every other field.
+/// <paramref name="Folded"/> maps a field to the source column that already holds its text folded as
+/// <see cref="LikePattern.SearchSql"/> folds it: the search and <c>contains</c> read it instead of folding every row.
 /// </summary>
-public sealed record RecordColumns(IReadOnlyDictionary<string, string> Fields, string Rest);
+public sealed record RecordColumns(
+    IReadOnlyDictionary<string, string> Fields,
+    string Rest,
+    IReadOnlyDictionary<string, string>? Folded = null);
 
 /// <summary>
 /// The SQL of a record list over a source subquery that yields <c>id</c>, <c>data</c> (jsonb), <c>version</c>, <c>created_at</c> and
@@ -77,6 +82,16 @@ public static class RecordSql
             _ => "text",
         };
 
+        // A match against a LikePattern.ContainsSearch parameter: the value is folded as the typed text was, so a name is
+        // also found when it is typed without the letters of Azerbaijani (decision 179).
+        string Matches(string field, string pattern)
+        {
+            var folded = columns?.Folded is { } stored && stored.TryGetValue(field, out var column)
+                ? column
+                : LikePattern.SearchSql(Expression(field));
+            return $"{folded} LIKE @{pattern} ESCAPE '\\'";
+        }
+
         foreach (var condition in spec.Conditions)
         {
             // `id` is the row's own key, not a field of the definition; the parser only lets eq and in reach this point.
@@ -107,8 +122,8 @@ public static class RecordSql
             {
                 case "contains":
                     var pattern = $"p{index++}";
-                    parameters.Add(new NpgsqlParameter(pattern, LikePattern.Contains(condition.Value!.GetValue<string>())));
-                    sql.Append(CultureInfo.InvariantCulture, $" AND {Matches(expression, pattern)}");
+                    parameters.Add(new NpgsqlParameter(pattern, LikePattern.ContainsSearch(condition.Value!.GetValue<string>())));
+                    sql.Append(CultureInfo.InvariantCulture, $" AND {Matches(condition.Field, pattern)}");
                     break;
 
                 case "eq" or "ne" when ContainmentTypes.Contains(type, StringComparer.Ordinal):
@@ -160,8 +175,8 @@ public static class RecordSql
         if (spec.Search is { Fields.Count: > 0 } search)
         {
             var pattern = $"p{index++}";
-            parameters.Add(new NpgsqlParameter(pattern, LikePattern.Contains(search.Text)));
-            var alternatives = search.Fields.Select(field => Matches(Expression(field), pattern)).ToList();
+            parameters.Add(new NpgsqlParameter(pattern, LikePattern.ContainsSearch(search.Text)));
+            var alternatives = search.Fields.Select(field => Matches(field, pattern)).ToList();
             sql.Append(CultureInfo.InvariantCulture, $" AND ({string.Join(" OR ", alternatives)})");
         }
 
@@ -224,13 +239,6 @@ public static class RecordSql
         parameters.Add(new NpgsqlParameter("take", take));
         return (sql.ToString(), [.. parameters]);
     }
-
-    /// <summary>
-    /// A case-insensitive match against a <see cref="LikePattern"/> parameter. The database pairs I with i, never with the
-    /// Azerbaijani dotless ı, so both sides first fold ı and İ to i: the four letters are one to a search.
-    /// </summary>
-    private static string Matches(string expression, string pattern) =>
-        $"translate({expression}, 'ıİ', 'ii') ILIKE translate(@{pattern}, 'ıİ', 'ii') ESCAPE '\\'";
 
     private static string Operator(string op) => op switch
     {

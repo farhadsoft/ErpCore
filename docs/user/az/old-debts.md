@@ -42,6 +42,25 @@ Hər yazılmış borcda müştəri, köhnə sənədin nömrəsi, sənədin tarix
 - Ödəniş müddəti olmayan borc burada heç vaxt **Gecikmiş** işarələnmir, amma panel onu sənədin tarixindən gecikmiş sayır, debitor borcları hesabatı da həmin tarixdən yaşlandırır.
 - Ən köhnə sənəd birincidir. Tam ödənilmiş borc sonuncudur.
 
+## Müştərinin bütün borcunu bir məbləğlə almaq
+
+Kassir üçün: müştərinin kartında bir rəqəm və bir düymə.
+
+1. **Satış > Müştərilər** açın və müştərini seçin. **Müştərinin borcu** yanında qalan borcun hamısı yazılır: bütün mağazaların qaimələri və ErpCore-dan əvvəlki köhnə borc. Borc yoxdursa "Borcu yoxdur." yazılır. Ödənişləri oxumaq hüququ (`payments.read`) lazımdır.
+2. **Ödəniş al** basın (`payments.write` hüququ lazımdır). Pəncərədə **Tarix** bu gündür və dəyişmir, **Məbləğ** burada alına bilən hər şeylə doldurulub. **Üsul** seçin; bir neçə kassanız varsa, **Kassa** da seçin. Nağd puldur, müştərinin verdiyi pulu **Alınan pul** xanasına yazın: qaytarılacaq pul görünür.
+3. Cədvəl pulun hansı sənədlərə gedəcəyini göstərir: ən köhnə sənəd əvvəl ödənilir. Altda ödənişdən sonra qalacaq borc yazılır.
+4. **Ödəniş al** basın.
+
+**Gözlənilən nəticə:** "Ödəniş qeydə alındı." və kartdakı məbləğ azalır. **Qəbzi çap et** var: neçə sənəd ödənilsə də, bir qəbz çıxır. Onda bütün məbləğ, altında ödənilən sənədlər (nömrə və məbləğ) və müştərinin qalan borcu yazılır. Sonradan eyni qəbzi **Satış > Ödəniş qəbzləri** siyahısında həmin ödənişin istənilən sətrindən çap etmək olar. Mühasibatda hər sənəd üzrə ayrıca ödəniş yazılır və ayrıca geri götürülür; geri götürülən ödəniş sonrakı çapda qəbzdə olmur.
+
+Məhdudiyyətlər:
+
+- Borcun bir hissəsi burada alınmırsa (başqa mağazanın qaiməsi və ya heç bir mağazaya aid olmayan qaimə), bəzi mağazalarla məhdud üzv o hissənin yalnız cəmini görür (**Burada alınmır (öz mağazasında və ya ofisdə)**) və onu ala bilmir. Sənəd nömrəsi və mağaza adı göstərilmir.
+- Burada alına biləndən çox məbləğ qəbul edilmir: pəncərə ən çoxu nə qədər yazmaq olduğunu deyir.
+- Bəzi mağazalarla məhdud üzv yalnız nağd və kartla alır. Bank köçürməsini ofis yazır.
+- Artıq ödənilmiş qaimə cəmdən çıxılmır, qaimədə istifadə olunmamış sifariş pulu da sayılmır.
+- Mağazanın pərakəndə alıcısı üçün bu düymə yoxdur: onun qaimələri bir-bir tam ödənilir.
+
 ## Borc üzrə ödəniş al
 
 Ödənişi iki yerdə almaq olar. Pəncərə eynidir.
@@ -52,6 +71,8 @@ Hər yazılmış borcda müştəri, köhnə sənədin nömrəsi, sənədin tarix
 4. **Yadda saxla** basın.
 
 **Gözlənilən nəticə:** "Ödəniş qeydə alındı." Borc yeni **Ödənilib** və **Qalıq** göstərir. Tam ödənmiş borc üçün "Tam ödənilib" yazılır. Ödəniş qəbzləri siyahısında köhnə sənəd nömrəsi və müştəri ilə görünür, nağd ödəniş kassanı artırır.
+
+"Ödəniş qeydə alındı." yanında **Qəbzi çap et** var ([ödəniş qəbzini çap etmək](sales-documents.md#ödəniş-qəbzini-çap-etmək)).
 
 Məhdudiyyətlər:
 

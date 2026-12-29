@@ -62,7 +62,7 @@ const press = (key: string, more: KeyboardEventInit = {}, on: Element = document
 const unsaved = () => screen.queryByText('Dəyişikliklər yadda saxlanılmayıb')
 const rows = () => Array.from(document.querySelectorAll<HTMLTableRowElement>('.document-lines tbody tr'))
 const quantity = (n: number) => screen.getByRole<HTMLInputElement>('textbox', { name: `Miqdar ${n}` })
-const posts = (calls: { method: string; path: string }[]) => calls.filter((call) => call.method !== 'GET' && !call.path.endsWith('preview'))
+const posts = (calls: { method: string; path: string }[]) => calls.filter((call) => call.method !== 'GET' && !call.path.endsWith('preview') && !call.path.endsWith('/stock-check'))
 const hints = () => within(screen.getByRole('list', { name: 'Klaviş qısayolları' })).getAllByRole('listitem').map((item) => item.textContent)
 
 describe('the document form', () => {
@@ -153,7 +153,7 @@ describe('the document form', () => {
     expect(screen.queryByRole('alertdialog')).toBeNull()
 
     press('Enter', { ctrlKey: true }, quantity(1))
-    const question = screen.getByRole('alertdialog', { name: 'Sənəd təsdiqlənsin?' })
+    const question = await screen.findByRole('alertdialog', { name: 'Sənəd təsdiqlənsin?' })
     // A second Ctrl+Enter over the question does not answer it.
     press('Enter', { ctrlKey: true })
     press('Enter', { ctrlKey: true }, within(question).getByRole('button', { name: 'Xeyr' }))

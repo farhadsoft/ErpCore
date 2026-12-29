@@ -122,6 +122,30 @@ describe('the payment window', () => {
   })
 })
 
+// GH #1590: the button says Enter, so Enter saves in a window nobody has clicked into yet.
+describe('Enter in a window just opened', () => {
+  const press = (repeat = false) => fireEvent.keyDown(document.activeElement!, { key: 'Enter', repeat })
+
+  it('saves once, with no field focused: a phone would open its keyboard', async () => {
+    const { api, dialog } = await open()
+    expect(document.activeElement).toBe(dialog.querySelector('form'))
+
+    press()
+    press()
+    await waitFor(() => expect(api.sent('POST', PAYMENTS)).toHaveLength(1))
+    expect(api.sent('POST', PAYMENTS)[0].body).toMatchObject({ amount: '23.60' })
+  })
+
+  it('does not save on a key still held from opening the window', async () => {
+    const { api } = await open()
+    press(true)
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+    expect(api.sent('POST', PAYMENTS)).toHaveLength(0)
+  })
+})
+
 describe('the till', () => {
   it('lists the active warehouses, starts at the invoice shop and sends what is chosen', async () => {
     const { api, dialog, paid } = await open()

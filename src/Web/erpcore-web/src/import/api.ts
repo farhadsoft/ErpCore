@@ -1,4 +1,5 @@
 import { apiFetch } from '../auth/apiFetch'
+import type { ArticleHolder } from '../catalog/articles'
 import { saveBlob, serverFileName } from '../download'
 import { ProblemError, readProblem } from '../metadata/api'
 import type { FieldRule } from '../metadata/types'
@@ -17,6 +18,11 @@ export type ImportRowError = {
   rules?: FieldRule[] | null
   /** The rows that repeat one another. */
   rows?: number[] | null
+  /** The first products that already carry the row's article, and how many do. */
+  products?: ArticleHolder[] | null
+  total?: number | null
+  /** The article typed in the row, where the problem is about it. */
+  article?: string | null
 }
 
 /** A check says `new`, `existing` or `invalid`; a load says `created`, `skipped` or `failed`. */
@@ -31,6 +37,8 @@ export type ImportRow = {
   key?: string | null
   existing?: { id: string; isActive: boolean; markedForDeletion: boolean } | null
   errors: ImportRowError[]
+  /** What to look at in a row that is loaded all the same. */
+  warnings?: ImportRowError[] | null
 }
 
 export type ImportReport = {

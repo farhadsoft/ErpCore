@@ -6,6 +6,8 @@ Kiçik mağaza sahibi üçün bir həftəlik sınaq ssenarisi: mədaxil, satış
 
 **Sınaq şirkətində işləyin, həqiqi şirkətdə yox.** Bu səhifə heç nəyin qanuna uyğunluğunu vəd etmir: vergi və uçot qaydalarına görə məsuliyyət şirkətin özündədir, sualınız varsa mühasibinizdən soruşun.
 
+**0.1.14-ə yeniləməzdən əvvəl hər kassanın ilkin qalığını yazın** (Administrator): **Pul vəsaitləri > Başlanğıc pul və borclar** ([necə yazmalı](tills.md#başlanğıc-pulu-yazmaq)). 0.1.14-dən mağazalarla məhdudlaşdırılmış satıcı kassadan proqrama görə orada olandan çox nağd pul verə bilmir. Həqiqi şirkətdə ilkin pul yazmazdan əvvəl `000` hesabına mühasibin təsdiqi lazımdır.
+
 **Bu səhifənin sonunda:** hələ ekranı olmayan günlər.
 
 ## 8 fevral, bazar ertəsi: hazırlıq və mədaxil
@@ -140,6 +142,7 @@ Hər sətri kağızda işarələyin. "Ekran" addımın klikləməklə edilib-edi
 |---|---|---|---|---|
 | ☐ | 8 fev | ƏDV statusu, şirkət və VÖEN | Var | Tənzimləmələr > Şirkət, Vergi |
 | ☐ | 8 fev | İki anbar | Var | Anbar > Anbarlar |
+| ☐ | 8 fev | Hər kassanın ilkin qalığı (0.1.14-ə yeniləməzdən əvvəl) | Var | Pul vəsaitləri > Başlanğıc pul və borclar |
 | ☐ | 8 fev | Qiymət növlərini yoxlayın | Var | Satış > Qiymət növləri |
 | ☐ | 8 fev | Məhsul və qiyməti | Var | Anbar > Məhsullar |
 | ☐ | 8 fev | Təchizatçı, müştəri | Var | Alış > Təchizatçılar, Satış > Müştərilər |

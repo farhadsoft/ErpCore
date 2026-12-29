@@ -9,6 +9,8 @@ import { useWarehouseList } from './useWarehouses'
 
 const NONE: Warehouse[] = []
 
+export type StockDocumentNames = ReturnType<typeof useStockDocumentNames>
+
 /**
  * The names a stock document shows: its products, their series and the warehouses. `state` says whether all of them are read,
  * for a sheet `onPaper`, which must not go out with dashes; that one also waits for the company's head. A record that no longer

@@ -128,7 +128,7 @@ describe('an invoice of a company that is not a VAT payer (ERPCO-700)', () => {
   it('asks before posting with the one total and no "with VAT" figure', async () => {
     await open({ ...nonPayer })
     fireEvent.click(screen.getByRole('button', { name: 'Təsdiqlə' }))
-    const dialog = screen.getByRole('alertdialog')
+    const dialog = await screen.findByRole('alertdialog')
 
     const list = within(dialog).getByRole('group', { name: 'Sənədin sətirləri' })
     expect(within(list).getAllByRole('columnheader').map(text).at(-1)).toBe('Cəmi')

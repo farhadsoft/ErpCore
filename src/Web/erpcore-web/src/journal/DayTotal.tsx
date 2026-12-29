@@ -1,27 +1,31 @@
 import { Fragment, useEffect, useState } from 'react'
 import { useIntl } from 'react-intl'
 import { ForbiddenError } from '../auth/apiFetch'
+import { useAuth } from '../auth/AuthProvider'
+import { isLimited, ownWarehouses } from '../auth/session'
 import { EmptyState, LoadError, NoPermission, Skeleton } from '../components/states'
 import { MoneyText, useDisplayFormat } from '../i18n/displayFormat'
 import { formatDate, formatTime } from '../i18n/format'
 import { message, type MessageKey } from '../i18n/locale'
 import { listWarehouses, type WarehouseName } from '../sales/api'
+import { useCompanyToday } from '../today'
 import {
   PAGE_SIZE,
   getDayTotals,
   listPayments,
   type DayRow,
   type DayTotals,
-  type MethodFigures,
   type MoneyFigures,
   type Payment,
 } from './api'
 import { DayPicker } from './DayPicker'
-import { addDecimals } from './decimal'
+import { amountsOf, COLUMNS, isZero, METHODS, sumOf, type Amounts } from './dayFigures'
+import { DayPrint } from './DayPrint'
 import { OrderAmounts } from './OrderAmounts'
 import { Pager } from './Pager'
 import { PaymentEntry } from './PaymentEntry'
 import { PAYMENT_METHODS } from './paymentText'
+import { ShopDay } from './ShopDay'
 import { useJournal } from './useJournal'
 import { UnpaidRetailSummary } from './UnpaidRetailSummary'
 import { useMoneyDocuments } from './useMoneyDocuments'
@@ -29,33 +33,6 @@ import { useUnpaidRetail } from './useUnpaidRetail'
 
 /** The date and the till asked for. An empty date is the company's today, an empty till every one of them. */
 export type DayChoice = { date: string; warehouseId: string }
-
-const METHODS = ['cash', 'card', 'bank'] as const
-
-const COLUMNS = [
-  ['in', 'dayTotal.moneyIn'],
-  ['back', 'dayTotal.returned'],
-  ['undone', 'dayTotal.undone'],
-  ['result', 'dayTotal.result'],
-] as const
-
-type Amounts = Record<(typeof COLUMNS)[number][0], string | null>
-
-const amountsOf = (figures: MethodFigures): Amounts => ({
-  in: figures.in,
-  back: figures.back,
-  undone: figures.undone.amount,
-  result: figures.result,
-})
-
-const sumOf = (figures: readonly MethodFigures[]): Amounts => ({
-  in: addDecimals(figures.map((each) => each.in)),
-  back: addDecimals(figures.map((each) => each.back)),
-  undone: addDecimals(figures.map((each) => each.undone.amount)),
-  result: addDecimals(figures.map((each) => each.result)),
-})
-
-const isZero = (amount: string) => /^-?[0.]+$/.test(amount)
 
 /** The methods a person moved money by: an undo counts even when it and its row add up to nothing. */
 const used = (figures: MoneyFigures) =>
@@ -86,7 +63,14 @@ export function DayTotal({ userId, recorders, choice, onChoose, onOpenOrder }: P
   const t = (key: MessageKey, values?: Record<string, string>) => intl.formatMessage(message(key), values)
   const missing = t('sales.missing')
 
-  const [tills, setTills] = useState<readonly WarehouseName[]>([])
+  const { user } = useAuth()
+  // A member limited to shops reads one of their own, never all of them together (decision 183).
+  const limited = isLimited(user)
+  const mine = user?.warehouseIds ?? []
+  const warehouseId = !limited || mine.includes(choice.warehouseId) ? choice.warehouseId : (mine[0] ?? '')
+
+  const [listed, setTills] = useState<readonly WarehouseName[]>([])
+  const tills = ownWarehouses(user, listed)
   useEffect(() => {
     const abort = new AbortController()
     listWarehouses(abort.signal).then(
@@ -101,9 +85,9 @@ export function DayTotal({ userId, recorders, choice, onChoose, onOpenOrder }: P
     !createdBy ? missing : createdBy === userId ? t('journal.recordedByYou') : (recorders.get(createdBy) ?? missing)
 
   const journal = useJournal<Loaded>(
-    JSON.stringify(choice),
+    JSON.stringify([choice.date, warehouseId]),
     async (_cursor, signal) => {
-      const totals = await getDayTotals(choice.date, choice.warehouseId, signal)
+      const totals = await getDayTotals(choice.date, warehouseId, signal)
       // The reason of an undo and the mark on an undone row. Without them the rows still say what they are.
       const listed = totals.rows.length
         ? await listPayments({ from: totals.date, to: totals.date }, signal).then(
@@ -117,8 +101,15 @@ export function DayTotal({ userId, recorders, choice, onChoose, onOpenOrder }: P
   )
   const loaded = journal.rows[0]
   // What owes now, not what was recorded on the date: it is shown whatever date is picked.
-  const unpaid = useUnpaidRetail(choice.warehouseId)
+  const unpaid = useUnpaidRetail(warehouseId)
   const date = choice.date || (loaded?.totals.date ?? '')
+  const today = useCompanyToday()
+  const isToday = !choice.date || choice.date === today
+  // The sheet is of one till; a company with one shop has no till to choose.
+  const shop = tills.find((till) => till.id === warehouseId) ?? (tills.length === 1 ? tills[0] : null)
+  /** Counts the presses, so each one reads the day anew; the sheet asked for goes when another day or till is chosen. */
+  const [print, setPrint] = useState<{ of: string; press: number } | null>(null)
+  const paper = JSON.stringify([choice.date, warehouseId])
   // In the drawing's words: nothing "failed to load" for a member who may not read it.
   if (journal.cause instanceof ForbiddenError) return <NoPermission text={t('journal.forbidden')} onRetry={journal.reload} />
 
@@ -126,11 +117,12 @@ export function DayTotal({ userId, recorders, choice, onChoose, onOpenOrder }: P
     <div className="journal-panel day-total" aria-busy={journal.loading}>
       <div className="journal-filters day-filters">
         <DayPicker date={date} onChoose={(next) => onChoose({ ...choice, date: next })} />
+        {limited && tills.length === 1 && <span>{t('dayTotal.ownTill', { name: tills[0].name })}</span>}
         {tills.length > 1 && (
           <label className="day-till">
             {t('payment.till')}
-            <select value={choice.warehouseId} onChange={(event) => onChoose({ ...choice, warehouseId: event.target.value })}>
-              <option value="">{t('journal.filter.warehouseAll')}</option>
+            <select value={warehouseId} onChange={(event) => onChoose({ ...choice, warehouseId: event.target.value })}>
+              {!limited && <option value="">{t('journal.filter.warehouseAll')}</option>}
               {tills.map((till) => (
                 <option key={till.id} value={till.id}>
                   {till.name}
@@ -139,15 +131,34 @@ export function DayTotal({ userId, recorders, choice, onChoose, onOpenOrder }: P
             </select>
           </label>
         )}
+        {user && tills.length > 0 && (
+          <button
+            type="button"
+            className="journal-button day-print-button"
+            onClick={() => setPrint((last) => ({ of: paper, press: (last?.press ?? 0) + 1 }))}
+          >
+            {t('reports.print')}
+          </button>
+        )}
       </div>
+      {user && print?.of === paper &&
+        (shop ? (
+          <DayPrint key={print.press} user={user} shop={shop} date={choice.date} today={today} onDone={() => setPrint(null)} />
+        ) : (
+          <p role="status">{t('dayTotal.print.chooseTill')}</p>
+        ))}
       {unpaid && <UnpaidRetailSummary state={unpaid} anyDate />}
+      {warehouseId && <ShopDay warehouseId={warehouseId} date={choice.date} onPaid={journal.reload} />}
+      <h3 className="day-heading">
+        {isToday ? t('dayTotal.money.today') : t('dayTotal.money.date', { date: formatDate(choice.date, format) })}
+      </h3>
       <p className="day-note">
-        {!choice.warehouseId && <strong>{t('dayTotal.allTills')} </strong>}
+        {!warehouseId && <strong>{t('dayTotal.allTills')} </strong>}
         {t('dayTotal.note')}
       </p>
       {journal.error && <LoadError text={journal.error} cause={journal.cause} onRetry={journal.reload} />}
       {journal.loading && <Skeleton />}
-      {loaded && <Figures loaded={loaded} who={who} tillName={tillName} allTills={!choice.warehouseId} />}
+      {loaded && <Figures loaded={loaded} who={who} tillName={tillName} allTills={!warehouseId} />}
       {loaded && loaded.totals.paidFromAdvances.orders.length > 0 && (
         <>
           <h3 className="day-heading">{t('dayTotal.advances.title')}</h3>
@@ -165,24 +176,24 @@ export function DayTotal({ userId, recorders, choice, onChoose, onOpenOrder }: P
       {loaded && loaded.totals.rows.length === 0 && <EmptyState title={t('dayTotal.empty')} />}
       {loaded && loaded.totals.rows.length > 0 && (
         <Entries
-          key={`rows:${JSON.stringify(choice)}`}
+          key={`rows:${choice.date}:${warehouseId}`}
           heading={t('dayTotal.entriesDated', { date: formatDate(loaded.totals.date, format) })}
           rows={loaded.totals.rows}
           currency={loaded.totals.currency}
           marks={loaded.marks}
           who={who}
-          tillName={choice.warehouseId ? undefined : tillName}
+          tillName={warehouseId ? undefined : tillName}
         />
       )}
       {loaded && loaded.totals.otherDate.length > 0 && (
         <Entries
-          key={`other:${JSON.stringify(choice)}`}
+          key={`other:${choice.date}:${warehouseId}`}
           heading={t('dayTotal.otherDateTitle', { date: formatDate(loaded.totals.date, format) })}
           rows={loaded.totals.otherDate}
           currency={loaded.totals.currency}
           marks={loaded.marks}
           who={who}
-          tillName={choice.warehouseId ? undefined : tillName}
+          tillName={warehouseId ? undefined : tillName}
           dated
         />
       )}

@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { useIntl } from 'react-intl'
 import { message, type MessageKey } from '../i18n/locale'
 import { unitName } from '../catalog/unitName'
 import { useDisplayFormat } from '../i18n/displayFormat'
 import { formatDate, formatMoney, formatTrimmedQuantity, trimZeros } from '../i18n/format'
 import { addDecimals } from '../journal/decimal'
-import { ProblemError } from '../metadata/api'
+import { onePrice, priceLines, ProblemError, type PriceFacts } from '../metadata/api'
 import { normalizeDecimal } from '../metadata/fields'
 import { useRecordSummaries } from '../metadata/useRecordNames'
 import type { ActionKeys } from '../sales/actionKeys'
@@ -98,6 +98,8 @@ export function InvoiceFromOrderDialog({ order, keys, onOpenInvoice, onReread, o
   const ownDay = useOwnDayOnly(useCompanyToday((today) => setIssueDate((typed) => typed || today)))
   const [error, setError] = useState<Said | null>(null)
   const [busy, setBusy] = useState(false)
+  /** How often "Create" was refused. */
+  const [refusals, setRefusals] = useState(0)
   // Only what was typed over, or held when the order was read again, is kept.
   const [typed, setTyped] = useState<Readonly<Record<string, string>>>({})
   const [cleared, setCleared] = useState<ReadonlySet<string>>(new Set())
@@ -105,7 +107,7 @@ export function InvoiceFromOrderDialog({ order, keys, onOpenInvoice, onReread, o
   const [wrong, setWrong] = useState<Readonly<Record<string, string>>>({})
   /** The lines the last refusal pointed at without words of their own. */
   const [refusedLines, setRefusedLines] = useState<ReadonlySet<string>>(new Set())
-  /** The line behind each short line the last refusal lists, in the order of the list. */
+  /** The line behind each line the last refusal lists, in the order of the list. */
   const [listed, setListed] = useState<readonly (string | undefined)[]>([])
   /** Set once the order turned out to have changed: the invoices made meanwhile, and what a cut quantity was. */
   const [changed, setChanged] = useState<{
@@ -204,10 +206,11 @@ export function InvoiceFromOrderDialog({ order, keys, onOpenInvoice, onReread, o
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // The first line that is wrong gets the focus, once the fields may be typed in again.
-  useEffect(() => {
-    if (!busy) form.current?.querySelector<HTMLInputElement>('input[aria-invalid="true"]')?.focus()
-  }, [wrong, busy])
+  // The first line that is wrong gets the focus: once for each refusal, never while a line is being corrected, and in the
+  // same commit that shows the refusal, so that what is clicked on it next is not undone.
+  useLayoutEffect(() => {
+    if (refusals > 0) form.current?.querySelector<HTMLInputElement>('input[aria-invalid="true"]')?.focus()
+  }, [refusals])
 
   /** Shows the order as it is now: ticks and quantities stay, a quantity above what is left is cut and said. */
   function reread(now: OrderDetail) {
@@ -298,6 +301,7 @@ export function InvoiceFromOrderDialog({ order, keys, onOpenInvoice, onReread, o
     setUnchosen(bare)
     if (Object.keys(mistakes).length > 0 || bare.size > 0) {
       setWrong(mistakes)
+      setRefusals((count) => count + 1)
       return
     }
     // The lines are always named: what another sale took since is refused, not quietly sold short.
@@ -309,8 +313,14 @@ export function InvoiceFromOrderDialog({ order, keys, onOpenInvoice, onReread, o
     } catch (cause) {
       await refused(cause, named)
       setBusy(false)
+      setRefusals((count) => count + 1)
     }
   }
+
+  const belowFloor = (price: PriceFacts) =>
+    price.code === 'sales.price_below_minimum'
+      ? t('refusalFacts.sales.price_below_minimum.sell', { productName: price.productName, lowestPrice: priced(price.lowestPrice) })
+      : null
 
   async function refused(cause: unknown, sent: readonly { orderLineId: string }[]) {
     const failed = (said: Said) => setError(inSentence(said, (text) => t('order.invoice.failed', { reason: text })))
@@ -347,13 +357,15 @@ export function InvoiceFromOrderDialog({ order, keys, onOpenInvoice, onReread, o
         return
       }
     }
+    // The window shows no line numbers, so the goods name each line, and a click goes to it (decision 174).
+    const several = priceLines(cause)
+    if (several) {
+      setRefusedLines(new Set(pointed))
+      setListed(several.map((one) => sent[one.line]?.orderLineId))
+      return failed({ ...reason(cause), items: several.map(({ price }) => belowFloor(price) ?? reason(onePrice(cause, price)).text) })
+    }
     if (cause.price?.code === 'sales.price_below_minimum' && line !== undefined) {
-      setWrong({
-        [line]: t('refusalFacts.sales.price_below_minimum.sell', {
-          productName: cause.price.productName,
-          lowestPrice: priced(cause.price.lowestPrice),
-        }),
-      })
+      setWrong({ [line]: belowFloor(cause.price)! })
       // The line says which and how low; the window's line says only why nothing was made.
       return failed({ ...reason(cause), text: t('refusal.sales.price_below_minimum') })
     }
@@ -371,7 +383,7 @@ export function InvoiceFromOrderDialog({ order, keys, onOpenInvoice, onReread, o
     )
   }
 
-  /** A click on a listed short line goes to its quantity. */
+  /** A click on a listed line goes to its quantity. */
   function goToLine(index: number) {
     form.current?.querySelector<HTMLInputElement>(`tbody[data-line="${listed[index]}"] .sell-now input`)?.focus()
   }

@@ -235,6 +235,10 @@ export function PriceListsJournal() {
   const url = '/api/catalog/price-lists'
   const journal = useJournal<PriceList>(url, (_cursor, signal) => listAll<PriceList>(url, signal), 'journal.forbidden')
   const [adding, setAdding] = useState(false)
+  // The window needs the lists, so the button is off until they are first read (GH #1583). Not on a later re-read: a button
+  // switched off then would not take the focus back from the window that has just saved.
+  const [read, setRead] = useState(false)
+  if (!read && !journal.loading && !journal.error) setRead(true)
 
   function add() {
     if (journal.loading || journal.error) return
@@ -247,7 +251,11 @@ export function PriceListsJournal() {
         title="nav.item.priceLists"
         count="journal.count.records"
         seen={seenCount(journal)}
-        actions={mayCreate ? { create: { kind: 'live', onClick: add } } : {}}
+        actions={
+          mayCreate
+            ? { create: journal.error ? { kind: 'off', reason: journal.error } : { kind: 'live', onClick: add, busy: !read } }
+            : {}
+        }
         exports={<ListExportLinks list={LIST_EXPORTS.priceLists} />}
         columns={[
           { label: 'journal.column.name', cell: (list) => list.name },

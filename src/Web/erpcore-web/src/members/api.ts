@@ -1,4 +1,5 @@
-import { apiFetch } from '../auth/apiFetch'
+import { apiFetch, ForbiddenError } from '../auth/apiFetch'
+import { readProblemBody } from '../auth/problem'
 import { getJson } from '../journal/api'
 import { readProblem } from '../metadata/api'
 
@@ -17,7 +18,40 @@ export type Member = {
   warehouseIds: string[]
   /** Null without a limit, and for a role that sees everything. */
   sellingLimit: ListedSellingLimit | null
+  /** A worker without email, whose sign-in name stands in `email` (ERPCO-782); absent for anyone else. */
+  worker?: Worker | null
 }
+
+export type Worker = {
+  personName: string | null
+  passwordGivenBy: string | null
+  passwordGivenAt: string | null
+  /** True until the worker has put their own password in place of the given one, which works up to the end of `validUntil`. */
+  firstPasswordUnused: boolean
+  validUntil: string | null
+  /** The server's answer for this caller; it checks again when asked. */
+  mayGiveNewPassword: boolean
+}
+
+/** A first password, answered once and stored nowhere: it is shown and printed from this object only. */
+export type GivenPassword = {
+  membershipId: string
+  personName: string
+  signInName: string
+  firstPassword: string
+  validUntil: string
+}
+
+/** One thing wrong with a new worker: the field (empty for the company's limits), the code and what it names. */
+export type WorkerFault = { field: string; code: string; value?: string | null; message?: string }
+
+export type NewWorker = {
+  personName: string
+  userName: string
+  roles: string[]
+  /** The lowest price they may sell at; left out for no limit. */
+  sellingLimit?: LimitInput
+} & Partial<Scope>
 
 /** A null `priceListId` is the company's default list, which `priceListName` then names; the name is null when the list is gone. */
 export type ListedSellingLimit = { priceListId: string | null; priceListName: string | null; maxDiscountPercent: string }
@@ -93,3 +127,40 @@ export const setSellingLimit = (membershipId: string, limit: LimitInput) =>
 export const liftSellingLimit = (membershipId: string) => send(sellingLimit(membershipId), { method: 'DELETE' })
 
 export const disableMember = (membershipId: string) => post(`/api/identity/members/${membershipId}/disable`, {})
+
+/** Null before the company's first worker. */
+export const getSignInCode = (signal: AbortSignal) =>
+  getJson<{ code: string | null }>('/api/identity/members/sign-in-code', signal)
+
+/** The new worker's first password, or everything the server says is wrong. Any other failure is thrown. */
+export async function createWorker(worker: NewWorker): Promise<{ given: GivenPassword } | { faults: WorkerFault[] }> {
+  let response: Response
+  try {
+    response = await apiFetch('/api/identity/members/workers', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(worker),
+    })
+  } catch (cause) {
+    // A role beyond the user's own permissions is a 403, and it lists what is wrong like any other refusal.
+    const faults = cause instanceof ForbiddenError ? faultsOf(cause.body) : null
+    if (faults) return { faults }
+    throw cause
+  }
+  if (response.ok) return { given: (await response.json()) as GivenPassword }
+  const faults = faultsOf((await readProblemBody(response.clone())).body)
+  if (faults) return { faults }
+  throw await readProblem(response)
+}
+
+/** The faults a refusal lists, or null where it lists none. */
+function faultsOf(body: Record<string, unknown> | null): WorkerFault[] | null {
+  const faults = body?.faults
+  return Array.isArray(faults) && faults.length > 0 ? (faults as WorkerFault[]) : null
+}
+
+export async function giveFirstPassword(membershipId: string): Promise<GivenPassword> {
+  const response = await apiFetch(`/api/identity/members/${membershipId}/first-password`, { method: 'POST' })
+  if (!response.ok) throw await readProblem(response)
+  return (await response.json()) as GivenPassword
+}

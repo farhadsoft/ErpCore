@@ -7,17 +7,20 @@ const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS', 'TRACE'])
 
 /**
  * A 403 the host explained: its problem title (or a default), and its `code` so a page can word it in the app language. `traceId`
- * is the 32 hex digits of the answer's trace, when it sent a valid one: what support looks a refusal up by.
+ * is the 32 hex digits of the answer's trace, when it sent a valid one: what support looks a refusal up by. `body` is the
+ * whole problem, for a refusal that lists what is wrong.
  */
 export class ForbiddenError extends Error {
   readonly code: string | undefined
   readonly traceId: string | undefined
+  readonly body: Record<string, unknown> | null
 
-  constructor(message: string, code?: string, traceId?: string) {
+  constructor(message: string, code?: string, traceId?: string, body: Record<string, unknown> | null = null) {
     super(message)
     this.name = 'ForbiddenError'
     this.code = code
     this.traceId = traceId
+    this.body = body
   }
 }
 
@@ -67,7 +70,7 @@ export async function apiFetch(input: string, init: RequestInit = {}): Promise<R
       endSession('company')
     }
 
-    throw new ForbiddenError(problem.title, problem.code, problem.traceId)
+    throw new ForbiddenError(problem.title, problem.code, problem.traceId, problem.body)
   }
 
   // The host checks the antiforgery token before authorization: a save on a session that has ended is this 400, not a 401.

@@ -18,7 +18,9 @@ internal static class MetadataProblems
             "metadata.entity_not_found" or "metadata.version_not_found" or "metadata.record_not_found" =>
                 StatusCodes.Status404NotFound,
             "metadata.overlay_stale" or "metadata.record_stale" => StatusCodes.Status409Conflict,
-            "parties.tax_id_taken" or "catalog.code_taken" => StatusCodes.Status409Conflict,
+            "parties.tax_id_taken" or "catalog.code_taken" or "catalog.article_taken" => StatusCodes.Status409Conflict,
+            "parties.tax_id_taken_customer" or "parties.tax_id_taken_inactive_customer" => StatusCodes.Status409Conflict,
+            "parties.tax_id_taken_supplier" or "parties.tax_id_taken_inactive_supplier" => StatusCodes.Status409Conflict,
             "catalog.code_series_exhausted" or "numbering.series_busy" => StatusCodes.Status409Conflict,
             "metadata.import_running" or "metadata.import_busy" => StatusCodes.Status409Conflict,
             "metadata.import_type_unsupported" => StatusCodes.Status415UnsupportedMediaType,

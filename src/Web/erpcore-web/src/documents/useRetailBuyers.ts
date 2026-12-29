@@ -16,6 +16,7 @@ export function useRetailBuyers(onFirst?: (buyers: RetailBuyer[]) => void, wante
   const { visit } = useWindowState()
   const [buyers, setBuyers] = useState<RetailBuyer[]>([])
   const answered = useRef(false)
+  const [settled, setSettled] = useState(false)
 
   const take = useCallback((list: unknown): RetailBuyer[] => {
     // An answer that is no list is no answer.
@@ -35,9 +36,15 @@ export function useRetailBuyers(onFirst?: (buyers: RetailBuyer[]) => void, wante
     }
     const abort = new AbortController()
     listRetailBuyers(abort.signal).then(
-      (list) => !abort.signal.aborted && first(take(list)),
+      (list) => {
+        if (abort.signal.aborted) return
+        first(take(list))
+        setSettled(true)
+      },
       () => {
-        if (!abort.signal.aborted) first([])
+        if (abort.signal.aborted) return
+        first([])
+        setSettled(true)
       },
     )
     return () => abort.abort()
@@ -51,7 +58,8 @@ export function useRetailBuyers(onFirst?: (buyers: RetailBuyer[]) => void, wante
     [allowed, take],
   )
 
-  return { buyers, reload }
+  /** `read` is false while the first read is still on its way: what depends on the buyers calls `reload` then. */
+  return { buyers, reload, read: settled || !allowed }
 }
 
 /** The customer list of a document: this shop's retail buyer first, another shop's not at all. */

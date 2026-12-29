@@ -12,9 +12,9 @@ Hələ hazır olmayan heç nə heç bir rola göstərilmir: onun menyu bəndi v�
 |---|---|---|
 | Alış | Alış sənədləri, Təchizatçı sifarişləri, Təchizatçıya qaytarmalar, Alış təhlili | Ekranlar hələ tikilməyib |
 | Pul vəsaitləri | Kassa mədaxil orderi, Kassa məxaric orderi, Bank çıxarışları, Bank hesabları, Pul vəsaitlərinin hərəkəti | Ekranlar hələ tikilməyib |
-| Mədaxil, Məxaric və Anbarlar arası yerdəyişmə jurnalları | **Kopyala**, **Təsdiqlə**, **Silinməyə işarələ**, **Çap** | Təsdiqlənmiş anbar sənədi dəyişdirilmir, saxlanılan qaralama isə hələ yoxdur |
-| Təsdiqlənmiş anbar sənədi | **Çap**, **Əsasında yarat**, **Hərəkətlər** | Hələ hazır deyil |
-| Yeni anbar sənədi | **Yadda saxla** | Bu sənədlərin saxlanılan qaralaması hələ yoxdur |
+| Mədaxil, Məxaric və Anbarlar arası yerdəyişmə jurnalları | **Kopyala**, **Təsdiqlə**, **Silinməyə işarələ**, **Çap** | Hələ hazır deyil. Mədaxilin və yerdəyişmənin qaralaması öz pəncərəsində təsdiqlənir və işarələnir ([anbar sənədləri](stock-documents.md#mədaxili-və-ya-yerdəyişməni-saxlayıb-sonra-təsdiqləmək)) |
+| Təsdiqlənmiş anbar sənədi | **Əsasında yarat**, **Hərəkətlər**; məxaricdə **Çap** | Hələ hazır deyil. Mədaxil və yerdəyişmədə **Çap** var ([anbar sənədləri](stock-documents.md#təsdiqlənmiş-mədaxilin-çapı)) |
+| Yeni məxaric | **Yadda saxla** | Onun saxlanılan qaralaması hələ yoxdur |
 
 ## Backend hazırdır, ekran yoxdur
 
@@ -30,7 +30,7 @@ Hələ hazır olmayan heç nə heç bir rola göstərilmir: onun menyu bəndi v�
 
 ## Ekranı heç yoxdur (planlaşdırılır)
 
-- **Anbar sənədlərində:** hələ saxlanılan qaralama, kopyalama, çap və silinmə işarəsi yoxdur ([anbar sənədləri](stock-documents.md#hələ-ekranda-yoxdur)).
+- **Anbar sənədlərində:** hələ kopyalama yoxdur, məxaricin saxlanılan qaralaması və çapı da yoxdur ([anbar sənədləri](stock-documents.md#hələ-ekranda-yoxdur)).
 - **e-qaimə paneli:** mövcud deyil (A2 rollout addım 7; #102 bloklanıb).
 - **Onboarding ekranı** yoxdur.
 

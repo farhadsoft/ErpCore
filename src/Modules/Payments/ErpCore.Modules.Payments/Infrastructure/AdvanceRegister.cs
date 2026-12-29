@@ -88,8 +88,8 @@ internal sealed class AdvanceRegister(PaymentsDbContext db, ICustomerOrderQuery 
     }
 
     /// <summary>The rows dated <paramref name="day"/>, of one till or of all.</summary>
-    public Task<IReadOnlyList<PaymentView>> OfDayAsync(DateOnly day, Guid? till, CancellationToken cancellationToken) =>
-        ViewsAsync(At(till).Where(row => row.Date == day), cancellationToken);
+    public Task<IReadOnlyList<PaymentView>> OfDayAsync(DateOnly day, Guid? till, DataScope scope, CancellationToken cancellationToken) =>
+        AsReadByAsync(At(till).Where(row => row.Date == day), scope, cancellationToken);
 
     /// <summary>The rows entered between two moments, the bounds of <paramref name="day"/>, and dated another day.</summary>
     public Task<IReadOnlyList<PaymentView>> EnteredForOtherDaysAsync(
@@ -97,8 +97,9 @@ internal sealed class AdvanceRegister(PaymentsDbContext db, ICustomerOrderQuery 
         DateTimeOffset start,
         DateTimeOffset end,
         Guid? till,
+        DataScope scope,
         CancellationToken cancellationToken) =>
-        ViewsAsync(At(till).Where(row => row.CreatedAt >= start && row.CreatedAt < end && row.Date != day), cancellationToken);
+        AsReadByAsync(At(till).Where(row => row.CreatedAt >= start && row.CreatedAt < end && row.Date != day), scope, cancellationToken);
 
     /// <summary>
     /// What invoices used of each order's money on <paramref name="day"/>, less what was taken back that day; an order whose two are equal
@@ -176,6 +177,20 @@ internal sealed class AdvanceRegister(PaymentsDbContext db, ICustomerOrderQuery 
                 .OrderBy(row => row.Number, StringComparer.Ordinal)
                 .ThenBy(row => row.OrderId),
         ];
+    }
+
+    /// <summary>
+    /// A till's rows as <paramref name="scope"/> may read them. The money counts for the till whoever's order it is, but an order of
+    /// another shop is not this member's to know: its row names neither the order nor the customer.
+    /// </summary>
+    private async Task<IReadOnlyList<PaymentView>> AsReadByAsync(
+        IQueryable<OrderAdvance> query, DataScope scope, CancellationToken cancellationToken)
+    {
+        var rows = await query.ToListAsync(cancellationToken);
+        var views = await ViewsAsync(rows, cancellationToken);
+        return [.. rows.Zip(views, (row, view) => scope.Allows(row.OrderWarehouseId)
+            ? view
+            : view with { OrderId = null, OrderNumber = null, CustomerId = null })];
     }
 
     private async Task<IReadOnlyList<PaymentView>> ViewsAsync(IQueryable<OrderAdvance> query, CancellationToken cancellationToken) =>

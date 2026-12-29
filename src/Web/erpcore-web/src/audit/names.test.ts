@@ -24,6 +24,13 @@ describe('audit record type names (GH #585)', () => {
     expect(TYPES.map((type) => storedRecordType(intl, recordTypeName(intl, type)))).toEqual(TYPES)
   })
 
+  it('finds a label typed without the letters of Azerbaijani (decision 179)', () => {
+    const intl = createIntl({ locale: 'az', messages: az })
+
+    expect(storedRecordType(intl, 'istifadeci')).toBe('AppUser')
+    expect(storedRecordType(intl, 'Hesabin teyinati')).toBe('AccountRole')
+  })
+
   it('has no English word left for the status columns in Azerbaijani', () => {
     for (const key of ['accounts.status', 'sales.column.status', 'members.column.status'] as const) {
       expect(az[key]).toBe(az['journal.column.status'])

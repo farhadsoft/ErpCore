@@ -90,6 +90,17 @@ export function stubApi(answers: Record<string, () => Response | Promise<Respons
   }
 }
 
+/**
+ * jsdom lets a button take the focus behind an open dialog, a real browser does not: the page outside is inert until the
+ * dialog is gone. Call it in a test that says where the focus ends up after a dialog closes (GH #1590).
+ */
+export function refuseFocusBehindDialog() {
+  const focus = HTMLElement.prototype.focus
+  return vi.spyOn(HTMLElement.prototype, 'focus').mockImplementation(function (this: HTMLElement, options?: FocusOptions) {
+    if (!this.closest('[inert], [aria-hidden="true"]')) focus.call(this, options)
+  })
+}
+
 export function wrap(node: ReactNode) {
   return render(
     <IntlProvider locale="az" messages={az} defaultLocale="en">

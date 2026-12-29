@@ -74,7 +74,7 @@ public sealed class ShopExpenseTests(PostgresFixture postgres, RefundHost host) 
         var hidden = await Sales.AddArticleAsync("Bonus", forShops: false);
         var (manager, _) = await _company.MemberAsync("shopspend", "Shop manager");
 
-        Assert.Equal(["utilities", tea], await OfferedAsync(manager));
+        Assert.Equal(["transport", "utilities", "other", tea], await OfferedAsync(manager));
         await CreatedAsync(SpendAsync(manager, tea));
 
         // The same answer for an article kept from the shops and for one that is not there.
@@ -85,7 +85,7 @@ public sealed class ShopExpenseTests(PostgresFixture postgres, RefundHost host) 
 
         await Sales.OpenForShopsAsync("utilities", active: false);
         await RefusedAsync(SpendAsync(manager), HttpStatusCode.Conflict, "payments.article_retired");
-        Assert.Equal([tea], await OfferedAsync(manager));
+        Assert.Equal(["transport", "other", tea], await OfferedAsync(manager));
     }
 
     [Fact]
@@ -117,6 +117,11 @@ public sealed class ShopExpenseTests(PostgresFixture postgres, RefundHost host) 
         // Several shops and no limit: nothing says which one is the manager's, so naming one does not help.
         await RefusedAsync(SpendAsync(manager, shop: second), HttpStatusCode.Conflict, "payments.own_shop_unknown");
         await RefusedAsync(manager.GetAsync(Path, Ct), HttpStatusCode.Conflict, "payments.own_shop_unknown");
+
+        // A limited member spends only what the till holds, so both tills get cash first.
+        await Sales.MapOwnerMoneyAsync();
+        await CreatedAsync(Sales.OwnerAsync("in", "100.00", shop: second));
+        await CreatedAsync(Sales.OwnerAsync("in", "100.00", shop: third));
 
         await LimitAsync(user, second);
         Assert.Equal(second, (await CreatedAsync(SpendAsync(manager))).GetProperty("warehouseId").GetGuid());

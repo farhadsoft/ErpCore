@@ -6,14 +6,19 @@ import { can } from '../auth/session'
 import { moveRow } from '../components/arrowKeys'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { useShellKey } from '../components/shellKeys'
+import { foldSearch } from '../documents/foldSearch'
 import { useDisplayFormat } from '../i18n/displayFormat'
-import { formatDateTime, formatPercent, trimZeros } from '../i18n/format'
+import { formatDate, formatDateTime, formatPercent, trimZeros } from '../i18n/format'
 import { message, type MessageKey } from '../i18n/locale'
+import { useReason } from '../i18n/useProblemTitle'
 import { ProblemError } from '../metadata/api'
 import { ActionKeys } from '../sales/actionKeys'
+import { useCompanyToday } from '../today'
 import { useUnsavedChanges } from '../unsaved'
 import {
   disableMember,
+  getSignInCode,
+  giveFirstPassword,
   inviteMember,
   liftSellingLimit,
   listMembers,
@@ -23,42 +28,30 @@ import {
   setMemberRoles,
   setMemberScope,
   setSellingLimit,
+  type GivenPassword,
   type LimitInput,
   type Member,
   type Role,
   type Scope,
 } from './api'
+import { FirstPasswordDialog } from './FirstPasswordDialog'
 import { MemberStatusMark, STATUSES, STATUS_LABEL, statusOf, type Status } from './MemberStatus'
+import { NewWorkerDialog } from './NewWorkerDialog'
 import { roleHint, roleName } from './roleName'
+import { REFUSALS } from './refusals'
 import { RolesDialog } from './RolesDialog'
 import { ScopeDialog } from './ScopeDialog'
 import { ScopeFields, sentScope } from './ScopeFields'
 import { SellingLimitDialog, type LimitRefusal } from './SellingLimitDialog'
+import { startingScope } from './startingScope'
 import { listWarehouses, type WarehouseName } from '../sales/api'
 import { useWindowState } from '../components/windowContext'
 import { useFormValidation } from '../components/formValidation'
 
-/** The refusals the screen says in the user's language; any other one shows the server's title. */
-const REFUSALS: Partial<Record<string, MessageKey>> = {
-  'identity.invalid_email': 'members.error.invalidEmail',
-  'identity.member_exists': 'members.error.memberExists',
-  'identity.invitation_pending': 'members.error.pending',
-  'identity.invitation_not_pending': 'members.error.notPending',
-  'identity.cannot_grant_unheld_permission': 'members.error.cannotGrant',
-  'identity.cannot_manage_higher_member': 'members.error.higherMember',
-  'identity.cannot_change_own_roles': 'members.error.ownRoles',
-  'identity.cannot_disable_self': 'members.error.disableSelf',
-  'identity.last_admin': 'members.error.lastAdmin',
-  'identity.member_not_found': 'members.error.memberGone',
-  'identity.role_not_found': 'members.error.roleGone',
-  'identity.invitation_revoked': 'members.error.invitationRevoked',
-  'identity.warehouse_not_found': 'members.scope.gone',
-  'identity.member_has_full_access': 'members.scope.admin',
-  'identity.cannot_change_own_scope': 'members.scope.own',
-  'identity.cannot_change_own_selling_limit': 'members.limit.own',
-}
+/** A role with any of these is held only by a person who signs in with an email address; the server refuses it to a worker. */
+const EMAIL_ONLY = ['*', 'identity.members.manage', 'identity.company.manage']
 
-const EVERYWHERE: Scope = { restrictLocations: false, warehouseIds: [] }
+const forWorkers = (roles: Role[]) => roles.filter((role) => !role.permissions.some((permission) => EMAIL_ONLY.includes(permission)))
 
 type Loaded = {
   members: Member[]
@@ -68,6 +61,8 @@ type Loaded = {
   warehouses: WarehouseName[] | null
   /** The instant of the answer, against which an invitation is pending or expired. */
   at: number
+  /** The end of a worker's sign-in name; null before the first worker, or when it cannot be read. */
+  code: string | null
 }
 
 type Failure = { text: string; pendingEmail?: string }
@@ -97,7 +92,7 @@ export function Members({ userId }: { userId?: string }) {
   // Hides the controls; the host checks every call and its refusal is still shown.
   const manage = can(useAuth().user, 'identity.members.manage')
   const [data, setData] = useState<Loaded | null>(null)
-  const [loadError, setLoadError] = useState<string | null>(null)
+  const [loadError, setLoadError] = useState<{ cause: unknown } | null>(null)
   const [forbidden, setForbidden] = useState(false)
   const [version, setVersion] = useState(0)
   const [busy, setBusy] = useState(false)
@@ -110,8 +105,12 @@ export function Members({ userId }: { userId?: string }) {
   const [changing, setChanging] = useState<Member | null>(null)
   const [scoping, setScoping] = useState<Member | null>(null)
   const [limiting, setLimiting] = useState<Member | null>(null)
-  // The warehouses of the invitation being written.
-  const [scope, setScope] = useState<Scope>(EVERYWHERE)
+  // The warehouses of the invitation being written; null until the person chooses, and then they follow the roles.
+  const [chosenScope, setScope] = useState<Scope | null>(null)
+  const [adding, setAdding] = useState(false)
+  const [renewing, setRenewing] = useState<Member | null>(null)
+  // A first password lives here only, while its window is open.
+  const [given, setGiven] = useState<{ password: GivenPassword; again: boolean } | null>(null)
   const [keys] = useState(() => new ActionKeys())
   const [statusFilter, setStatusFilter] = useState<Status | ''>('')
   const [search, setSearch] = useState('')
@@ -125,8 +124,12 @@ export function Members({ userId }: { userId?: string }) {
     return true
   })
 
-  useUnsavedChanges(email.trim() !== '' || picked.length > 0 || scope.restrictLocations)
+  useUnsavedChanges(email.trim() !== '' || picked.length > 0 || chosenScope?.restrictLocations === true)
 
+  const scope = chosenScope ?? startingScope(picked, data?.roles ?? [], data?.warehouses ?? null)
+  const today = useCompanyToday(undefined, data?.members.some((member) => member.worker?.firstPasswordUnused) ?? false)
+
+  const reasonOf = useReason()
   const text = (id: MessageKey, values?: Record<string, string>) => intl.formatMessage(message(id), values)
 
   useEffect(() => {
@@ -138,16 +141,20 @@ export function Members({ userId }: { userId?: string }) {
     const members = listMembers(abort.signal)
     // Without them the screen still works: it says who is limited and offers no choice.
     const warehouses = listWarehouses(abort.signal).catch(() => null)
-    Promise.all([members, roles, warehouses]).then(
-      ([members, list, warehouses]) => {
+    const code = getSignInCode(abort.signal).then(
+      (answer) => (typeof answer?.code === 'string' ? answer.code : null),
+      () => null,
+    )
+    Promise.all([members, roles, warehouses, code]).then(
+      ([members, list, warehouses, code]) => {
         if (abort.signal.aborted) return
-        setData({ members, roles: list, warehouses, at: Date.now() })
+        setData({ members, roles: list, warehouses, at: Date.now(), code })
         setLoadError(null)
       },
       (cause: unknown) => {
         if (abort.signal.aborted) return
         if (cause instanceof ForbiddenError) setForbidden(true)
-        else setLoadError(cause instanceof Error ? cause.message : String(cause))
+        else setLoadError({ cause })
       },
     )
     return () => abort.abort()
@@ -160,8 +167,9 @@ export function Members({ userId }: { userId?: string }) {
   async function run(
     command: () => Promise<void>,
     done: string,
-    pendingEmail?: string,
+    address?: string,
     own: typeof REFUSALS = {},
+    values?: Record<string, string>,
   ): Promise<boolean> {
     setBusy(true)
     setNotice(null)
@@ -175,11 +183,11 @@ export function Members({ userId }: { userId?: string }) {
       const known = code ? (own[code] ?? REFUSALS[code]) : undefined
       setFailure({
         text: known
-          ? text(known)
+          ? text(known, { email: address ?? '', ...values })
           : cause instanceof ProblemError || cause instanceof ForbiddenError
-            ? cause.message
+            ? reasonOf(cause)
             : text('members.error.failed'),
-        pendingEmail: code === 'identity.invitation_pending' ? pendingEmail : undefined,
+        pendingEmail: code === 'identity.invitation_pending' ? address : undefined,
       })
       return false
     } finally {
@@ -207,7 +215,7 @@ export function Members({ userId }: { userId?: string }) {
     if (sent) {
       setEmail('')
       setPicked([])
-      setScope(EVERYWHERE)
+      setScope(null)
     }
   }
 
@@ -279,10 +287,28 @@ export function Members({ userId }: { userId?: string }) {
     data?.roles?.some((role) => member.roles.includes(role.name) && role.permissions.includes('sales.price.override')) ??
     false
 
+  /**
+   * What a seller is left open to do (decision 194): sell at any price with no lowest price, and write a document with an
+   * earlier date when not limited to warehouses. Nothing for a role that sees everything, nor for a member who cannot sell.
+   */
+  function openMarks(member: Member) {
+    const status = statusOf(member, data!.at)
+    if ((status !== 'active' && status !== 'pending') || seesEverything(data?.roles ?? null, member.roles)) return null
+    if (!data?.roles?.some((role) => member.roles.includes(role.name) && role.permissions.includes('sales.write')))
+      return null
+    return (
+      <>
+        {(!member.sellingLimit || overrides(member)) && <span className="member-open">{text('members.open.price')}</span>}
+        {!member.restrictLocations && <span className="member-open">{text('members.open.dates')}</span>}
+      </>
+    )
+  }
+
   const resend = (member: Member) =>
     run(
       () => keys.run(`resend:${member.membershipId}`, (key) => resendInvitation(member.membershipId, key)),
       text('members.resent', { email: member.email }),
+      member.email,
     )
 
   const revoke = (member: Member) =>
@@ -297,16 +323,52 @@ export function Members({ userId }: { userId?: string }) {
   const disable = (member: Member) =>
     run(() => disableMember(member.membershipId), text('members.disabled', { email: member.email }))
 
+  async function renew(member: Member) {
+    let password: GivenPassword | undefined
+    await run(
+      async () => {
+        password = await giveFirstPassword(member.membershipId)
+      },
+      text('members.password.renewed', { email: member.email }),
+      undefined,
+      {},
+      { name: member.email },
+    )
+    if (password) setGiven({ password, again: true })
+  }
+
+  function created(password: GivenPassword) {
+    setAdding(false)
+    setFailure(null)
+    setNotice(text('members.worker.created', { name: password.signInName }))
+    setGiven({ password, again: false })
+    setVersion((current) => current + 1)
+  }
+
   const rowButton = (label: MessageKey, named: MessageKey, email: string, press: () => void) => (
     <button type="button" className="journal-button" disabled={busy} aria-label={text(named, { email })} onClick={press}>
       {text(label)}
     </button>
   )
 
+  const hires = manage && data?.roles
   const heading = (
-    <div className="journal-heading">
-      <h2>{text('nav.item.usersRoles')}</h2>
-    </div>
+    <>
+      <div className="journal-heading worker-heading">
+        <h2>{text('nav.item.usersRoles')}</h2>
+        {hires && (
+          <button type="button" className="journal-button primary" disabled={busy} onClick={() => setAdding(true)}>
+            {text('members.worker.new')}
+          </button>
+        )}
+      </div>
+      {hires && (
+        <p className="worker-code">
+          {text('members.worker.hint')}
+          {data.code && <> {intl.formatMessage(message('members.worker.code'), { code: data.code, b: (chunks) => <b>{chunks}</b> })}</>}
+        </p>
+      )}
+    </>
   )
 
   if (forbidden) {
@@ -323,15 +385,44 @@ export function Members({ userId }: { userId?: string }) {
   const actor = data?.members.find((member) => member.userId === userId)
   const blocked = data?.roles ? ungrantable(data.roles, actor) : []
   const members = data?.members ?? []
-  const wanted = search.trim().toLowerCase()
+  const wanted = foldSearch(search.trim())
   const shown = members.filter(
     (member) =>
-      (statusFilter === '' || statusOf(member, data!.at) === statusFilter) && member.email.toLowerCase().includes(wanted),
+      (statusFilter === '' || statusOf(member, data!.at) === statusFilter) &&
+      [member.email, member.worker?.personName ?? ''].some((part) => foldSearch(part).includes(wanted)),
   )
   const focusable = shown.some((member) => member.membershipId === current) ? current : shown[0]?.membershipId
   const active = members.filter((member) => member.status === 'Active').length
   // The server refuses both on your own membership.
   const mayChange = (member: Member) => member.status === 'Active' && member.userId !== userId
+
+  /** Under a worker's sign-in name: who they are, who gave the password, and whether it is still to be used. */
+  function workerLines(member: Member) {
+    const worker = member.worker!
+    const waiting = member.status === 'Active' && worker.firstPasswordUnused && worker.validUntil
+    return (
+      <>
+        {worker.personName && <span className="worker-line">{worker.personName}</span>}
+        {worker.passwordGivenBy && worker.passwordGivenAt && (
+          <span className="worker-line">
+            {intl.formatMessage(message('members.worker.givenBy'), {
+              who: worker.passwordGivenBy,
+              at: <span className="worker-date">{formatDateTime(worker.passwordGivenAt, format)}</span>,
+            })}
+          </span>
+        )}
+        {waiting && today !== '' && (
+          <span className="worker-line worker-waiting">
+            {worker.validUntil! < today
+              ? text('members.worker.expired')
+              : intl.formatMessage(message('members.worker.waiting'), {
+                  date: <span className="worker-date">{formatDate(worker.validUntil!, format)}</span>,
+                })}
+          </span>
+        )}
+      </>
+    )
+  }
 
   function onRowKey(event: KeyboardEvent<HTMLTableRowElement>, member: Member) {
     if (moveRow(event)) return
@@ -362,7 +453,7 @@ export function Members({ userId }: { userId?: string }) {
             <fieldset>
               <legend>{text('members.invite.roles')}</legend>
               {data.roles.map((role) => {
-                const hint = roleHint(intl, role.name)
+                const hint = roleHint(intl, role)
                 const hintId = hint ? `member-role-${role.id}` : undefined
                 return (
                   <div key={role.id} className="member-role">
@@ -393,7 +484,7 @@ export function Members({ userId }: { userId?: string }) {
             (seesEverything(data.roles, picked) ? (
               <p className="muted">{text('members.scope.admin')}</p>
             ) : (
-              <ScopeFields scope={scope} onChange={setScope} warehouses={data.warehouses} />
+              <ScopeFields scope={scope} onChange={setScope} warehouses={data.warehouses} required />
             ))}
           <div className="member-invite-actions">
             <button type="submit" className="journal-button primary" disabled={busy} aria-keyshortcuts="Control+Enter">
@@ -418,7 +509,7 @@ export function Members({ userId }: { userId?: string }) {
       )}
       {loadError && (
         <p role="alert" className="error">
-          <span>{loadError}</span>
+          <span>{reasonOf(loadError.cause)}</span>
           <button type="button" className="inline-action" onClick={() => setVersion(version + 1)}>
             {text('journal.retry')}
           </button>
@@ -455,7 +546,7 @@ export function Members({ userId }: { userId?: string }) {
           <table className="journal-table" data-cards>
             <thead>
               <tr>
-                <th>{text('members.column.email')}</th>
+                <th>{text('members.column.user')}</th>
                 <th>{text('members.column.roles')}</th>
                 <th>{text('members.scope.title')}</th>
                 <th>{text('members.limit.title')}</th>
@@ -474,7 +565,11 @@ export function Members({ userId }: { userId?: string }) {
                   onFocus={() => setCurrent(member.membershipId)}
                   onKeyDown={(event) => onRowKey(event, member)}
                 >
-                  <td data-card="title">{member.email}</td>
+                  <td data-card="title">
+                    <span>{member.email}</span>
+                    {member.worker && workerLines(member)}
+                    {openMarks(member)}
+                  </td>
                   <td data-label={text('members.column.roles')}>{member.roles.map((role) => roleName(intl, role)).join(', ')}</td>
                   <td data-label={text('members.scope.title')}>{warehousesOf(member)}</td>
                   <td data-label={text('members.limit.title')}>{limitOf(member)}</td>
@@ -517,6 +612,11 @@ export function Members({ userId }: { userId?: string }) {
                               {text('members.roles.change')}
                             </button>
                           )}{' '}
+                          {member.worker?.mayGiveNewPassword && (
+                            <>
+                              {rowButton('members.password.renew', 'members.password.renew.label', member.email, () => setRenewing(member))}{' '}
+                            </>
+                          )}
                           {rowButton('members.disable', 'members.disable.label', member.email, () => setDisabling(member))}
                         </>
                       )}
@@ -546,8 +646,13 @@ export function Members({ userId }: { userId?: string }) {
         <RolesDialog
           member={changing}
           // A role the member already has stays in the list, so that it can be removed.
-          roles={data.roles.filter((role) => changing.roles.includes(role.name) || !blocked.includes(role.name))}
-          blocked={blocked}
+          roles={(changing.worker ? forWorkers(data.roles) : data.roles).filter(
+            (role) => changing.roles.includes(role.name) || !blocked.includes(role.name),
+          )}
+          known={data.roles}
+          blocked={
+            changing.worker ? blocked.filter((name) => forWorkers(data.roles!).some((role) => role.name === name)) : blocked
+          }
           onClose={() => setChanging(null)}
           onSave={(roles) => {
             setChanging(null)
@@ -576,6 +681,36 @@ export function Members({ userId }: { userId?: string }) {
           onSave={(limit) => changeLimit(limiting, limit)}
         />
       )}
+
+      {adding && data?.roles && (
+        <NewWorkerDialog
+          members={data.members}
+          roles={forWorkers(data.roles)}
+          blocked={blocked}
+          warehouses={data.warehouses}
+          code={data.code}
+          onCreated={created}
+          onClose={() => setAdding(false)}
+        />
+      )}
+
+      {renewing && (
+        <ConfirmDialog
+          title={text('members.password.ask.title')}
+          message={text('members.password.ask.body', {
+            name: renewing.worker?.personName ? `${renewing.email} (${renewing.worker.personName})` : renewing.email,
+          })}
+          confirmLabel={text('members.password.ask.confirm')}
+          cancelLabel={text('members.cancel')}
+          onCancel={() => setRenewing(null)}
+          onConfirm={() => {
+            setRenewing(null)
+            void renew(renewing)
+          }}
+        />
+      )}
+
+      {given && <FirstPasswordDialog given={given.password} again={given.again} onClose={() => setGiven(null)} />}
 
       {disabling && (
         <ConfirmDialog

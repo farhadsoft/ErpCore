@@ -103,6 +103,33 @@ describe('Employees (decision 47)', () => {
     expect(await within(dialog).findByText(az['employees.error.userTaken'])).toBeTruthy()
   })
 
+  it('names the employee who has the sign-in already', async () => {
+    api(() => json(409, { title: 'taken', code: 'identity.employee_user_taken' }))
+    renderEmployees('az')
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Rashad' }))
+    const dialog = await screen.findByRole('dialog')
+    const login = (await within(dialog).findByRole('option', { name: 'aysel@example.az' })).closest('select') as HTMLSelectElement
+    fireEvent.change(login, { target: { value: 'u-2' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: az['form.action.save'] }))
+
+    expect(await within(dialog).findByText(az['employees.error.userTakenBy'].replace('{name}', 'Aysel'))).toBeTruthy()
+  })
+
+  it.each([
+    ['the right is missing', () => json(403, { title: 'Access denied' }), az['inventory.forbidden']],
+    ['the connection is lost', () => { throw new TypeError('Failed to fetch') }, az['employees.error.failed']],
+  ])('says in the language of the screen that %s', async (_, answer, sentence) => {
+    api(answer)
+    renderEmployees('az')
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Aysel' }))
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.click(within(dialog).getByRole('button', { name: az['form.action.save'] }))
+
+    expect(await within(dialog).findByText(sentence)).toBeTruthy()
+  })
+
   it('shows names only, without add or edit, to someone who may not manage', async () => {
     permissions.current = ['identity.employees.read']
     api()

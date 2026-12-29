@@ -44,6 +44,10 @@ public sealed class CreditPriceRightTests(PostgresFixture postgres) : IAsyncLife
         var (invoice, line) = await PostedInvoiceAsync();
         var member = await MemberWithoutTheRightAsync();
 
+        var unpriced = await BffHarness.PostJsonAsync(member, $"{Path(invoice)}/preview", Price(line));
+        Assert.Equal(HttpStatusCode.Forbidden, unpriced.StatusCode);
+        Assert.Equal("sales.credit_price_required", await SalesHarness.CodeOf(unpriced));
+
         var refused = await BffHarness.PostJsonAsync(member, Path(invoice), Price(line));
         Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
         Assert.Equal("sales.credit_price_required", await SalesHarness.CodeOf(refused));

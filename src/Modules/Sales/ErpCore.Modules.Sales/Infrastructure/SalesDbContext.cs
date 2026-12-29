@@ -1,5 +1,6 @@
 using ErpCore.Infrastructure.Idempotency;
 using ErpCore.Infrastructure.Persistence;
+using ErpCore.Infrastructure.Records;
 using ErpCore.Modules.Sales.Domain;
 using Microsoft.EntityFrameworkCore;
 
@@ -9,6 +10,11 @@ namespace ErpCore.Modules.Sales.Infrastructure;
 internal sealed class SalesDbContext(DbContextOptions<SalesDbContext> options)
     : ModuleDbContext(options, "sales"), IIdempotencyDbContext
 {
+    /// <summary>The invoice's number and printed buyer as a search compares them: stored columns the database fills.</summary>
+    public const string SearchNumber = nameof(SearchNumber);
+
+    public const string SearchBuyer = nameof(SearchBuyer);
+
     public DbSet<SalesOrder> Orders => Set<SalesOrder>();
 
     public DbSet<SalesOrderLine> OrderLines => Set<SalesOrderLine>();
@@ -119,9 +125,34 @@ internal sealed class SalesDbContext(DbContextOptions<SalesDbContext> options)
             invoice.HasIndex(entity => entity.OrderId);
             invoice.HasIndex(entity => new { entity.Kind, entity.Status });
 
+            // One customer's invoices: what their debt is added up from (ERPCO-802).
+            invoice.HasIndex(entity => new { entity.TenantId, entity.CustomerId });
+
             // A report reads one date range: the issue date narrows the tenant's invoices before anything else.
             invoice.HasIndex(entity => new { entity.TenantId, entity.IssueDate })
                 .HasDatabaseName("ix_invoices_tenant_issue_date");
+
+            // Stored, so a search does not fold every row again (decision 179).
+            invoice.Property<string?>(SearchNumber).HasColumnName("search_number")
+                .HasComputedColumnSql(LikePattern.SearchSql("number"), stored: true);
+            invoice.Property<string?>(SearchBuyer).HasColumnName("search_buyer")
+                .HasComputedColumnSql(LikePattern.SearchSql("buyer_name"), stored: true);
+
+            // Everything a search filters on, so it reads this index alone. Under row-level security only leakproof comparisons
+            // reach an index, and LIKE is not one, so a text-search index would never be used (ERPCO-733).
+            invoice.HasIndex(entity => new { entity.TenantId, entity.Id })
+                .IsDescending(false, true)
+                .IncludeProperties(
+                    nameof(Invoice.Kind),
+                    nameof(Invoice.Status),
+                    nameof(Invoice.DeletionMarked),
+                    nameof(Invoice.WarehouseId),
+                    nameof(Invoice.CustomerId),
+                    nameof(Invoice.IssueDate),
+                    nameof(Invoice.CorrectsInvoiceId),
+                    SearchNumber,
+                    SearchBuyer)
+                .HasDatabaseName("ix_invoices_search");
         });
 
         modelBuilder.Entity<OrderTransfer>(transfer =>

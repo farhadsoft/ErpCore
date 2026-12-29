@@ -38,6 +38,12 @@ internal sealed class Product : ITenantOwned, ICustomFields
     /// <summary>The vendor's article number (artikul), optional and not unique: two suppliers may use the same one.</summary>
     public string? Article { get; private set; }
 
+    /// <summary>
+    /// The article as two articles are compared (decision 188): without case or the letters of Azerbaijani (decision 179). The
+    /// database computes it.
+    /// </summary>
+    public string? ArticleKey { get; private set; }
+
     /// <summary>The group of the product tree it sits in; null puts it at the top, under "All".</summary>
     public ProductGroupId? GroupId { get; private set; }
 

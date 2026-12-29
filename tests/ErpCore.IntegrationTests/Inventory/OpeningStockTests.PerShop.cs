@@ -18,7 +18,7 @@ public sealed partial class OpeningStockTests
         var store = await _company.CreateWarehouseAsync("STORE");
         var shop = await _company.CreateWarehouseAsync("SHOP");
         var product = await ProductAsync(_company, "P-1");
-        await _company.ReceiveAsync(store, product, 9m, 1m);
+        await _company.ReceiveAsync(store, product, 9m, 1m, _company.Today);
         await RequireReceiptAsync();
         var sent = await SendAsync(store, shop, product, "4");
         await TransferReceivedAsync(sent, "4");
@@ -75,7 +75,7 @@ public sealed partial class OpeningStockTests
         var shop = await _company.CreateWarehouseAsync("SHOP");
         var product = await ProductAsync(_company, "P-1");
         var day = _today.AddDays(-3);
-        await _company.ReceiveAsync(shop, product, 3m, 8m);
+        await _company.ReceiveAsync(shop, product, 3m, 8m, _company.Today);
         Assert.True((await ReceiveDatedAsync(shop, product, "1", "8", day)).IsSuccessStatusCode);
         await IssueAsync(shop, product, "2");
         const string File = Header + "SHOP,P-1,10,10\n";
@@ -165,10 +165,10 @@ public sealed partial class OpeningStockTests
         var countedBefore = await ProductAsync(_company, "D-COUNTED-BEFORE");
         foreach (var product in new[] { waiting, part, onTheDay })
         {
-            await _company.ReceiveAsync(store, product, 10m, 1m);
+            await _company.ReceiveAsync(store, product, 10m, 1m, _company.Today);
         }
 
-        await _company.ReceiveAsync(shop, countedBefore, 1m, 1m);
+        await _company.ReceiveAsync(shop, countedBefore, 1m, 1m, _company.Today);
         await CountAsync(shop, countedBefore, "1");
         await RequireReceiptAsync();
         await SendAsync(store, shop, waiting, "4");
@@ -206,7 +206,7 @@ public sealed partial class OpeningStockTests
         var onTheDay = await ProductAsync(_company, "C-ON-THE-DAY");
         foreach (var product in new[] { waiting, alsoWaiting, onTheDay })
         {
-            await _company.ReceiveAsync(store, product, 10m, 1m);
+            await _company.ReceiveAsync(store, product, 10m, 1m, _company.Today);
         }
 
         await RequireReceiptAsync();
@@ -229,6 +229,11 @@ public sealed partial class OpeningStockTests
         Assert.Equal(
             ["/lines/0/productId", "/lines/2/productId"],
             refusal.GetProperty("errors").EnumerateObject().Select(error => error.Name).Order(StringComparer.Ordinal));
+        var first = (await ReadAsync(_company, $"/api/inventory/documents/{sent}")).GetProperty("number").GetString();
+        var second = (await ReadAsync(_company, $"/api/inventory/documents/{alsoSent}")).GetProperty("number").GetString();
+        Assert.Equal(
+            [$"transfer {first}", $"transfer {second}"],
+            refusal.GetProperty("products").EnumerateArray().Select(product => Assert.Single(Named(product))));
 
         await TransferReceivedAsync(sent, "4");
         await TransferReceivedAsync(alsoSent, "4");
@@ -298,7 +303,7 @@ public sealed partial class OpeningStockTests
         var third = await DocumentOfAsync(Header + "SHOP,P-1,5,10\n");
         var counted = await DocumentOfAsync(Header + "SHOP,P-2,4,10\n");
         Tick();
-        await _company.ReceiveAsync(shop, product, 1m, 1m);
+        await _company.ReceiveAsync(shop, product, 1m, 1m, _company.Today);
         await CountAsync(shop, matched, "4");
         foreach (var document in new[] { third, counted })
         {
@@ -356,7 +361,7 @@ public sealed partial class OpeningStockTests
         var shop = await _company.CreateWarehouseAsync("SHOP");
         var store = await _company.CreateWarehouseAsync("STORE");
         var product = await ProductAsync(_company, "P-1");
-        await _company.ReceiveAsync(store, product, 9m, 1m);
+        await _company.ReceiveAsync(store, product, 9m, 1m, _company.Today);
 
         // Leaves the shop a balance row to hold.
         await CancelledAsync(await CancelAsync(await OpenedAsync(shop, _today, Line(product, "1", "1"))));

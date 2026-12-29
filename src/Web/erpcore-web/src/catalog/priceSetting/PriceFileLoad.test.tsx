@@ -172,7 +172,7 @@ describe('price file', () => {
       problem(422, 'metadata.import_rows_invalid', {
         counts: { total: 200, invalid: 150 },
         rows: [
-          { row: 2, errors: [{ column: 2, code: 'catalog.price_file.price_ambiguous', message: 'x' }] },
+          { row: 2, errors: [{ column: 2, code: 'catalog.price_file.price_ambiguous', message: 'x', typed: '1,200' }] },
           { row: 3, errors: [{ code: 'metadata.import_duplicate_row', message: 'x', rows: [3, 7] }] },
           { row: 4, errors: [{ code: 'catalog.price_file.new_one', message: 'A new fault.' }] },
         ],
@@ -185,7 +185,9 @@ describe('price file', () => {
     expect(alert.textContent).toContain(az['priceSetting.file.rowsRefused'].replace('{invalid}', '150'))
     expect(alert.textContent).toContain(az['priceSetting.file.rowsShown'].replace('{shown}', '3'))
     const [, first, second, third] = within(dialog).getAllByRole('row')
-    expect(first.textContent).toContain(az['priceSetting.file.row.priceAmbiguous'])
+    expect(first.textContent).toContain(
+      `${az['priceSetting.file.row.priceAmbiguous']} ${az['import.row.typed'].replace('{value}', '1,200')}`,
+    )
     expect(first.textContent).toContain(az['import.columnNumber'].replace('{number}', '2'))
     expect(second.textContent).toContain(az['priceSetting.file.row.duplicate'].replace('{rows}', '7'))
     expect(third.textContent).toContain('A new fault. (catalog.price_file.new_one)')

@@ -77,10 +77,27 @@ internal sealed record PaymentInput(
     Guid? EmployeeId = null,
     Guid? OpeningDebtId = null)
 {
-    /// <summary>The refusal of an amount or a date that cannot be read, and of a date left out by a member who has to send one.</summary>
-    public static readonly Error FormatInvalid = new(
-        "payments.amount_format",
-        "An amount is a decimal string and a payment date is yyyy-MM-dd.");
+    private const string AmountMessage = "An amount is a decimal string with at most two decimals.";
+
+    private const string DateMessage = "A payment date is yyyy-MM-dd.";
+
+    /// <summary>The refusal of an amount that cannot be read; it says nothing of the date (GH #1411).</summary>
+    public static readonly Error AmountUnreadable = new("payments.amount_format", AmountMessage)
+    {
+        Fields = new Dictionary<string, IReadOnlyList<string>> { ["/amount"] = [AmountMessage] },
+    };
+
+    /// <summary>The refusal of a date that cannot be read, and of a date left out by a member who has to send one.</summary>
+    public static readonly Error DateUnreadable = new("payments.date_invalid", DateMessage)
+    {
+        Fields = new Dictionary<string, IReadOnlyList<string>> { ["/paymentDate"] = [DateMessage] },
+    };
+
+    /// <summary>Both at once: one code can name only the amount, so the fields name the two.</summary>
+    public static readonly Error AmountAndDateUnreadable = new("payments.amount_format", $"{AmountMessage} {DateMessage}")
+    {
+        Fields = new Dictionary<string, IReadOnlyList<string>> { ["/amount"] = [AmountMessage], ["/paymentDate"] = [DateMessage] },
+    };
 }
 
 /// <summary>

@@ -1,8 +1,11 @@
 import { useIntl } from 'react-intl'
+import { holderList } from '../catalog/articles'
 import en from '../locales/en.json'
 import { message, type MessageKey } from '../i18n/locale'
+import { holderText } from '../i18n/holderText'
 import { referenceOf } from '../i18n/useProblemTitle'
 import { ForbiddenError } from '../auth/apiFetch'
+import { plainReason } from '../i18n/plainReason'
 import { ProblemError } from './api'
 import type { FieldErrors, FieldRule } from './types'
 
@@ -19,8 +22,14 @@ const FIELD_CODES: ReadonlySet<string> = new Set([
   'catalog.vat_rate_invalid',
   'catalog.vat_rate_disabled',
   'catalog.code_taken',
+  'catalog.article_taken',
   'parties.tax_id_invalid',
   'parties.tax_id_taken',
+  'parties.tax_id_taken_customer',
+  'parties.tax_id_taken_inactive_customer',
+  'parties.tax_id_taken_supplier',
+  'parties.tax_id_taken_inactive_supplier',
+  'parties.add_only_field',
   'numbering.code_series_disabled',
   'numbering.series_busy',
   'catalog.code_series_exhausted',
@@ -35,8 +44,21 @@ export function useRecordRefusal(): { text: (cause: unknown) => string; fields: 
   const intl = useIntl()
   const known = (cause: unknown): string | null => {
     if (!(cause instanceof ProblemError || cause instanceof ForbiddenError) || cause.code === undefined) return null
+    const taken = cause instanceof ProblemError ? holderText(intl, cause) : null
+    if (taken !== null) return taken
     const key = `record.refusal.${cause.code}`
-    return Object.hasOwn(en, key) ? intl.formatMessage(message(key as MessageKey)) : null
+    if (!Object.hasOwn(en, key)) return null
+    // The server leaves the products out for a member who may not read them: then nobody is named.
+    if (cause.code === 'catalog.article_taken') {
+      const taken = cause instanceof ProblemError ? cause.sameArticle : undefined
+      return taken
+        ? intl.formatMessage(message(key as MessageKey), { article: taken.article, products: holderList(intl, taken.products, taken.total) })
+        : intl.formatMessage(message('product.article.takenUnnamed'))
+    }
+    // A sentence that names the party is not said without the name: the server's own is.
+    const party = cause instanceof ProblemError ? cause.party : undefined
+    if (cause.code.startsWith('parties.tax_id_taken_') && party === undefined) return null
+    return intl.formatMessage(message(key as MessageKey), { party })
   }
 
   const rule = ({ rule, max, precision }: FieldRule): string | null => {
@@ -50,7 +72,7 @@ export function useRecordRefusal(): { text: (cause: unknown) => string; fields: 
       if (said !== null) return said + referenceOf(cause)
       // A 5xx without a code is the framework's: its title can be an exception's name.
       if (cause instanceof ProblemError && cause.status >= 500 && cause.code === undefined) return intl.formatMessage(message('problem.generic')) + referenceOf(cause)
-      return (cause instanceof Error ? cause.message : String(cause)) + referenceOf(cause)
+      return plainReason(intl, cause) + referenceOf(cause)
     },
     fields: (problem) => {
       if (problem.code === 'metadata.record_invalid') {

@@ -8,6 +8,7 @@ import { useDisplayFormat } from '../i18n/displayFormat'
 import { formatDate } from '../i18n/format'
 import { message, type MessageKey } from '../i18n/locale'
 import { reconciliationBanner, type ProductPage } from './api'
+import { useFailureReason } from './failureReason'
 import { heavyReadRefusal } from './heavyRead'
 import { ReconciliationNotice } from './ReconciliationNotice'
 import { ReportFrame } from './ReportFrame'
@@ -38,6 +39,7 @@ export function ProductReportFrame<R extends ProductPage<unknown, unknown>>({
   children,
 }: Props<R>) {
   const intl = useIntl()
+  const failureReason = useFailureReason()
   const t = (key: MessageKey, values?: Record<string, string | number>) => intl.formatMessage(message(key), values)
   const format = useDisplayFormat()
   const { user } = useAuth()
@@ -134,7 +136,7 @@ export function ProductReportFrame<R extends ProductPage<unknown, unknown>>({
           <NoPermission text={t('reports.forbidden')} />
         ) : (
           <LoadError
-            text={t(heavyReadRefusal(error.cause) ?? 'reports.failed', { reason: error.reason })}
+            text={t(heavyReadRefusal(error.cause) ?? 'reports.failed', { reason: failureReason(error.cause) })}
             cause={error.cause}
             onRetry={state.generate}
           />

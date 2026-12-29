@@ -15,14 +15,15 @@ ErpCore is before version 1.0. This list shows direction, not promises.
 - Audit log
 - Screens in English and Azerbaijani
 - Run it on your own server, with backup and restore
-
-## Next
-
 - Prices that fill in by themselves on a sale
 - Giving money back to a buyer, with a total for the day and undo
 - Import from Excel and CSV
 - Setting many prices at once
 - Opening stock
+- Tills, expenses and supplier payments
+
+## Next
+
 - Your own roles
 - More time zones
 

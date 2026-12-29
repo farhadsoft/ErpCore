@@ -105,6 +105,7 @@ internal sealed partial class PriceFileService(
         }
 
         var products = await ResolveAsync(file.Rows, cancellationToken);
+        var seesCost = await cost.CanReadAsync(cancellationToken);
         var bad = file.Rows.Where(row => row.Errors.Count > 0).ToList();
         if (bad.Count > 0)
         {
@@ -115,7 +116,12 @@ internal sealed partial class PriceFileService(
                 {
                     ["counts"] = new { total = file.Rows.Count, invalid = bad.Count },
                     ["rows"] = bad.Take(RefusedRows)
-                        .Select(row => new { row = row.Number, outcome = "invalid", errors = row.Errors })
+                        .Select(row => new
+                        {
+                            row = row.Number,
+                            outcome = "invalid",
+                            errors = seesCost ? row.Errors : [.. row.Errors.Select(error => error.WithoutCost())],
+                        })
                         .ToList(),
                 }));
         }
@@ -196,11 +202,15 @@ internal sealed partial class PriceFileService(
 
             if (!exact.TryGetValue(code, out var product) && !guarded.TryGetValue(code, out product))
             {
-                row.Errors.Add(new PriceFileRowError(null, "catalog.price_file.product_unknown", "The company has no product with this code."));
+                row.Errors.Add(new PriceFileRowError(
+                    null, "catalog.price_file.product_unknown", "The company has no product with this code.",
+                    Typed: ImportCellRules.Typed(code)));
             }
             else if (product.DeletionMarked)
             {
-                row.Errors.Add(new PriceFileRowError(null, "catalog.price_file.product_marked", "The product is marked for deletion."));
+                row.Errors.Add(new PriceFileRowError(
+                    null, "catalog.price_file.product_marked", "The product is marked for deletion.",
+                    Typed: ImportCellRules.Typed(code)));
             }
             else
             {
@@ -217,7 +227,8 @@ internal sealed partial class PriceFileService(
                     null,
                     "metadata.import_duplicate_row",
                     $"The file holds this product more than once: rows {string.Join(", ", numbers)}.",
-                    numbers));
+                    numbers,
+                    Typed: ImportCellRules.Typed(row.Code)));
             }
         }
 

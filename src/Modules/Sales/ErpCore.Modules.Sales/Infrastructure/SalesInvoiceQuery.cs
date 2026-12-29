@@ -1,4 +1,5 @@
 using System.Linq.Expressions;
+using System.Runtime.CompilerServices;
 using ErpCore.Modules.Sales.Contracts;
 using ErpCore.Modules.Sales.Domain;
 using ErpCore.SharedKernel;
@@ -54,6 +55,39 @@ internal sealed class SalesInvoiceQuery(SalesDbContext db) : ISalesInvoiceQuery
                 new Money(invoice.GrossAmount, currency),
                 new Money(notes[invoice.Id].Sum(note => note.GrossAmount), currency),
                 notes[invoice.Id].Max(note => (DateOnly?)note.IssueDate),
+                invoice.WarehouseId == Guid.Empty ? null : invoice.WarehouseId);
+        })];
+    }
+
+    public async Task<IReadOnlyList<CustomerInvoiceInfo>> OfCustomerAsync(Guid customerId, CancellationToken cancellationToken)
+    {
+        var invoices = await db.Invoices.AsNoTracking()
+            .Where(entity => entity.CustomerId == customerId && entity.Kind == InvoiceKind.Invoice && entity.Status == InvoiceStatus.Posted)
+            .Select(entity => new { entity.Id, entity.Number, entity.IssueDate, entity.GrossAmount, entity.Currency, entity.WarehouseId })
+            .ToListAsync(cancellationToken);
+        if (invoices.Count == 0)
+        {
+            return [];
+        }
+
+        var corrected = invoices.Select(invoice => (InvoiceId?)invoice.Id).ToArray();
+        var credited = (await db.Invoices.AsNoTracking()
+                .Where(note => corrected.Contains(note.CorrectsInvoiceId)
+                    && note.Kind == InvoiceKind.CreditNote
+                    && note.Status == InvoiceStatus.Posted)
+                .Select(note => new { note.CorrectsInvoiceId, note.GrossAmount })
+                .ToListAsync(cancellationToken))
+            .ToLookup(note => note.CorrectsInvoiceId!.Value, note => note.GrossAmount);
+
+        return [.. invoices.Select(invoice =>
+        {
+            var currency = new Currency(invoice.Currency);
+            return new CustomerInvoiceInfo(
+                invoice.Id.Value,
+                invoice.Number!,
+                invoice.IssueDate,
+                new Money(invoice.GrossAmount, currency),
+                new Money(credited[invoice.Id].Sum(), currency),
                 invoice.WarehouseId == Guid.Empty ? null : invoice.WarehouseId);
         })];
     }
@@ -326,42 +360,39 @@ internal sealed class SalesInvoiceQuery(SalesDbContext db) : ISalesInvoiceQuery
         return [.. months.Select(month => new MonthlyNet(new DateOnly(month.Key.Year, month.Key.Month, 1), month.Key.Currency, month.Net))];
     }
 
-    public async Task<IReadOnlyList<InvoiceDebtInfo>> DebtsAsync(DateOnly until, CancellationToken cancellationToken)
+    public async IAsyncEnumerable<InvoiceDebtInfo> DebtsAsync(
+        DateOnly until,
+        [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         db.Database.SetCommandTimeout(TimeSpan.FromSeconds(60));
-        var posted = db.Invoices.AsNoTracking()
-            .Where(invoice => invoice.Status == InvoiceStatus.Posted && invoice.IssueDate <= until);
 
         // One read, so an invoice and its credit notes are of one moment.
-        var documents = await posted
+        await foreach (var document in db.Invoices.AsNoTracking()
+            .Where(invoice => invoice.Status == InvoiceStatus.Posted && invoice.IssueDate <= until)
             .Select(document => new
             {
                 document.Id,
                 document.Kind,
                 document.CorrectsInvoiceId,
+                document.CustomerId,
                 Due = document.DueDate ?? document.IssueDate,
+                document.Currency,
                 document.GrossAmount,
             })
-            .ToListAsync(cancellationToken);
-
-        var credited = new Dictionary<InvoiceId, decimal>();
-        foreach (var note in documents.Where(document => document.Kind == InvoiceKind.CreditNote))
+            .AsAsyncEnumerable()
+            .WithCancellation(cancellationToken))
         {
-            if (note.CorrectsInvoiceId is { } corrected)
+            if (document.Kind == InvoiceKind.Invoice)
             {
-                credited[corrected] = credited.GetValueOrDefault(corrected) + note.GrossAmount;
+                yield return new InvoiceDebtInfo(
+                    document.Id.Value, document.Id.Value, document.CustomerId, document.Due, document.Currency, document.GrossAmount);
+            }
+            else if (document.CorrectsInvoiceId is { } corrected)
+            {
+                yield return new InvoiceDebtInfo(
+                    document.Id.Value, corrected.Value, document.CustomerId, null, document.Currency, -document.GrossAmount);
             }
         }
-
-        return
-        [
-            .. documents
-                .Where(document => document.Kind == InvoiceKind.Invoice)
-                .Select(document => new InvoiceDebtInfo(
-                    document.Id.Value,
-                    document.Due,
-                    document.GrossAmount - credited.GetValueOrDefault(document.Id))),
-        ];
     }
 
     public async Task<IReadOnlySet<Guid>> InWarehousesAsync(

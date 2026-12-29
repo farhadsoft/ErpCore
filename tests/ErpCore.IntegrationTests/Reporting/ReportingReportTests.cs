@@ -204,10 +204,15 @@ public sealed class ReportingReportTests(PostgresFixture postgres, GoldenCompany
         // The zero-cost receipt has no journal entry by design and must not read as a posting in flight.
         Assert.Equal(0, reconciliation.GetProperty("pendingPostings").GetInt32());
 
-        // Every movement is stamped when it posted, so the day before the seed has nothing.
+        // A receipt and a sale stand on their document's date (GH #889); the hand issue of 7 is dated the day it posted.
         var yesterday = await JsonAsync($"/api/reporting/stock?asOf={golden.Data.SeededOn.AddDays(-1):yyyy-MM-dd}");
-        Assert.Empty(yesterday.GetProperty("rows").EnumerateArray());
-        Assert.Equal(0m, Amount(yesterday, "totalValue"));
+        var earlier = yesterday.GetProperty("rows").EnumerateArray().Single(row => row.GetProperty("productId").GetGuid() == golden.Data.Goods);
+        Assert.Equal(13m, Amount(earlier, "quantity"));
+        Assert.Equal(14.30m, Amount(earlier, "value"));
+
+        var before = await JsonAsync("/api/reporting/stock?asOf=2025-12-31");
+        Assert.Empty(before.GetProperty("rows").EnumerateArray());
+        Assert.Equal(0m, Amount(before, "totalValue"));
     }
 
     [Fact]

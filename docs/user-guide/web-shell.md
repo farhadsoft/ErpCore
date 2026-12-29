@@ -82,7 +82,7 @@ Role needed: an active member of **at least two** companies — with one company
 3. Move between the companies with the arrow keys; press Esc to close, which returns focus to the button.
 4. Choose another company. Result: `POST /bff/tenant` with `{"tenantId": …}`; on `204` the app reloads and every screen shows the new company's data (row-level security). The button is disabled while the request is in flight.
 5. Choose the company you are already in: nothing is sent.
-6. On failure: a `403` shows the host's own reason, any other failure shows the fixed text "The company could not be changed.", and a failure to load the company list shows its message — each as `role="alert"`, in place of the control.
+6. On failure: a `403` shows "You no longer have access to this company. Ask its administrator, or reload the page to go on." (`shell.company.switchForbidden`), any other failure shows "The company could not be changed.", and a failure to load the company list says why in the app's language (`TenantSwitcher.tsx`, PR #1661) — each as `role="alert"`, in place of the control.
 7. With unsaved work on screen, choosing another company asks "Changes are not saved. Do you want to leave?" before anything is sent. **Stay** keeps the form and the current company; **Leave** switches and reloads. If you type while the switch is in flight, the question comes before the reload, and **Stay** switches the session back (`TenantSwitcher.tsx`, `TenantSwitcher.test.tsx`, PR #420, GH #90).
 
 ### 5. Reload and Back on a record ask first (UI)
@@ -126,7 +126,7 @@ PR #436 (GH #356) words them in the app language:
 
 1. A missing permission on a record or its export answers `403` with the code `metadata.forbidden` and the permission name. The page says "You do not have permission for this; ask an administrator." in Azerbaijani or English.
 2. A wrong value (`metadata.record_invalid`) is worded beside its field by the broken rule, for example "At most 64 characters." (az "Ən çox 64 simvol."). The problem carries `fieldRules`; `errors` keeps the server's English.
-3. A rule the web app does not know keeps the server's words. A failure with no code stays in English.
+3. A rule the web app does not know keeps the server's words, and so does a refusal with no sentence in the app. A lost connection reads "The server did not answer." (`i18n/plainReason.ts`, PR #1661).
 4. Ukrainian texts are in the catalog too, but Ukrainian is still not offered in the app.
 
 ## How to test the search box (PR #293)
@@ -151,7 +151,7 @@ Code: `src/components/SearchBox.tsx`, `App.search.test.tsx`.
 6. Use the arrow keys in the section bar (left and right) and in the sub-menu (up and down), then Enter.
    - **Expected result:** focus moves, and Enter opens the item.
 7. Click **Home**, or the ErpCore logo.
-   - **Expected result:** the list of sections and functions opens, with **Most used** beside it, and **Home** is current. The figures are under **Reports > Key figures**.
+   - **Expected result:** the list of sections and functions opens, with **Most used** beside it, and **Home** is current. Above the sections, **Today** shows today by shop (see "today by shop on Home" below). The other figures are under **Reports > Key figures**.
 8. Click **AZ** with DevTools → **Network** open and something typed into a field.
    - **Expected result:** every label changes language with no reload, the typed text stays, `document.documentElement.lang` becomes `az`, and `localStorage.getItem('erpcore.locale')` is `"az"`. Money and dates change to the Azerbaijani preset.
 9. Open the user menu, then press Esc.
@@ -162,6 +162,73 @@ Code: `src/components/SearchBox.tsx`, `App.search.test.tsx`.
     - **Expected result:** the form and the company are unchanged and nothing is sent. Choose it again and press **Leave**: the app switches and reloads.
 12. Narrow the window below 900 px.
     - **Expected result:** the sub-menu and the content stack in one column. This is read from `styles/components.css`, not measured in a browser.
+
+## How to test it in the UI (today by shop on Home, PR #1649)
+
+**Home** shows **Today** (az **Bu gün**) above the sections: what each shop sold today, the money that came in, and the total. You need `reporting.sales` and `payments.read`, and you must not be limited to a shop (`home/TodayCard.tsx`).
+
+1. Start the demo stack (`scripts/local-up.sh --seed`) and sign in at `http://localhost:8080/Account/Login` as `admin@demo.example.com` / `Demo!Passw0rd#1`.
+2. Click **Home**.
+   - **Expected result:** the **Today** card stands above the sections. With no sale or money today it says "Nothing sold yet today."
+3. Post a sales invoice dated today from one warehouse, and take a payment for it into that shop's till. Click **Home** again.
+   - **Expected result:** a row for the shop, with **Sales** and **Money in**, and a **Total** row. **Sales** carries VAT in a company that pays VAT; the line under the table says so.
+4. Click the shop's name.
+   - **Expected result:** **Sales > Payment receipts** opens on the **Day total** tab, set to that shop.
+5. Click **Home**, then **Day total →** on the card.
+   - **Expected result:** **Sales > Day total** opens.
+6. Sign in as a member who is limited to a shop, or who lacks one of the two rights.
+   - **Expected result:** **Home** has no **Today** card. The **Cashier** starter role has its own Home, without this card.
+
+- **Sales** is posted invoices dated today, less returns and price reductions. **Money in** is cash, card and bank, less money given back. "No shop" is what was recorded without one.
+- The card reads `GET /api/reporting/dashboard/day` on its own, so the rest of Home does not wait for it. If the read fails, the card says "Today's figures could not be read." and offers a retry (`TodayCard.test.tsx`).
+- The server needs both rights (`ReportingEndpoints.cs`, `PermissionMatrixTests.cs`) and refuses a member limited to a shop (`LocationScopeTable.cs`). The figures match the **Today by shop** part of **Key figures** (`HomeShopsDayTests.cs`).
+
+## How to test it in the UI (messages in your language, PRs #1656 and #1661)
+
+Not tried in a browser. The texts below are the English screen; with **AZ** they are Azerbaijani.
+
+1. Open **Settings > Chart of accounts**, press **Create**, type a code that is already in the list and a name, and press **Save**. **Expected:** "The code … already belongs to the account “…”. Enter another code.", and **Code** is marked (`ledger/ChartOfAccounts.tsx`).
+2. Open **Settings > Company**, then the **Sessions** tab. Type `0` and press **Save**. **Expected:** "Not saved: “0” is not accepted. Enter a whole number of hours from 1 to 720." (`settings/SessionTab.tsx`).
+3. Open **Settings > Users and roles** and invite an address that is already a member. **Expected:** "“…” already belongs to this company. Look for it in the list." with the address you typed (`members/Members.tsx`).
+4. Open **Sales > Sales by product**, stop the API, then change the period. **Expected:** "The report could not be loaded: The server did not answer." (`reporting/failureReason.ts`).
+
+A refusal the app has no sentence for still shows the server's English title and its code (`i18n/useProblemTitle.ts`). Studio now words the usual refusals of a change made by hand (PR #1668, `studio/refusal.ts`). Since PR #1671 this also covers a refused rollback, an assistant's change with several operations and an old choice field added again. A proposal the server refuses before showing it still gives the reason in English in the **Ask AI** panel (`studio/AskAiPanel.tsx`).
+
+PR #1681 added sentences for fourteen more refusals in az, en, pl and uk (`refusal.*` and `record.refusal.parties.write_contended` in `locales/en.json`; test `i18n/useProblemTitle.test.tsx`). Each says what is wrong and what to do:
+
+1. Ledger: `write_contended`, `entry_not_found`, `posting_failure_not_found`, `opening_not_reversible`.
+2. Inventory: `not_found`, `transfer_needs_document`.
+3. Sales: `invoice_not_found`, `order_not_found`, `comment_invalid`, `due_date_invalid`, `document_integrity`, `print_form_not_allowed`.
+4. Payments: `advance_date_today`.
+5. Parties: `write_contended`.
+
+How to test one of them (not tried in a browser):
+
+1. Open **Sales > Sales documents** and press **Create**. Choose a customer, a warehouse and one product.
+2. On the **Additional** tab, set **Due date** to a day before the invoice **Date**. Press **Save**.
+3. **Expected:** "The due date cannot be before the document’s date. Change the due date." (`sales.due_date_invalid`, `Invoice.SetDates`). Nothing is saved.
+
+## How to test it in the UI (refusals name who has the code, PR #1659)
+
+Not tried in a browser. The texts are the English screen. Sign in as an Admin.
+
+1. Open **Sales > Products** and note the code of one product. Press **Create**, type that code and a new name, and save. **Expected:** "The code … is already on the product “…”. Type another code." (`i18n/holderText.ts`).
+2. Open **Warehouse > Warehouses**, press **Create**, type the code of an existing warehouse and a new name, and save. **Expected:** "The code … is already on the warehouse “…”. Type another code." under **Code** (`inventory/WarehouseForm.tsx`).
+3. Open **Sales > Customers**. Create a customer with **Country** set to Azerbaijan and a 10-digit **Tax ID**, and save. Create a second one with the same number. **Expected:** "The tax ID … is already on “…”. Check the number; if it is the same company, open its card and add the missing role there."
+4. Create two new products with **Kind** **Service** and the unit **Piece**. Goods without stock would stop **Post** at "not enough stock" first. Make a sales invoice with both and press **Save**, not **Post**. Change both products to **Kilogram**. Open the draft, press **Post** and confirm. **Expected:** both lines are listed with "the unit changed from “Piece” to “Kilogram”", and both **Quantity** boxes are marked (`documents/postRefusal.ts`, `ProductUnitChangeTests.cs`).
+5. Open that draft again, change each quantity and press **Save**. Untick **Active** on both products. Open the draft, change a quantity and press **Save**. **Expected:** "Correct the lines listed below.", with both lines (`documents/InvoiceForm.tsx`, `refusalWords.test.tsx`).
+
+## How to test it in the UI (Studio says why a change was refused, PRs #1668 and #1671)
+
+Not tried in a browser. The texts are the English screen. Sign in as an Admin and use a test company. A support reference in square brackets may follow a message.
+
+1. Open **Settings > Studio** and keep **Entity** on **Customer**. Under "Add a field", type the **Field name** `discount` and keep the type **Text**. Press **Preview change**, then **Apply change**.
+2. Add `discount` once more and press **Preview change**. **Expected:** "The field name x_discount is already taken by “discount”. Give the new field another name." (`studio/refusal.ts`, `OverlayChangeService.cs`).
+3. Type a **Field name** of 49 letters and press **Preview change**. **Expected:** "The field name is too long: 51 characters with “x_”, and at most 50 fit. Shorten it." Nothing is sent to the server (`StudioPage.test.tsx`).
+4. Add a field `colour` of type **Choice** with the options `red` and `blue`, preview and apply. Under **Sales > Customers**, save a customer with `red` chosen.
+5. Back in Studio, press **Edit options** on `x_colour`, remove `red`, press **Preview options**. **Expected:** "Records hold the option “red” of x_colour, so it cannot be removed. Change those records first, or keep the option: press “Cancel” under the options and open them again." (`OverlayChangeService.cs`, `EnumOptionsInUseTests.cs`).
+6. Press **Cancel** under the options and open **Edit options** again. Add `green`, press **Preview options**, then **Apply change**. Save a customer with `green` chosen. In **History**, press **Roll back** on the version made just before you added `green`. **Expected:** "Records hold the option “green” of x_colour, so it cannot be removed. To go back to that version, change those records first." (`studio/refusal.ts`, `EnumOptionsInUseTests.cs`).
+7. Add a field `size` of type **Number**, preview and apply. Roll back to the version made just before it. Add `size` again as **Text** and press **Preview change**. **Expected:** "The name x_size belonged to a “Number” field before, and records may still hold its values, so it cannot be a “Text” field now. Give the new field another name, or choose the type “Number”." (`studio/refusal.ts`, `FieldNamePermanenceTests.cs`).
 
 ## How to test it in the UI (Light/Dark/Auto theme and self-hosted fonts, PR #189)
 

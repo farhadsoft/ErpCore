@@ -55,6 +55,10 @@ const KEYS: Partial<Record<ActionName, { hint: string; key: string }>> = {
 const isTyping = (target: EventTarget | null) =>
   target instanceof HTMLElement && (target.matches('input, textarea, select') || target.isContentEditable)
 
+/** A list that opens with the cursor in its search (ERPCO-882) marks that box: Ins, F2 and F9 mean nothing to it and still run the buttons. */
+const isListShortcut = ({ target, key }: KeyboardEvent) =>
+  target instanceof HTMLElement && target.dataset.listKeys !== undefined && ['Insert', 'F2', 'F9'].includes(key)
+
 /** The journal's button row: the actions it has, which row they act on, then the column and export slots. */
 export function JournalToolbar({
   actions,
@@ -74,7 +78,7 @@ export function JournalToolbar({
   const bar = useRef<HTMLDivElement>(null)
 
   useShellKey((event) => {
-    if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || isTyping(event.target)) return false
+    if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || (isTyping(event.target) && !isListShortcut(event))) return false
     const name = ORDER.find(([candidate]) => KEYS[candidate]?.key === event.key)?.[0]
     const action = name && actions[name]
     if (!action) return false

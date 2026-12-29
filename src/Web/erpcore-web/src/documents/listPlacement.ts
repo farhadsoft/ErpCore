@@ -3,6 +3,9 @@ import { useLayoutEffect, type RefObject } from 'react'
 /** Between the field and its list, and between the list and the edge of the window. */
 const GAP = 8
 
+/** The height a list under its field keeps, where the page has it, in a pop-up window that scrolls to the rest. */
+const LEAST = 160
+
 /**
  * Which side of its field a list opens to and how tall it may be: under the field when it fits there, else on the side with
  * more room.
@@ -26,6 +29,21 @@ function viewport(): { top: number; bottom: number } {
   return { top: 0, bottom: stuck ? bar.top : height }
 }
 
+/**
+ * The same, cut to the nearest ancestor that clips what leaves it, such as a pop-up window (GH #1405): what a list opened
+ * upward puts over its top cannot be scrolled to.
+ */
+function seenFrom(field: Element): { top: number; bottom: number } {
+  const view = viewport()
+  for (let box = field.parentElement; box && box !== document.body; box = box.parentElement) {
+    const { overflowY } = getComputedStyle(box)
+    if (overflowY === '' || overflowY === 'visible') continue
+    const { top, bottom } = box.getBoundingClientRect()
+    return { top: Math.max(view.top, top), bottom: Math.min(view.bottom, bottom) }
+  }
+  return view
+}
+
 /** Puts the list on its side and gives it the room there, keeping where its rows were scrolled to. */
 function fit(list: HTMLElement) {
   const field = list.parentElement
@@ -33,13 +51,16 @@ function fit(list: HTMLElement) {
   const rows = list.querySelector('[role="listbox"]') ?? list
   const scrolled = rows.scrollTop
   list.style.removeProperty('--list-room')
-  const { up, room } = placeList(field.getBoundingClientRect(), viewport(), list.offsetHeight)
+  const edges = field.getBoundingClientRect()
+  const { up, room } = placeList(edges, seenFrom(field), list.offsetHeight)
   list.toggleAttribute('data-up', up)
-  list.style.setProperty('--list-room', `${room}px`)
+  // Downward a short window scrolls, so the list is not squeezed to a row or two there.
+  const least = up ? 0 : Math.min(LEAST, placeList(edges, viewport(), 0).room)
+  list.style.setProperty('--list-room', `${Math.max(room, least)}px`)
   rows.scrollTop = scrolled
 }
 
-/** Keeps the open list under a field inside the window (ERPCO-739): it sets `data-up` and `--list-room` on the list. */
+/** Keeps the open list under a field inside the window (ERPCO-739, GH #1405): it sets `data-up` and `--list-room` on the list. */
 export function useListPlacement(list: RefObject<HTMLElement | null>, open: boolean) {
   // After every render: the rows, the stock column and an opened stock detail all change the height.
   useLayoutEffect(() => {

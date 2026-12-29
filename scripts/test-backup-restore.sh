@@ -99,8 +99,8 @@ done
 check "the folder is 700 and every file in it is 600 (c)" "$mode_ok"
 
 all_files=true
-for f in erpcore.dump files.tar.gz secrets.tar.gz counts.txt version.txt; do [ -e "$tmp/out1/$f" ] || all_files=false; done
-check "the folder holds the dump, both archives, the counts and the version" "$all_files"
+for f in erpcore.dump files.tar.gz secrets.tar.gz counts.txt version.txt install.txt; do [ -e "$tmp/out1/$f" ] || all_files=false; done
+check "the folder holds the dump, both archives, the counts, the version and the install it came from" "$all_files"
 check "counts.txt holds the five counts" "$([ "$(cat "$tmp/out1/counts.txt")" = "$COUNTS" ] && echo true || echo false)"
 
 # Backup, dump fails: the app must come back, and nothing half written stays.
@@ -262,6 +262,84 @@ status=0
 ERPCORE_PORT=127.0.0.1:8082 FAKE_ENV="ERPCORE_PORT=9090" FAKE_HEALTH_URL=http://127.0.0.1:8082/health \
   "$r9/scripts/restore.sh" "$tmp/out1" >"$tmp/o16" 2>"$tmp/e16" || status=$?
 check "an address in the environment's ERPCORE_PORT wins over .env (p)" "$([ "$status" = 0 ] && echo true || echo false)" "$tmp/e16"
+
+# Old backups: only the default folder ($HOME/erpcore-backup) is cleaned, so HOME is a folder of the test's own. Every
+# seeded folder is a copy of a real backup of the same install, under an older name.
+h="$tmp/home"
+mkdir -p "$h"
+all="$h/erpcore-backup"
+o="$tmp/old"
+install_dir "$o"
+mkdir -p "$o/plugins" "$o/certs"
+echo "POSTGRES_PASSWORD=$MARKER" >"$o/.env"
+run_backup() { # <stdout> <stderr> [arguments]
+  local out=$1 err=$2
+  shift 2
+  status=0
+  HOME="$h" "$o/scripts/backup.sh" "$@" >"$out" 2>"$err" || status=$?
+}
+run_backup "$tmp/o17" "$tmp/e17"
+first=$(ls "$all")
+mv "$all/$first" "$tmp/template"
+seed() { local n; for n in "$@"; do cp -Rp "$tmp/template" "$all/$n"; done; }
+
+# Ten days in a row (2025-06-01 is a Sunday) with two backups on the last one, then one at each month end back to 2024-01.
+series=(2025-06-10-021500 2025-06-10-190000 2025-06-09-021500 2025-06-08-021500 2025-06-07-021500 2025-06-06-021500
+  2025-06-05-021500 2025-06-04-021500 2025-06-03-021500 2025-06-02-021500 2025-06-01-021500
+  2025-05-31-021500 2025-04-30-021500 2025-03-31-021500 2025-02-28-021500 2025-01-31-021500
+  2024-12-31-021500 2024-11-30-021500 2024-10-31-021500 2024-09-30-021500 2024-08-31-021500 2024-07-31-021500
+  2024-06-30-021500 2024-05-31-021500 2024-04-30-021500 2024-03-31-021500 2024-02-29-021500 2024-01-31-021500)
+seed "${series[@]}"
+# Today's backup takes one day, week and month. So of the series: 6 days (06-10 twice to 06-05), 3 weeks (06-01 is the
+# Sunday that ends its week) and 11 months (back to 2024-08).
+expected=(2025-06-10-190000 2025-06-10-021500 2025-06-09-021500 2025-06-08-021500 2025-06-07-021500 2025-06-06-021500
+  2025-06-05-021500 2025-06-01-021500 2025-05-31-021500 2025-04-30-021500 2025-03-31-021500 2025-02-28-021500
+  2025-01-31-021500 2024-12-31-021500 2024-11-30-021500 2024-10-31-021500 2024-09-30-021500 2024-08-31-021500)
+removed=(2025-06-04-021500 2025-06-03-021500 2025-06-02-021500 2024-07-31-021500 2024-06-30-021500 2024-05-31-021500
+  2024-04-30-021500 2024-03-31-021500 2024-02-29-021500 2024-01-31-021500)
+
+# Folders older than everything above, which must stay whatever their age.
+seed 2020-01-01-000001 2020-01-02-000002 2020-01-03-000003 before-upgrade
+rm "$all/2020-01-01-000001/version.txt"                        # not complete
+rm -f "$all/2020-01-02-000002/install.txt"                     # made by hand or by an older script
+echo /srv/another-erpcore >"$all/2020-01-03-000003/install.txt" # another installation on this server
+# Copied from a server with another host name and ErpCore in the same folder: a real backup, made under that name.
+mkdir -p "$tmp/otherhost"
+printf '#!/usr/bin/env bash\necho another-host\n' >"$tmp/otherhost/uname"
+chmod +x "$tmp/otherhost/uname"
+PATH="$tmp/otherhost:$PATH" run_backup "$tmp/o22" "$tmp/e22" --out "$all/2020-01-05-000005"
+seed 2020-01-04-000004
+mv "$all/2020-01-04-000004" "$tmp/linked"
+ln -s "$tmp/linked" "$all/2020-01-04-000004"                   # a link to a backup kept elsewhere
+others=(2020-01-01-000001 2020-01-02-000002 2020-01-03-000003 2020-01-04-000004 2020-01-05-000005 before-upgrade)
+listing() { ls "$all" | sort; }
+wanted() { printf '%s\n' "$@" | sort; }
+
+before=$(listing)
+FAKE_DUMP_FAIL=1 run_backup "$tmp/o18" "$tmp/e18"
+check "a failed backup removes nothing (q)" "$([ "$status" != 0 ] && [ "$(listing)" = "$before" ] && echo true || echo false)" "$tmp/e18"
+run_backup "$tmp/o19" "$tmp/e19" --out "$tmp/out5"
+check "a backup to --out removes nothing (r)" "$([ "$status" = 0 ] && [ "$(listing)" = "$before" ] && echo true || echo false)" "$tmp/e19"
+
+run_backup "$tmp/o20" "$tmp/e20"
+today=$(sed -n "s|^backup: $all/||p" "$tmp/o20" | tail -1)
+listing >"$tmp/have"
+wanted "$today" "${expected[@]}" "${others[@]}" >"$tmp/want"
+diff "$tmp/want" "$tmp/have" >"$tmp/diff" 2>&1 || true
+check "7 days, 4 weeks and 12 months are kept, and what the script did not make stays (s)" "$([ "$status" = 0 ] && [ -n "$today" ] && [ ! -s "$tmp/diff" ] && echo true || echo false)" "$tmp/diff"
+sed -n "s|^backup: removed the old backup $all/||p" "$tmp/o20" | sort >"$tmp/said"
+wanted "${removed[@]}" >"$tmp/gone"
+diff "$tmp/gone" "$tmp/said" >"$tmp/diff2" 2>&1 || true
+check "it says what it removed (t)" "$([ ! -s "$tmp/diff2" ] && grep -qF "19 kept and 10 removed" "$tmp/o20" && grep -qF "5 more folder(s)" "$tmp/o20" && echo true || echo false)" "$tmp/o20"
+
+# An old backup that cannot be removed: it is reported, and tonight's backup is still a success.
+rm -rf "${all:?}/$today" # the next run may start within the same second
+seed 2023-01-31-021500
+chmod 500 "$all/2023-01-31-021500"
+run_backup "$tmp/o21" "$tmp/e21"
+chmod 700 "$all/2023-01-31-021500" 2>/dev/null || true
+today=$(sed -n "s|^backup: $all/||p" "$tmp/o21" | tail -1)
+check "a removal that fails is reported and the new backup is kept (u)" "$([ "$status" = 0 ] && [ -n "$today" ] && [ -s "$all/$today/erpcore.dump" ] && grep -q "could not remove all of $all/2023-01-31-021500" "$tmp/e21" && echo true || echo false)" "$tmp/e21"
 
 # No marker password in anything the scripts printed (f).
 leak=false

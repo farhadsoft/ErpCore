@@ -254,6 +254,13 @@ public sealed class CatalogProductTests(PostgresFixture postgres) : IAsyncLifeti
         using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync(Ct));
         Assert.Equal("catalog.code_taken", problem.RootElement.GetProperty("code").GetString());
         Assert.NotEmpty(problem.RootElement.GetProperty("errors").GetProperty("/code").EnumerateArray());
+
+        // It names who has the code (decision 174).
+        var holder = problem.RootElement.GetProperty("holder");
+        Assert.Equal("P-4", holder.GetProperty("code").GetString());
+        Assert.Equal("Widget", holder.GetProperty("name").GetString());
+        Assert.False(holder.GetProperty("markedForDeletion").GetBoolean());
+        Assert.Contains("\"Widget\"", problem.RootElement.GetProperty("title").GetString()!, StringComparison.Ordinal);
     }
 
     [Fact]

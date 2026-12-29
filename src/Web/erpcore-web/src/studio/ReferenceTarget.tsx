@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useIntl } from 'react-intl'
 import { message, type MessageKey } from '../i18n/locale'
+import { useReason } from '../i18n/useProblemTitle'
 import { getDefinition } from '../metadata/api'
 import { displayField, pick } from '../metadata/fields'
 import type { EntityDefinition } from '../metadata/types'
@@ -9,11 +10,12 @@ import { listEntities, type EntitySummary } from './api'
 /** The entity a new `reference` field points to, and the field of it that will name a record. */
 export function ReferenceTarget({ value, onChange }: { value: string; onChange: (entity: string) => void }) {
   const intl = useIntl()
+  const reasonOf = useReason()
   const text = (id: MessageKey, values?: Record<string, string>) => intl.formatMessage(message(id), values)
   const locale = intl.locale.split('-')[0]
   const [entities, setEntities] = useState<EntitySummary[]>([])
   const [target, setTarget] = useState<EntityDefinition | null>(null)
-  const [problem, setProblem] = useState<string | null>(null)
+  const [problem, setProblem] = useState<{ cause: unknown } | null>(null)
 
   useEffect(() => {
     const controller = new AbortController()
@@ -22,7 +24,7 @@ export function ReferenceTarget({ value, onChange }: { value: string; onChange: 
         if (!controller.signal.aborted) setEntities(found)
       })
       .catch((cause: unknown) => {
-        if (!controller.signal.aborted) setProblem(cause instanceof Error ? cause.message : String(cause))
+        if (!controller.signal.aborted) setProblem({ cause })
       })
     return () => controller.abort()
   }, [])
@@ -37,7 +39,7 @@ export function ReferenceTarget({ value, onChange }: { value: string; onChange: 
         setProblem(null)
       })
       .catch((cause: unknown) => {
-        if (!controller.signal.aborted) setProblem(cause instanceof Error ? cause.message : String(cause))
+        if (!controller.signal.aborted) setProblem({ cause })
       })
     return () => controller.abort()
   }, [value])
@@ -64,7 +66,7 @@ export function ReferenceTarget({ value, onChange }: { value: string; onChange: 
           {display ? text('studio.reference.shownBy', { field: pick(display.label, locale) }) : text('studio.reference.noName')}
         </small>
       )}
-      {problem && <p className="field-error">{problem}</p>}
+      {problem && <p className="field-error">{reasonOf(problem.cause)}</p>}
     </>
   )
 }

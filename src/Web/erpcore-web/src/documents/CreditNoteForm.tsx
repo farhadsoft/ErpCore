@@ -5,19 +5,30 @@ import { can } from '../auth/session'
 import { unitName } from '../catalog/unitName'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { LeaveDialog } from '../components/LeaveDialog'
-import { useDisplayFormat } from '../i18n/displayFormat'
-import { formatQuantity, trimZeros } from '../i18n/format'
+import { usePhone } from '../components/usePhone'
+import { MoneyText, useDisplayFormat } from '../i18n/displayFormat'
+import { formatQuantity, formatTrimmedQuantity, trimZeros } from '../i18n/format'
 import { message, type MessageKey } from '../i18n/locale'
 import { addDecimals } from '../journal/decimal'
-import { ProblemError } from '../metadata/api'
+import { onePrice, priceLines, ProblemError } from '../metadata/api'
 import { normalizeDecimal } from '../metadata/fields'
 import type { ActionKeys } from '../sales/actionKeys'
-import { createCreditNote, getInvoice, type CreditKind, type CreditNoteInput, type InvoiceDetail, type InvoiceLine } from '../sales/api'
+import {
+  createCreditNote,
+  getInvoice,
+  previewCreditNote,
+  type CreditKind,
+  type CreditNoteInput,
+  type InvoiceDetail,
+  type InvoiceLine,
+  type InvoicePreview,
+} from '../sales/api'
 import { isPositive } from '../sales/orderSend'
 import { useUnsavedChanges } from '../unsaved'
 import { SeriesText } from '../series/SeriesText'
 import { DecimalInput } from './DecimalInput'
 import { DocumentHeading, FormButton, useDocumentKeys } from './DocumentChrome'
+import { DocumentTotals, sharedPercent } from './DocumentLines'
 import { showTyped } from './draft'
 import { useAsked } from './useAsked'
 import { useCompanyToday, useOwnDayOnly } from '../today'
@@ -42,9 +53,37 @@ function numberOf(typed: string): string | null {
 /** Whether `a` is more than `b`, both as the server or `numberOf` write them. */
 const more = (a: string, b: string) => isPositive(addDecimals([a, b.startsWith('-') ? b.slice(1) : `-${b}`]) ?? '0')
 
+const PREVIEW_DELAY = 300
+
+/** The server's amounts of the body on screen; null until it answers, when it refuses, and while nothing can be asked. */
+function useCreditPreview(invoiceId: string, input: CreditNoteInput | null): InvoicePreview | null {
+  // The object is new on every render, so the effect follows it as text.
+  const asked = input && JSON.stringify(input)
+  const [answer, setAnswer] = useState<{ asked: string; preview: InvoicePreview } | null>(null)
+
+  useEffect(() => {
+    if (!asked) return
+    const abort = new AbortController()
+    const timer = setTimeout(() => {
+      previewCreditNote(invoiceId, JSON.parse(asked) as CreditNoteInput, abort.signal).then(
+        (preview) => !abort.signal.aborted && setAnswer({ asked, preview }),
+        () => !abort.signal.aborted && setAnswer(null),
+      )
+    }, PREVIEW_DELAY)
+    return () => {
+      clearTimeout(timer)
+      abort.abort()
+    }
+  }, [invoiceId, asked])
+
+  // Amounts of other quantities are never shown beside these.
+  return answer && answer.asked === asked ? answer.preview : null
+}
+
 /**
  * A new credit note for a posted invoice. The user says what is corrected (a quantity returned, or a lower unit price); every
- * amount is the server's, shown on the draft it saves. A saved draft cannot be changed, so nothing is sent before Save.
+ * amount is the server's, shown as they type and computed again at the save. A saved draft cannot be changed, so nothing is
+ * saved before Save.
  */
 export function CreditNoteForm({
   invoice,
@@ -62,6 +101,7 @@ export function CreditNoteForm({
   const format = useDisplayFormat()
   const reason = useFailureText()
   const form = useRef<HTMLElement>(null)
+  const phone = usePhone()
   // A lower price with no goods back is a right of its own; without it there is one kind, and no choice to make.
   const kinds: CreditKind[] = can(useAuth().user, 'sales.credit_price') ? KINDS : ['return']
   // Who takes the return (ERPCO-548). The draft stores no name: the choice stays on the device until it is posted.
@@ -74,7 +114,8 @@ export function CreditNoteForm({
   const [typed, setTyped] = useState<Record<string, string>>({})
   const [leaving, setLeaving] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<Said | null>(null)
+  // `lineIds`: the line behind each one a refusal lists.
+  const [error, setError] = useState<(Said & { lineIds?: string[] }) | null>(null)
 
   const changed = Object.values(typed).some((value) => value.trim() !== '')
   useUnsavedChanges(changed)
@@ -89,6 +130,15 @@ export function CreditNoteForm({
   const slot = (lineId: string) => `${kind}:${lineId}`
 
   const t = (key: MessageKey, values?: Record<string, string | number>) => intl.formatMessage(message(key), values)
+  /** A price as the saved document reads it: "40,00", not the four decimals it is stored with. */
+  const priceText = (wire: string) => showTyped(trimZeros(wire), format)
+
+  // The cursor starts in the first box to fill (ERPCO-804); a phone would raise its keyboard over the lines.
+  useEffect(() => {
+    if (!phone) form.current?.querySelector<HTMLInputElement>('tbody tr input')?.focus()
+    // Once, when the form opens: later the cursor is where the person put it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   /** Why the server would not take this value on this line, in the order it looks (decision 174); null when it would. */
   function wrongWith(line: InvoiceLine, entered: string): string | null {
@@ -100,7 +150,7 @@ export function CreditNoteForm({
       if (wire === null || !isPositive(wire)) return t('lineRefusal.quantity', { typed: typedText })
       if (nothingLeft) return t('credit.fault.nothingLeft')
       if (left !== null && more(wire, left))
-        return t('credit.fault.above', { typed: typedText, left: formatQuantity(left, format) })
+        return t('credit.fault.above', { typed: typedText, left: formatTrimmedQuantity(left, format) })
       return null
     }
     if (nothingLeft) return t('credit.fault.nothingLeft')
@@ -108,7 +158,7 @@ export function CreditNoteForm({
     if ((trimZeros(wire).split('.')[1]?.length ?? 0) > 4) return t('credit.fault.priceDecimals', { typed: typedText })
     const current = line.currentUnitPrice
     if (current && !more(current, wire))
-      return t('credit.fault.priceNotLower', { typed: typedText, current: showTyped(current, format) })
+      return t('credit.fault.priceNotLower', { typed: typedText, current: priceText(current) })
     return null
   }
 
@@ -148,13 +198,25 @@ export function CreditNoteForm({
     return false
   }
 
+  const filled = lines
+    .map((line) => ({ invoiceLineId: line.id, entered: (typed[slot(line.id)] ?? '').trim() }))
+    .filter((line) => line.entered !== '')
+    .map(({ invoiceLineId, entered }) => ({ invoiceLineId, value: numberOf(entered) ?? entered }))
+  const body = (): CreditNoteInput => ({
+    issueDate,
+    kind,
+    lines: filled.map(({ invoiceLineId, value }) =>
+      kind === 'return' ? { invoiceLineId, quantity: value } : { invoiceLineId, newUnitPrice: value },
+    ),
+  })
+  // Asked only of what a save would take: a line the server would refuse has no amount.
+  const preview = useCreditPreview(invoice.id, issueDate && filled.length > 0 && faultsOf(source).length === 0 ? body() : null)
+  const noVat = invoice.isVatPayer === false ? t('form.noVat.total.closed') : undefined
+  const totalLabel: MessageKey = noVat ? 'form.line.total' : 'credit.total'
+
   async function onSave() {
     setError(null)
     const sound = check(source)
-    const filled = lines
-      .map((line) => ({ invoiceLineId: line.id, entered: (typed[slot(line.id)] ?? '').trim() }))
-      .filter((line) => line.entered !== '')
-      .map(({ invoiceLineId, entered }) => ({ invoiceLineId, value: numberOf(entered) ?? entered }))
     if (!issueDate) {
       setError({ text: intl.formatMessage(message('form.required'), { fields: intl.formatMessage(message('form.field.issueDate')) }) })
       return
@@ -164,13 +226,7 @@ export function CreditNoteForm({
       return
     }
     if (!sound) return
-    const input: CreditNoteInput = {
-      issueDate,
-      kind,
-      lines: filled.map(({ invoiceLineId, value }) =>
-        kind === 'return' ? { invoiceLineId, quantity: value } : { invoiceLineId, newUnitPrice: value },
-      ),
-    }
+    const input = body()
     setBusy(true)
     try {
       const note = await keys.run(`credit:${invoice.id}:${JSON.stringify(input)}`, (key) => createCreditNote(invoice.id, input, key))
@@ -182,9 +238,27 @@ export function CreditNoteForm({
           : null
       if (now) setFresh(now)
       // The newer figures say which lines and why; where they do not, the refusal's own sentence does.
-      if (!now || check(now)) setError(inSentence(reason(cause), (said) => saveFailure(intl, said)))
+      if (!now || check(now)) {
+        const said = inSentence(reason(cause), (text) => saveFailure(intl, text))
+        // The server counts the lines it was sent; the table numbers them as the invoice does.
+        const refused = priceLines(cause)?.flatMap(({ line, price }) => {
+          const row = lines.find((one) => one.id === input.lines[line]?.invoiceLineId)
+          return row && cause instanceof ProblemError
+            ? [{ id: row.id, item: t('lineRefusal.item', { line: row.lineNo, reason: reason(onePrice(cause, price)).text }) }]
+            : []
+        })
+        setError(refused ? { ...said, items: refused.map(({ item }) => item), lineIds: refused.map(({ id }) => id) } : said)
+      }
       setBusy(false)
     }
+  }
+
+  /** A click on a listed line closes the message and goes to that line. */
+  function goToListed(index: number) {
+    const lineId = error?.lineIds?.[index]
+    if (!lineId) return
+    setError(null)
+    setGoTo({ lineId })
   }
 
   const title = intl.formatMessage(message('credit.title'), { number: invoice.number })
@@ -204,7 +278,16 @@ export function CreditNoteForm({
       <DocumentHeading title={title} unsaved={changed} />
 
       <div className="journal-toolbar list-toolbar" role="toolbar" aria-label={title}>
-        <FormButton text={intl.formatMessage(message('form.action.save'))} shortcut="save" primary busy={busy} onClick={() => void onSave()} />
+        <span className="document-primary">
+          {/* A phone's lines are cards, so the sum stands with Save at the foot of the screen (ERPCO-804). */}
+          {phone && (
+            <span className="bar-total">
+              <span>{t(totalLabel)}</span>
+              <span>{preview ? <MoneyText amount={preview.gross} currency={preview.currency} /> : t('sales.missing')}</span>
+            </span>
+          )}
+          <FormButton text={intl.formatMessage(message('form.action.save'))} shortcut="save" primary busy={busy} onClick={() => void onSave()} />
+        </span>
         <span className="journal-toolbar-end">
           <FormButton text={intl.formatMessage(message('form.close'))} shortcut="close" onClick={close} />
         </span>
@@ -215,7 +298,7 @@ export function CreditNoteForm({
       {error && (
         <ConfirmDialog
           title={intl.formatMessage(message('dialog.error'))}
-          message={<ProblemText said={error} />}
+          message={<ProblemText said={error} onItem={error.lineIds ? goToListed : undefined} />}
           cancelLabel={intl.formatMessage(message('dialog.ok'))}
           onCancel={() => setError(null)}
         />
@@ -293,17 +376,17 @@ export function CreditNoteForm({
                     {line.unitCode ? unitName(intl, line.unitCode) : ''}
                   </td>
                   <td className="amount" data-label={intl.formatMessage(message('credit.line.invoiced'))}>
-                    {formatQuantity(line.quantity, format)}
+                    {formatTrimmedQuantity(line.quantity, format)}
                   </td>
                   <td className="amount" data-label={intl.formatMessage(message('credit.line.invoicePrice'))}>
-                    {showTyped(line.unitPrice, format)}
+                    {priceText(line.unitPrice)}
                   </td>
                   {/* Both are the server's, from posted credit notes only: what a save can still take, at which price. */}
                   <td className="amount" data-label={intl.formatMessage(message('credit.line.creditable'))}>
-                    {line.creditableQuantity ? formatQuantity(line.creditableQuantity, format) : ''}
+                    {line.creditableQuantity ? formatTrimmedQuantity(line.creditableQuantity, format) : ''}
                   </td>
                   <td className="amount" data-label={intl.formatMessage(message('credit.line.currentPrice'))}>
-                    {line.currentUnitPrice ? showTyped(line.currentUnitPrice, format) : ''}
+                    {line.currentUnitPrice ? priceText(line.currentUnitPrice) : ''}
                   </td>
                   <td className="amount" data-card="entry" data-label={column}>
                     <DecimalInput
@@ -322,10 +405,16 @@ export function CreditNoteForm({
           </table>
         </div>
       </fieldset>
+      <DocumentTotals
+        totals={preview}
+        currency={preview?.currency ?? null}
+        vatPercent={preview ? sharedPercent(preview.lines, (line) => line) : null}
+        noVat={noVat}
+        grossLabel="credit.total"
+      />
       {kind === 'return' && lines.length < source.lines.length && (
         <p className="muted">{intl.formatMessage(message('credit.goodsOnly'))}</p>
       )}
-      <p className="muted">{intl.formatMessage(message('credit.amounts'))}</p>
     </section>
   )
 }

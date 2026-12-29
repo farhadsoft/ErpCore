@@ -95,6 +95,10 @@ public sealed class IdentityModule : IModule
             .AddDefaultTokenProviders()
             .AddTokenProvider<InvitationTokenProvider>(InvitationTokenProvider.ProviderName);
 
+        // In place of the framework's user rules, not beside them: a worker without email would fail "a unique email is required".
+        services.RemoveAll<IUserValidator<AppUser>>();
+        services.AddScoped<IUserValidator<AppUser>, AccountUserValidator>();
+
         // The invitation link's token lives as long as an invitation; the invitation's own expiry is checked again when it is used.
         services.AddOptions<InvitationTokenProviderOptions>()
             .Configure<IOptions<InvitationOptions>>((token, invitations) => token.TokenLifespan = invitations.Value.Lifetime);

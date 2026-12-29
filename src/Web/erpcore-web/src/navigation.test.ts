@@ -13,6 +13,7 @@ const REACHABLE = [
   'accounts',
   'audit',
   'dashboard',
+  'dayTotal',
   'employees',
   'expenseArticles',
   'expenses',
@@ -300,5 +301,16 @@ describe('the menu of a member limited to some shops', () => {
     const rights = ['inventory.read', 'reporting.stock', 'identity.users.read']
 
     expect(viewsOf({ ...member(...rights), restrictLocations: false, warehouseIds: [] })).toEqual(viewsOf(member(...rights)))
+  })
+})
+
+/* ERPCO-809: the day total has its own menu line. */
+describe('day total', () => {
+  const sales = (user: SessionUser) => menuOf(visibleNavigation(user)).items.map((item) => item.id)
+
+  it('stands right after payment receipts, for whoever reads payments', () => {
+    const items = sales(member('payments.read'))
+    expect(items[items.indexOf('sales.receipts') + 1]).toBe('sales.dayTotal')
+    expect(sales(member('sales.read'))).not.toContain('sales.dayTotal')
   })
 })

@@ -92,6 +92,8 @@ public sealed class PermissionMatrixTests(PostgresFixture postgres, PermissionMa
         new("GET", "/api/catalog/products/{id:guid}/characteristics", "catalog.read", 404),
         new("GET", "/api/catalog/products/{id:guid}/price-history", "catalog.read", 404),
         new("GET", "/api/catalog/products/{id:guid}/characteristic-tracking", "catalog.read", 404),
+        new("GET", "/api/catalog/products/same-article", "catalog.read", 200),
+        new("GET", "/api/catalog/settings/article", "catalog.read", 200),
         new("GET", "/api/catalog/settings/product-code", "catalog.read", 200),
         new("GET", "/api/catalog/settings/product-code/preview", "catalog.read", 200),
         new("GET", "/api/catalog/units", "catalog.read", 200),
@@ -105,6 +107,7 @@ public sealed class PermissionMatrixTests(PostgresFixture postgres, PermissionMa
         new("PUT", "/api/identity/employees/{employeeId:guid}", "identity.employees.manage", 404),
         new("GET", "/api/identity/members", "identity.members.read", 200),
         new("GET", "/api/identity/members/names", "audit.entries.read", 200),
+        new("GET", "/api/identity/members/sign-in-code", "identity.members.read", 200),
         new("GET", "/api/identity/members/{membershipId:guid}/scope", "identity.members.read", 404),
         new("GET", "/api/identity/members/{membershipId:guid}/selling-limit", "identity.members.read", 404),
         new("GET", "/api/identity/roles", "identity.roles.read", 200),
@@ -115,6 +118,8 @@ public sealed class PermissionMatrixTests(PostgresFixture postgres, PermissionMa
         new("GET", "/api/inventory/counts/export", "reporting.export", 200),
         new("GET", "/api/inventory/documents", "inventory.read", 200),
         new("GET", "/api/inventory/documents/{id:guid}", "inventory.read", 404),
+        new("GET", "/api/inventory/documents/drafts", "inventory.read", 200),
+        new("GET", "/api/inventory/documents/drafts/{id:guid}", "inventory.read", 404),
         new("GET", "/api/inventory/movements", "inventory.read", 200),
         new("GET", "/api/inventory/movements/export", "inventory.read", 200),
         new("GET", "/api/inventory/movements/export", "reporting.export", 200),
@@ -148,7 +153,11 @@ public sealed class PermissionMatrixTests(PostgresFixture postgres, PermissionMa
         new("GET", "/api/parties/groups", "parties.read", 200),
         new("GET", "/api/parties/retail-buyers", "parties.read", 200),
         new("GET", "/api/payments/advances/held", "payments.read", 200),
+        new("GET", "/api/payments/customers/{id:guid}/debt", "payments.read", 404),
         new("GET", "/api/payments/day-totals", "payments.read", 200),
+        new("GET", "/api/payments/day-totals/till", "payments.read", 400),
+        new("GET", "/api/payments/day-totals/unpaid", "payments.read", 400),
+        new("GET", "/api/payments/receivables", "payments.read", 200),
         new("GET", "/api/payments/unpaid-retail", "payments.read", 200),
         new("GET", "/api/payments/expenses", "payments.out", 200),
         new("GET", "/api/payments/opening-debts", "payments.read", 200),
@@ -164,6 +173,7 @@ public sealed class PermissionMatrixTests(PostgresFixture postgres, PermissionMa
         new("GET", "/api/payments/supplier-opening-debts", "inventory.cost.read", 200),
         new("GET", "/api/payments/orders/{orderId:guid}/advances", "payments.read", 404),
         new("GET", "/api/payments/payments", "payments.read", 200),
+        new("GET", "/api/payments/payments/{id:guid}/take", "payments.read", 404),
         new("GET", "/api/payments/shop-expenses", "payments.shop_expense", 409),
         new("GET", "/api/payments/shop-expenses/articles", "payments.shop_expense", 200),
         new("GET", "/api/payments/tills", "payments.out", 200),
@@ -172,6 +182,8 @@ public sealed class PermissionMatrixTests(PostgresFixture postgres, PermissionMa
         new("GET", "/api/payments/payments/export", "reporting.export", 200),
         new("GET", "/api/payments/receivables/{invoiceId:guid}", "payments.read", 404),
         new("GET", "/api/reporting/dashboard", "reporting.dashboard", 200),
+        new("GET", "/api/reporting/dashboard/day", "reporting.sales", 200),
+        new("GET", "/api/reporting/dashboard/day", "payments.read", 200),
         new("GET", "/api/reporting/income-by-product", "reporting.sales", 200),
         new("GET", "/api/reporting/income-by-product", "inventory.cost.read", 200),
         new("GET", "/api/reporting/income-by-product/export", "reporting.sales", 200),
@@ -219,7 +231,9 @@ public sealed class PermissionMatrixTests(PostgresFixture postgres, PermissionMa
         new("POST", "/api/catalog/products/vat-rate", "catalog.write", 400),
         new("POST", "/api/catalog/products/vat-rate", "catalog.vat.manage", 400),
         new("POST", "/api/sales/vat-statuses", "identity.company.manage", 400),
+        new("POST", "/api/identity/members/workers", "identity.members.manage", 400),
         new("POST", "/api/identity/members/{membershipId:guid}/disable", "identity.members.manage", 404),
+        new("POST", "/api/identity/members/{membershipId:guid}/first-password", "identity.members.manage", 404),
         new("POST", "/api/identity/members/{membershipId:guid}/invitation/resend", "identity.members.manage", 404),
         new("POST", "/api/identity/members/{membershipId:guid}/invitation/revoke", "identity.members.manage", 404),
         new("POST", "/api/identity/members/{membershipId:guid}/sessions/revoke", "identity.members.manage", 404),
@@ -227,6 +241,10 @@ public sealed class PermissionMatrixTests(PostgresFixture postgres, PermissionMa
         new("POST", "/api/inventory/counts", "inventory.write", 404),
         new("POST", "/api/inventory/counts/{id:guid}/post", "inventory.write", 404),
         new("POST", "/api/inventory/counts/unposted-documents", "inventory.write", 200),
+        new("POST", "/api/inventory/documents/drafts", "inventory.write", 400),
+        new("POST", "/api/inventory/documents/drafts/{id:guid}/mark-for-deletion", "inventory.write", 404),
+        new("POST", "/api/inventory/documents/drafts/{id:guid}/post", "inventory.write", 400),
+        new("POST", "/api/inventory/documents/drafts/{id:guid}/unmark-for-deletion", "inventory.write", 404),
         new("POST", "/api/inventory/documents/{id:guid}/receipts", "inventory.transfer.receive", 400),
         new("POST", "/api/inventory/documents/{id:guid}/return-confirmations", "inventory.transfer.receive", 400),
         new("POST", "/api/inventory/documents/{id:guid}/returns", "inventory.write", 400),
@@ -257,6 +275,7 @@ public sealed class PermissionMatrixTests(PostgresFixture postgres, PermissionMa
         new("POST", "/api/parties/groups/assign", "parties.write", 400),
         new("POST", "/api/payments/advance-applications/{id:guid}/reverse", "payments.reverse", 400),
         new("POST", "/api/payments/advances/{id:guid}/reverse", "payments.reverse", 400),
+        new("POST", "/api/payments/customers/{id:guid}/payment", "payments.write", 400),
         new("POST", "/api/payments/expense-articles", "payments.articles", 400),
         new("POST", "/api/payments/expenses", "payments.out", 400),
         new("POST", "/api/payments/expenses/{id:guid}/reverse", "payments.out", 400),
@@ -286,11 +305,14 @@ public sealed class PermissionMatrixTests(PostgresFixture postgres, PermissionMa
         new("POST", "/api/payments/refunds/{id:guid}/reverse", "payments.reverse", 400),
         new("POST", "/api/sales/invoices", "sales.write", 400),
         new("POST", "/api/sales/invoices/{id:guid}/credit-notes", "sales.credit", 404),
+        new("POST", "/api/sales/invoices/{id:guid}/credit-notes/preview", "sales.credit", 404),
         new("POST", "/api/sales/invoices/{id:guid}/mark-for-deletion", "sales.write", 404),
         new("POST", "/api/sales/invoices/{id:guid}/post", "sales.post", 404),
         new("POST", "/api/sales/invoices/{id:guid}/send", "sales.send", 404),
+        new("POST", "/api/sales/invoices/{id:guid}/stock-check", "sales.post", 404),
         new("POST", "/api/sales/invoices/{id:guid}/unmark-for-deletion", "sales.write", 404),
         new("POST", "/api/sales/invoices/preview", "sales.write", 400),
+        new("POST", "/api/sales/invoices/stock-check", "sales.post", 400),
         new("POST", "/api/sales/orders", "sales.write", 400),
         new("POST", "/api/sales/orders/{id:guid}/invoice", "sales.write", 400),
         new("POST", "/api/sales/orders/{id:guid}/mark-for-deletion", "sales.write", 404),
@@ -306,6 +328,7 @@ public sealed class PermissionMatrixTests(PostgresFixture postgres, PermissionMa
         new("PUT", "/api/catalog/product-groups/{id:guid}", "catalog.write", 404),
         new("PUT", "/api/catalog/products/{id:guid}/characteristics/{valueId:guid}", "catalog.write", 404),
         new("PUT", "/api/catalog/products/{id:guid}/characteristic-tracking", "catalog.write", 404),
+        new("PUT", "/api/catalog/settings/article", "catalog.settings.manage", 400),
         new("PUT", "/api/catalog/settings/product-code", "catalog.settings.manage", 400),
         new("PUT", "/api/catalog/vat-rates/{code}", "catalog.vat.manage", 400),
         new("PUT", "/api/identity/company", "identity.company.manage", 400),
@@ -319,6 +342,7 @@ public sealed class PermissionMatrixTests(PostgresFixture postgres, PermissionMa
         new("PUT", "/api/identity/members/{membershipId:guid}/scope", "identity.members.manage", 400),
         new("PUT", "/api/identity/members/{membershipId:guid}/selling-limit", "identity.members.manage", 404),
         new("PUT", "/api/inventory/counts/{id:guid}/lines", "inventory.write", 400),
+        new("PUT", "/api/inventory/documents/drafts/{id:guid}", "inventory.write", 400),
         new("PUT", "/api/inventory/settings", "inventory.settings.manage", 200),
         new("PUT", "/api/payments/expense-articles/{id:guid}", "payments.articles", 404),
         new("PUT", "/api/payments/openings/start-date", "payments.opening", 400),
@@ -335,7 +359,7 @@ public sealed class PermissionMatrixTests(PostgresFixture postgres, PermissionMa
         new("PUT", "/api/sales/orders/{id:guid}", "sales.write", 400),
         new("GET", "/api/metadata/records/{entity}", "parties.read", 200, "customer"),
         new("GET", "/api/metadata/records/{entity}/{id:guid}", "parties.read", 404, "customer"),
-        new("POST", "/api/metadata/records/{entity}", "parties.write", 400, "customer"),
+        new("POST", "/api/metadata/records/{entity}", "parties.write", 400, "customer", Or: "parties.add_customer"),
         new("PUT", "/api/metadata/records/{entity}/{id:guid}", "parties.write", 400, "customer"),
         new("GET", "/api/metadata/records/{entity}/export", "parties.read", 200, "customer"),
         new("GET", "/api/metadata/records/{entity}/export", "reporting.export", 200, "customer"),
@@ -465,7 +489,8 @@ public sealed class PermissionMatrixTests(PostgresFixture postgres, PermissionMa
     {
         var row = Rows.Single(candidate => candidate.Method == method && candidate.Path == path && candidate.Permission == permission);
 
-        foreach (var (role, member) in host.StarterMembers.Where(starter => !host.StarterRoles[starter.Key].Contains(permission)))
+        string[] opening = row.Or is null ? [permission] : [permission, row.Or];
+        foreach (var (role, member) in host.StarterMembers.Where(starter => !host.StarterRoles[starter.Key].Overlaps(opening)))
         {
             var refused = await SendAsync(member.Browser, method, path);
             Assert.True(
@@ -473,7 +498,7 @@ public sealed class PermissionMatrixTests(PostgresFixture postgres, PermissionMa
                 $"{method} {path} as {role} (without {permission}) answered {(int)refused.StatusCode}: {await refused.Content.ReadAsStringAsync(Ct)}");
         }
 
-        var lacking = await host.MemberWithAllButAsync(permission);
+        var lacking = await host.MemberWithAllButAsync(opening);
         var denied = await SendAsync(lacking.Browser, method, path);
         Assert.True(
             denied.StatusCode == HttpStatusCode.Forbidden,
@@ -499,6 +524,20 @@ public sealed class PermissionMatrixTests(PostgresFixture postgres, PermissionMa
         Assert.Equal(HttpStatusCode.OK, (await SendAsync(member.Browser, "GET", Articles)).StatusCode);
     }
 
+    [Fact]
+    public async Task A_new_customer_opens_to_the_add_right_alone_and_only_beside_the_read_right()
+    {
+        const string Customers = "/api/metadata/records/customer";
+        var member = await host.MemberWithAllButAsync("parties.write", "parties.add_customer", "parties.read");
+        await host.GrantAsync(member, "parties.add_customer");
+        Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(member.Browser, "POST", Customers)).StatusCode);
+
+        var reader = await host.MemberWithAllButAsync("parties.write", "parties.add_customer");
+        Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(reader.Browser, "POST", Customers)).StatusCode);
+        await host.GrantAsync(reader, "parties.add_customer");
+        Assert.Equal(HttpStatusCode.BadRequest, (await SendAsync(reader.Browser, "POST", Customers)).StatusCode);
+    }
+
     private static void AssertSame(string what, HashSet<string> mapped, HashSet<string> listed)
     {
         var missing = mapped.Except(listed, StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
@@ -522,8 +561,11 @@ public sealed class PermissionMatrixTests(PostgresFixture postgres, PermissionMa
         return await browser.SendAsync(request, Ct);
     }
 
-    /// <summary>One matrix row; <see cref="Entity"/> is the record entity a records route is called for.</summary>
-    private sealed record Row(string Method, string Route, string Permission, int Allowed, string? Entity = null)
+    /// <summary>
+    /// One matrix row; <see cref="Entity"/> is the record entity a records route is called for, and <see cref="Or"/> a second
+    /// permission that opens the route too.
+    /// </summary>
+    private sealed record Row(string Method, string Route, string Permission, int Allowed, string? Entity = null, string? Or = null)
     {
         public string Key => Entity is null ? $"{Method} {Route} {Permission}" : $"{Method} {Route} {Permission} [{Entity}]";
 

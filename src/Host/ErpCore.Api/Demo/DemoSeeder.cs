@@ -203,6 +203,8 @@ internal sealed partial class DemoSeeder(
             await CreatePartyAsync(client, "supplier", name, null, index + customers.Count, cancellationToken);
         }
 
+        // Goods leave on their invoice's date (decision 190), so they arrive before the oldest demo invoice.
+        var arrived = Today().AddDays(-90);
         string[] names = [profile.WidgetName, profile.GadgetName, profile.SampleName, .. extras.MoreGoods, extras.ServiceName];
         var products = new Dictionary<string, Guid>(StringComparer.Ordinal);
         foreach (var (index, product) in DemoPlan.Products.Index())
@@ -211,7 +213,7 @@ internal sealed partial class DemoSeeder(
             products[product.Code] = id;
             if (product.IsGoods)
             {
-                await ReceiveAsync(client, warehouse, id, product.Stock, product.Cost, cancellationToken);
+                await ReceiveAsync(client, warehouse, id, product.Stock, product.Cost, arrived, cancellationToken);
             }
         }
 
@@ -301,11 +303,12 @@ internal sealed partial class DemoSeeder(
         return created.GetProperty("id").GetGuid();
     }
 
-    private static Task<JsonElement> ReceiveAsync(HttpClient client, Guid warehouse, Guid product, decimal quantity, decimal unitCost, CancellationToken cancellationToken) =>
+    private static Task<JsonElement> ReceiveAsync(
+        HttpClient client, Guid warehouse, Guid product, decimal quantity, decimal unitCost, DateOnly arrived, CancellationToken cancellationToken) =>
         PostAsync(
             client,
             "/api/inventory/receipts",
-            new { warehouseId = warehouse, lines = new[] { new { productId = product, quantity = DecimalText.Format(quantity), unitCost = DecimalText.Format(unitCost) } } },
+            new { warehouseId = warehouse, documentDate = Date(arrived), lines = new[] { new { productId = product, quantity = DecimalText.Format(quantity), unitCost = DecimalText.Format(unitCost) } } },
             cancellationToken);
 
     /// <summary>

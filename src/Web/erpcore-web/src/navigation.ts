@@ -16,6 +16,7 @@ export type View =
   | 'orders'
   | 'oldPriceSales'
   | 'payments'
+  | 'dayTotal'
   | 'movements'
   | 'stockLookup'
   | 'goodsReceipt'
@@ -49,7 +50,7 @@ export type View =
 export type ReportTab = 'sales' | 'stock' | 'receivables'
 
 /** The tabs of the Settings page (`SettingsPage` `initialTab`). */
-export type SettingsTab = 'company' | 'legal' | 'formats' | 'tax' | 'warehouse' | 'prices' | 'session'
+export type SettingsTab = 'company' | 'legal' | 'formats' | 'tax' | 'warehouse' | 'prices' | 'products' | 'session'
 
 /** Where a live item leads. An item without a destination is a screen still being built: it is not shown. */
 export type Destination = {
@@ -155,6 +156,8 @@ export const SECTIONS: readonly Section[] = [
           item('sales.documents', 'nav.item.salesDocuments', { view: 'sales' }, 'sales.read'),
           item('sales.orders', 'nav.item.customerOrders', { view: 'orders' }, 'sales.read'),
           item('sales.receipts', 'nav.item.paymentReceipts', { view: 'payments' }, 'payments.read'),
+          // A tab of the receipts with a line of its own (ERPCO-809): the end of the day is looked for by its name.
+          item('sales.dayTotal', 'dayTotal.tab', { view: 'dayTotal' }, 'payments.read'),
           item('sales.returns', 'nav.item.returns', { view: 'returns' }, 'sales.read'),
           item('sales.oldPriceSales', 'nav.item.oldPriceSales', { view: 'oldPriceSales' }, 'sales.price.override'),
         ],
@@ -435,11 +438,17 @@ export type Menu = {
   /**
    * Where the member lands after sign-in: the first document screen in menu order (sales documents when permitted), else the first
    * live item, or null for Home. A catalog of an earlier section does not come before the member's own documents (GH #1005).
+   * A cashier lands on Home (GH #1640).
    */
   landing: { sectionId: string; itemId: string } | null
 }
 
-export function menuOf(sections: readonly Section[]): Menu {
+/** Sells and has no sales report: the cashier, by rights and not by the name of a role (GH #1640). */
+export function isCashier(user: SessionUser | null): boolean {
+  return can(user, 'sales.write') && !can(user, 'reporting.sales')
+}
+
+export function menuOf(sections: readonly Section[], cashier = false): Menu {
   const live = sections.flatMap((section) =>
     section.groups.flatMap((group) =>
       group.items
@@ -452,7 +461,7 @@ export function menuOf(sections: readonly Section[]): Menu {
         })),
     ),
   )
-  const first = live.find((entry) => entry.document) ?? live.at(0)
+  const first = cashier ? undefined : (live.find((entry) => entry.document) ?? live.at(0))
   return {
     sections,
     items: sections.flatMap((candidate) => candidate.groups.flatMap((group) => group.items)),

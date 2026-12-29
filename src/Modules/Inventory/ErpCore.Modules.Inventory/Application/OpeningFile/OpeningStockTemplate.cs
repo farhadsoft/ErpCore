@@ -16,7 +16,7 @@ internal static class OpeningStockTemplate
     ];
 
     /// <summary>The workbook; the characteristic's column is in it only for a company that uses characteristics.</summary>
-    public static ExportFile Write(Currency currency, string? language, bool characteristics)
+    public static ExportFile Write(Currency currency, string? language, bool characteristics, bool vatPayer)
     {
         var (chosen, texts) = ImportTemplateTexts.For(language);
         var words = OpeningTemplateWords.For(chosen);
@@ -24,7 +24,9 @@ internal static class OpeningStockTemplate
             .Index()
             .Where(column => characteristics || column.Item.Name != OpeningFileReader.Characteristic)
             .ToList();
-        string[] headers = [.. shown.Select(column => column.Item.Label(chosen))];
+        // A company that pays no VAT is asked for the price it paid, never for a cost "without VAT" (decision 195).
+        string[] headers = [.. shown.Select(column =>
+            !vatPayer && column.Item.Name == OpeningFileReader.UnitCost ? words.PricePaid : column.Item.Label(chosen))];
 
         var notes = new List<IReadOnlyList<string>> { new[] { texts.Column, texts.Required, texts.Rule } };
         foreach (var (position, (_, column)) in shown.Index())
@@ -38,7 +40,7 @@ internal static class OpeningStockTemplate
                     OpeningFileReader.Code => $"{words.Product} {texts.AsText}",
                     OpeningFileReader.Characteristic => $"{words.Characteristic} {texts.AsText}",
                     OpeningFileReader.Quantity => $"{texts.Number} {words.Decimals} {words.NoStock}",
-                    OpeningFileReader.UnitCost => $"{Format(texts.Money, currency.Code)} {words.Decimals} {words.Cost}",
+                    OpeningFileReader.UnitCost => $"{Format(texts.Money, currency.Code)} {words.Decimals} {(vatPayer ? words.Cost : words.PaidCost)}",
                     _ => words.Name,
                 }]);
         }
@@ -84,6 +86,10 @@ internal sealed record OpeningTemplateWords
 
     public required string Cost { get; init; }
 
+    public required string PricePaid { get; init; }
+
+    public required string PaidCost { get; init; }
+
     public required string Name { get; init; }
 
     public required string Once { get; init; }
@@ -101,6 +107,8 @@ internal sealed record OpeningTemplateWords
         Decimals = "It is rounded to 4 decimals.",
         NoStock = "A row with 0 or nothing is skipped.",
         Cost = "What one unit cost you, without VAT; more than zero.",
+        PricePaid = "Unit price (what you paid)",
+        PaidCost = "What you paid for one unit; more than zero.",
         Name = "For your own reading; it is not loaded.",
         Once = "Write a product once for each warehouse. The date is chosen on the screen and is the same for the whole file.",
         OncePerValue = "Write a product once for each warehouse and series. The date is chosen on the screen and is the same for the whole file.",
@@ -116,6 +124,8 @@ internal sealed record OpeningTemplateWords
         Decimals = "4 onluq rəqəmə qədər yuvarlaqlaşdırılır.",
         NoStock = "0 yazılmış və ya boş sətir ötürülür.",
         Cost = "Bir vahidin sizə başa gəldiyi məbləğ, ƏDV-siz; sıfırdan böyük.",
+        PricePaid = "Vahidin qiyməti (ödədiyiniz)",
+        PaidCost = "Bir vahid üçün ödədiyiniz qiymət; sıfırdan böyük.",
         Name = "Yalnız sizin üçündür, yüklənmir.",
         Once = "Hər malı hər anbar üçün bir dəfə yazın. Tarix ekranda seçilir və bütün fayl üçün eynidir.",
         OncePerValue = "Hər malı hər anbar və hər seriya üçün bir dəfə yazın. Tarix ekranda seçilir və bütün fayl üçün eynidir.",
@@ -131,6 +141,8 @@ internal sealed record OpeningTemplateWords
         Decimals = "Округлюється до 4 знаків після коми.",
         NoStock = "Рядок із 0 або порожньою клітинкою пропускається.",
         Cost = "Скільки коштувала вам одна одиниця, без ПДВ; більше нуля.",
+        PricePaid = "Ціна за одиницю (яку ви сплатили)",
+        PaidCost = "Скільки ви сплатили за одну одиницю; більше нуля.",
         Name = "Лише для вас, не завантажується.",
         Once = "Пишіть товар один раз для кожного складу. Дата вибирається на екрані й однакова для всього файлу.",
         OncePerValue = "Пишіть товар один раз для кожного складу й серії. Дата вибирається на екрані й однакова для всього файлу.",
@@ -146,6 +158,8 @@ internal sealed record OpeningTemplateWords
         Decimals = "Zaokrąglana do 4 miejsc po przecinku.",
         NoStock = "Wiersz z 0 lub pustą komórką jest pomijany.",
         Cost = "Ile kosztowała jedna jednostka, bez VAT; więcej niż zero.",
+        PricePaid = "Cena jednostkowa (zapłacona)",
+        PaidCost = "Ile zapłacono za jedną jednostkę; więcej niż zero.",
         Name = "Tylko dla Ciebie, nie jest wczytywana.",
         Once = "Wpisz produkt raz dla każdego magazynu. Datę wybiera się na ekranie i jest ona wspólna dla całego pliku.",
         OncePerValue = "Wpisz produkt raz dla każdego magazynu i serii. Datę wybiera się na ekranie i jest ona wspólna dla całego pliku.",

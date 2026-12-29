@@ -170,11 +170,20 @@ internal sealed class SalesHarness : IAsyncDisposable
         return (await response.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetGuid();
     }
 
-    public async Task ReceiveAsync(Guid warehouse, Guid product, decimal quantity, decimal unitCost)
+    /// <summary>
+    /// Goods received before any date a test sells them on, unless <paramref name="date"/> says otherwise: an invoice's goods leave
+    /// on its date (GH #889). A test that reads stock by day or sets the money start date names the day.
+    /// </summary>
+    public async Task ReceiveAsync(Guid warehouse, Guid product, decimal quantity, decimal unitCost, string? date = null)
     {
         var response = await BffHarness.PostJsonAsync(Client,
             "/api/inventory/receipts",
-            new { warehouseId = warehouse, lines = new[] { new { productId = product, quantity = Text(quantity), unitCost = Text(unitCost) } } });
+            new
+            {
+                warehouseId = warehouse,
+                documentDate = date ?? "2026-01-01",
+                lines = new[] { new { productId = product, quantity = Text(quantity), unitCost = Text(unitCost) } },
+            });
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
     }
 

@@ -8,7 +8,7 @@ import { activeFields, pick } from '../metadata/fields'
 import type { EntityDefinition, FieldErrors, RecordView } from '../metadata/types'
 import { PartyDetails } from '../parties/PartyDetails'
 import { retailBuyer, shopOfBuyer } from '../sales/retail'
-import { CustomerDebts } from '../tills/CustomerDebts'
+import { CustomerDebtSum } from '../tills/CustomerDebtSum'
 
 /** The partner card's two columns (PartnerCard.dc.html) for a definition without a form layout. */
 const CARD_COLUMNS = [
@@ -41,6 +41,7 @@ export function PartnerCard({
   onClose,
   onRoleAdded,
   readOnly: withoutRight,
+  addsOnly = false,
 }: {
   role: 'customer' | 'supplier'
   definition: EntityDefinition
@@ -62,6 +63,8 @@ export function PartnerCard({
   onRoleAdded: () => void
   /** The member may not write parties: the card, its addresses and contacts are shown only. */
   readOnly: boolean
+  /** The member adds customers and changes none, so has no addresses to add after saving either. */
+  addsOnly?: boolean
 }) {
   const intl = useIntl()
   const t = (key: MessageKey, values?: Record<string, string>) => intl.formatMessage(message(key), values)
@@ -92,7 +95,7 @@ export function PartnerCard({
         lead={buyer && <p className="state-locked">{t('retail.card.locked', { shop: shopOfBuyer(buyer) })}</p>}
         actions={<ProductActions busy={form.busy} readOnly={readOnly} onCopy={buyer ? undefined : onCopy} onClose={onClose} extra={<span ref={setRoleSlot} className="role-slot" />} />}
       />
-      {role === 'customer' && record && <CustomerDebts key={`debts:${record.id}`} customerId={record.id} />}
+      {role === 'customer' && record && <CustomerDebtSum key={`debt:${record.id}`} customerId={record.id} />}
       {record ? (
         <PartyDetails
           key={record.id}
@@ -103,7 +106,7 @@ export function PartnerCard({
           readOnly={readOnly}
         />
       ) : (
-        <p className="muted">{t('partner.saveFirst')}</p>
+        !addsOnly && <p className="muted">{t('partner.saveFirst')}</p>
       )}
     </section>
   )

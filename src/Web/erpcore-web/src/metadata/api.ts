@@ -1,5 +1,6 @@
 import { apiFetch } from '../auth/apiFetch'
 import { readProblemBody } from '../auth/problem'
+import type { ArticleHolder, DoubleArticle } from '../catalog/articles'
 import type { EntityDefinition, FieldErrors, FieldRules, RecordPage, RecordView } from './types'
 
 /** What an `inventory.insufficient_stock` refusal says about itself; the quantities are the wire's decimal strings. */
@@ -92,6 +93,28 @@ export function movedOf(body: unknown): string[] | undefined {
   )
 }
 
+/** The documents an opening refusal names as having moved a product, and how many moved it in all, by the product's id. */
+export type MovedBy = Record<string, { documents: { kind: string; number: string }[]; count: number }>
+
+const OPENING_MOVED = ['inventory.opening_stock_moved', 'inventory.opening_stock_not_received', 'inventory.opening_cancel_moved']
+
+export function movedByOf(body: unknown): MovedBy | undefined {
+  const facts = body as { code?: unknown; products?: unknown } | null
+  if (!OPENING_MOVED.some((code) => code === facts?.code) || !Array.isArray(facts?.products)) return undefined
+  const moved: MovedBy = {}
+  for (const item of facts.products as ({ productId?: unknown; documents?: unknown; documentCount?: unknown } | null)[]) {
+    const { productId, documents, documentCount } = item ?? {}
+    if (typeof productId !== 'string' || !Array.isArray(documents)) continue
+    const named = (documents as ({ kind?: unknown; number?: unknown } | null)[]).flatMap((document) =>
+      typeof document?.kind === 'string' && typeof document.number === 'string' && document.number !== ''
+        ? [{ kind: document.kind, number: document.number }]
+        : [],
+    )
+    moved[productId] = { documents: named, count: typeof documentCount === 'number' ? documentCount : named.length }
+  }
+  return moved
+}
+
 /** A bound an `inventory.posting_invalid` refusal names: the rule broken and its maximum, as the wire's decimal text. */
 export interface InputLimit {
   rule: 'source_key_length' | 'line_count' | 'amount_range' | string
@@ -140,31 +163,64 @@ export function refusedProductsOf(body: unknown): ProductRefusal | undefined {
 /** What a refused price rule says about itself (GH #841): names as stored, the price and dates as the wire sends them. */
 export type PriceFacts =
   | { code: 'sales.price_change_not_allowed'; productCode: string; productName: string; listName: string; listPrice: string }
-  | { code: 'sales.price_not_in_list'; productCode: string; productName: string; listName: string; on: string }
+  // `all` lists every line refused for its price when there are several, of this code or the lowest price's (decision 174).
+  | { code: 'sales.price_not_in_list'; productCode: string; productName: string; listName: string; on: string; all?: PriceLine[] }
   // `date` is the one the document carries.
   | { code: 'sales.price_date_not_allowed'; from: string; to: string; date?: string }
   // A member's own price limit: the lowest price they may sell the product at (plan B).
-  | { code: 'sales.price_below_minimum'; productCode?: string; productName: string; lowestPrice: string }
+  | { code: 'sales.price_below_minimum'; productCode?: string; productName: string; lowestPrice: string; all?: PriceLine[] }
   // Not a price rule, but read the same way: a receipt dated on or before a count of one of its products (GH #786).
   // `covered` lists every such line when there are several (decision 174).
-  | { code: 'inventory.counted_since'; productCode: string; productName: string; countedOn: string; covered?: CoveredLine[] }
+  | { code: 'inventory.counted_since'; productCode: string; productName: string; countedOn: string; covered?: PriceLine[] }
   // The same for a receipt dated before a product's opening stock in the warehouse (ERPCO-659).
-  | { code: 'inventory.opened_since'; productCode: string; productName: string; openedOn: string; covered?: CoveredLine[] }
+  | { code: 'inventory.opened_since'; productCode: string; productName: string; openedOn: string; covered?: PriceLine[] }
+  // Goods cannot leave stock, or come back, on the earlier date of an invoice or its return credit note (GH #889). `all` lists
+  // every such line when there are several, of any of the three codes.
+  | (SaleDateFacts & { code: 'inventory.sold_before_count'; countedOn: string; countedToday: boolean })
+  | (SaleDateFacts & { code: 'inventory.sold_before_opening'; openedOn: string })
+  | (SaleDateFacts & {
+      code: 'inventory.short_on_date'
+      available: string
+      requested: string
+      missing: string
+      onDate: string
+      // The first date from which the stock holds the line; null when no date up to today does.
+      enoughFrom: string | null
+      state: string | null
+      newState: boolean
+      receiptByDate: boolean
+    })
   | { code: 'identity.period_closed'; closedUntil: string }
   // The same day, met by the cancellation of a goods receipt (ERPCO-713).
   | { code: 'inventory.cancel_period_closed'; closedUntil: string }
+  // More cash than the till holds (decision 193); `available` only for a member who may read payments.
+  | { code: 'payments.till_not_enough'; shopName: string; amount: string; currency: string; available?: string }
   // The day money is kept here from, and the earliest row that stands before a new one (ERPCO-682).
   | { code: 'payments.before_start_date'; startDate: string }
   | { code: 'payments.start_has_earlier_rows' | 'payments.till_earlier_than_company'; earliest: string }
   // The counter sale (ERPCO-512): which retail buyer, which days a payment may carry, what is still owed.
   | { code: 'sales.retail_buyer_other_shop' | 'sales.retail_buyer_not_offered' | 'payments.retail_buyer_no_debt'; customerName: string }
   | { code: 'sales.retail_payment_date_invalid'; from: string; to: string }
+  // A saved draft whose customer was switched off since.
+  | { code: 'sales.invoice_customer_off'; customerName: string; fromOrder: boolean }
   | { code: 'payments.retail_buyer_full_amount_required'; owed: string }
   // Not before the latest posted document of its kind and year (decision 117).
   // `lastNumber` is sent for a credit note, when the caller may see the other one.
   | { code: 'sales.issue_date_before_last' | 'sales.credit_note_date_before_last'; lastDate: string; lastNumber?: string }
+  // The Polish limit on the sale date, and a price list in other money than the documents (GH #1446).
+  | { code: 'sales.sale_date_out_of_range'; saleDate: string; issueDate: string; latestSaleDate: string }
+  | { code: 'sales.price_list_currency'; listCurrency: string; baseCurrency: string }
   // The most that may still be paid; `date` when the day of the payment sets the limit (ERPCO-712).
   | { code: 'payments.exceeds_outstanding'; most: string; date?: string }
+
+type SaleDateFacts = {
+  productCode: string
+  productName: string
+  characteristic: string | null
+  issueDate: string
+  creditNote: boolean
+  all?: PriceLine[]
+}
 
 /*
  * The longest text taken for each name: twice what the server stores (64, 200 and 100 characters), because JavaScript counts some
@@ -173,8 +229,27 @@ export type PriceFacts =
 const name = (max: number) => (value: unknown) => typeof value === 'string' && value !== '' && value.length <= max
 const day = (value: unknown) => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)
 const price = (value: unknown) => typeof value === 'string' && value.length <= 40 && /^\d+(\.\d+)?$/.test(value)
+const currencyCode = (value: unknown) => typeof value === 'string' && /^[A-Z]{3}$/.test(value)
+
+const flag = (value: unknown) => typeof value === 'boolean'
+const signedQuantity = (value: unknown) => typeof value === 'string' && value.length <= 40 && /^-?\d+(\.\d+)?$/.test(value)
+const orNull = (valid: (value: unknown) => boolean) => (value: unknown) => value === null || valid(value)
+const SALE_DATE_FACTS = { productCode: name(128), productName: name(400), characteristic: orNull(name(400)), issueDate: day, creditNote: flag }
 
 const PRICE_FACTS = {
+  'inventory.sold_before_count': { ...SALE_DATE_FACTS, countedOn: day, countedToday: flag },
+  'inventory.sold_before_opening': { ...SALE_DATE_FACTS, openedOn: day },
+  'inventory.short_on_date': {
+    ...SALE_DATE_FACTS,
+    receiptByDate: flag,
+    available: signedQuantity,
+    requested: signedQuantity,
+    missing: signedQuantity,
+    onDate: day,
+    enoughFrom: orNull(day),
+    state: orNull(name(200)),
+    newState: flag,
+  },
   'sales.price_change_not_allowed': { productCode: name(128), productName: name(400), listName: name(200), listPrice: price },
   'sales.price_not_in_list': { productCode: name(128), productName: name(400), listName: name(200), on: day },
   'sales.price_date_not_allowed': { from: day, to: day, date: (value: unknown) => value === undefined || day(value) },
@@ -187,6 +262,12 @@ const PRICE_FACTS = {
   'inventory.opened_since': { productCode: name(128), productName: name(400), openedOn: day },
   'identity.period_closed': { closedUntil: day },
   'inventory.cancel_period_closed': { closedUntil: day },
+  'payments.till_not_enough': {
+    shopName: name(400),
+    amount: price,
+    currency: currencyCode,
+    available: (value: unknown) => value === undefined || price(value),
+  },
   'payments.before_start_date': { startDate: day },
   'payments.start_has_earlier_rows': { earliest: day },
   'payments.till_earlier_than_company': { earliest: day },
@@ -195,23 +276,26 @@ const PRICE_FACTS = {
   'sales.retail_buyer_other_shop': { customerName: name(400) },
   'sales.retail_buyer_not_offered': { customerName: name(400) },
   'payments.retail_buyer_no_debt': { customerName: name(400) },
+  'sales.invoice_customer_off': { customerName: name(400), fromOrder: flag },
   'sales.retail_payment_date_invalid': { from: day, to: day },
   'payments.retail_buyer_full_amount_required': { owed: price },
+  'sales.sale_date_out_of_range': { saleDate: day, issueDate: day, latestSaleDate: day },
+  'sales.price_list_currency': { listCurrency: currencyCode, baseCurrency: currencyCode },
   'payments.exceeds_outstanding': { most: price, date: (value: unknown) => value === undefined || day(value) },
 }
 
-/** A receipt's line that a later count or opening stock already covers, counted from 0. */
-export type CoveredLine = { line: number; price: PriceFacts }
+/** One of several lines a refusal lists, counted from 0, with its own facts. */
+export type PriceLine = { line: number; price: PriceFacts }
 
-/** Every covered line the body lists, or undefined when it lists none or one is not well formed. */
-function coveredOf(entries: unknown): CoveredLine[] | undefined {
+/** Every line the body lists, or undefined when it lists fewer than two or one is not well formed. */
+function priceLinesOf(entries: unknown): PriceLine[] | undefined {
   if (!Array.isArray(entries)) return undefined
-  const covered = entries.flatMap((entry: { line?: unknown } | null) => {
+  const lines = entries.flatMap((entry: { line?: unknown } | null) => {
     const price = priceOf(entry)
     const line = entry?.line
     return price && typeof line === 'number' && Number.isInteger(line) && line >= 0 ? [{ line, price }] : []
   })
-  return covered.length > 1 && covered.length === entries.length ? covered : undefined
+  return lines.length > 1 && lines.length === entries.length ? lines : undefined
 }
 
 /** The price facts a problem body carries, or undefined when its code has none or any of them is missing or not well formed. */
@@ -222,9 +306,26 @@ export function priceOf(body: unknown): PriceFacts | undefined {
   const checks = Object.entries(PRICE_FACTS[code as keyof typeof PRICE_FACTS])
   if (!checks.every(([key, valid]) => valid(facts[key]))) return undefined
   const found = Object.fromEntries([['code', code], ...checks.map(([key]) => [key, facts[key]])]) as PriceFacts
-  if (found.code !== 'inventory.counted_since' && found.code !== 'inventory.opened_since') return found
-  const covered = coveredOf(facts.covered)
-  return covered ? { ...found, covered } : found
+  switch (found.code) {
+    case 'inventory.counted_since':
+    case 'inventory.opened_since': {
+      const covered = priceLinesOf(facts.covered)
+      return covered ? { ...found, covered } : found
+    }
+    case 'sales.price_not_in_list':
+    case 'sales.price_below_minimum': {
+      const all = priceLinesOf(facts.priceLines)
+      return all ? { ...found, all } : found
+    }
+    case 'inventory.sold_before_count':
+    case 'inventory.sold_before_opening':
+    case 'inventory.short_on_date': {
+      const all = priceLinesOf(facts.dateFaults)
+      return all ? { ...found, all } : found
+    }
+    default:
+      return found
+  }
 }
 
 const PRICE_FAULT_KINDS = ['already_set', 'product_marked', 'price_invalid', 'list_currency', 'date_past'] as const
@@ -285,6 +386,23 @@ export function priceFaultsOf(body: unknown): PriceFault[] | undefined {
   return faults
 }
 
+/** One of several wrong lines of a refused save: its place from 0, the field, the code of what is wrong and that code's facts. */
+export type LineFault = { index: number; field: string; code: string; price: PriceFacts | undefined }
+
+/** The wrong lines a refusal lists, or undefined when it lists none or one of them is not well formed. */
+function lineFaultsOf(body: unknown): LineFault[] | undefined {
+  const sent = (body as { lineFaults?: unknown } | null)?.lineFaults
+  if (!Array.isArray(sent) || sent.length === 0) return undefined
+  const faults: LineFault[] = []
+  for (const item of sent as ({ line?: unknown; field?: unknown; code?: unknown } | null)[]) {
+    const { line, field, code } = item ?? {}
+    if (typeof line !== 'number' || !Number.isInteger(line) || line < 1) return undefined
+    if (typeof field !== 'string' || typeof code !== 'string') return undefined
+    faults.push({ index: line - 1, field, code, price: priceOf(item) })
+  }
+  return faults
+}
+
 /** A failed metadata call: the problem's status and code, and the messages that belong to single fields. */
 export class ProblemError extends Error {
   readonly status: number
@@ -312,6 +430,22 @@ export class ProblemError extends Error {
   readonly held: PriceHolds | undefined
   /** The lines of a credit note that other posted notes have moved since it was drafted. */
   readonly staleLines: StaleLine[] | undefined
+  /** The documents that moved the products of a refused opening or its cancel. */
+  readonly movedBy: MovedBy | undefined
+  /** The products that already carry the article a save was refused for. */
+  readonly sameArticle: ArticleTaken | undefined
+  /** The articles that are on more than one product, which keep the company's switch off. */
+  readonly doubleArticles: ArticleDoubles | undefined
+  /** Every wrong line of a save of several, when more than one thing was wrong. */
+  readonly lineFaults: LineFault[] | undefined
+  /** The name of the customer or supplier that already has a tax ID, for who only adds customers. */
+  readonly party: string | undefined
+  /** Who already has the code or the tax ID a save was refused for. */
+  readonly holder: Holder | undefined
+  /** The lines of a draft whose products changed their unit after it was saved. */
+  readonly unitLines: UnitLine[] | undefined
+  /** The custom field a change in the Studio was refused for. */
+  readonly refusedField: RefusedField | undefined
 
   constructor(
     status: number,
@@ -331,6 +465,14 @@ export class ProblemError extends Error {
     openTransfers?: string[],
     held?: PriceHolds,
     staleLines?: StaleLine[],
+    movedBy?: MovedBy,
+    sameArticle?: ArticleTaken,
+    doubleArticles?: ArticleDoubles,
+    lineFaults?: LineFault[],
+    party?: string,
+    holder?: Holder,
+    unitLines?: UnitLine[],
+    refusedField?: RefusedField,
   ) {
     super(title)
     this.name = 'ProblemError'
@@ -350,7 +492,72 @@ export class ProblemError extends Error {
     this.openTransfers = openTransfers
     this.held = held
     this.staleLines = staleLines
+    this.movedBy = movedBy
+    this.sameArticle = sameArticle
+    this.doubleArticles = doubleArticles
+    this.lineFaults = lineFaults
+    this.party = party
+    this.holder = holder
+    this.unitLines = unitLines
+    this.refusedField = refusedField
   }
+}
+
+/** Who has `code`, which is the tax ID where that is what was taken. */
+export type Holder = { code: string; name: string; state: 'marked' | 'inactive' | 'active' }
+
+function holderOf(body: unknown): Holder | undefined {
+  const facts = (body ?? {}) as Record<string, unknown>
+  const holder = (facts.code === 'parties.tax_id_taken'
+    ? { code: facts.taxId, name: facts.party, isActive: facts.partyActive }
+    : facts.code === 'catalog.code_taken' || facts.code === 'inventory.warehouse_code_taken'
+      ? facts.holder
+      : null) as Record<string, unknown> | null | undefined
+  if (typeof holder?.code !== 'string' || typeof holder.name !== 'string' || holder.name === '') return undefined
+  const state = holder.markedForDeletion === true ? 'marked' : holder.isActive === false ? 'inactive' : 'active'
+  return { code: holder.code, name: holder.name, state }
+}
+
+/** One line whose product changed its unit: its place from 0, the goods, the unit the quantity was typed in and the unit now. */
+export type UnitLine = { line: number; productName: string; was: string; now: string }
+
+function unitLinesOf(body: unknown): UnitLine[] | undefined {
+  const { code, unitLines } = (body ?? {}) as { code?: unknown; unitLines?: unknown }
+  if (code !== 'sales.line_unit_stale' || !Array.isArray(unitLines) || unitLines.length === 0) return undefined
+  const known = unitLines.every(
+    (one) =>
+      Number.isInteger(one?.line) && one.line >= 0 && typeof one.productName === 'string' && typeof one.was === 'string' && typeof one.now === 'string',
+  )
+  return known ? unitLines.map(({ line, productName, was, now }: UnitLine) => ({ line, productName, was, now })) : undefined
+}
+
+/** A custom field by its name, the type asked for and the one it had before, or the option that records hold. */
+export type RefusedField = { name: string; type?: string; earlierType?: string; option?: string }
+
+function refusedFieldOf(body: unknown): RefusedField | undefined {
+  const facts = (body as { refusedField?: Record<string, unknown> | null } | null)?.refusedField
+  if (typeof facts?.name !== 'string') return undefined
+  const known = (value: unknown) => (typeof value === 'string' ? value : undefined)
+  return { name: facts.name, type: known(facts.type), earlierType: known(facts.earlierType), option: known(facts.option) }
+}
+
+export type ArticleTaken = { article: string; total: number; products: ArticleHolder[] }
+export type ArticleDoubles = { total: number; doubles: DoubleArticle[] }
+
+const holdersOf = (list: unknown): list is ArticleHolder[] =>
+  Array.isArray(list) && list.every((one) => typeof one?.id === 'string' && typeof one.code === 'string' && typeof one.name === 'string')
+
+function sameArticleOf(body: unknown): ArticleTaken | undefined {
+  const { code, article, total, products } = (body ?? {}) as Partial<ArticleTaken> & { code?: unknown }
+  if (code !== 'catalog.article_taken' || typeof article !== 'string' || typeof total !== 'number' || !holdersOf(products)) return undefined
+  return { article, total, products }
+}
+
+function doubleArticlesOf(body: unknown): ArticleDoubles | undefined {
+  const { code, total, doubles } = (body ?? {}) as Partial<ArticleDoubles> & { code?: unknown }
+  if (code !== 'catalog.article_doubles' || typeof total !== 'number' || !Array.isArray(doubles)) return undefined
+  if (!doubles.every((one) => typeof one?.article === 'string' && typeof one.total === 'number' && holdersOf(one.products))) return undefined
+  return { total, doubles }
 }
 
 /** The facts of a refusal to stop keeping series: names, order numbers and counts, each only where the server sent it. */
@@ -387,6 +594,20 @@ export function jsonRequest(body: unknown, method: string, signal?: AbortSignal)
 export const oneShort = (cause: ProblemError, shortage: StockShortage) =>
   new ProblemError(cause.status, cause.message, cause.code, {}, shortage)
 
+/** The refusal of one of several lines with a changed unit, so that it is worded as a single one is. */
+export const oneUnit = (cause: ProblemError, unitLine: UnitLine) => {
+  const one = new ProblemError(cause.status, cause.message, cause.code, {})
+  return Object.assign(one, { unitLines: [unitLine] })
+}
+
+/** The lines refused for their price, when there are several (decision 174). */
+export const priceLines = (cause: unknown): PriceLine[] | undefined =>
+  cause instanceof ProblemError && cause.price && 'all' in cause.price ? cause.price.all : undefined
+
+/** The refusal of one of several lines, so that it is worded as a single one is. */
+export const onePrice = (cause: ProblemError, price: PriceFacts) =>
+  new ProblemError(cause.status, cause.message, price.code, {}, undefined, {}, undefined, undefined, price)
+
 /**
  * The one reader of a failed response for every API file: the problem's status, code, field messages, facts and trace id, and
  * nothing else of the body (see `auth/problem.ts`).
@@ -395,7 +616,7 @@ export async function readProblem(response: Response): Promise<ProblemError> {
   const { status, title, code, traceId, body } = await readProblemBody(response)
   const errors = status < 500 && typeof body?.errors === 'object' && body.errors !== null ? (body.errors as FieldErrors) : {}
   const fieldRules = typeof body?.fieldRules === 'object' && body.fieldRules !== null ? (body.fieldRules as FieldRules) : {}
-  return new ProblemError(status, title, code, errors, shortageOf(body), fieldRules, limitOf(body), traceId, priceOf(body), movedOf(body), seriesBlockOf(body), toPayOf(body), refusedProductsOf(body), priceFaultsOf(body), openTransfersOf(body), priceHoldsOf(body), staleLinesOf(body))
+  return new ProblemError(status, title, code, errors, shortageOf(body), fieldRules, limitOf(body), traceId, priceOf(body), movedOf(body), seriesBlockOf(body), toPayOf(body), refusedProductsOf(body), priceFaultsOf(body), openTransfersOf(body), priceHoldsOf(body), staleLinesOf(body), movedByOf(body), sameArticleOf(body), doubleArticlesOf(body), lineFaultsOf(body), partyOf(body), holderOf(body), unitLinesOf(body), refusedFieldOf(body))
 }
 
 /** How many posted documents stand on a price document, the rows of it they took, and the rows of each named one (from 0). */
@@ -415,6 +636,11 @@ function priceHoldsOf(body: unknown): PriceHolds | undefined {
       .map((row) => ({ line: row.line, productName: typeof row.productName === 'string' ? row.productName : '' })),
     blockers: blockers.filter((one) => typeof one?.id === 'string' && Array.isArray(one.lines)),
   }
+}
+
+function partyOf(body: unknown): string | undefined {
+  const name = (body as { party?: unknown } | null)?.party
+  return typeof name === 'string' && name !== '' ? name : undefined
 }
 
 function openTransfersOf(body: unknown): string[] | undefined {

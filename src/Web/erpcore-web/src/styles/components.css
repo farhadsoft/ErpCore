@@ -394,6 +394,11 @@ kbd {
   font: 600 11px/16px var(--font-ui);
 }
 
+/* A key on a button that has a name of its own: drawn here, so the printed words stay inside the name (GH #931). */
+kbd[data-key]::before {
+  content: attr(data-key);
+}
+
 .app-columns {
   display: grid;
   flex: 1;
@@ -782,6 +787,10 @@ kbd {
 
 .user-name {
   display: none;
+}
+
+.avatar[data-initial]::before {
+  content: attr(data-initial);
 }
 
 .avatar {
@@ -1466,6 +1475,54 @@ fieldset.form-body {
   margin-inline-start: var(--space-3);
 }
 
+/* Something to look at that does not stop the save (decision 188). Its links wrap with the sentence. */
+.field-warning {
+  color: var(--warning-fg);
+  font-size: 0.85rem;
+  margin: 0;
+}
+
+.field-warning .link-button {
+  display: inline;
+  font-size: inherit;
+}
+
+.dialog-body .field .field-warning,
+.product-card .card-form .field-warning {
+  grid-column: 2;
+}
+
+:is(.import-warning, .import-warned) {
+  color: var(--warning-fg);
+}
+
+/* The triangle of a warning keeps the gap the error rows have (ERPCO-786, look of 28 Dec). */
+:is(.import-warning, .import-warned) .ico {
+  margin-inline-end: var(--space-2);
+  vertical-align: -0.15em;
+}
+
+/* The products that carry an article, one to a line: a ";" stood alone on a phone, and a link does not break like text. */
+.article-holders,
+.article-holders > span {
+  display: block;
+}
+
+.article-holders .link-button {
+  text-align: start;
+}
+
+@media screen and (max-width: 600px) {
+  .article-holders > span {
+    padding-block: var(--space-1);
+  }
+}
+
+.article-doubles {
+  max-height: 20rem;
+  overflow: auto;
+}
+
 /* Document form (PR C). */
 .document-header {
   display: grid;
@@ -1646,6 +1703,11 @@ fieldset.form-body {
   border: 1px solid var(--rule);
   border-radius: var(--radius-2);
   background: var(--surface);
+}
+
+/* The sale's header: narrower columns, three to a row at 1280px, so the first line is on the first screen (ERPCO-888). */
+.document-fields.invoice-header {
+  grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
 }
 
 .document-fields > :is(label, div) {
@@ -1906,6 +1968,12 @@ fieldset.form-body {
   border: 1px solid var(--rule);
   border-radius: var(--radius-2);
   background: var(--surface);
+}
+
+/* The price with VAT, read under a line's price field. */
+.document-lines .with-vat {
+  font-size: var(--text-13);
+  font-variant-numeric: tabular-nums;
 }
 
 /* The number columns are narrow so the line table, with its remove button, fits a laptop screen. */
@@ -2403,6 +2471,8 @@ fieldset.form-body {
 }
 
 .picker > [role='listbox'] {
+  /* The room is measured to the list's outer edge: its padding and border count in it (GH #1574). */
+  box-sizing: border-box;
   max-height: min(16rem, var(--list-room, 16rem));
 }
 
@@ -2422,6 +2492,7 @@ fieldset.form-body {
   z-index: 20;
   display: flex;
   flex-direction: column;
+  box-sizing: border-box;
   max-height: var(--list-room, none);
   inset-block-start: calc(100% + var(--space-1));
   inset-inline-start: 0;
@@ -2489,8 +2560,45 @@ fieldset.form-body {
   grid-template-columns: 6.5rem minmax(0, 1fr) 4.5rem 7rem 6rem;
 }
 
+/* The price of a sale's product choice (ERPCO-808): one more column, before the stock. */
+.picker-pop.with-price {
+  width: max(100%, min(40rem, 90vw));
+}
+
+.picker-pop.with-price .picker-head,
+.picker .picker-pop.with-price [role='option'] {
+  grid-template-columns: 6.5rem minmax(0, 1fr) 4.5rem 7.5rem;
+}
+
+.picker-pop.with-price.with-stock {
+  width: max(100%, min(52rem, 90vw));
+}
+
+.picker-pop.with-price.with-stock .picker-head,
+.picker .picker-pop.with-price.with-stock [role='option'] {
+  grid-template-columns: 6.5rem minmax(0, 1fr) 4.5rem 7.5rem 7rem 6rem;
+}
+
+/* A narrow window has no room for the wide columns: the name keeps at least some words to a line (ERPCO-881). */
+@media screen and (width <= 48rem) {
+  .picker-pop.with-stock .picker-head,
+  .picker .picker-pop.with-stock [role='option'] {
+    grid-template-columns: 5rem minmax(0, 1fr) 3.5rem 5.5rem 4.5rem;
+  }
+
+  .picker-pop.with-price .picker-head,
+  .picker .picker-pop.with-price [role='option'] {
+    grid-template-columns: 5rem minmax(0, 1fr) 3.5rem 6rem;
+  }
+
+  .picker-pop.with-price.with-stock .picker-head,
+  .picker .picker-pop.with-price.with-stock [role='option'] {
+    grid-template-columns: 5rem minmax(0, 1fr) 3.5rem 6rem 5.5rem 4.5rem;
+  }
+}
+
 .picker-pop .stock-cell,
-.selection-rows :is(th.amount, td.stock-cell) {
+.selection-rows :is(th.amount, td.stock-cell, td.price-cell) {
   text-align: end;
 }
 
@@ -2700,6 +2808,11 @@ fieldset.form-body {
 
 .selection-rows tr[aria-selected='true'] .selection-name {
   font-weight: 600;
+}
+
+.selection-note {
+  margin-inline-start: var(--space-4);
+  color: var(--ink-3);
 }
 
 .selection-dialog :is(.error, .muted) {
@@ -3015,6 +3128,15 @@ fieldset.form-body {
   font-weight: 600;
 }
 
+/* The customer's earlier debt, while it is read before the question can be answered "on credit". */
+.confirm-debt-read {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-3);
+}
+
 .confirm.posting .confirm-dialog,
 .confirm.posting .confirm-text {
   display: flex;
@@ -3052,6 +3174,135 @@ fieldset.form-body {
   /* One line's height: a short list stays as short as its lines. */
   min-height: 2.25rem;
   overflow: auto;
+}
+
+/* A count (ERPCO-805): the product said as text, what has been counted, and what the question says differs. */
+.count-name,
+.count-sub {
+  display: block;
+}
+
+.count-sub {
+  color: var(--ink-3);
+  font-size: var(--text-13);
+  font-weight: 400;
+}
+
+.count-reason,
+.count-hint {
+  font-size: var(--text-13);
+}
+
+.count-hint {
+  margin-block: 0 var(--space-2);
+}
+
+.count-progress {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  margin-inline-start: auto;
+  font-size: var(--text-13);
+  font-variant-numeric: tabular-nums;
+}
+
+.count-progress label {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.line-toolbar .count-progress ~ .line-position {
+  margin-inline-start: 0;
+}
+
+.post-lines.count-differences {
+  border: 0;
+  border-block-end: 1px solid var(--rule);
+}
+
+/* The table and the lines around it start where the facts and the consequence do. */
+.post-lines.count-differences :is(th, td):first-child {
+  padding-inline-start: 0;
+}
+
+.post-lines.count-differences :is(th, td):last-child {
+  padding-inline-end: 0;
+}
+
+.post-lines.count-differences thead th {
+  color: var(--ink-3);
+  font-weight: 400;
+}
+
+.count-differences .count-facts {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.count-differences > p {
+  margin: 0;
+  padding: var(--space-2) 0;
+}
+
+/* The rule under the whole list is enough. */
+.count-differences > ul:last-child li:last-child {
+  border-block-end: 0;
+}
+
+.count-differences .count-uncounted {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-3);
+}
+
+.count-differences .count-line-name {
+  color: inherit;
+  font-size: inherit;
+}
+
+.count-differences .count-blocks {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.count-differences .count-blocks li {
+  display: block;
+  padding: var(--space-2) 0;
+  border-block-end: 1px solid var(--rule);
+}
+
+.count-blocks dl {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-1);
+  margin: var(--space-1) 0 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.count-blocks dt {
+  color: var(--ink-3);
+}
+
+.count-blocks dd {
+  margin: 0;
+}
+
+.confirm-text .count-read-failed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  border: 1px solid var(--amber);
+  border-radius: var(--radius-1);
+  background: var(--amber-tint);
+  padding: var(--space-2) var(--space-3);
+  color: var(--ink);
 }
 
 /* The unposted documents a count is warned of (decision 148), on the form; the question has one line of its own. */
@@ -3363,10 +3614,6 @@ fieldset.form-body {
   margin-block-start: var(--space-3);
 }
 
-.expense-articles.owner-direction {
-  margin-block-end: var(--space-3);
-}
-
 .till-after {
   display: flex;
   flex-wrap: wrap;
@@ -3495,6 +3742,24 @@ fieldset.form-body {
 }
 
 .customer-debts-left {
+  margin-inline-start: auto;
+}
+
+/* What a customer owes in all, on the card: the sum, what it covers, and the button at the end of the line. */
+.customer-debt {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2) var(--space-3);
+  margin-block-end: var(--space-3);
+}
+
+.customer-debt-total {
+  font-size: var(--text-21);
+  font-variant-numeric: tabular-nums;
+}
+
+.customer-debt-end {
   margin-inline-start: auto;
 }
 
@@ -4233,6 +4498,69 @@ tr.total .stock-states {
   font-size: var(--text-13);
 }
 
+/* Today by shop (ERPCO-809): above the section cards, no wider than its three columns need. */
+.home-today {
+  max-width: 44rem;
+  margin-bottom: var(--space-4);
+}
+
+.home-today .home-card-heading {
+  justify-content: space-between;
+}
+
+.home-today table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.home-today :is(th, td) {
+  padding: var(--space-1) var(--space-3);
+  border-bottom: 1px solid var(--rule);
+  font-weight: 400;
+  text-align: start;
+}
+
+.home-today thead th {
+  color: var(--ink-3);
+  font-size: var(--text-13);
+}
+
+.home-today tfoot :is(th, td) {
+  font-weight: 600;
+}
+
+.home-today .amount {
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+  white-space: nowrap;
+}
+
+/* The shop's name fills its cell, so that all of it can be pressed. */
+.home-today tbody .home-link {
+  margin-inline: calc(-1 * var(--space-3));
+  width: calc(100% + 2 * var(--space-3));
+  color: var(--accent);
+}
+
+.home-today > p,
+.home-today > .state-error {
+  margin: var(--space-2) var(--space-3) 0;
+  font-size: var(--text-13);
+}
+
+@media (max-width: 600px) {
+  .home-today :is(th, td) {
+    padding-inline: var(--space-2);
+    font-size: var(--text-13);
+  }
+
+  .home-today tbody .home-link {
+    margin-inline: calc(-1 * var(--space-2));
+    width: calc(100% + 2 * var(--space-2));
+    padding-inline: var(--space-2);
+  }
+}
+
 .home-columns {
   display: flex;
   flex-wrap: wrap;
@@ -4385,6 +4713,127 @@ tr.total .stock-states {
   }
 }
 
+/* The cashier's first screen (GH #1640): three large buttons, then the rest of the menu, small, under a line. */
+.home-cashier {
+  max-width: 60rem;
+  margin-inline: auto;
+}
+
+.home-cashier-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr));
+  gap: var(--space-4);
+}
+
+.home-cashier-action {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: 160px;
+  padding: var(--space-3);
+  border: 2px solid var(--rule-strong);
+  border-radius: var(--radius-2);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.home-cashier-action.primary {
+  border-color: var(--primary-border);
+  background: var(--primary);
+  color: var(--on-primary);
+}
+
+.home-cashier-action:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+}
+
+.home-cashier-name {
+  font-size: 30px;
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+.home-cashier-note {
+  color: var(--ink-3);
+  font-size: var(--text-13);
+  font-weight: 400;
+}
+
+.home-cashier-action.primary .home-cashier-note {
+  color: inherit;
+}
+
+.home-cashier-menu {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-3);
+  margin-top: var(--space-6);
+  padding-block: var(--space-3);
+  border-top: 1px solid var(--rule);
+}
+
+.home-cashier-menu .home-group {
+  flex: 1 1 9rem;
+}
+
+/* A long section takes two columns of links. */
+.home-cashier-menu .home-group.long {
+  flex: 2 1 18rem;
+}
+
+.home-cashier-menu .home-group.long ul {
+  columns: 2;
+  column-gap: 0;
+}
+
+.home-cashier-menu li {
+  break-inside: avoid;
+}
+
+.home-cashier-menu h3 {
+  margin: 0 0 var(--space-1);
+  padding-inline: var(--space-3);
+  color: var(--ink-3);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+}
+
+.home-cashier-menu .home-link {
+  min-height: 24px;
+  padding-block: 2px;
+  font-size: var(--text-13);
+}
+
+@media (max-width: 600px), (pointer: coarse) {
+  .home-cashier-action {
+    min-height: 96px;
+  }
+
+  .home-cashier-name {
+    font-size: 26px;
+  }
+
+  .home-cashier-menu .home-link {
+    min-height: 40px;
+  }
+}
+
+@media (max-width: 600px) {
+  .home-cashier-menu {
+    margin-top: var(--space-4);
+  }
+
+  .home-cashier-menu .home-group,
+  .home-cashier-menu .home-group.long {
+    flex-basis: 100%;
+  }
+}
+
 /* Transfer differences and losses: a wide table that scrolls inside its paper; a second line under a cell is quieter. */
 .report-page .report-paper table.differences-table :is(th, td) {
   vertical-align: top;
@@ -4518,6 +4967,12 @@ tr.total .stock-states {
     display: block;
   }
 
+  /* A name that opens a card is just a name on paper. */
+  .report-paper .link-button {
+    color: inherit;
+    text-decoration: none;
+  }
+
   /* On paper nothing sticks: the column names and the totals are printed where they stand. */
   .report-page .report-paper table.product-report :is(thead th, tfoot) {
     position: static;
@@ -4602,8 +5057,29 @@ tr.total .stock-states {
   font-size: var(--text-13);
 }
 
+/* A refusal's lines, drawn as a browser draws a list (ProblemText). */
+.problem-list {
+  display: block;
+  margin-block: 1em;
+  padding-inline-start: 40px;
+}
+
+.problem-list > * {
+  display: list-item;
+  list-style: disc;
+}
+
+li .problem-list {
+  margin-block: 0;
+}
+
+li .problem-list > * {
+  list-style: circle;
+}
+
 .refusal-list p,
-.refusal-list ul {
+.refusal-list ul,
+.refusal-list .problem-list {
   margin: 0 0 var(--space-1);
 }
 
@@ -4654,13 +5130,13 @@ tr.total .stock-states {
   font-weight: 600;
 }
 
-.cancel-receipt-refusal ul {
+.cancel-receipt-refusal .problem-list {
   margin: var(--space-2) 0 0;
   padding-inline-start: 20px;
   font-weight: 400;
 }
 
-.cancel-receipt-refusal li + li {
+.cancel-receipt-refusal .problem-list > * + * {
   margin-block-start: var(--space-2);
 }
 
@@ -4694,6 +5170,65 @@ tr.total .stock-states {
 
 .day-note {
   font-size: var(--text-13);
+}
+
+/* One shop's till and its unpaid sales: side by side where both fit, otherwise one under the other. */
+.day-shop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+.day-shop-till {
+  flex: 1 1 16rem;
+  min-inline-size: 0;
+}
+
+/* On another date the till is one sentence: it takes its own line, not the list's side (ERPCO-758). */
+.day-shop-till:has(> .day-note) {
+  flex-basis: 100%;
+}
+
+.day-total .day-shop + .day-heading {
+  margin-block-start: var(--space-3);
+}
+
+/* The mark and its word stay together. */
+.journal .journal-table td .paid-line-mark {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+/* A phone's card of an unpaid invoice: the big figure is named, and the button is a finger's size. */
+@media screen and (max-width: 600px) {
+  .journal .journal-table.day-unpaid[data-cards] tbody td[data-card='amount']::before {
+    content: attr(data-label) ' ';
+    color: var(--ink-3);
+    font-weight: 400;
+  }
+
+  .journal .journal-table.day-unpaid[data-cards] tbody td:has(> button.journal-button) {
+    grid-column: 1 / -1;
+  }
+
+  .journal .day-unpaid td > button.journal-button {
+    inline-size: 100%;
+    justify-content: center;
+    min-block-size: 44px;
+  }
+}
+
+.day-shop-unpaid {
+  flex: 3 1 30rem;
+  min-inline-size: 0;
+}
+
+.day-shop h3 {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-14);
 }
 
 .day-note.day-aside {
@@ -5311,6 +5846,48 @@ tr.total .stock-states {
     text-align: end;
   }
 
+  /* The day total (ERPCO-772): its headings stand further apart, and what the till holds is a line of its own. */
+  .day-print h2 {
+    margin-block: 7mm 0;
+    font-size: 10pt;
+    break-after: avoid;
+  }
+
+  .day-print h2 + .print-lines {
+    margin-block-start: 1mm;
+  }
+
+  .day-print .print-day-now td {
+    font-size: 11pt;
+    font-weight: 700;
+  }
+
+  .day-print .print-sums strong {
+    font-size: inherit;
+  }
+
+  .print-day-count {
+    display: flex;
+    gap: 10mm;
+    margin-block-start: 11mm;
+    font-size: 11pt;
+    font-weight: 700;
+    break-inside: avoid;
+  }
+
+  .print-day-count p {
+    display: flex;
+    flex: 1;
+    align-items: flex-end;
+    gap: 2mm;
+  }
+
+  .print-day-count span {
+    flex: 1;
+    block-size: 7mm;
+    border-block-end: 0.75pt solid black;
+  }
+
   .print-lines tr:has(+ .print-total) td {
     border-block-end: 1.25pt solid black;
   }
@@ -5362,7 +5939,8 @@ tr.total .stock-states {
   .print-copy {
     display: flex;
     flex-direction: column;
-    block-size: 121mm;
+    /* A take over many documents makes its copy longer: the second copy then goes to the next page. */
+    min-block-size: 121mm;
     break-inside: avoid;
   }
 
@@ -5398,6 +5976,11 @@ tr.total .stock-states {
 
   .print-facts th {
     inline-size: 45mm;
+  }
+
+  /* A heading inside the facts: without it the line reads as a fact with no value. */
+  .print-facts .print-facts-head th {
+    font-weight: 700;
   }
 
   .print-facts .print-receipt-amount :is(th, td) {

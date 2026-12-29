@@ -2,6 +2,88 @@
 
 Notable user-visible, operational and security changes.
 
+## [0.1.14] - 2026-12-30
+
+**Before you update, enter the opening cash of each till.** From this version a member limited to shops cannot pay more cash out of a till than the program holds in it. If the opening cash was never entered, the program may refuse although the drawer has the money. This applies to existing companies too. See [enter the opening money](docs/user/en/tills.md#enter-the-opening-money); in a real company the accountant has to confirm account `000` first.
+
+**Advances: the account that holds money taken in advance, 543, still waits for the accountant. Do not take real money in advance until the accountant says it is right.**
+
+### Read before you upgrade
+
+- **Eight new database migrations, applied by the upgrade itself.** On a large database the first start takes longer: the invoice table is rewritten once, and the product table gets new columns (about 1 second per 50,000 products). Make a backup first. No new `.env` keys.
+- **If two accounts share an email address,** the upgrade stops; `docker compose -f deploy/docker-compose.yml --env-file .env logs erpcore-migrate` shows the reason.
+- **The `Cashier` role changes, in existing companies too.** A cashier adds a customer (no credit limit or group) and can no longer change customers or suppliers.
+- **The goods of an invoice leave stock on the invoice date.** A date before today may be refused. Date a goods receipt the day the goods arrived.
+- **`scripts/backup.sh` now removes old backups.** It keeps every backup of the last 7 days that have one, then the newest of 4 weeks and of 12 months. Backups made by earlier versions are not removed.
+- **If you use nginx,** copy the `log_format` and `access_log` lines from [the example](docs/self-hosting.md#example-nginx-on-the-same-server), so names typed into search stay out of the log.
+- **Upgrading from 0.1.12 or older:** read 0.1.13 below first.
+- **Going back means restoring the backup made before the upgrade.** See [what is new in 0.1.14](docs/user/en/whats-new-0.1.14.md#going-back-to-0113).
+- **A program that uses the API:** see [what is new in 0.1.14](docs/user/en/whats-new-0.1.14.md#read-before-you-upgrade).
+
+### Added
+
+- **A goods receipt or a transfer can be saved and posted later.** A draft is not in stock and has no number.
+- **A customer's debt in one sum** on the customer's card, paid oldest document first, with one receipt for the whole sum.
+- **Workers without email:** **New worker** gives a user name and a first password that the worker changes at sign-in.
+- **A warning for a repeated article,** and a company setting that refuses it (off at first).
+- **Today's figures by shop** on Home and on Key figures.
+- **The cashier's own first screen:** Sell, Take payment and Day total.
+- **The day total of a till on paper,** one A4 per till.
+- **The price with VAT under each line** of an invoice and a customer order, in a company that pays VAT.
+- **The supplier and the amount in the goods receipt journal** (the amount for members who may see costs).
+
+### Changed
+
+- **Price and stock show where you choose a product** on a sale, and in the product list.
+- **A member limited to shops sees the day total of their own shop,** and the sales list has a **Payment** column.
+- **In a new company** the `Cashier` role writes no expense (tick `Shop expenses` for whoever may), and the Transport, Utilities and Other articles are open to shops.
+- **A company that pays no VAT** is asked for the price it paid, not for a cost without VAT.
+- **Stock count:** one button adds everything in the warehouse, and the differences are shown before posting.
+- **A return leads to the money:** the credit note shows its amount before saving and afterwards offers **Give money back**.
+- **Search finds names typed without Azerbaijani letters.**
+- **A customer order holds at most 500 lines,** like an invoice.
+- **On a phone** the bar at the foot of a document is lower.
+- **The warehouse card** has Save and close, Save and Close like the other cards.
+- **Faster:** Key figures, the stock and receivables reports, the money lists and product search. A nightly check compares the stock balances with the movements; `/health` shows it as `stock_balances`.
+
+### Fixed
+
+- **A new sale shows its product line without scrolling.**
+- **Short goods are said before any money is asked.** If posting would refuse the date too, the date is said instead.
+- **After too many sign-in attempts the browser shows a page that says to try again later,** with **Back to sign in**, instead of raw English data.
+- **A printed return or price-reduction note shows no payment due date.** A note printed before keeps its stored copy.
+- **A back-dated sale moves its goods on its own date,** so a past day's stock report agrees with the ledger.
+- **A saved draft invoice is not posted for a switched-off customer.**
+- **Small stops of a shop day are gone:** **Enter** saves in a payment window, the cursor waits where you type next, the change to hand over stays until you close it, and a half-typed number stays.
+- **Refusals name more at once and in your language:** all wrong old-debt lines, lines under a price limit and lines with an inactive product together; who has a code or a tax ID (named only to a member who may see that kind of record); many messages that were in the server's English. Some are still in English, with a code.
+- **A new goods receipt or transfer can be printed right after Post.**
+- **The product choice on a phone** shows the whole name, and the stock stays on the screen.
+- **A refused upgrade says why** in `logs erpcore-migrate`, and a failed `--migrate` always writes its reason.
+
+### Security
+
+- **A member limited to shops no longer reads another shop's order number and customer** on the day total.
+- **A sales order or an invoice with more than 500 lines is refused** before any product is looked up.
+- **One company can run at most 8 different Key figures calculations at once.**
+- **The sign-in pages have their own limit per address** (`RateLimiting:SignIn`, 30 a minute).
+
+### Documentation
+
+- New pages: what is new in 0.1.14 (az, en).
+- The guides say how to take a customer's whole debt, add a worker without email, use the cashier's Home and answer a customer who asks to be removed.
+
+### Known limits
+
+- Account 543 waits for the accountant. The owner's money goes to account 002 in the Azerbaijani and Ukrainian charts until the accountant names the right one.
+- The German and Polish charts are drafts: an accountant of the country still has to confirm their accounts.
+- VAT rates exist for Azerbaijan, Poland, Ukraine and Germany only. Money is kept with two decimals in every currency.
+- In a rare case one very large report can still stop the app. Docker then starts it again.
+- A goods issue cannot be saved as a draft.
+- Old debts cannot be loaded from a file. Debts to suppliers and paying a supplier are not there yet for a VAT payer. Customers' old debts are entered only by a company in Azerbaijan or Ukraine that pays no VAT, and opening stock only in Azerbaijan or Ukraine.
+- ErpCore does not print a fiscal receipt.
+- The screens for old debts, paying a supplier, moving money and cancelling a receipt were not fully tried by hand against a real server. Try them in a test company first.
+- The Azerbaijani, Ukrainian and Polish texts have no native read.
+
 ## [0.1.13] - 2026-12-28
 
 **Advances: the account that holds money taken in advance, 543, still waits for the accountant. Do not take real money in advance until the accountant says it is right.**

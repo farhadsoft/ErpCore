@@ -98,6 +98,9 @@ beforeEach(() => {
       if (pathname === '/api/identity/company') return json(200, { baseCurrency: 'AZN' })
       if (pathname === '/api/inventory/counts/c-1' || pathname === '/api/inventory/counts/c-1/lines') return json(200, stored)
       if (pathname === '/api/inventory/warehouses') return json(200, [{ id: 'w-1', code: 'MAIN', name: 'Əsas anbar', isActive: true, version: 1 }])
+      // The question before a count is posted reads the warehouse (ERPCO-805): it holds nothing here.
+      if (pathname === '/api/metadata/records/product') return json(200, { items: [], nextCursor: null })
+      if (pathname === '/api/inventory/stock') return json(200, [])
       return init?.method === 'POST' ? answer() : json(404, { title: 'Not stubbed' })
     }),
   )
@@ -118,6 +121,8 @@ const show = (node: ReactNode) =>
 const type = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } })
 const at = (label: string, line = 1) => `${label} (sətir ${line})`
 const codes = () => [...document.querySelectorAll('.document-lines .line-code')].map((code) => code.textContent)
+// A stored count's line says its product as text, with the code under the name (ERPCO-805).
+const storedCodes = () => [...document.querySelectorAll('.document-lines .count-sub')].map((code) => code.textContent)
 const units = () => [...document.querySelectorAll('.document-lines .quantity-unit')].map((unit) => unit.textContent)
 /** What a screen reader says about the quantity box beside its name. */
 const described = (label: string) =>
@@ -217,7 +222,7 @@ describe('a stock count being entered (GH #967)', () => {
         requested: '130',
       })
     show(<CountForm id="c-1" onClose={() => {}} />)
-    await waitFor(() => expect(codes()).toEqual(['UN']))
+    await waitFor(() => expect(storedCodes()).toEqual(['UN']))
 
     await post()
 
@@ -231,7 +236,7 @@ describe('a stock count being entered (GH #967)', () => {
   it('shows them for a saved draft, read from the product', async () => {
     show(<CountForm id="c-1" onClose={() => {}} />)
 
-    await waitFor(() => expect(codes()).toEqual(['UN']))
+    await waitFor(() => expect(storedCodes()).toEqual(['UN']))
     expect(units()).toEqual(['Kiloqram'])
   })
 })

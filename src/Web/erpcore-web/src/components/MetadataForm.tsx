@@ -41,6 +41,7 @@ export function MetadataForm({
   onChanged,
   readOnly = false,
   extra,
+  notes,
 }: {
   definition: EntityDefinition
   initial?: Record<string, unknown>
@@ -62,6 +63,8 @@ export function MetadataForm({
   readOnly?: boolean
   /** Something that is not a field of the record, drawn at the end of the group that holds the field `beside`. */
   extra?: { beside: string; node: ReactNode }
+  /** Something to say under a field that does not stop the save, by the field's name. */
+  notes?: Record<string, ReactNode>
 }) {
   const intl = useIntl()
   // Two windows can hold forms with the same field names (GH #477): an id carries its window's key.
@@ -315,6 +318,7 @@ export function MetadataForm({
         </label>
         {renderControl(field, invalid, describedBy)}
         {error}
+        {notes?.[field.name]}
       </div>
     )
   }

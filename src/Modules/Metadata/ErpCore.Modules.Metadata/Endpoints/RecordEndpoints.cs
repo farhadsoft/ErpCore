@@ -97,9 +97,18 @@ internal static class RecordEndpoints
                 CancellationToken cancellationToken) =>
             {
                 var permission = records.PermissionFor(entity, write: true);
+                var addOnly = false;
                 if (!await authorization.HasPermissionAsync(user, permission))
                 {
-                    return MetadataProblems.Forbidden(permission);
+                    // Adding has a narrower right for some entities; a refusal of one names the record, so it needs the read right too.
+                    if (records.AddPermissionFor(entity) is not { } add
+                        || !await authorization.HasPermissionAsync(user, add)
+                        || !await authorization.HasPermissionAsync(user, records.PermissionFor(entity, write: false)))
+                    {
+                        return MetadataProblems.Forbidden(permission);
+                    }
+
+                    addOnly = true;
                 }
 
                 if (body.Data is null)
@@ -107,7 +116,7 @@ internal static class RecordEndpoints
                     return MetadataProblems.Failure(DataRequired);
                 }
 
-                var result = await records.CreateAsync(entity, body.Data, cancellationToken);
+                var result = await records.CreateAsync(entity, body.Data, cancellationToken, addOnly);
                 return result.IsSuccess
                     ? Results.Created($"/api/metadata/records/{entity}/{result.Value.Id}", View(result.Value))
                     : MetadataProblems.Failure(result.Error!);
@@ -115,7 +124,7 @@ internal static class RecordEndpoints
             .LimitBody(BodyLimit, MetadataProblems.Failure)
             .RequireAuthorization()
             .WithSummary("Creates a record")
-            .WithDescription("The data shape is defined at runtime by GET /api/metadata/entities/{name}/schema. An entity a module stores needs that module's write permission instead of metadata.records.write. For a product: an empty code gets the next code of the company's rule; with the rule off it answers 422 numbering.code_series_disabled.");
+            .WithDescription("The data shape is defined at runtime by GET /api/metadata/entities/{name}/schema. An entity a module stores needs that module's write permission instead of metadata.records.write. A customer can also be added with parties.add_customer (and parties.read): then creditLimit and group must be left empty (parties.add_only_field). For a product: an empty code gets the next code of the company's rule; with the rule off it answers 422 numbering.code_series_disabled.");
 
         group.MapPut("/records/{entity}/{id:guid}", async (
                 string entity,

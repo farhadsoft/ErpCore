@@ -14,12 +14,15 @@ import { roleHint, roleName } from './roleName'
 export function RolesDialog({
   member,
   roles,
+  known,
   blocked,
   onSave,
   onClose,
 }: {
   member: Member
   roles: Role[]
+  /** Every role of the company with what it holds, also those that may not be offered. */
+  known: Role[]
   blocked: string[]
   onSave: (roles: string[]) => void
   onClose: () => void
@@ -33,7 +36,7 @@ export function RolesDialog({
   // A role that cannot be given is shown too, switched off with the reason; one already held can still be taken away.
   const listed = [
     ...roles,
-    ...blocked.filter((name) => !roles.some((role) => role.name === name)).map((name) => ({ id: name, name })),
+    ...blocked.filter((name) => !roles.some((role) => role.name === name)).map((name) => known.find((role) => role.name === name) ?? { id: name, name, permissions: [] }),
   ]
   useUnsavedChanges(changed)
 
@@ -54,7 +57,7 @@ export function RolesDialog({
             {listed.map((role) => {
               const off = blocked.includes(role.name) && !member.roles.includes(role.name)
               const why = blocked.includes(role.name) ? `${whyId}-${role.id}` : undefined
-              const hint = roleHint(intl, role.name)
+              const hint = roleHint(intl, role)
               const hintId = hint ? `${whyId}-${role.id}-hint` : undefined
               return (
                 <div key={role.id}>

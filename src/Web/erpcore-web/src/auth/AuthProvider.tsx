@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from '
 import { useIntl } from 'react-intl'
 import { LoadError } from '../components/states'
 import { message } from '../i18n/locale'
+import { plainReason } from '../i18n/plainReason'
 import { getUser, redirectToLogin, type SessionUser } from './session'
 import { announceSession, rememberSession } from './sessionHold'
 
@@ -53,7 +54,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       <div className="state-start">
         {error !== null ? (
           <LoadError
-            text={intl.formatMessage(message('state.start.failed'), { reason: error.message })}
+            text={intl.formatMessage(message('state.start.failed'), { reason: plainReason(intl, error) })}
             cause={error}
             onRetry={() => window.location.reload()}
           />

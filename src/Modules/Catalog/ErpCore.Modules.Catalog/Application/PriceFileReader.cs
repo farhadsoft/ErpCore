@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using ErpCore.Infrastructure.Export;
 using ErpCore.Infrastructure.Import;
@@ -57,7 +58,7 @@ internal static partial class PriceFileReader
                 }
                 else
                 {
-                    row.Refuse(index + 1, ImportCellRules.WithoutHeader);
+                    row.Refuse(index + 1, ImportCellRules.WithoutHeader, cells[index]);
                 }
             }
 
@@ -90,15 +91,15 @@ internal static partial class PriceFileReader
     {
         if (ImportCellRules.Unreadable(cell) is { } unreadable)
         {
-            row.Refuse(column, unreadable);
+            row.Refuse(column, unreadable, cell);
         }
         else if (cell.IsEmpty)
         {
-            row.Refuse(column, new Error("catalog.price_file.code_required", "The row has a price but no product code."));
+            row.Refuse(column, new Error("catalog.price_file.code_required", "The row has a price but no product code."), cell);
         }
         else if (cell.Kind != ImportCellKind.Text)
         {
-            row.Refuse(column, ImportCellRules.NotText);
+            row.Refuse(column, ImportCellRules.NotText, cell);
         }
         else
         {
@@ -110,7 +111,7 @@ internal static partial class PriceFileReader
     {
         if (ImportCellRules.Unreadable(cell) is { } unreadable)
         {
-            row.Refuse(column, unreadable);
+            row.Refuse(column, unreadable, cell);
             return;
         }
 
@@ -120,7 +121,7 @@ internal static partial class PriceFileReader
             row.Refuse(column, new Error(
                 "catalog.price_file.price_ambiguous",
                 "A comma before exactly three digits can be read two ways: for one thousand two hundred write 1200, "
-                + "for one and two tenths write 1,20."));
+                + "for one and two tenths write 1,20."), cell);
             return;
         }
 
@@ -133,7 +134,7 @@ internal static partial class PriceFileReader
         {
             row.Refuse(column, new Error(
                 "catalog.price_file.price_invalid",
-                "A price is a number from 0 to 99999999999999.9999 with at most 4 decimals."));
+                "A price is a number from 0 to 99999999999999.9999 with at most 4 decimals."), cell);
         }
     }
 
@@ -224,8 +225,21 @@ internal sealed class PriceFileRow(int number)
 
     public List<PriceFileRowError> Errors { get; } = [];
 
-    public void Refuse(int column, Error error) => Errors.Add(new PriceFileRowError(column, error.Code, error.Message));
+    public void Refuse(int column, Error error, ImportCell cell) =>
+        Errors.Add(new PriceFileRowError(column, error.Code, error.Message, Typed: ImportCellRules.Typed(cell.Text)));
 }
 
-/// <summary>One problem of a row, with the column it is in. It never quotes a price.</summary>
-internal sealed record PriceFileRowError(int? Column, string Code, string Message, IReadOnlyList<int>? Rows = null);
+/// <summary>
+/// One problem of a row, with the column it is in and what the cell holds. A message never quotes a price; <c>Typed</c> does, from a
+/// column of a price type the caller may see, and <see cref="WithoutCost"/> drops the cell of a column that has no name.
+/// </summary>
+internal sealed record PriceFileRowError(
+    int? Column,
+    string Code,
+    string Message,
+    IReadOnlyList<int>? Rows = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Typed = null)
+{
+    /// <summary>The same fault without what may be a cost: nothing says what a cell under no column name holds.</summary>
+    public PriceFileRowError WithoutCost() => Code == ImportCellRules.WithoutHeader.Code ? this with { Typed = null } : this;
+}

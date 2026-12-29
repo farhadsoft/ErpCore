@@ -1,9 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useIntl } from 'react-intl'
-import { ForbiddenError } from '../auth/apiFetch'
 import { message, type MessageKey } from '../i18n/locale'
-import { useProblemTitle } from '../i18n/useProblemTitle'
-import { ProblemError } from '../metadata/api'
+import { useReason } from '../i18n/useProblemTitle'
 import { useWindowState } from '../components/windowContext'
 
 /**
@@ -16,17 +14,6 @@ type Loaded<Row> = JournalPage<Row> & { key: string; error: string | null; cause
 
 /** The pages walked so far: the last one is on screen, `offset` rows come before it. */
 type Trail = { key: string; steps: { cursor: string | null; offset: number }[] }
-
-/** Why a request failed, in words: a 403 reads as "no access", anything else as the problem's headline. */
-export function useReason(forbidden: MessageKey): (cause: unknown) => string {
-  const intl = useIntl()
-  const headline = useProblemTitle()
-  return (cause) => {
-    if (cause instanceof ForbiddenError) return intl.formatMessage(message(forbidden))
-    if (cause instanceof ProblemError) return headline(cause)
-    return cause instanceof Error ? cause.message : String(cause)
-  }
-}
 
 /**
  * One page of a journal's rows, walked forwards and back by cursor. `key` names the request (its filters): a new key starts at

@@ -229,15 +229,16 @@ public sealed class CompanyDateTests(PostgresFixture postgres) : IAsyncLifetime,
         var warehouse = await company.CreateWarehouseAsync();
         var customer = await company.CreateCustomerAsync();
         var product = await company.CreateProductAsync(vatRate: vatRate);
-        await ReceiveAsync(company, warehouse, product);
+        // Received before the sales of the old year's last day: an invoice's goods leave on its date (GH #889).
+        await ReceiveAsync(company, warehouse, product, "2026-01-01");
         return (warehouse, customer, product);
     }
 
-    private static async Task<JsonElement> ReceiveAsync(SalesHarness company, Guid warehouse, Guid product)
+    private static async Task<JsonElement> ReceiveAsync(SalesHarness company, Guid warehouse, Guid product, string? date = null)
     {
         var response = await company.PostJsonAsync(
             "/api/inventory/receipts",
-            new { warehouseId = warehouse, lines = new[] { new { productId = product, quantity = "5", unitCost = "10" } } });
+            new { warehouseId = warehouse, documentDate = date, lines = new[] { new { productId = product, quantity = "5", unitCost = "10" } } });
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         return await response.Content.ReadFromJsonAsync<JsonElement>(Ct);
     }

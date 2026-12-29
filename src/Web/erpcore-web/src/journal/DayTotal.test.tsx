@@ -82,6 +82,7 @@ function api({ day = DAY, status = 200, tills = true, names = true, marks = true
         return status === 200
           ? json({ ...day, date: url.searchParams.get('date') ?? TODAY })
           : json({ title: 'Forbidden' }, status)
+      if (url.pathname === '/api/payments/day-totals/unpaid') return json({ date: TODAY, totals: [], invoices: [] })
       if (url.pathname === '/api/payments/payments') return marks ? json(url.searchParams.has('from') ? LISTED : []) : json({}, 500)
       if (url.pathname === '/api/inventory/warehouses')
         return tills
@@ -96,7 +97,7 @@ function api({ day = DAY, status = 200, tills = true, names = true, marks = true
       return json({ today: TODAY })
     }),
   )
-  return { asked, days: () => asked.filter((path) => path.startsWith('/api/payments/day-totals')) }
+  return { asked, days: () => asked.filter((path) => /^\/api\/payments\/day-totals(\?|$)/.test(path)) }
 }
 
 function open() {
@@ -123,6 +124,25 @@ const shown = () => screen.findByRole('table', { name: DATED })
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
+})
+
+describe('the heading of the day total window', () => {
+  // GH #1636: the heading says what is under it, whichever tab the window opened on.
+  it('follows the tab', async () => {
+    api()
+    render(
+      <IntlProvider locale="az" messages={az} defaultLocale="en">
+        <PaymentsJournal userId="u-me" dayTotal />
+      </IntlProvider>,
+    )
+    const heading = () => screen.getByRole('heading', { level: 2 }).textContent
+
+    expect(heading()).toBe(az['dayTotal.tab'])
+    fireEvent.click(screen.getByRole('tab', { name: az['dayTotal.tabEntries'] }))
+    expect(heading()).toBe(az['nav.item.paymentReceipts'])
+    fireEvent.click(screen.getByRole('tab', { name: az['dayTotal.tab'] }))
+    expect(heading()).toBe(az['dayTotal.tab'])
+  })
 })
 
 describe('day total', () => {
@@ -232,6 +252,26 @@ describe('day total', () => {
 
     fireEvent.click(button(az['dayTotal.today']))
     await waitFor(() => expect(server.days().at(-1)).toBe('/api/payments/day-totals'))
+  })
+
+  it.each([
+    ['is still loading', () => new Promise<Response>(() => {})],
+    ['failed to load', () => Promise.resolve(json({ title: 'Broken' }, 500))],
+  ])('does not say "today" over a past date that %s', async (_, answer) => {
+    api()
+    const served = globalThis.fetch
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL, init?: RequestInit) => (String(input).includes('date=2026-12-21') ? answer() : served(input, init))),
+    )
+    open()
+    await shown()
+
+    fireEvent.click(button(az['dayTotal.previous']))
+
+    await waitFor(() => expect(screen.queryByRole('table', { name: DATED })).toBeNull())
+    expect(screen.queryByRole('heading', { name: az['dayTotal.money.today'] })).toBeNull()
+    expect(screen.getByRole('heading', { name: az['dayTotal.money.date'].replace('{date}', '21.12.2026') })).toBeTruthy()
   })
 
   it('keeps the chosen date over a look at the entries', async () => {

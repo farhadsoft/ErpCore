@@ -23,6 +23,9 @@ internal static class StockLimits
     /// <summary>The <c>comment varchar(500)</c> column.</summary>
     public const int CommentLength = 500;
 
+    /// <summary>A typed value of a characteristic, as long as the catalog keeps one.</summary>
+    public const int CharacteristicLength = 100;
+
     /// <summary>Lines per posting and per count; the same cap an invoice has.</summary>
     public const int Lines = 500;
 
@@ -40,6 +43,15 @@ internal static class StockLimits
 
     /// <summary>The largest movement cost a <c>numeric(18,2)</c> column holds.</summary>
     public const decimal Total = 9_999_999_999_999_999.99m;
+
+    /// <summary>
+    /// The largest unit cost of a draft, and the most its quantities may come to together. The two multiplied stay below
+    /// <see cref="Total"/>, so a draft is never refused for its cost: whoever may not see the cost typed on it could find it from which
+    /// quantities are refused. Asked of what is typed, never of a cost kept from before.
+    /// </summary>
+    public const decimal DraftAmount = 99_999_999m;
+
+    public static string DraftAmountText { get; } = Format(DraftAmount);
 
     public static Error SourceKeyTooLong() =>
         Refusal($"A source key is at most {SourceKeyLength} characters.", "/sourceKey", "source_key_length", SourceKeyLength);

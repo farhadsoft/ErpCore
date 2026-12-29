@@ -2,6 +2,7 @@ using ErpCore.Infrastructure.Authorization;
 using ErpCore.Infrastructure.Modules;
 using ErpCore.Infrastructure.Idempotency;
 using ErpCore.Infrastructure.Persistence;
+using ErpCore.Modules.Identity.Contracts;
 using ErpCore.Modules.Ledger.Contracts;
 using ErpCore.Modules.Payments.Application;
 using ErpCore.Modules.Payments.Contracts;
@@ -24,6 +25,7 @@ public sealed class PaymentsModule : IModule
         services.AddIdempotency<PaymentsDbContext>(config, "payments", "payments");
         services.AddPermissions(PaymentsPermissions.All);
         services.AddScoped<TillReader>();
+        services.AddScoped<TillCover>();
         services.AddScoped<AdvanceRegister>();
         services.AddScoped<IPaymentsService, PaymentsService>();
         services.AddScoped<OrderMoneyQuery>();
@@ -39,11 +41,15 @@ public sealed class PaymentsModule : IModule
         services.AddScoped<ISupplierOpeningDebtService, SupplierOpeningDebtService>();
         services.AddScoped<ExpenseArticleService>();
         services.AddScoped<IExpenseArticleService>(provider => provider.GetRequiredService<ExpenseArticleService>());
+        services.AddSingleton<ICompanyCreatedHandler, ExpenseArticlesAtSignUp>();
         services.AddScoped<ReceivableQuery>();
         services.AddScoped<IReceivableQuery>(provider => provider.GetRequiredService<ReceivableQuery>());
         services.AddScoped<IUnpaidRetailQuery, UnpaidRetailQuery>();
+        services.AddScoped<ICustomerDebtService, CustomerDebtService>();
+        services.AddScoped<IShopDayQuery, ShopDayQuery>();
         services.AddScoped<IMoneySearchQuery, MoneySearchQuery>();
         services.AddScoped<IMoneyStartQuery, MoneyStartQuery>();
+        services.AddScoped<IMoneyDayQuery, MoneyDayQuery>();
         services.AddScoped<StartDates>();
         services.AddScoped<IOpeningService, OpeningService>();
         services.AddScoped<IOpeningDebtService, OpeningDebtService>();
@@ -51,5 +57,5 @@ public sealed class PaymentsModule : IModule
         services.AddScoped<IJournalDueQuery, PaymentsJournalDue>();
     }
 
-    public void MapEndpoints(IEndpointRouteBuilder app) => app.MapGroup("/api/payments").MapPayments().MapPaymentsExports().MapExpenses().MapExpenseArticles().MapAdvances().MapTills().MapMoneyMoves().MapSupplierPayments().MapOpeningDebts();
+    public void MapEndpoints(IEndpointRouteBuilder app) => app.MapGroup("/api/payments").MapPayments().MapPaymentsExports().MapExpenses().MapExpenseArticles().MapAdvances().MapTills().MapShopDay().MapMoneyMoves().MapSupplierPayments().MapOpeningDebts().MapCustomerDebts();
 }

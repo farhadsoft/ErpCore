@@ -108,6 +108,11 @@ beforeEach(() => {
       if (pathname === '/api/identity/company') return json(200, { baseCurrency: 'AZN' })
       if (pathname === '/api/inventory/counts/c-1') return json(200, stored)
       if (pathname === '/api/inventory/warehouses') return json(200, [{ id: 'w-1', code: 'MAIN', name: 'Əsas anbar', isActive: true, version: 1 }])
+      // The count's question reads the warehouse (ERPCO-805): 116 filters and no oil.
+      if (pathname === '/api/metadata/records/product') {
+        return json(200, { items: [{ id: 'p-filter', version: 1, data: { code: 'FL-1', name: 'Filtr YF-104', unit: 'C62' } }], nextCursor: null })
+      }
+      if (pathname === '/api/inventory/stock') return json(200, [{ productId: 'p-filter', warehouseId: 'w-1', quantity: '116.0000' }])
       return json(404, { title: 'Not stubbed' })
     }),
   )
@@ -287,19 +292,19 @@ describe('the question before a count is posted (GH #968)', () => {
 
     const lines = document.querySelector('.document-lines')!
     expect(lines.parentElement!.className).toBe('line-panel')
-    expect(lines.closest('section')!.className).toBe('records document')
+    expect(lines.closest('section')!.className).toBe('records document count-document')
   })
 
-  it('lists the counted quantities, zero too, and gives the number of lines only', () => {
+  it('shows only the lines that differ, with what was expected, and says how many match (ERPCO-805)', async () => {
     show(<CountForm id={null} onClose={() => {}} />)
     type(az['form.field.warehouse'], 'w-1')
     type(`${az['form.line.product']} (sətir 1)`, 'p-oil')
     type(`${az['count.counted']} (sətir 1)`, '0')
     askCount()
 
-    expect(headings()).toEqual([az['form.line.no'], az['form.line.product'], az['count.counted'], az['form.line.unit']])
-    expect(rows()).toEqual([['1', 'Yağ 5W-30 YG-1', '0', 'Litr']])
-    expect(totals()).toEqual([[az['confirm.post.lines'], '1']])
+    // Counted 0 of goods the books do not have: a match, so no table.
+    expect(await screen.findByText(az['count.ask.same'])).toBeTruthy()
+    expect(list().querySelector('table')).toBeNull()
   })
 
   it('looks the name and unit of a reopened count up from the product', async () => {
@@ -307,11 +312,9 @@ describe('the question before a count is posted (GH #968)', () => {
     await screen.findByRole('toolbar')
     askCount()
 
-    expect(rows()).toEqual([
-      ['1', 'Filtr YF-104 FL-1', '114', 'Ədəd'],
-      ['2', 'Yağ 5W-30 YG-1', '0', 'Litr'],
-    ])
-    expect(totals()).toEqual([[az['confirm.post.lines'], '2']])
+    await screen.findByRole('group', { name: az['confirm.post.list'] })
+    expect(headings()).toEqual([az['form.line.product'], az['count.expected'], az['count.counted'], az['count.difference']])
+    expect(rows()).toEqual([['Filtr YF-104FL-1', '116', '114', '−2 Ədəd']])
   })
 })
 
@@ -345,7 +348,7 @@ describe('the question on a phone (GH #968)', () => {
     expect(blocks()).toEqual([['1. Yağ 5W-30 YG-1', '8 Litr']])
   })
 
-  it('says what the figure of a count line is', () => {
+  it('says what the figure of a count line is', async () => {
     phone()
     show(<CountForm id={null} onClose={() => {}} />)
     type(az['form.field.warehouse'], 'w-1')
@@ -353,7 +356,13 @@ describe('the question on a phone (GH #968)', () => {
     type(`${az['count.counted']} (sətir 1)`, '114')
     fireEvent.click(within(screen.getByRole('toolbar')).getByRole('button', { name: az['journal.action.post'] }))
 
-    expect(blocks()).toEqual([['1. Filtr YF-104 FL-1', az['count.counted'], '114 Ədəd']])
+    await screen.findByRole('group', { name: az['confirm.post.list'] })
+    const figures = [...list().querySelectorAll('li dl > div')].map((pair) => [...pair.children].map(plain))
+    expect(figures).toEqual([
+      [az['count.expected'], '116'],
+      [az['count.counted'], '114'],
+      [az['count.difference'], '−2 Ədəd'],
+    ])
   })
 
   it('shares the width between the two answers, 44 px high', () => {

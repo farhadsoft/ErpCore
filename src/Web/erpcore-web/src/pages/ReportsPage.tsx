@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { useIntl } from 'react-intl'
 import { ForbiddenError } from '../auth/apiFetch'
 import { useAuth } from '../auth/AuthProvider'
@@ -7,11 +7,11 @@ import { ExportLinks } from '../components/ExportLinks'
 import { useDisplayFormat } from '../i18n/displayFormat'
 import { formatDate } from '../i18n/format'
 import { message, type MessageKey } from '../i18n/locale'
-import { ProblemError } from '../metadata/api'
 import { isPositive } from '../documents/PaymentState'
 import { useRetailBuyers } from '../documents/useRetailBuyers'
 import { useWarehouses } from '../inventory/useWarehouses'
 import type { ReportTab } from '../navigation'
+import { useFailureReason } from '../reporting/failureReason'
 import { heavyReadRefusal } from '../reporting/heavyRead'
 import { quantityText } from '../reporting/quantityText'
 import {
@@ -45,6 +45,7 @@ import { retailBuyer } from '../sales/retail'
 import { UnpaidRetailSummary } from '../journal/UnpaidRetailSummary'
 import { useUnpaidRetail } from '../journal/useUnpaidRetail'
 import { useCompanyToday } from '../today'
+import { useVatWords } from '../sales/useVatWords'
 
 type Tab = ReportTab
 
@@ -68,16 +69,23 @@ const REPORTS = [
 ] as const
 
 /** The three reports as tabs, each in the report pattern: its parameters, its table and its CSV/XLSX buttons. */
-export function ReportsPage({ initialTab = 'sales', userId, tenantId }: { initialTab?: Tab; userId?: string; tenantId?: string }) {
+export function ReportsPage({
+  initialTab = 'sales',
+  userId,
+  tenantId,
+  onOpenCustomer,
+}: {
+  initialTab?: Tab
+  userId?: string
+  tenantId?: string
+  /** Opens a customer's card from the debts report (GH #1590). */
+  onOpenCustomer?: (customerId: string) => void
+}) {
   const intl = useIntl()
-  const t = (key: MessageKey, values?: Record<string, string | number>) => intl.formatMessage(message(key), values)
+  const failureReason = useFailureReason()
+  const words = useVatWords()
+  const t = (key: MessageKey, values?: Record<string, string | number>) => intl.formatMessage(message(words(key)), values)
   const format = useDisplayFormat()
-  /** Why a read failed. A 5xx with no code, or no answer at all, says so in words; the status stays in the details (ERPCO-752). */
-  const failureReason = (cause: unknown) => {
-    const wordless = cause instanceof TypeError || (cause instanceof ProblemError && cause.status >= 500 && cause.code === undefined)
-    if (wordless) return t('problem.noAnswer')
-    return cause instanceof Error ? cause.message : String(cause)
-  }
   const { user } = useAuth()
   const allowed: Tab[] = REPORTS.filter(([, right]) => can(user, right)).map(([name]) => name)
   const [chosen, setTab] = useState<Tab>(initialTab)
@@ -281,9 +289,11 @@ export function ReportsPage({ initialTab = 'sales', userId, tenantId }: { initia
       ? t('retail.unpaid.mark')
       : undefined
 
+  const openCustomer = can(user, 'parties.read') ? onOpenCustomer : undefined
+
   const receivablesLine = (
     key: string,
-    name: string,
+    name: ReactNode,
     line: ReceivablesReport['totals'],
     className?: string,
     mark?: string,
@@ -477,7 +487,19 @@ export function ReportsPage({ initialTab = 'sales', userId, tenantId }: { initia
           </thead>
           <tbody role="rowgroup">
             {receivablesReport.rows.map((row) =>
-              receivablesLine(row.customerId, row.customerName, row, undefined, unpaidRetailMark(row)),
+              receivablesLine(
+                row.customerId,
+                openCustomer ? (
+                  <button type="button" className="link-button" onClick={() => openCustomer(row.customerId)}>
+                    {row.customerName}
+                  </button>
+                ) : (
+                  row.customerName
+                ),
+                row,
+                undefined,
+                unpaidRetailMark(row),
+              ),
             )}
             {receivablesLine('total', t('reports.total'), receivablesReport.totals, 'total')}
           </tbody>

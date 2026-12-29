@@ -35,6 +35,15 @@ public sealed class IdempotencyRouteTests(PostgresFixture postgres, IdempotencyH
                 new { invoiceId = invoice, amount = "100.00", method = "bank", paymentDate = IdempotentRoutes.Today },
                 () => world.CountAsync($"SELECT count(*) FROM payments.payments WHERE tenant_id = '{world.Tenant}'")));
         },
+        // Inside the customer payment's transaction, after the locks of every invoice: the customer owes 73.80.
+        ["customer-payments"] = async world =>
+        {
+            var (customer, _) = await world.CustomerOwingAsync();
+            return ("customer-payments", new RouteCall(
+                $"/api/payments/customers/{customer}/payment",
+                new { method = "bank", amount = "100.00" },
+                () => world.CountAsync($"SELECT count(*) FROM payments.payments WHERE tenant_id = '{world.Tenant}'")));
+        },
         // Inside the undo's transaction, after the receivable lock: the payment is already taken back.
         ["payment-undos"] = async world =>
         {

@@ -280,7 +280,7 @@ describe('the warehouse form and inventory.write', () => {
   async function open() {
     show(<Warehouses />)
     fireEvent.doubleClick((await screen.findByText('Mərkəz')).closest('tr')!)
-    await screen.findByRole('heading', { level: 2, name: /W-1/ })
+    await screen.findByRole('heading', { level: 2, name: 'Mərkəz' })
   }
 
   it('is locked without it: no Save, no editable field, nothing sent', async () => {
@@ -288,14 +288,14 @@ describe('the warehouse form and inventory.write', () => {
     const writes = stub()
     await open()
 
-    expect(locked(say('journal.column.code'))).toBe(true)
-    expect(locked(say('journal.column.name'))).toBe(true)
-    expect(screen.getByRole('checkbox', { name: say('journal.notActive') }).matches(':disabled')).toBe(true)
-    expect(button(say('form.action.save'))).toBeNull()
+    expect(locked(`${say('journal.column.code')} *`)).toBe(true)
+    expect(locked(`${say('journal.column.name')} *`)).toBe(true)
+    expect(screen.getByRole('checkbox', { name: say('warehouse.active') }).matches(':disabled')).toBe(true)
+    expect(button(say('record.save'))).toBeNull()
     press('s', { code: 'KeyS', ctrlKey: true })
     await Promise.resolve()
     expect(writes).toEqual([])
-    expect(button(say('form.back'))).not.toBeNull()
+    expect(button(say('product.close'))).not.toBeNull()
   })
 
   it('can be saved with it', async () => {
@@ -303,8 +303,8 @@ describe('the warehouse form and inventory.write', () => {
     stub()
     await open()
 
-    expect(locked(say('journal.column.name'))).toBe(false)
-    expect(button(say('form.action.save'))).not.toBeNull()
+    expect(locked(`${say('journal.column.name')} *`)).toBe(false)
+    expect(button(say('record.save'))).not.toBeNull()
   })
 })
 

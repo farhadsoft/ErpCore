@@ -10,5 +10,11 @@ public static class PartiesPermissions
 
     public const string Write = "parties.write";
 
-    public static IReadOnlyList<string> All { get; } = [Read, Write];
+    /// <summary>
+    /// Adds a new customer and nothing else: no credit limit, no group, no change of a saved one (ERPCO-787). <see cref="Write"/>
+    /// allows the same. It goes with <see cref="Read"/>.
+    /// </summary>
+    public const string AddCustomer = "parties.add_customer";
+
+    public static IReadOnlyList<string> All { get; } = [Read, Write, AddCustomer];
 }

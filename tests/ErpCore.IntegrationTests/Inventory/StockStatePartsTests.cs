@@ -282,6 +282,29 @@ public sealed class StockStatePartsTests(PostgresFixture postgres, SharedHost ho
     }
 
     [Fact]
+    public async Task A_sale_dated_earlier_that_New_does_not_cover_names_the_state()
+    {
+        var main = await _company.CreateWarehouseAsync();
+        var product = await _company.CreateProductAsync();
+        var defective = await StateAsync("Defective");
+        await SwitchOnAsync();
+        await _company.ReceiveAsync(main, product, 10m, 10.00m);
+        await SplitAsync(main, product, newQuantity: 1m, defective, quantity: 9m);
+        var customer = await _company.CreateCustomerAsync();
+        var invoice = await _company.DraftAsync(customer, main, product, 2m, 20.00m, issueDate: _company.TodayPlus(-3));
+
+        var response = await _company.PostAsync(invoice);
+
+        var answer = await response.Content.ReadAsStringAsync(Ct);
+        Assert.True(response.StatusCode == HttpStatusCode.Conflict, answer);
+        var refused = JsonDocument.Parse(answer).RootElement;
+        Assert.Equal("inventory.short_on_date", refused.GetProperty("code").GetString());
+        Assert.Equal("New", refused.GetProperty("state").GetString());
+        Assert.True(refused.GetProperty("newState").GetBoolean());
+        Assert.Equal("1", refused.GetProperty("available").GetString());
+    }
+
+    [Fact]
     public async Task Parallel_issues_of_the_last_of_a_state_let_one_through()
     {
         var main = await _company.CreateWarehouseAsync();
@@ -485,7 +508,8 @@ public sealed class StockStatePartsTests(PostgresFixture postgres, SharedHost ho
     private async Task<Guid> SellAsync(Guid warehouse, Guid product, decimal quantity)
     {
         var customer = await _company.CreateCustomerAsync();
-        var invoice = await _company.DraftAsync(customer, warehouse, product, quantity, 20.00m);
+        // Dated today: the goods may have been counted today, and a count refuses a sale dated before it (GH #889).
+        var invoice = await _company.DraftAsync(customer, warehouse, product, quantity, 20.00m, issueDate: _company.Today);
         await _company.PostAndReadAsync(invoice);
         return invoice;
     }

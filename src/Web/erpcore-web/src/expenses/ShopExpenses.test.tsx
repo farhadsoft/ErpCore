@@ -55,6 +55,29 @@ describe('the expenses of the own shop', () => {
     expect(screen.queryByRole('button', { name: az['journal.action.reverse'] })).toBeNull()
   })
 
+  it('opens on the first article, and a pick by mouse goes on to the amount (ERPCO-882)', async () => {
+    serve({ shops: [SHOPS[0]] })
+    render(
+      <IntlProvider locale="az" messages={az} defaultLocale="en">
+        <ShopExpenses />
+      </IntlProvider>,
+    )
+    fireEvent.keyDown(document.body, { key: 'Insert' })
+    const dialog = await screen.findByRole('dialog')
+    await within(dialog).findByRole('radio', { name: az['expense.article.transport'] })
+    const articles = within(dialog).getAllByRole('radio')
+    await waitFor(() => expect(document.activeElement).toBe(articles[0]))
+    const amount = within(dialog).getByLabelText(az['payment.amount'])
+
+    // Space on a radio is a click with no press count: the cursor stays among the articles.
+    fireEvent.click(articles[0], { detail: 0 })
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+    expect(document.activeElement).toBe(articles[0])
+
+    fireEvent.click(within(dialog).getByRole('radio', { name: az['expense.article.transport'] }), { detail: 1 })
+    await waitFor(() => expect(document.activeElement).toBe(amount))
+  })
+
   it('asks for no date and no source, and sends neither', async () => {
     const { sent } = serve({ shops: [SHOPS[0]] })
     const dialog = await open()

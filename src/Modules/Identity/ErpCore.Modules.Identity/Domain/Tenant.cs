@@ -37,6 +37,17 @@ internal sealed class Tenant
 
     public string Name { get; private set; }
 
+    /// <summary>
+    /// The six digits after "@" in the user names of workers without email (ERPCO-782), made with the first worker. Not a secret.
+    /// </summary>
+    public string? SignInCode { get; private set; }
+
+    public void SetSignInCode(string code)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(code);
+        SignInCode ??= code;
+    }
+
     /// <summary>ISO 3166-1 alpha-2, upper case.</summary>
     public string CountryCode { get; private set; }
 

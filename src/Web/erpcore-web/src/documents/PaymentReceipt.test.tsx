@@ -23,7 +23,11 @@ const INVOICE = 'GET /api/sales/invoices/i-1'
 const OWED = 'GET /api/payments/receivables/i-1'
 const PAYMENTS = 'GET /api/payments/payments'
 const DEBTS = 'GET /api/payments/opening-debts'
+const TAKE = 'GET /api/payments/payments/pay-1/take'
+/** A take of one payment, by a customer who owes `stillOwed` in all. */
+const alone = (stillOwed: string | null = null) => () => json(200, { customerName: null, amount: '20.00', stillOwed, documents: [] })
 const answers = {
+  [TAKE]: alone(),
   [PAYMENTS]: () => json(200, [payment]),
   [INVOICE]: () => json(200, posted()),
   [OWED]: () => json(200, { invoiceId: 'i-1', gross: '23.60', credited: '0.00', paid: '20.00', outstanding: '3.60', currency: 'AZN' }),
@@ -58,7 +62,8 @@ describe('the receipt of a payment', () => {
       expect(copy).toContain('Demo Müştəri MMC')
       expect(copy).toMatch(/Ödənilən məbləğ20,00 ₼/)
       expect(copy).toContain('INV/2026/000001 · 05.12.2026 · 23,60 ₼')
-      expect(copy).toMatch(/Qalıq borc3,60 ₼/)
+      // Printed right after the payment too, the debt says as of when.
+      expect(copy).toMatch(/Qalıq borc3,60 ₼ \(\d\d\.\d\d\.\d{4} \d\d:\d\d tarixinə\)/)
       expect(copy).toContain('Aysel Məmmədova')
       expect(copy).toContain(az['print.receipt.paidBy'])
       expect(copy).toContain(az['print.receipt.receivedBy'])
@@ -104,6 +109,49 @@ describe('the receipt of a payment', () => {
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
+  it('puts the money of one take on one paper, with every document and what the customer still owes', async () => {
+    const paid = (paymentId: string, kind: string, number: string, amount: string) => ({ paymentId, kind, documentId: paymentId, number, amount })
+    const api = stubApi({
+      ...answers,
+      [TAKE]: () =>
+        json(200, {
+          customerName: 'Alıcı 7',
+          amount: '75.40',
+          stillOwed: '10.00',
+          documents: [paid('pay-0', 'opening_debt', 'KB-12', '55.40'), paid('pay-1', 'invoice', 'INV/2026/000001', '20.00')],
+        }),
+    })
+    offer()
+    press()
+    await isPrinted()
+
+    for (const copy of copies()) {
+      expect(copy).toContain('Alıcı 7')
+      expect(copy).toContain('Ödənilən məbləğ75,40 ₼')
+      expect(copy).toContain(`${az['print.receipt.paidDocuments']}Köhnə borc KB-1255,40 ₼INV/2026/00000120,00 ₼`)
+      expect(copy).toContain(`${az['print.receipt.owedInAll']}10,00 ₼`)
+      expect(copy).toMatch(/10,00 ₼ \(\d\d\.\d\d\.\d{4} \d\d:\d\d tarixinə\)/)
+      expect(copy).not.toContain(az['print.receipt.left'])
+      expect(copy).not.toContain(az['print.receipt.forInvoice'])
+    }
+    expect(copies()).toHaveLength(2)
+    expect(api.calls.some((call) => call.path.includes('/invoices/'))).toBe(false)
+  })
+
+  it.each([
+    ['says', '13.60', true],
+    ['does not say', '3.60', false],
+  ])('%s what the customer owes in all when that is %s and 3.60 is left on this invoice', async (_, stillOwed, said) => {
+    stubApi({ ...answers, [TAKE]: alone(stillOwed) })
+    offer()
+    press()
+    await isPrinted()
+
+    expect(copies()[0]).toMatch(/Qalıq borc3,60 ₼/)
+    expect(copies()[0].includes(`${az['print.receipt.owedInAll']}13,60 ₼`)).toBe(said)
+    expect(copies()[0].includes(az['print.receipt.owedInAll'])).toBe(said)
+  })
+
   it('leaves out what is left to pay for someone who may not see it', async () => {
     stubApi({ ...answers, [OWED]: () => json(403, { title: 'Forbidden' }) })
     offer()
@@ -128,7 +176,7 @@ describe('the receipt of a payment', () => {
 
   it('is printed from the payment itself for a member who may not read the old debts', async () => {
     const paid: Payment = { ...payment, invoiceId: null, openingDebtId: 'od-1', oldNumber: 'KÖHNƏ-7', customerName: 'Alıcı 7' }
-    stubApi({ [PAYMENTS]: () => json(200, [paid]), [DEBTS]: () => json(403, { title: 'Forbidden' }) })
+    stubApi({ [TAKE]: alone(), [PAYMENTS]: () => json(200, [paid]), [DEBTS]: () => json(403, { title: 'Forbidden' }) })
     offer({ payment: paid })
     press()
     await isPrinted()

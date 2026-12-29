@@ -219,6 +219,15 @@ internal static class IdempotentRoutes
                     new { reason = "Typed wrong" },
                     () => world.CountAsync($"SELECT count(*) FROM payments.customer_opening_debts WHERE tenant_id = '{world.Tenant}' AND reverses_debt_id = '{debt}'"));
             }),
+        new("customer-payments", "payments", typeof(PaymentsDbContext), "POST /api/payments/customers/{id:guid}/payment", HttpStatusCode.Created, "rows", "payments.payments",
+            async world =>
+            {
+                var (customer, invoice) = await world.CustomerOwingAsync();
+                return new RouteCall(
+                    $"/api/payments/customers/{customer}/payment",
+                    new { method = "bank", amount = "10.00" },
+                    () => world.CountAsync($"SELECT count(*) FROM payments.payments WHERE tenant_id = '{world.Tenant}' AND invoice_id = '{invoice}'"));
+            }),
         new("advance-take-backs", "payments", typeof(PaymentsDbContext), "POST /api/payments/advance-applications/{id:guid}/reverse", HttpStatusCode.Created, "id", "payments.advance_applications",
             async world =>
             {
@@ -360,6 +369,22 @@ internal static class IdempotentRoutes
                     "/api/inventory/transfers",
                     new { warehouseId = warehouse, targetWarehouseId = target, lines = new[] { new { productId = product, quantity = "2" } } },
                     world.MovementsAsync);
+            }),
+        new("stock-drafts", "inventory", typeof(InventoryDbContext), "POST /api/inventory/documents/drafts", HttpStatusCode.Created, "id", "inventory.stock_documents",
+            async world =>
+            {
+                var warehouse = await world.WarehouseAsync();
+                var product = await world.ProductAsync();
+                return new RouteCall(
+                    "/api/inventory/documents/drafts",
+                    new { kind = "receipt", warehouseId = warehouse, lines = new[] { new { productId = product, quantity = "5" } } },
+                    () => world.CountAsync($"SELECT count(*) FROM inventory.stock_documents WHERE tenant_id = '{world.Tenant}'"));
+            }),
+        new("stock-draft-post", "inventory", typeof(InventoryDbContext), "POST /api/inventory/documents/drafts/{id:guid}/post", HttpStatusCode.Created, "documentId", "inventory.stock_movements",
+            async world =>
+            {
+                var draft = await world.StockDraftAsync();
+                return new RouteCall($"/api/inventory/documents/drafts/{draft}/post", new { version = 1 }, world.MovementsAsync);
             }),
         new("counts", "inventory", typeof(InventoryDbContext), "POST /api/inventory/counts", HttpStatusCode.Created, "id", "inventory.stock_counts",
             async world =>
@@ -525,6 +550,21 @@ internal sealed class RouteWorld(SalesHarness sales)
         return (await response.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("documentId").GetGuid();
     }
 
+    /// <summary>A receipt saved and ready to be posted.</summary>
+    public async Task<Guid> StockDraftAsync()
+    {
+        var response = await sales.PostJsonAsync(
+            "/api/inventory/documents/drafts",
+            new
+            {
+                kind = "receipt",
+                warehouseId = await WarehouseAsync(),
+                lines = new[] { new { productId = await ProductAsync(), quantity = "5", unitCost = "10.00" } },
+            });
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        return (await response.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetGuid();
+    }
+
     /// <summary>A receipt of 5 units nobody has sold: it can be cancelled.</summary>
     public async Task<Guid> ReceiptAsync()
     {
@@ -613,6 +653,16 @@ internal sealed class RouteWorld(SalesHarness sales)
         PostedLine = invoice.GetProperty("lines")[0].GetProperty("id").GetGuid();
         _posted = draft;
         return draft;
+    }
+
+    /// <summary>A customer of their own who owes one posted invoice of 73.80, and the invoice.</summary>
+    public async Task<(Guid Customer, Guid Invoice)> CustomerOwingAsync()
+    {
+        var (warehouse, product) = await StockAsync();
+        var customer = await CustomerAsync();
+        var invoice = await sales.DraftAsync(customer, warehouse, product, 3m, 20.00m, IdempotentRoutes.Today);
+        await sales.PostAndReadAsync(invoice);
+        return (customer, invoice);
     }
 
     /// <summary>A payment of 10.00 on the posted invoice; <paramref name="undone"/> takes it back at once.</summary>

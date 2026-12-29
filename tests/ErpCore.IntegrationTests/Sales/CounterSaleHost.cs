@@ -95,7 +95,16 @@ internal sealed class CounterSaleCompany : IAsyncDisposable
         company.Buyer = Id(await company.OfferAsync(company.Shop, true));
         company.Customer = await company.Sales.CreateCustomerAsync();
         company.Product = await company.Sales.CreateProductAsync(vatRate: "18");
-        await company.Sales.TrackedAsync(() => company.Sales.ReceiveAsync(company.Shop, company.Product, 100m, 10m));
+        // Opening stock, not a receipt: the goods are there for a sale dated earlier (GH #889), and nothing holds the money start date.
+        var opened = await company.Sales.PostJsonAsync(
+            "/api/inventory/opening-stock",
+            new
+            {
+                warehouseId = company.Shop,
+                asOf = company.Sales.TodayPlus(-30),
+                lines = new[] { new { productId = company.Product, quantity = "100", unitCost = "10" } },
+            });
+        Assert.True(opened.StatusCode == HttpStatusCode.Created, await opened.Content.ReadAsStringAsync(Ct));
         await company.Sales.StopVatAsync("2026-01-01");
         return company;
     }

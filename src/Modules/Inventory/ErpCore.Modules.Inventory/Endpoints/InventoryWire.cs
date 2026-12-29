@@ -119,6 +119,97 @@ internal static class InventoryWire
             posted.EmployeeId,
             posted.EmployeeName);
 
+    /// <summary>What was typed so far; every text that is no decimal is named at once.</summary>
+    public static Result<StockDraftInput> ToDraft(StockDraftBody body)
+    {
+        var faults = new Dictionary<string, IReadOnlyList<string>>();
+        decimal? Typed(string? text, string what, int index, string field)
+        {
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                return null;
+            }
+
+            if (DecimalText.TryParse(text, out var value))
+            {
+                return value;
+            }
+
+            faults[$"/lines/{index}/{field}"] = [$"Line {index + 1}: a {what} is a decimal string."];
+            return null;
+        }
+
+        var lines = new List<StockDraftLineInput>();
+        foreach (var (index, line) in (body.Lines ?? []).Index())
+        {
+            if (line is null)
+            {
+                return Result.Failure<StockDraftInput>(NoEntry($"/lines/{index}"));
+            }
+
+            lines.Add(new StockDraftLineInput(
+                line.Id,
+                line.ProductId,
+                Typed(line.Quantity, "quantity", index, "quantity"),
+                Typed(line.UnitCost, "unit cost", index, "unitCost"),
+                line.StateId,
+                line.CharacteristicId,
+                Text(line.Characteristic)));
+        }
+
+        return faults.Count > 0
+            ? Result.Failure<StockDraftInput>(new Error("inventory.posting_invalid", faults.Values.First()[0], faults))
+            : Result.Success(new StockDraftInput(
+                body.Kind,
+                body.WarehouseId,
+                body.TargetWarehouseId,
+                body.SupplierId,
+                Text(body.SupplierDocumentNumber),
+                Text(body.Comment),
+                body.EmployeeId,
+                lines));
+    }
+
+    public static StockDraftRowResponse DraftRow(StockDraftSummary draft, bool seesCost) =>
+        new(
+            draft.Id,
+            draft.Kind,
+            draft.WarehouseId,
+            draft.TargetWarehouseId,
+            draft.SupplierName,
+            draft.SavedOn,
+            draft.CreatedAt,
+            draft.AgeDays,
+            draft.Old,
+            draft.EmployeeId,
+            draft.EmployeeName,
+            draft.DeletionMarked,
+            draft.Version,
+            draft.LineCount,
+            seesCost && draft.TotalCost is { } cost ? new MoneyResponse(DecimalText.Amount(cost.Amount), cost.Currency.Code) : null);
+
+    /// <summary>A draft. Without the cost right a line says only that a cost is typed, never which.</summary>
+    public static StockDraftResponse Draft(StockDraftView draft, bool seesCost) =>
+        new(DraftRow(draft.Summary, seesCost))
+        {
+            SupplierId = draft.SupplierId,
+            SupplierDocumentNumber = draft.SupplierDocumentNumber,
+            Comment = draft.Comment,
+            Lines =
+            [
+                .. draft.Lines.Select(line => new StockDraftLineResponse(
+                    line.Id,
+                    line.LineNo,
+                    line.ProductId,
+                    line.Quantity is { } quantity ? DecimalText.Format(quantity) : null,
+                    seesCost && line.UnitCost is { } cost ? DecimalText.Format(cost) : null,
+                    line.UnitCost is not null,
+                    line.StateId,
+                    line.CharacteristicId,
+                    line.Characteristic)),
+            ],
+        };
+
     private static string? ReservedFor(string? sourceKey) => sourceKey switch
     {
         not null when sourceKey.StartsWith(MovementSources.SalesKeyPrefix, StringComparison.Ordinal) =>
@@ -150,7 +241,9 @@ internal static class InventoryWire
             row.Transit?.Received,
             row.Transit?.Differed,
             row.Transit is null ? null : [.. row.Transit.Open.Select(line => new OpenLineResponse(
-                line.ProductId, DecimalText.Format(line.Quantity), DecimalText.Format(line.GoingBack)))]);
+                line.ProductId, DecimalText.Format(line.Quantity), DecimalText.Format(line.GoingBack)))],
+            row.Header.SupplierName,
+            seesCost && row.TotalCost is { } cost ? new MoneyResponse(DecimalText.Amount(cost.Amount), cost.Currency.Code) : null);
 
     public static DocumentResponse Document(StockDocumentDetail document, bool seesCost) =>
         new(
@@ -530,6 +623,79 @@ internal sealed record PostingLineBody(
     Guid? CharacteristicId = null,
     string? Characteristic = null);
 
+/// <summary>
+/// A receipt or a transfer saved to go on later. <c>kind</c> is needed on a new one; <c>version</c>, the one the caller opened, on every
+/// save after it.
+/// </summary>
+internal sealed record StockDraftBody(
+    string? Kind,
+    Guid WarehouseId,
+    Guid? TargetWarehouseId = null,
+    Guid? SupplierId = null,
+    string? SupplierDocumentNumber = null,
+    string? Comment = null,
+    Guid? EmployeeId = null,
+    IReadOnlyList<StockDraftLineBody>? Lines = null,
+    int? Version = null);
+
+/// <summary>One typed line; <c>id</c> is the line's own as it was read, so that a cost its sender may not see stays.</summary>
+internal sealed record StockDraftLineBody(
+    Guid ProductId,
+    string? Quantity = null,
+    string? UnitCost = null,
+    Guid? Id = null,
+    Guid? StateId = null,
+    Guid? CharacteristicId = null,
+    string? Characteristic = null);
+
+/// <summary>Posting a draft: the version the caller opened, who does it, and for a receipt its date when it is not today.</summary>
+internal sealed record StockDraftPostBody(int? Version, Guid? EmployeeId = null, DateOnly? DocumentDate = null);
+
+internal record StockDraftRowResponse(
+    Guid Id,
+    string Kind,
+    Guid WarehouseId,
+    Guid? TargetWarehouseId,
+    string? SupplierName,
+    DateOnly SavedOn,
+    DateTimeOffset CreatedAt,
+    int AgeDays,
+    bool Old,
+    Guid? EmployeeId,
+    string? EmployeeName,
+    bool DeletionMarked,
+    int Version,
+    int LineCount,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MoneyResponse? TotalCost);
+
+/// <summary>The draft itself: what the list shows of it, and the rest.</summary>
+internal sealed record StockDraftResponse : StockDraftRowResponse
+{
+    public StockDraftResponse(StockDraftRowResponse row)
+        : base(row)
+    {
+    }
+
+    public Guid? SupplierId { get; init; }
+
+    public string? SupplierDocumentNumber { get; init; }
+
+    public string? Comment { get; init; }
+
+    public required IReadOnlyList<StockDraftLineResponse> Lines { get; init; }
+}
+
+internal sealed record StockDraftLineResponse(
+    Guid Id,
+    int LineNo,
+    Guid ProductId,
+    string? Quantity,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? UnitCost,
+    bool CostTyped,
+    Guid? StateId,
+    Guid? CharacteristicId,
+    string? Characteristic);
+
 /// <summary>The body of opening stock. Only this body has a date: a receipt, issue or transfer is dated when it is posted.</summary>
 internal sealed record OpeningStockBody(Guid WarehouseId, DateOnly? AsOf, IReadOnlyList<PostingLineBody>? Lines, string? SourceKey, Guid? EmployeeId = null);
 
@@ -626,7 +792,9 @@ internal sealed record DocumentRowResponse(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TransitState = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? Received = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? Differed = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<OpenLineResponse>? Open = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<OpenLineResponse>? Open = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SupplierName = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MoneyResponse? TotalCost = null);
 
 /// <summary>A sent line of a journal row that is still open: what is on the way, and how much of it is going back.</summary>
 internal sealed record OpenLineResponse(Guid ProductId, string Quantity, string GoingBack);

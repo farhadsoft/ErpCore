@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
@@ -39,6 +40,16 @@ public static class HeavyReadExtensions
         var from = request.Query["from"].ToString();
         return from.Length > 0 && from == request.Query["to"].ToString();
     }
+
+    /// <summary>Whether <c>from</c> and <c>to</c> are both given and at most 31 days apart. Only for lists that are small in a month.</summary>
+    public static bool AsksOneMonth(this HttpRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return Date(request, "from") is { } from && Date(request, "to") is { } to && to.DayNumber - from.DayNumber is >= 0 and <= 31;
+    }
+
+    private static DateOnly? Date(HttpRequest request, string name) =>
+        DateOnly.TryParse(request.Query[name].ToString(), CultureInfo.InvariantCulture, out var date) ? date : null;
 
     public static IServiceCollection AddHeavyReads(this IServiceCollection services, IConfiguration configuration)
     {

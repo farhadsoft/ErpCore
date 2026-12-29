@@ -100,7 +100,7 @@ public static class Extensions
         return app;
     }
 
-    /// <summary>Writes the public health report: overall status and per check its name and status; only two counts are allowed as data, of dead letters and of documents without a journal entry, and one flag while exception messages are logged. Descriptions and exceptions go to the log, never the body.</summary>
+    /// <summary>Writes the public health report: overall status and per check its name and status; only counts over the whole instance are allowed as data (dead letters, documents without a journal entry, companies whose day totals differ from the journal or whose stock balances differ from the movements) and one flag while exception messages are logged. Descriptions and exceptions go to the log, never the body.</summary>
     private static async Task WriteHealthJson(HttpContext context, HealthReport report)
     {
         context.Response.ContentType = "application/json";
@@ -116,7 +116,7 @@ public static class Extensions
             writer.WriteString("status", entry.Status.ToString());
 
             // Each count is one integer over the whole instance: wolverine.wolverine_dead_letters is its global table, and the
-            // ledger adds up its companies before it reports either of its own. No tenant id, message type, body or exception text comes with it.
+            // ledger and the inventory add up their companies before they report. No tenant id, message type, body or exception text comes with it.
             if (entry.Data.TryGetValue("count", out var value) && value is long count)
             {
                 writer.WriteStartObject("data");

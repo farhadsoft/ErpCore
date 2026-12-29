@@ -142,6 +142,29 @@ describe('the opening debts to suppliers', () => {
     expect((await within(entry).findByRole('alert')).textContent).toContain('Sətir 2: Şirin Süd')
   })
 
+  it('names every line the server found wrong', async () => {
+    const lineFaults = [
+      { line: 1, field: 'supplierId', code: 'payments.supplier_debt_exists' },
+      { line: 2, field: 'supplierId', code: 'payments.supplier_not_allowed' },
+    ]
+    serveSuppliers({
+      answer: () =>
+        json({ title: lineFaults[0].code, status: 409, code: lineFaults[0].code, errors: { '/lines/0/supplierId': ['x'] }, lineFaults }, 409),
+    })
+    show()
+    const entry = await form()
+    fill(entry, 1, '10')
+    fireEvent.click(within(entry).getByRole('button', { name: az['opening.suppliers.add'] }))
+    fill(entry, 2, '20')
+    fireEvent.submit(entry)
+
+    const [exists, notAllowed] = within(await within(entry).findByRole('alert')).getAllByRole('listitem')
+    expect(exists.textContent).toContain(az['refusal.payments.supplier_debt_exists'])
+    expect(exists.textContent).toContain('Sətir 1')
+    expect(notAllowed.textContent).toContain(az['refusal.payments.supplier_not_allowed'])
+    expect(notAllowed.textContent).toContain('Sətir 2')
+  })
+
   it('takes a debt back with a reason and no date', async () => {
     const { sent } = serveSuppliers({ debts: () => [supplierDebt('d-1')], answer: () => json(supplierDebt('d-2'), 201) })
     show()

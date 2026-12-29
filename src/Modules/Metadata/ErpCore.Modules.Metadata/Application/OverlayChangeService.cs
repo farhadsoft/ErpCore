@@ -369,7 +369,10 @@ internal sealed class OverlayChangeService(
 
             if (!seen.Add(name))
             {
-                return new Error("metadata.duplicate_field", $"The custom field '{name}' is declared twice.");
+                return new Error(
+                    "metadata.duplicate_field",
+                    $"The custom field '{name}' is declared twice.",
+                    Extensions: Refused(name));
             }
 
             if (!history.TryGetValue(name, out var declared))
@@ -393,7 +396,8 @@ internal sealed class OverlayChangeService(
                 return new Error(
                     "metadata.field_name_reused",
                     $"'{name}' was declared as '{declared.Type}' earlier and records may hold values under that name; " +
-                    $"{type} is not a widening of it.");
+                    $"{type} is not a widening of it.",
+                    Extensions: Refused(name, type, declared.Type));
             }
 
             var personal = field["personal"] is JsonValue value && value.TryGetValue<bool>(out var flag) && flag;
@@ -401,7 +405,8 @@ internal sealed class OverlayChangeService(
             {
                 return new Error(
                     "metadata.personal_downgrade_refused",
-                    $"'{name}' was declared as personal data; it stays personal, so the audit trail keeps blanking it out.");
+                    $"'{name}' was declared as personal data; it stays personal, so the audit trail keeps blanking it out.",
+                    Extensions: Refused(name));
             }
         }
 
@@ -448,11 +453,38 @@ internal sealed class OverlayChangeService(
             {
                 return new Error(
                     "metadata.option_in_use",
-                    $"Records hold the option '{held}' of '{name}', so it cannot be removed. Change those records first, or keep the option.");
+                    $"Records hold the option '{held}' of '{name}', so it cannot be removed. Change those records first, or keep the option.",
+                    Extensions: Refused(name, option: held));
             }
         }
 
         return null;
+    }
+
+    /// <summary>What was refused, as facts beside the English message, so the Studio can say it in the user's language.</summary>
+    private static Dictionary<string, object?> Refused(
+        string name,
+        string? type = null,
+        string? earlierType = null,
+        string? option = null)
+    {
+        var facts = new Dictionary<string, object?> { ["name"] = name };
+        if (type is not null)
+        {
+            facts["type"] = type;
+        }
+
+        if (earlierType is not null)
+        {
+            facts["earlierType"] = earlierType;
+        }
+
+        if (option is not null)
+        {
+            facts["option"] = option;
+        }
+
+        return new() { ["refusedField"] = facts };
     }
 
     private static HashSet<string> OptionValues(JsonObject overlay, string fieldName) =>

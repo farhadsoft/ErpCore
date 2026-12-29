@@ -1,5 +1,6 @@
 import { useIntl } from 'react-intl'
 import { message, type MessageKey } from '../i18n/locale'
+import { ProblemError } from '../metadata/api'
 import { getLegalDetails, saveLegalDetails, type LegalDetails } from './api'
 import { SettingsForm } from './SettingsForm'
 import { useSettingsForm } from './useSettingsForm'
@@ -17,7 +18,7 @@ const FIELDS = [
 /** The legal details. The IBAN is checked by the server only, which answers why it refused. */
 export function LegalTab() {
   const intl = useIntl()
-  const t = (id: MessageKey) => intl.formatMessage(message(id))
+  const t = (id: MessageKey, values?: Record<string, string>) => intl.formatMessage(message(id), values)
   const form = useSettingsForm<LegalDetails>({
     load: getLegalDetails,
     persist: async (draft) => {
@@ -27,8 +28,15 @@ export function LegalTab() {
     },
   })
 
+  /** The boxes hold the length limits, so the IBAN is what the server can still refuse. */
+  function refused(cause: unknown, sent: LegalDetails): string | null {
+    const typed = sent.iban.trim()
+    if (!(cause instanceof ProblemError) || cause.code !== 'identity.company_invalid' || typed === '') return null
+    return t('settings.saveError', { reason: t('settings.legal.ibanInvalid', { typed }) })
+  }
+
   return (
-    <SettingsForm form={form}>
+    <SettingsForm form={form} refused={refused}>
       {(draft) => {
         const input = (name: (typeof FIELDS)[number]['field']) => {
           const { field, label, max } = FIELDS.find((candidate) => candidate.field === name)!

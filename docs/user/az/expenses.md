@@ -12,7 +12,7 @@ Kassanı saymaq hələ burada yoxdur. Təchizatçıya ödəniş [Kimə borcluyuq
 |---|---|
 | Administrator | Bu səhifədəki hər şeyi |
 | Mühasib | bu ekrandan sonra yaradılmış şirkətdə xərc yazır və əks yazılış edir. Köhnə şirkətdə bunu yalnız Administrator edir: yenilənmə rola yeni icazə vermir |
-| Satıcı-menecer, Kassir | Öz mağazasının bu gün nağd xərclədiyini yazır. Həmin mağazanın bugünkü nağd xərclərini görür, [amma hamısını yox](#mağazanın-xərcləri) |
+| Satıcı-menecer, Mağaza xərci (0.1.14 versiyasından əvvəl yaradılmış şirkətdə Kassir də) | Öz mağazasının bu gün nağd xərclədiyini yazır. Həmin mağazanın bugünkü nağd xərclərini görür, [amma hamısını yox](#mağazanın-xərcləri) |
 | Satış, Anbar | Xərcləri görmür |
 
 ## Xərc yazmaq
@@ -46,12 +46,12 @@ Xərc dəyişdirilmir və silinmir.
 
 ## Mağazanın xərcləri
 
-**Satıcı-menecer** və ya **Kassir** eyni **Pul vəsaitləri > Xərclər** bəndini açır və yalnız öz mağazasının bugünkü nağd xərclərini görür. Siyahıda mağazalara açıq maddələr və istifadəçinin özünün yazdığı xərclər olur. Ofisin başqa maddə ilə yazdığı xərc, məsələn əməkhaqqı, həmin kassadan ödənsə də, siyahıda görünmür. Pəncərə pulun nəyə xərcləndiyini, məbləği və şərhi soruşur. Pul həmişə öz mağazasının kassasından nağd çıxır və bu günün tarixi ilə yazılır. Əməkhaqqı heç vaxt təklif edilmir.
+**Satıcı-menecer** və ya **Mağaza xərci** rolu olan istifadəçi eyni **Pul vəsaitləri > Xərclər** bəndini açır və yalnız öz mağazasının bugünkü nağd xərclərini görür. Siyahıda mağazalara açıq maddələr və istifadəçinin özünün yazdığı xərclər olur. Ofisin başqa maddə ilə yazdığı xərc, məsələn əməkhaqqı, həmin kassadan ödənsə də, siyahıda görünmür. Pəncərə pulun nəyə xərcləndiyini, məbləği və şərhi soruşur. Pul həmişə öz mağazasının kassasından nağd çıxır və bu günün tarixi ilə yazılır. Əməkhaqqı heç vaxt təklif edilmir. Bəzi anbarlarla məhdudlaşdırılmış istifadəçi proqrama görə kassada olandan artıq xərc yaza bilməz (bildiriş kassanı və orada olan pulu yazır): daha kiçik məbləğ yazın, ya da mühasibə müraciət edin.
 
 Bunun üçün Administrator iki iş görür:
 
-1. **Tənzimləmələr > İstifadəçilər və rollar** bölməsində istifadəçiyə **Satıcı-menecer** və ya **Kassir** rolunu verir və onu öz mağazası ilə məhdudlaşdırır ([bir neçə mağaza](several-shops.md)).
-2. Aşağıdakı kimi, mağazaların istifadə edə biləcəyi maddələri açır.
+1. **Tənzimləmələr > İstifadəçilər və rollar** bölməsində istifadəçiyə **Satıcı-menecer** rolunu verir (və ya **Kassir** rolunun yanında **Mağaza xərci** işarələyir) və onu öz mağazası ilə məhdudlaşdırır ([bir neçə mağaza](several-shops.md)). 0.1.14 versiyasından əvvəl yaradılmış şirkətdə **Kassir** rolu mağaza xərcini əvvəlki kimi özü yazır.
+2. Aşağıdakı kimi, mağazaların hansı maddələrdən istifadə edə biləcəyini yoxlayır. Yeni şirkətdə üç maddə artıq açıq olur.
 
 Mağazalara açıq maddə yoxdursa, pəncərə bunu yazır və **Yadda saxla** düyməsi işləmir.
 
@@ -63,6 +63,8 @@ Administrator **Pul vəsaitləri > Xərc maddələri** açır. Hər şirkətdə 
 - Dəyişmək üçün ada klikləyin. **Mağazalar istifadə edə bilər** maddəni satıcı-menecerlərə açır.
 - Daha lazım olmayan maddədə **İstifadədədir** işarəsini götürün. O, yeni xərclərdə təklif edilmir və sonra yenidən açıla bilər. Heç nə silinmir.
 - Hazır beş maddənin adı dəyişdirilmir.
+
+Yeni şirkətdə **Nəqliyyat**, **Kommunal xərclər** və **Digər** ilk gündən mağazalara açıqdır: mağaza kassasından ödədiyini dərhal yaza bilir. **İcarə** və **Əməkhaqqı** açıq deyil: onları ofis ödəyir, mağaza isə yalnız açıq maddələri görür. **İcarə**ni aça bilərsiniz; **Əməkhaqqı** heç vaxt açılmır. Əvvəl qeydiyyatdan keçmiş şirkətin tənzimləmələri dəyişmir.
 
 ## Əlaqəli səhifələr
 

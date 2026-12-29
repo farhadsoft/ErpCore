@@ -12,6 +12,7 @@ using ErpCore.IntegrationTests.Api;
 using ErpCore.IntegrationTests.Identity;
 using ErpCore.Modules.Identity.Application;
 using ErpCore.Modules.Identity.Contracts;
+using ErpCore.Modules.Inventory.Infrastructure;
 using ErpCore.SharedKernel;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.Extensions.DependencyInjection;
@@ -66,6 +67,7 @@ internal sealed partial class BffHarness : IAsyncLifetime
 
             // Every request comes from the test server, so the per-address limit would otherwise count the whole test class as one client.
             ["RateLimiting__Strict__PermitLimit"] = "1000",
+            ["RateLimiting__SignIn__PermitLimit"] = "1000",
             ["RateLimiting__StrictEmail__PermitLimit"] = "1000",
             ["RateLimiting__Refresh__PermitLimit"] = "1000",
             ["RateLimiting__Confirm__PermitLimit"] = "1000",
@@ -163,6 +165,10 @@ internal sealed partial class BffHarness : IAsyncLifetime
                     options.BackchannelHttpHandler = BackchannelHandler;
                     options.TimeProvider = Clock;   // the same clock the app reads, so expiry and refresh agree
                 });
+
+                // It compares the stock balances two minutes after a start and would switch the stock reports over in the middle of a
+                // class. A test that needs the comparison runs it itself.
+                services.Remove(services.Single(service => service.ImplementationType == typeof(StockBalancesCheckService)));
                 _configureServices?.Invoke(services);
             });
 

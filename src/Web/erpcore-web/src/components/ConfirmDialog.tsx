@@ -41,6 +41,7 @@ export function ConfirmDialog({
   enterConfirms = false,
   evenAnswers = false,
   confirmDisabled = false,
+  otherDisabled = false,
   cancelRef,
   onConfirm,
   onOther,
@@ -64,6 +65,8 @@ export function ConfirmDialog({
   evenAnswers?: boolean
   /** Yes waits, for example for what is being confirmed to arrive. */
   confirmDisabled?: boolean
+  /** The second way on waits the same way. */
+  otherDisabled?: boolean
   cancelRef?: Ref<HTMLButtonElement>
   onConfirm?: () => void
   onOther?: () => void
@@ -102,7 +105,7 @@ export function ConfirmDialog({
               </Button>
             )}
             {otherLabel && (
-              <Button className="journal-button" onPress={onOther}>
+              <Button className="journal-button" isDisabled={otherDisabled} onPress={onOther}>
                 {otherLabel}
               </Button>
             )}

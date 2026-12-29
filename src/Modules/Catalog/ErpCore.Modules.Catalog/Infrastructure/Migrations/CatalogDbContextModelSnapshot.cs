@@ -23,6 +23,43 @@ namespace ErpCore.Modules.Catalog.Infrastructure.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("ErpCore.Modules.Catalog.Domain.ArticleSettings", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<bool>("UniqueArticle")
+                        .HasColumnType("boolean")
+                        .HasColumnName("unique_article");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.HasKey("Id")
+                        .HasName("pk_article_settings");
+
+                    b.HasIndex("TenantId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_article_settings_tenant");
+
+                    b.ToTable("article_settings", "catalog");
+                });
+
             modelBuilder.Entity("ErpCore.Modules.Catalog.Domain.PriceList", b =>
                 {
                     b.Property<Guid>("Id")
@@ -409,6 +446,12 @@ namespace ErpCore.Modules.Catalog.Infrastructure.Migrations
                         .HasColumnType("character varying(64)")
                         .HasColumnName("article");
 
+                    b.Property<string>("ArticleKey")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("text")
+                        .HasColumnName("article_key")
+                        .HasComputedColumnSql("lower(translate(normalize(article), 'ıİIƏəŞşÇçÖöÜüĞğ', 'iiieessccoouugg'))", true);
+
                     b.Property<string>("Code")
                         .IsRequired()
                         .HasMaxLength(64)
@@ -460,6 +503,18 @@ namespace ErpCore.Modules.Catalog.Infrastructure.Migrations
                         .HasColumnType("character varying(200)")
                         .HasColumnName("name");
 
+                    b.Property<string>("SearchCode")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("text")
+                        .HasColumnName("search_code")
+                        .HasComputedColumnSql("lower(translate(normalize(code), 'ıİIƏəŞşÇçÖöÜüĞğ', 'iiieessccoouugg'))", true);
+
+                    b.Property<string>("SearchName")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("text")
+                        .HasColumnName("search_name")
+                        .HasComputedColumnSql("lower(translate(normalize(name), 'ıİIƏəŞşÇçÖöÜüĞğ', 'iiieessccoouugg'))", true);
+
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
                         .HasColumnName("tenant_id");
@@ -495,12 +550,20 @@ namespace ErpCore.Modules.Catalog.Infrastructure.Migrations
                     b.HasAlternateKey("TenantId", "Id")
                         .HasName("ak_products_tenant_id_id");
 
+                    b.HasIndex("TenantId", "ArticleKey")
+                        .HasDatabaseName("ix_products_tenant_article_key");
+
                     b.HasIndex("TenantId", "Code")
                         .IsUnique()
                         .HasDatabaseName("ux_products_tenant_code");
 
                     b.HasIndex("TenantId", "GroupId")
                         .HasDatabaseName("ix_products_tenant_id_group_id");
+
+                    b.HasIndex("TenantId", "Code", "Id")
+                        .HasDatabaseName("ix_products_search");
+
+                    NpgsqlIndexBuilderExtensions.IncludeProperties(b.HasIndex("TenantId", "Code", "Id"), new[] { "Name", "IsActive", "DeletionMarked", "SearchCode", "SearchName" });
 
                     b.ToTable("products", "catalog");
                 });

@@ -53,10 +53,33 @@ public sealed class RecordSqlTests
         // Reading `data` would build the object for every row of the table (ERPCO-734).
         Assert.DoesNotContain("data", sql, StringComparison.Ordinal);
         Assert.Contains("f_name = @j", sql, StringComparison.Ordinal);
-        Assert.Contains("translate(f_name, ", sql, StringComparison.Ordinal);
+        Assert.Contains("lower(translate(normalize(f_name), ", sql, StringComparison.Ordinal);
         Assert.Contains("f_custom @> @j", sql, StringComparison.Ordinal);
-        Assert.Contains("translate(f_custom->>@k", sql, StringComparison.Ordinal);
+        Assert.Contains("lower(translate(normalize(f_custom->>@k", sql, StringComparison.Ordinal);
         Assert.Contains("ORDER BY f_name ASC NULLS LAST", sql, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_field_the_table_holds_folded_is_searched_as_stored()
+    {
+        var types = new Dictionary<string, string>(StringComparer.Ordinal) { ["name"] = "string", ["code"] = "string" };
+        var columns = new RecordColumns(
+            new Dictionary<string, string>(StringComparer.Ordinal) { ["name"] = "f_name", ["code"] = "f_code" },
+            "f_custom",
+            new Dictionary<string, string>(StringComparer.Ordinal) { ["name"] = "s_name" });
+        var spec = new RecordQuerySpec(
+            [new RecordCondition("name", "contains", "Ac")],
+            null,
+            false,
+            25,
+            null,
+            new RecordSearch("ac", ["name", "code"]));
+
+        var (sql, _) = RecordSql.Build("SELECT 1 AS id", [], spec, types, 26, columns);
+
+        Assert.Contains("s_name LIKE @", sql, StringComparison.Ordinal);
+        Assert.DoesNotContain("normalize(f_name)", sql, StringComparison.Ordinal);
+        Assert.Contains("lower(translate(normalize(f_code), ", sql, StringComparison.Ordinal);
     }
 
     [Fact]

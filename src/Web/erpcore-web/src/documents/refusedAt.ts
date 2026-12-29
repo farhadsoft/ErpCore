@@ -6,10 +6,24 @@ export type RefusedField = 'productId' | 'quantity' | 'unitPrice' | 'discountPer
 const LINE_POINTER = /^\/lines\/(\d+)\/(productId|quantity|unitPrice|discountPercent|characteristicId)$/
 const FIELD_ORDER: RefusedField[] = ['productId', 'characteristicId', 'quantity', 'unitPrice', 'discountPercent']
 
-export type RefusedCell = Exclude<Refused, { field: 'date' }>
+export type RefusedCell = Extract<Refused, { key: string }>
 
-/** What a refusal points at on screen: the document's date, or one field of a line with the number the table shows for it. */
-export type Refused = { field: 'date' } | { field: RefusedField; key: string; line: number }
+/** A field above or beside the lines; `date` is the document's own. */
+export type HeaderField = 'date' | 'saleDate' | 'exemptionBasis' | 'priceList'
+
+/** What a refusal points at on screen: a field of the document, or one field of a line with the number the table shows for it. */
+export type Refused = { field: HeaderField } | { field: RefusedField; key: string; line: number }
+
+const HEADER_POINTERS: Record<string, HeaderField> = {
+  '/orderDate': 'date',
+  '/issueDate': 'date',
+  '/saleDate': 'saleDate',
+  '/exemptionBasis': 'exemptionBasis',
+  '/priceListId': 'priceList',
+}
+
+/** The draft's value each of those marks is on. */
+const HEADER_VALUES = { date: 'issueDate', saleDate: 'saleDate', exemptionBasis: 'exemptionBasis', priceList: 'priceListId' } as const
 
 /**
  * Where a refusal points, for the form as `sent`. The server counts only the lines it was sent (blank rows are not), so the
@@ -19,7 +33,7 @@ export function refusedAt(cause: unknown, sent: Draft): Refused | null {
   if (!(cause instanceof ProblemError)) return null
   const lines = sent.lines.filter((line) => !isBlankLine(line))
   for (const pointer of Object.keys(cause.errors)) {
-    if (pointer === '/orderDate' || pointer === '/issueDate') return { field: 'date' }
+    if (Object.hasOwn(HEADER_POINTERS, pointer)) return { field: HEADER_POINTERS[pointer] }
     const match = LINE_POINTER.exec(pointer)
     const line = match && lines[Number(match[1])]
     if (line) return { field: match[2] as RefusedField, key: line.key, line: sent.lines.indexOf(line) + 1 }
@@ -47,7 +61,7 @@ const marked = (line: LineDraft, field: RefusedField) =>
 /** The marks that still stand after an edit: one goes when the value it is on changes, or its row does. */
 export function stillRefused(refused: Refused[], before: Draft, after: Draft): Refused[] {
   return refused.filter((one) => {
-    if (one.field === 'date') return before.issueDate === after.issueDate
+    if (!('key' in one)) return before[HEADER_VALUES[one.field]] === after[HEADER_VALUES[one.field]]
     const was = before.lines.find((line) => line.key === one.key)
     const now = after.lines.find((line) => line.key === one.key)
     return was !== undefined && now !== undefined && marked(was, one.field) === marked(now, one.field)
@@ -56,5 +70,5 @@ export function stillRefused(refused: Refused[], before: Draft, after: Draft): R
 
 /** The line number for the top message, when the refusal points at a line. */
 export function refusedLine(refused: Refused | null): number | undefined {
-  return refused && refused.field !== 'date' ? refused.line : undefined
+  return refused && 'key' in refused ? refused.line : undefined
 }

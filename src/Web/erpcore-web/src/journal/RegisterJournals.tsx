@@ -33,7 +33,8 @@ import { retailBuyer } from '../sales/retail'
 import { MarkConfirm } from './MarkConfirm'
 import { PAYMENT_METHODS, isGivenBack } from './paymentText'
 import { PageTotals } from './PageTotals'
-import { pagerOf, seenCount, useDebounced, useJournal, useReason } from './useJournal'
+import { pagerOf, seenCount, useDebounced, useJournal } from './useJournal'
+import { useReason } from '../i18n/useProblemTitle'
 import { useMemberNames } from './useMemberNames'
 import { markOrder } from '../sales/orders'
 import { refusedMark, withOrderDocuments } from '../documents/orderDocuments'
@@ -301,32 +302,39 @@ type PaymentsProps = {
   /** The signed-in user. */
   userId?: string
   openItem?: (sectionId: string, itemId: string, recordId?: string) => void
+  /** Opens on today's day total of this shop. */
+  initialShop?: string
+  /** The window of the menu line "Day total": it opens on that tab; the heading follows the tab. */
+  dayTotal?: boolean
 }
 
 /** Money taken from buyers and given back to them: row by row, summed for one date, or still held on their orders. */
-export function PaymentsJournal({ userId, openItem }: PaymentsProps = {}) {
+export function PaymentsJournal({ userId, openItem, initialShop, dayTotal }: PaymentsProps = {}) {
   const intl = useIntl()
   const ids = useId()
-  const [tab, setTab] = useState<(typeof PAYMENT_TABS)[number][0]>('entries')
-  // The day total is refused to a member limited to some shops (GH #620).
+  const [tab, setTab] = useState<(typeof PAYMENT_TABS)[number][0]>(initialShop || dayTotal ? 'day' : 'entries')
   const { user } = useAuth()
   const limited = isLimited(user)
-  const tabs = PAYMENT_TABS.filter(([id]) => id !== 'day' || !limited)
   // Kept here, so that a look at the entries does not lose the date and the till the day total was read for.
-  const [day, setDay] = useState<DayChoice>({ date: '', warehouseId: '' })
+  const [day, setDay] = useState<DayChoice>({ date: '', warehouseId: initialShop ?? '' })
   const [heldOn, setHeldOn] = useState('')
   const openOrder =
     openItem && can(user, 'sales.read') ? (id: string) => openItem('sales', 'sales.orders', id) : undefined
   const recorders = useRecorderNames()
-  const title = intl.formatMessage(message('nav.item.paymentReceipts'))
+  const title = intl.formatMessage(message(tab === 'day' ? 'dayTotal.tab' : 'nav.item.paymentReceipts'))
 
   return (
     <section className="records journal payments-journal">
       <div className="journal-heading">
         <h2>{title}</h2>
       </div>
-      <div role="tablist" className="document-tabs" aria-label={title} onKeyDown={(event) => moveFocus(event, 'horizontal')}>
-        {tabs.map(([id, label]) => (
+      <div
+        role="tablist"
+        className="document-tabs"
+        aria-label={intl.formatMessage(message('nav.item.paymentReceipts'))}
+        onKeyDown={(event) => moveFocus(event, 'horizontal')}
+      >
+        {PAYMENT_TABS.map(([id, label]) => (
           <button
             key={id}
             type="button"
@@ -436,7 +444,7 @@ function PaymentEntries({ userId, recorders }: { userId?: string; recorders: Rea
               </p>
             )}
             {receipt && (
-              <PaymentReceipt key={receipt.press} of={receipt} later onDone={() => setReceipt(null)} />
+              <PaymentReceipt key={receipt.press} of={receipt} onDone={() => setReceipt(null)} />
             )}
           </>
         }

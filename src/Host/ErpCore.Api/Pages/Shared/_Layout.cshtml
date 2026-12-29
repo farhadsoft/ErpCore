@@ -73,6 +73,14 @@
         .info::before { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Ccircle cx='7' cy='7' r='7' fill='%231A4FBF'/%3E%3Cpath d='M7 6.2v4M7 3.8v.1' stroke='%23fff' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E"); }
         .links { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding-top: 12px; border-top: 1px solid var(--divider); }
         .note { color: var(--muted); }
+        .hint { font-size: 12px; line-height: 16px; color: var(--muted); }
+        .check { display: flex; align-items: center; gap: 8px; font-weight: 400; }
+        .check input { width: 16px; height: 16px; margin: 0; }
+        .who { font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+        .message ul { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; }
+        button.textlink { display: inline; width: auto; min-height: 0; padding: 0; font: inherit; font-weight: 400; color: var(--link); background: none; border: 0; }
+        button.textlink:hover { filter: none; text-decoration: underline; }
+        button.default-submit { position: absolute; width: 1px; height: 1px; min-height: 0; padding: 0; margin: 0; border: 0; opacity: 0; pointer-events: none; }
         .command { margin: 0; padding: 8px 10px; background: var(--ground); border: 1px solid var(--card-border); border-radius: 4px; font: 12px/18px ui-monospace, SFMono-Regular, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }
         .invitations { list-style: none; margin: 0; padding: 0; border: 1px solid var(--card-border); border-radius: 4px; }
         .invitations li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 10px 12px; border-bottom: 1px solid var(--divider); }

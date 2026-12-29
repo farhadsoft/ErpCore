@@ -204,8 +204,8 @@ describe('the sales report: customer and product', () => {
       expect(link.searchParams.get('productId')).toBe('p-1')
       expect(link.searchParams.get('customerId')).toBe('p-2')
     }
-    expect(screen.getByText(`Product: Alma`)).toBeTruthy()
-    expect(screen.getByText(`Customer: Armud`)).toBeTruthy()
+    expect(await screen.findByText(`Product: Alma`)).toBeTruthy()
+    expect(await screen.findByText(`Customer: Armud`)).toBeTruthy()
   })
 
   it('sends nothing for text that was typed and not chosen', async () => {

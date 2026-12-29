@@ -86,7 +86,7 @@ internal static class MoneyMoveEndpoints
                 var result = await moves.ListTransfersAsync(new MoveFilter(from, to, warehouseId), cancellationToken);
                 return result.IsSuccess ? Results.Ok(new { rows = result.Value.Select(Response) }) : PaymentsProblems.Failure(result.Error!);
             })
-            .HeavyRead()
+            .HeavyRead(request => request.AsksOneMonth())
             .RequirePermission(PaymentsPermissions.Out)
             .ScopeFiltered()
             .WithSummary("Lists the transfers, newest first")
@@ -151,7 +151,7 @@ internal static class MoneyMoveEndpoints
                 var result = await moves.ListOwnerAsync(new MoveFilter(from, to, warehouseId), cancellationToken);
                 return result.IsSuccess ? Results.Ok(new { rows = result.Value.Select(Response) }) : PaymentsProblems.Failure(result.Error!);
             })
-            .HeavyRead()
+            .HeavyRead(request => request.AsksOneMonth())
             .RequirePermission(PaymentsPermissions.Out)
             .ScopeFiltered()
             .WithSummary("Lists what the owner put in and took out, newest first")

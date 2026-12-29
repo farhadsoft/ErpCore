@@ -54,11 +54,61 @@ public sealed class AuthRateLimitTests(PostgresFixture postgres) : IAsyncLifetim
     {
         await using var harness = new BffHarness(postgres, new Dictionary<string, string?>
         {
-            ["RateLimiting__Strict__PermitLimit"] = "3",
+            ["RateLimiting__SignIn__PermitLimit"] = "3",
         });
         await harness.InitializeAsync();
 
         for (var request = 0; request < 3; request++)
+        {
+            Assert.Equal(HttpStatusCode.OK, (await harness.Client.GetAsync("/Account/Login", Ct)).StatusCode);
+        }
+
+        Assert.Equal(HttpStatusCode.TooManyRequests, (await harness.Client.GetAsync("/Account/Login", Ct)).StatusCode);
+    }
+
+    [Theory]
+    [InlineData("az-AZ,az;q=0.9", "Həddən artıq cəhd edildi. Sonra yenidən yoxlayın.", "Daxil olma səhifəsinə qayıt")]
+    [InlineData("en-US,en;q=0.9", "Too many attempts. Try again later.", "Back to sign in")]
+    public async Task A_browser_over_the_limit_gets_a_page_in_its_language(string language, string message, string back)
+    {
+        await using var harness = new BffHarness(postgres, new Dictionary<string, string?>
+        {
+            ["RateLimiting__SignIn__PermitLimit"] = "1",
+        });
+        await harness.InitializeAsync();
+        Assert.Equal(HttpStatusCode.OK, (await harness.Client.GetAsync("/Account/Login", Ct)).StatusCode);
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/Account/Login");
+        request.Headers.TryAddWithoutValidation("Accept", "text/html,application/xhtml+xml,*/*;q=0.8");
+        request.Headers.TryAddWithoutValidation("Accept-Language", language);
+        var limited = await harness.Client.SendAsync(request, Ct);
+
+        Assert.Equal(HttpStatusCode.TooManyRequests, limited.StatusCode);
+        Assert.Equal("text/html", limited.Content.Headers.ContentType?.MediaType);
+        var html = WebUtility.HtmlDecode(await limited.Content.ReadAsStringAsync(Ct));
+        Assert.Contains(message, html, StringComparison.Ordinal);
+        Assert.Contains(back, html, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task The_sign_in_page_and_the_other_account_pages_count_apart()
+    {
+        await using var harness = new BffHarness(postgres, new Dictionary<string, string?>
+        {
+            ["RateLimiting__Strict__PermitLimit"] = "2",
+            ["RateLimiting__SignIn__PermitLimit"] = "4",
+        });
+        await harness.InitializeAsync();
+
+        for (var request = 0; request < 2; request++)
+        {
+            Assert.Equal(HttpStatusCode.OK, (await harness.Client.GetAsync("/Account/ForgotPassword", Ct)).StatusCode);
+        }
+
+        Assert.Equal(HttpStatusCode.TooManyRequests, (await harness.Client.GetAsync("/Account/ForgotPassword", Ct)).StatusCode);
+
+        // A shop's cashiers share one address: the sign-in pages allow them more than the other account pages do.
+        for (var request = 0; request < 4; request++)
         {
             Assert.Equal(HttpStatusCode.OK, (await harness.Client.GetAsync("/Account/Login", Ct)).StatusCode);
         }
@@ -91,7 +141,7 @@ public sealed class AuthRateLimitTests(PostgresFixture postgres) : IAsyncLifetim
     {
         await using var harness = new BffHarness(postgres, new Dictionary<string, string?>
         {
-            ["RateLimiting__Strict__PermitLimit"] = "3",
+            ["RateLimiting__SignIn__PermitLimit"] = "3",
             ["RateLimiting__Confirm__PermitLimit"] = "3",
         });
         await harness.InitializeAsync();
@@ -114,7 +164,7 @@ public sealed class AuthRateLimitTests(PostgresFixture postgres) : IAsyncLifetim
         // And the other way round: confirmation requests never touch the sign-in bucket.
         await using var fresh = new BffHarness(postgres, new Dictionary<string, string?>
         {
-            ["RateLimiting__Strict__PermitLimit"] = "3",
+            ["RateLimiting__SignIn__PermitLimit"] = "3",
             ["RateLimiting__Confirm__PermitLimit"] = "3",
         });
         await fresh.InitializeAsync();

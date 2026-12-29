@@ -55,7 +55,7 @@ internal static class PriceFileEndpoints
             .LimitBody(PriceFileReader.MaxBytes, CatalogProblems.Failure)
             .RequirePermission(CatalogPermissions.Write)
             .WithSummary("Loads a file of prices into one new draft price document")
-            .WithDescription("The body is the file itself, XLSX or CSV (UTF-8), at most 2 MB and 5000 rows: `Kod`, an optional `Ad` that is not read, and one column per price type, named as the type is. An empty cell changes nothing and a row without a price is left out. No price changes until the draft is posted. An unknown column is 400 metadata.import_header_invalid; any bad row is 422 metadata.import_rows_invalid with the first 100 of them; nothing is saved then. Every call that succeeds makes a new draft.");
+            .WithDescription("The body is the file itself, XLSX or CSV (UTF-8), at most 2 MB and 5000 rows: `Kod`, an optional `Ad` that is not read, and one column per price type, named as the type is. An empty cell changes nothing and a row without a price is left out. No price changes until the draft is posted. An unknown column is 400 metadata.import_header_invalid; any bad row is 422 metadata.import_rows_invalid with the first 100 of them, each error with `typed`, the start of what the cell holds (left out for a column with no name from a caller without the cost permission); nothing is saved then. Every call that succeeds makes a new draft.");
 
         return group;
     }

@@ -62,6 +62,8 @@ public sealed class CatalogModule : IModule
         services.AddScoped<IProductCharacteristicService>(provider => provider.GetRequiredService<ProductCharacteristicService>());
         services.AddScoped<IProductCharacteristics>(provider => provider.GetRequiredService<ProductCharacteristicService>());
         services.AddScoped<IProductCodes, ProductCodes>();
+        services.AddScoped<ProductArticles>();
+        services.AddScoped<IProductArticles>(provider => provider.GetRequiredService<ProductArticles>());
         services.AddScoped<IRecordProvider>(provider => new ProductRecordProvider(
             provider.GetRequiredService<CatalogDbContext>(),
             provider.GetRequiredService<ITenantContext>(),
@@ -70,8 +72,11 @@ public sealed class CatalogModule : IModule
             provider.GetRequiredService<IProductCodes>(),
             provider.GetRequiredService<IVatStatusQuery>(),
             provider.GetServices<IProductUsageQuery>(),
-            provider.GetRequiredService<ProductGroupService>()));
+            provider.GetRequiredService<ProductGroupService>(),
+            provider.GetRequiredService<ProductArticles>(),
+            provider.GetRequiredService<ITenantAccessResolver>(),
+            provider.GetRequiredService<TenantContext>()));
     }
 
-    public void MapEndpoints(IEndpointRouteBuilder app) => app.MapGroup("/api/catalog").ScopeNotLocationData("products, prices, units and their settings are shared by every location").MapCatalog().MapPriceSetting().MapPriceFile().MapProductGroups().MapProductCharacteristics().MapProductCodes().MapProductVatRates().MapCatalogExports();
+    public void MapEndpoints(IEndpointRouteBuilder app) => app.MapGroup("/api/catalog").ScopeNotLocationData("products, prices, units and their settings are shared by every location").MapCatalog().MapPriceSetting().MapPriceFile().MapProductGroups().MapProductCharacteristics().MapProductCodes().MapProductArticles().MapProductVatRates().MapCatalogExports();
 }

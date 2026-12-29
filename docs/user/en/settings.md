@@ -1,4 +1,4 @@
-# Settings: company, legal details, formats, tax, warehouse and sessions
+# Settings: company, legal details, formats, tax, warehouse, products and sessions
 
 ## Purpose
 
@@ -14,11 +14,12 @@ Change the company details and logo, choose how numbers and dates look, choose t
 | **Tax** | `catalog.read` | `catalog.vat.manage` | Admin |
 | **Tax**, VAT registration | every member sees the status | `identity.company.manage` | Admin |
 | **Warehouse settings** | `inventory.settings.manage` | `inventory.settings.manage` | Admin (the Accountant role has the permission but no menu item opens this page) |
+| **Products** | `catalog.read` | `catalog.settings.manage` | Admin |
 | **Sessions** | `identity.company.manage` | `identity.company.manage` | Admin |
 
 ## Steps
 
-1. Open **Settings** in the section bar. In the sub-menu choose **Company** or **Formats** (each is shown only with its manage permission). The page is titled "Settings" and has up to six tabs: **Company**, **Legal details**, **Formats**, **Tax**, **Warehouse settings** and **Sessions**. Legal details, Tax, Warehouse settings and Sessions have no menu item of their own; the Sessions tab appears only for a member who holds `identity.company.manage`.
+1. Open **Settings** in the section bar. In the sub-menu choose **Company** or **Formats** (each is shown only with its manage permission). The page is titled "Settings" and has up to eight tabs: **Company**, **Legal details**, **Formats**, **Tax**, **Warehouse settings**, **Prices** (see [set-prices.md](set-prices.md)), **Products** and **Sessions**. Legal details, Tax, Warehouse settings, Prices, Products and Sessions have no menu item of their own; the Sessions tab appears only for a member who holds `identity.company.manage`.
 2. Change the fields of one tab. "You have unsaved changes." appears.
 3. Press **Save** (or Ctrl+S) at the top of the tab. "Saved." appears. **Discard changes** puts the saved values back. Each tab saves on its own. If you switch settings tab or close the window with unsaved changes, you are asked first; another screen keeps the window as you left it.
 
@@ -30,7 +31,7 @@ The fields stand in two groups: **Company** (**Name**, required, **Tax ID**, and
 
 ### Legal details
 
-Under **Legal entity** are **Legal form** (up to 50 characters) and **Second tax number** (up to 20). Under **Bank** are **IBAN** and the box **The company issues e-qaimə** (ticked for a new company). The IBAN is checked when you save; spaces are removed and letters become capitals. A refusal message is in English. No document prints these values yet.
+Under **Legal entity** are **Legal form** (up to 50 characters) and **Second tax number** (up to 20). Under **Bank** are **IBAN** and the box **The company issues e-qaimə** (ticked for a new company). The IBAN is checked when you save; spaces are removed and letters become capitals. A refused IBAN is named as you typed it: "Not saved: The IBAN is not valid: … Compare it with the bank's document, character by character." No document prints these values yet.
 
 ### Formats
 
@@ -58,13 +59,19 @@ Under **Series** is the box **Stock by series**: see [stock by series](series.md
 
 Under **Transfers** is the box **Receiving must be confirmed**. While it is ticked, goods sent to another warehouse are on the way, and cannot be sold, until that warehouse receives them ([two-step transfers](stock-documents.md#transfers-in-two-steps-send-then-receive)). If transfers are on the way, a line under the box says how many.
 
+### Products
+
+Under **Article** is one box, **Do not let articles repeat**. It is off at first. While it is off, a repeated article only gives a warning. While it is on, the same article cannot be put on a second product: not on the card, not from a file and not through the API. Capitals, spaces at the ends and the differences between Azerbaijani letters and plain ones (ə and e, ş and s) do not count; products marked for deletion do.
+
+The box cannot be ticked while some article is on more than one product. The screen says how many there are, lists them with links to the products, and the setting stays off. It lists at most 100 articles and 10 products of each, then says how many are not shown. Details: [products.md](products.md#a-repeated-article).
+
 ### Sessions
 
-One box, **Session lifetime (hours)**: a sign-in ends after this many hours, however active the person is, and they sign in again. The hint under it names the lowest and highest number the server accepts (1 to 720 today). A number outside them, or text that is not a whole number, is refused with the server's message and your entry stays. The change applies at once to everyone signed in to this company.
+One box, **Session lifetime (hours)**: a sign-in ends after this many hours, however active the person is, and they sign in again. The hint under it names the lowest and highest number the server accepts (1 to 720 today). A number outside them, or text that is not a whole number, is refused and your entry stays: "Not saved: “…” is not accepted. Enter a whole number of hours from 1 to 720." The change applies at once to everyone signed in to this company.
 
 ### Employees
 
-**Settings > Employees** is its own screen: the people who work for the company. **+ Add employee** (Ins) asks for a **Name**, a **Shop or warehouse** (or all shops), an optional **Sign-in** (the person's own login; never a shared phone's) and **Active**. Only the name is kept about a person. An employee is not deleted: untick **Active** instead. A posted sales invoice, credit note and stock document keeps the employee who did it. The screens do not ask: the server uses the signed-in person's own employee record (made on first use), or the one named by `employeeId` in the API (see the [API appendix](api-appendix.md)).
+**Settings > Employees** is its own screen: the people who work for the company. **+ Add employee** (Ins) asks for a **Name**, a **Shop or warehouse** (or all shops), an optional **Sign-in** (the person's own login; never a shared phone's) and **Active**. Only the name is kept about a person. An employee is not deleted: untick **Active** instead. A posted sales invoice, credit note and stock document keeps the employee who did it. The screens where these documents are posted show an **Employee** field to a member with `identity.employees.read`: it starts with the name chosen last on this device, otherwise the member's own, and it can be changed before posting. A saved receipt or transfer draft starts with its own name instead ([stock documents](stock-documents.md#save-a-receipt-or-a-transfer-and-post-it-later)). On a phone the name is picked beside the post button. A member with no employee record yet is asked their name once (**Later** is possible). When no name is sent, the server uses the signed-in person's own employee record (made on first use). In the API, `employeeId` names the employee (see the [API appendix](api-appendix.md)).
 
 ## Expected result
 

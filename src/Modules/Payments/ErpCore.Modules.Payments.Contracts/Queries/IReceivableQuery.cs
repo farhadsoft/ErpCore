@@ -8,14 +8,17 @@ public interface IReceivableQuery
     Task<ReceivableInfo?> GetAsync(Guid invoiceId, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Every posted invoice issued on or before <paramref name="asOf"/> with its credit notes, payments, advance money used and refunds
-    /// up to that date, so the balance is what it was then. A payment is dated by <c>payment_date</c>, the day the money is allocated, a
-    /// refund by <c>refund_date</c> and an advance by the day the invoice used it. An old debt that stands is an open item from its entry
-    /// date on, the company's start date.
+    /// The money of one <paramref name="kind"/> dated on or before <paramref name="asOf"/>, in no order: with the invoices themselves
+    /// (Sales' own query) the balance is what it was then. A payment is dated by <c>payment_date</c>, the day the money is allocated, a
+    /// refund by <c>refund_date</c> and an advance by the day the invoice used it. A row taken back is followed by one of its own with
+    /// the opposite amount. The rows come as they are read, so that a reader who adds them up never holds them all.
     /// </summary>
-    Task<ReceivablesAsOfReport> OpenItemsAsync(DateOnly asOf, CancellationToken cancellationToken);
+    IAsyncEnumerable<ReceivableMoney> MoneyAsync(ReceivableMoneyKind kind, DateOnly asOf, CancellationToken cancellationToken);
 
-    /// <summary>What the open items of <see cref="OpenItemsAsync"/> that are owed to the company add up to, without the items themselves.</summary>
+    /// <summary>The old debts that stand from <paramref name="asOf"/> or before, and the rows that take one back.</summary>
+    Task<IReadOnlyList<OpeningDebtInfo>> OpeningDebtsAsync(DateOnly asOf, CancellationToken cancellationToken);
+
+    /// <summary>What the invoices and old debts still owed to the company at a date add up to.</summary>
     Task<ReceivableTotals> TotalsAsOfAsync(DateOnly asOf, CancellationToken cancellationToken);
 }
 
@@ -41,51 +44,25 @@ public sealed record ReceivableInfo(
     Money Refundable,
     DateOnly? LatestDocumentDate);
 
-/// <summary>
-/// One invoice's balance at a date, with the dates the report needs: the invoice is aged by <see cref="DueDate"/>, and its payments,
-/// advances used and credit notes are the ones dated on or before the report's date. <see cref="Kind"/> is <c>invoice</c> or
-/// <c>credit_note</c>; a credit note is not an open item of its own. An old debt is of <see cref="ReceivableKinds.OpeningDebt"/>: it has
-/// <see cref="OpeningDebtId"/> and no <see cref="InvoiceId"/> (exactly one of the two is set), its number is the old document's and its
-/// issue date that document's date.
-/// </summary>
-public sealed record OpenReceivableItem(
-    Guid? InvoiceId,
-    string? Number,
-    Guid CustomerId,
-    DateOnly IssueDate,
-    DateOnly? DueDate,
-    string Kind,
-    Money Gross,
-    Money Credited,
-    Money Paid,
-    Money Outstanding,
-    Guid? OpeningDebtId = null);
-
-/// <summary>The kind of an open item that is not a sales document.</summary>
-public static class ReceivableKinds
+/// <summary>The money that changes what an invoice or an old debt still owes.</summary>
+public enum ReceivableMoneyKind
 {
-    public const string OpeningDebt = "opening_debt";
+    Payment,
+
+    /// <summary>Advance money of an order, used on its invoice.</summary>
+    AdvanceUsed,
+    Refund,
 }
 
 /// <summary>
-/// The open items of a date and the payments, refunds, advances used and old debts dated on or before it. Those are what the reconciliation compares
-/// with the ledger, one by one, so a row the ledger has not posted yet is pending rather than a difference.
+/// One row of money. <see cref="Amount"/> is what it takes off the debt: negative for a refund and for a payment or use taken back. A
+/// payment names an invoice or an old debt, and money of the other kinds always an invoice.
 /// </summary>
-public sealed record ReceivablesAsOfReport(
-    IReadOnlyList<OpenReceivableItem> Items,
-    IReadOnlyList<OpenPayment> Payments,
-    IReadOnlyList<OpenRefund> Refunds,
-    IReadOnlyList<OpenApplication> Applications,
-    IReadOnlyList<OpenDebtRow> Debts);
+public readonly record struct ReceivableMoney(Guid Id, Guid? InvoiceId, Guid? OpeningDebtId, decimal Amount);
 
-/// <summary>One payment in scope of a date: what the balance of its invoice, or of its old debt, already took off.</summary>
-public sealed record OpenPayment(Guid Id, Guid? InvoiceId, decimal Amount, Guid? OpeningDebtId = null);
-
-/// <summary>One refund in scope of a date; the amount is positive, and its invoice's balance already added it back.</summary>
-public sealed record OpenRefund(Guid Id, Guid InvoiceId, decimal Amount);
-
-/// <summary>Advance money one invoice used, in scope of a date: its balance already took it off. The row that takes a use back is negative.</summary>
-public sealed record OpenApplication(Guid Id, Guid InvoiceId, decimal Amount);
-
-/// <summary>One row of an old debt in scope of a date; the row that takes a debt back has a negative amount.</summary>
-public sealed record OpenDebtRow(Guid Id, decimal Amount);
+/// <summary>
+/// One row of an old debt. The row that takes a debt back has an id of its own, the <see cref="DebtId"/> of the debt, the same dates and
+/// the opposite amount, so a debt taken back adds up to nothing on any day. <see cref="Due"/> is the old document's date without a due
+/// date.
+/// </summary>
+public sealed record OpeningDebtInfo(Guid Id, Guid DebtId, Guid CustomerId, DateOnly Due, string Currency, decimal Amount);

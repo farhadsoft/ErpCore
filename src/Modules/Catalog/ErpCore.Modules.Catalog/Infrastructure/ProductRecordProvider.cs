@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using ErpCore.Infrastructure.Authorization;
 using ErpCore.Infrastructure.Persistence;
 using ErpCore.Infrastructure.Records;
 using ErpCore.Infrastructure.Tenancy;
@@ -26,7 +27,10 @@ internal sealed class ProductRecordProvider(
     IProductCodes codes,
     IVatStatusQuery vatStatus,
     IEnumerable<IProductUsageQuery> usage,
-    ProductGroupService groups) : IRecordProvider
+    ProductGroupService groups,
+    ProductArticles articles,
+    ITenantAccessResolver access,
+    TenantContext caller) : IRecordProvider
 {
     /// <summary>The base fields the definition owns; every other submitted key is a company's custom value.</summary>
     private static readonly HashSet<string> BaseFields =
@@ -51,9 +55,18 @@ internal sealed class ProductRecordProvider(
             ["vatRate"] = "f_vat_rate",
             ["isActive"] = "f_is_active",
         },
-        "f_custom");
+        "f_custom",
+        new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["code"] = "s_code",
+            ["name"] = "s_name",
+            ["article"] = "s_article",
+        });
 
     private const string UniqueCodeIndex = "ux_products_tenant_code";
+
+    /// <summary>The name the trigger on <c>catalog.products</c> gives its refusal of a doubled article.</summary>
+    private const string UniqueArticleRule = "ux_products_article";
 
     /// <summary>The company's rates in force on the day of the first check: a file of rows is checked against one reading of them.</summary>
     private (DateOnly On, IReadOnlyList<VatRateDto> Rates)? _checkedRates;
@@ -88,7 +101,7 @@ internal sealed class ProductRecordProvider(
         CancellationToken ct)
     {
         // Article and group are left out when empty, so an old product reads as it did before these fields existed.
-        const string Source = """
+        var source = $"""
             SELECT id,
                    jsonb_build_object(
                        'code', code,
@@ -108,12 +121,15 @@ internal sealed class ProductRecordProvider(
                    unit_code AS f_unit,
                    vat_rate_code AS f_vat_rate,
                    is_active::text AS f_is_active,
-                   custom AS f_custom
+                   custom AS f_custom,
+                   search_code AS s_code,
+                   search_name AS s_name,
+                   COALESCE({LikePattern.SearchSql("custom ->> 'article'")}, article_key) AS s_article
               FROM catalog.products
             """;
 
         spec = await WithSubgroupsAsync(spec, ct);
-        var (sql, parameters) = RecordSql.Build(Source, [], spec, fieldTypes, take, Columns);
+        var (sql, parameters) = RecordSql.Build(source, [], spec, fieldTypes, take, Columns);
         var rows = await db.Database.SqlQueryRaw<ProductRow>(sql, parameters).ToListAsync(ct);
         return [.. rows.Select(row => new RecordSnapshot(
             row.Id,
@@ -145,6 +161,13 @@ internal sealed class ProductRecordProvider(
             return Result.Failure<RecordSnapshot>(group.Error!);
         }
 
+        // Asked before a code is assigned or anything is written; the database holds the same rule for two savings at once.
+        var article = Text(data, "article");
+        if (await ArticleRefusalAsync(article, except: null, ct) is { } taken)
+        {
+            return Result.Failure<RecordSnapshot>(taken);
+        }
+
         // isActive in the create data is ignored: the web form sends an unchecked box as false, and a new product is always active.
         // Deactivating is an edit (Update).
         Result<Product> Create(string code)
@@ -158,7 +181,7 @@ internal sealed class ProductRecordProvider(
                 Text(data, "vatRate") ?? string.Empty,
                 clock.UtcNow,
                 tenant.UserId,
-                Text(data, "article"),
+                article,
                 group.Value);
             if (created.IsSuccess)
             {
@@ -170,7 +193,7 @@ internal sealed class ProductRecordProvider(
 
         if (Text(data, "code") is not { } typed || string.IsNullOrWhiteSpace(typed))
         {
-            return await CreateWithNextCodeAsync(Create, ct);
+            return await CreateWithNextCodeAsync(Create, article, ct);
         }
 
         var product = Create(typed);
@@ -187,7 +210,10 @@ internal sealed class ProductRecordProvider(
     public async Task<CodeRule?> CodeRuleAsync(CancellationToken ct) => new((await codes.GetAsync(ct)).Value.Enabled);
 
     /// <summary>Nobody typed a code, so the company's rule gives it. The day is read first: the counter is locked until the commit.</summary>
-    private async Task<Result<RecordSnapshot>> CreateWithNextCodeAsync(Func<string, Result<Product>> create, CancellationToken ct)
+    private async Task<Result<RecordSnapshot>> CreateWithNextCodeAsync(
+        Func<string, Result<Product>> create,
+        string? article,
+        CancellationToken ct)
     {
         var day = await profiles.TodayAsync(clock, ct);
         try
@@ -204,6 +230,10 @@ internal sealed class ProductRecordProvider(
         catch (DbUpdateException exception) when (ProductGroupKeys.Violated(exception, ProductGroupKeys.ProductGroupForeignKey))
         {
             return GroupGone();
+        }
+        catch (DbUpdateException exception) when (ArticleDoubled(exception))
+        {
+            return await ArticleTakenAsync(article!, except: null, ct);
         }
     }
 
@@ -243,6 +273,15 @@ internal sealed class ProductRecordProvider(
             return Result.Failure<RecordSnapshot>(inUse);
         }
 
+        // Only a changed article is judged: a product whose article was doubled before is still saved.
+        var article = Text(data, "article");
+        if (!string.IsNullOrWhiteSpace(article)
+            && LikePattern.SearchKey(article.Trim()) != product.ArticleKey
+            && await ArticleRefusalAsync(article, product.Id.Value, ct) is { } taken)
+        {
+            return Result.Failure<RecordSnapshot>(taken);
+        }
+
         var updated = product.Update(
             Text(data, "code") ?? string.Empty,
             Text(data, "name") ?? string.Empty,
@@ -252,7 +291,7 @@ internal sealed class ProductRecordProvider(
             Active(data),
             clock.UtcNow,
             tenant.UserId,
-            Text(data, "article"),
+            article,
             group.Value);
 
         if (updated.IsFailure)
@@ -324,7 +363,7 @@ internal sealed class ProductRecordProvider(
             {
                 return Field(
                     "catalog.unit_in_use",
-                    "This product is on stock movements, counts, orders or posted documents, so its unit cannot change. If only a draft count or an open order holds it, remove it there; otherwise create a new product for the new unit.",
+                    "This product is on stock movements, counts, orders or posted documents, so its unit cannot change. If only a draft (a stock count, a goods receipt or a transfer) or an open order holds it, remove it there; otherwise create a new product for the new unit.",
                     "/unit");
             }
         }
@@ -434,15 +473,71 @@ internal sealed class ProductRecordProvider(
         }
         catch (DbUpdateException exception) when (UniqueCode(exception))
         {
-            db.ChangeTracker.Clear();
-            var message = $"Another product already carries the code {product.Code}.";
-            return Result.Failure<RecordSnapshot>(Field("catalog.code_taken", message, "/code"));
+            return Result.Failure<RecordSnapshot>(await CodeTakenAsync(product.Code, ct));
         }
         catch (DbUpdateException exception) when (ProductGroupKeys.Violated(exception, ProductGroupKeys.ProductGroupForeignKey))
         {
             return GroupGone();
         }
+        catch (DbUpdateException exception) when (ArticleDoubled(exception))
+        {
+            return await ArticleTakenAsync(product.Article!, product.Id.Value, ct);
+        }
     }
+
+    /// <summary>
+    /// Whether a refusal may name another product. The write right does not include the read right, so a caller who only writes is told
+    /// that the value is taken, not by which product.
+    /// </summary>
+    private Task<bool> NamesProductsAsync(CancellationToken ct) =>
+        AuthorizationSetup.HasPermissionAsync(access, caller, CatalogPermissions.Read, ct);
+
+    /// <summary>The refusal of a code another product carries; it names that product (decision 174) to who may read it.</summary>
+    private async Task<Error> CodeTakenAsync(string code, CancellationToken ct)
+    {
+        db.ChangeTracker.Clear();
+        var holder = await db.Products.AsNoTracking()
+            .Where(product => product.Code == code)
+            .Select(product => new { product.Id, product.Code, product.Name, product.DeletionMarked })
+            .FirstOrDefaultAsync(ct);
+
+        // The holder may have been given another code since the save was refused.
+        if (holder is null || !await NamesProductsAsync(ct))
+        {
+            return Field("catalog.code_taken", $"Another product already carries the code {code}.", "/code");
+        }
+
+        var marked = holder.DeletionMarked ? " (marked for deletion)" : string.Empty;
+        return Field("catalog.code_taken", $"The product \"{holder.Name}\"{marked} already carries the code {code}.", "/code") with
+        {
+            Extensions = new Dictionary<string, object?>
+            {
+                ["holder"] = new ArticleHolder(holder.Id.Value, holder.Code, holder.Name, holder.DeletionMarked),
+            },
+        };
+    }
+
+    /// <summary>The refusal when the company forbids a doubled article and another product carries this one; null otherwise.</summary>
+    private async Task<Error?> ArticleRefusalAsync(string? article, Guid? except, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(article) || !await articles.IsUniqueAsync(ct))
+        {
+            return null;
+        }
+
+        var same = await articles.FindSameAsync(article, except, ct);
+        return same.Total > 0 ? await ArticleTakenAsync(article, same, ct) : null;
+    }
+
+    /// <summary>The database refused the article: another product took it at the same moment. It is named like any other.</summary>
+    private async Task<Result<RecordSnapshot>> ArticleTakenAsync(string article, Guid? except, CancellationToken ct)
+    {
+        db.ChangeTracker.Clear();
+        return Result.Failure<RecordSnapshot>(await ArticleTakenAsync(article, await articles.FindSameAsync(article, except, ct), ct));
+    }
+
+    private async Task<Error> ArticleTakenAsync(string article, SameArticle same, CancellationToken ct) =>
+        await NamesProductsAsync(ct) ? ProductArticles.Taken(article.Trim(), same) : ProductArticles.TakenUnnamed(article.Trim(), same.Total);
 
     private Result<RecordSnapshot> GroupGone()
     {
@@ -455,6 +550,13 @@ internal sealed class ProductRecordProvider(
         {
             SqlState: PostgresErrorCodes.UniqueViolation,
             ConstraintName: UniqueCodeIndex,
+        };
+
+    private static bool ArticleDoubled(DbUpdateException exception) =>
+        exception.InnerException is PostgresException
+        {
+            SqlState: PostgresErrorCodes.UniqueViolation,
+            ConstraintName: UniqueArticleRule,
         };
 
     /// <summary>The submitted custom values over the stored ones, so a key of an archived field survives an update.</summary>
@@ -610,7 +712,11 @@ internal sealed class ProductRecordProvider(
     public Task<RecordFolders> FoldersAsync(IReadOnlyList<string> paths, bool create, CancellationToken ct) =>
         groups.FoldersAsync(paths, create, ct);
 
-    /// <summary>A product is its code, compared as the unique index does: trimmed, and with letter case kept.</summary>
+    /// <summary>
+    /// A product is its code, compared as the unique index does: trimmed, and with letter case kept. A row that would make a new
+    /// product is also told that its article is taken or stands on other rows of the file (decision 188): a warning, or a refusal
+    /// when the company forbids a doubled article.
+    /// </summary>
     public async Task<IReadOnlyList<RecordMatch>> FindExistingAsync(IReadOnlyList<JsonObject> rows, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(rows);
@@ -623,18 +729,63 @@ internal sealed class ProductRecordProvider(
         var byCode = codes.Select((code, index) => (code, index))
             .Where(row => row.code is not null)
             .ToLookup(row => row.code!, row => row.index, StringComparer.Ordinal);
+        var notes = await ArticleNotesAsync(rows, index => codes[index] is { } code && stored.ContainsKey(code), ct);
 
         return
         [
-            .. codes.Select((code, index) => code is null
-                ? RecordMatch.None
-                : new RecordMatch(
-                    stored.TryGetValue(code, out var product)
-                        ? new ExistingRecord(product.Id.Value, product.IsActive, product.DeletionMarked)
-                        : null,
-                    null,
-                    [.. byCode[code].Where(other => other != index)])),
+            .. codes.Select((code, index) =>
+            {
+                var match = code is null
+                    ? RecordMatch.None
+                    : new RecordMatch(
+                        stored.TryGetValue(code, out var product)
+                            ? new ExistingRecord(product.Id.Value, product.IsActive, product.DeletionMarked)
+                            : null,
+                        null,
+                        [.. byCode[code].Where(other => other != index)]);
+                return notes.TryGetValue(index, out var said) ? match with { Notes = said } : match;
+            }),
         ];
+    }
+
+    /// <summary>What to say of the article of each row that would be saved; a row the company already has is left as it is.</summary>
+    private async Task<Dictionary<int, IReadOnlyList<RecordNote>>> ArticleNotesAsync(
+        IReadOnlyList<JsonObject> rows,
+        Func<int, bool> existing,
+        CancellationToken ct)
+    {
+        (int Index, string Article, string Key)[] typed =
+        [
+            .. rows.Select((row, index) => (index, article: Text(row, "article")?.Trim()))
+                .Where(row => row.article is { Length: > 0 } && !existing(row.index))
+                .Select(row => (row.index, row.article!, LikePattern.SearchKey(row.article!))),
+        ];
+        if (typed.Length == 0)
+        {
+            return [];
+        }
+
+        var unique = await articles.IsUniqueAsync(ct);
+        string[] keys = [.. typed.Select(row => row.Key).Distinct(StringComparer.Ordinal)];
+        // The database counts each article's products and cuts them: a filler article may stand on thousands.
+        var groups = await db.Products.AsNoTracking()
+            .Where(product => keys.Contains(product.ArticleKey!))
+            .GroupBy(product => product.ArticleKey)
+            .Select(group => new
+            {
+                group.Key,
+                Total = group.Count(),
+                First = group.OrderBy(product => product.Code).Take(ProductArticles.Named).ToList(),
+            })
+            .ToListAsync(ct);
+        var holders = groups.ToDictionary(
+            group => group.Key!,
+            group => new SameArticle(
+                unique,
+                group.Total,
+                [.. group.First.Select(product => new ArticleHolder(product.Id.Value, product.Code, product.Name, product.DeletionMarked))]),
+            StringComparer.Ordinal);
+        return ProductArticles.FileNotes(typed, holders, unique);
     }
 
     /// <summary>The VAT rates the company offers today; the definition knows the field only as text.</summary>

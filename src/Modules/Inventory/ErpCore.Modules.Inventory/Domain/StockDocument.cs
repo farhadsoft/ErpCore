@@ -81,7 +81,7 @@ internal sealed class StockDocument : ITenantOwned
 
     public string? Number { get; private set; }
 
-    /// <summary>The UTC date of posting.</summary>
+    /// <summary>The company's date of posting, or the one chosen for a receipt; of a draft, the company's day it was last saved.</summary>
     public DateOnly DocumentDate { get; private set; }
 
     public WarehouseId WarehouseId { get; private set; }
@@ -184,6 +184,112 @@ internal sealed class StockDocument : ITenantOwned
 
     /// <summary>Every sent quantity is closed. The caller holds the row lock and has seen the state open.</summary>
     public void CloseTransit() => TransitState = StockTransitStates.Closed;
+
+    /// <summary>Goes up with every change of a draft and with its posting, so a screen that holds an older one is refused.</summary>
+    public int Version { get; private set; } = 1;
+
+    public bool IsDraft => Status == StockDocumentStatus.Draft;
+
+    /// <summary>
+    /// A receipt or a transfer that is saved and not posted: it has no number, moves no stock, and its lines are
+    /// <see cref="StockDocumentDraftLine"/>. The context leaves it out of every read that does not ask for it.
+    /// </summary>
+    public static StockDocument CreateDraft(
+        TenantId tenantId,
+        string kind,
+        StockDraftHeader header,
+        Guid? userId,
+        DateTimeOffset now)
+    {
+        if (!StockDraftKinds.Contains(kind))
+        {
+            throw new ArgumentOutOfRangeException(nameof(kind), kind, "Only a receipt or a transfer is saved as a draft.");
+        }
+
+        var draft = new StockDocument
+        {
+            Id = StockDocumentId.New(),
+            TenantId = tenantId,
+            Kind = kind,
+            Status = StockDocumentStatus.Draft,
+            CreatedBy = userId,
+            CreatedAt = now,
+        };
+        draft.Take(header);
+        return draft;
+    }
+
+    /// <summary>Replaces what the draft says. The caller holds the row lock and has checked the version.</summary>
+    public void Change(StockDraftHeader header)
+    {
+        RequireDraft();
+        Take(header);
+        Version++;
+    }
+
+    /// <summary>Marks the draft for deletion or takes the mark off; asking for what is already so changes nothing.</summary>
+    public void SetDeletionMark(bool marked)
+    {
+        RequireDraft();
+        if (DeletionMarked != marked)
+        {
+            DeletionMarked = marked;
+            Version++;
+        }
+    }
+
+    /// <summary>
+    /// The draft becomes the posted document, under the same id: its movements carry it. Who saved it first, and when, stays. The
+    /// caller holds the row lock and posted the stock on the same transaction.
+    /// </summary>
+    public void Post(
+        string number,
+        DateOnly documentDate,
+        Guid? userId,
+        DateTimeOffset postedAt,
+        Guid employeeId,
+        string employeeName,
+        string? supplierName,
+        bool onTheWay)
+    {
+        RequireDraft();
+        if (DeletionMarked)
+        {
+            throw new InvalidOperationException("A draft marked for deletion is not posted.");
+        }
+
+        Status = StockDocumentStatus.Posted;
+        Number = number;
+        DocumentDate = documentDate;
+        PostedBy = userId;
+        PostedAt = postedAt;
+        EmployeeId = employeeId;
+        EmployeeName = employeeName;
+        SupplierName = supplierName;
+        TransitState = onTheWay ? StockTransitStates.Open : null;
+        Version++;
+    }
+
+    private void Take(StockDraftHeader header)
+    {
+        DocumentDate = header.SavedOn;
+        WarehouseId = header.WarehouseId;
+        TargetWarehouseId = header.TargetWarehouseId;
+        SupplierId = header.SupplierId;
+        SupplierName = header.SupplierName;
+        SupplierDocumentNumber = header.SupplierDocumentNumber;
+        Comment = header.Comment;
+        EmployeeId = header.EmployeeId;
+        EmployeeName = header.EmployeeName;
+    }
+
+    private void RequireDraft()
+    {
+        if (!IsDraft)
+        {
+            throw new InvalidOperationException("A posted stock document does not change.");
+        }
+    }
 
     /// <summary>A document created and posted in one step.</summary>
     public static StockDocument CreatePosted(
