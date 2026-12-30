@@ -12,7 +12,7 @@ Qaimələri ekranda tapmaq, yaratmaq, təsdiqləmək və çap etmək, kredit qai
 
 ## Jurnal
 
-**Satış > Satış sənədləri** bəndini açın. Girişdən sonra ilk açılan ekran da budur.
+**Satış > Satış sənədləri** bəndini açın. Girişdən sonra ilk açılan ekran da budur. Kassir isə **Əsas** ekranından başlayır.
 
 - Sütunlar: **Vəziyyət** (ikona və **Qaralama**, **Təsdiqlənib** və ya **Silinəcək**), **Tarix**, **Nömrə** (qaralamada `—`), **Müştəri**, **Anbar**, **Məbləğ**, **Valyuta**, **Ödəniş**, **Sifariş**, **Şərh**, **İşçi** (sənəddə adı olan işçi), **Daxil edən** (sənədi yaradan istifadəçinin e-poçtu; məlum deyilsə və ya şirkətin üzvlərini görmək icazəniz yoxdursa `—`). **Sifariş** müştəri sifarişindən yaradılmış qaimədə keçiddir: sifarişin nömrəsini göstərir, həmin sifarişi açır, **Bağla** geri qaytarır.
 - **Ödəniş** sütunu yalnız satışlar siyahısındadır və `payments.read` icazəsi tələb edir. Təsdiqlənmiş qaimədə **Ödənilməyib**, **Qalıq {amount}** (qismən ödənilib; telefonda **Qismən ödənilib · qalıq {amount}**), **Tam ödənilib**, **Ödəniş tələb olunmur** və ya məbləğlə **Alıcıya qaytarılmalı:** yazılır. Qaralamada `—` durur.
@@ -20,7 +20,7 @@ Qaimələri ekranda tapmaq, yaratmaq, təsdiqləmək və çap etmək, kredit qai
 - Təsdiqləyə biləcəyiniz sənəddə **İşçi** xanası var (telefonda: təsdiqləmə düyməsinin yanında seçilmiş ad, basanda siyahı açılır): əvvəlcə bu cihazda sonuncu seçilmiş ad, yoxdursa sizin adınız durur, təsdiqləməzdən əvvəl dəyişmək olar. Təsdiqlənmiş sənəd həmin adı göstərir.
 - Telefonda təsdiqlənə bilən satışın aşağısındakı paneldə **Yekun məbləğ** və sətirlərin sayı da yazılır; ona basanda yekunlara keçilir.
 - Ən yeni sənədlər yuxarıdadır, səhifədə 50 sətir; cədvəlin altındakı oxlar səhifəni dəyişir. Davamı olanda sətir sayında "+" görünür.
-- **Cəmi, səhifə** ekrandakı sətirlərin məbləğlərini toplayır, hər valyuta üçün ayrıca. Bu, bütün siyahının cəmi deyil.
+- **Səhifə üzrə cəmi** ekrandakı təsdiqlənmiş sənədlərin məbləğlərini toplayır, hər valyuta üçün ayrıca. Bu, bütün siyahının cəmi deyil.
 - Sətri seçmək üçün klikləyin (və ya ox düymələri ilə hərəkət edin). Açmaq üçün nömrəyə klikləyin, sətrə iki dəfə basın və ya Enter.
 
 | Düymə | Klaviş | Nə edir |
@@ -44,7 +44,7 @@ Saxlama və ya təsdiqləmə gedərkən qaimə və sifariş sahələri kilidlən
 1. **Yarat** düyməsinə basın. Formanın başlığı "Yeni qaimə"-dir.
 2. **Müştəri**, **Anbar**, **Tarix** və **Satış tarixi** seçin (hər iki tarix susmaya görə bu gündür; bu gün cihazın yox, şirkətin [saat qurşağındakı](settings.md) tarixdir). Adın bir hissəsini yazıb xananın altındakı siyahıdan seçin, ya da seçim düyməsini (yaxud F4) basıb seçim pəncərəsini açın: axtarın, ox düymələri ilə hərəkət edin, Enter və ya iki klik ilə seçin, Esc ilə bağlayın. Pəncərədəki **Yarat** (Ins) yeni qeyd əlavə edir; o, yalnız əlavə etmək icazəsi olanda göstərilir (müştəri `parties.write`, məhsul `catalog.write`, anbar `inventory.write`). Sətirdəki **Məhsul** sahəsi də belə işləyir. Siz yazarkən **Enter** həmin siyahıda seçilmiş sətri götürür: tam adını və ya kodunu yazdığınız qeyd (iki belə qeyd varsa, yuxarıdakı), yoxdursa birinci sətir. Tam yazdığınız qeyd 10 sətrə düşməyibsə, siyahının başına qoyulur. Seçmədən xanadan çıxsanız, mətn yalnız bir qeydin tam adı və ya kodu olduqda götürülür; əks halda xana boş göstərilir və **Seçilməyib: “…”. Siyahıdan seçin.** yazılır.
 3. **Mallar** tabında hər sətir üçün **Məhsul** seçin, **Miqdar** (susmaya görə 1), **Qiymət** və lazım olsa **Endirim (%)** daxil edin. Onluq üçün vergül və ya nöqtə yazmaq olar. Rəqəmin ortasında başqa pəncərəyə keçsəniz, qayıdanda yazı davam edir. Boş **Qiymət** xanasında olarkən qiymət gəlsə, o seçilmiş olur və yazdığınız onu əvəz edir. Qiymət ƏDV-siz yazılır; ƏDV ödəyicisi olan şirkətdə xananın altında bir vahidin ƏDV ilə, endirimdən əvvəlki qiyməti göstərilir (**ƏDV ilə**, `DocumentLines.tsx`, `LinePriceWithVat.test.tsx`). **Sətir əlavə et** (Ins) sətir əlavə edir, **Sətri sil** (Del) cari sətri silir. Sətirlər arasında ox düymələri ilə gəzin; F2 xananı redaktəyə açır, Esc sətrə qaytarır. Boş sətirlər nəzərə alınmır.
-4. Lazım olsa: **Əlavə** tabı — **Ödəniş tarixi** və **ƏDV azadolma əsası**; cədvəlin altında **Şərh** (1000 simvoladək; PDF-də çap edilmir).
+4. Lazım olsa: **Əlavə** tabı — **Ödəniş tarixi** (boş qalsa, qaimənin tarixi üstəgəl şirkətin ödəniş müddətidir, bax [Tənzimləmələr](settings.md#şirkət)) və **ƏDV azadolma əsası**; cədvəlin altında **Şərh** (1000 simvoladək; PDF-də çap edilmir).
 5. Məbləğ, ƏDV və yekun yazdıqca görünür; onları server hesablayır. Qaralamanı saxlamaq üçün **Yadda saxla** düyməsinə basın.
 6. **Təsdiqlə** və ya **Təsdiqlə və bağla** basın və sualda **Bəli** seçin (Enter **Bəli** demir, Esc ləğv edir). Yadda saxlanmamış dəyişikliklər əvvəlcə saxlanılır. Təsdiqlənmiş sənəd nömrə alır və daha dəyişdirilmir; düzəliş kredit qaiməsi ilə edilir.
 7. Təsdiqlənmiş qaimədə **Çap: Qaimə** PDF-i yükləyir.
@@ -65,7 +65,7 @@ Mesaj belə sətirlərin hamısını və nə etmək lazım olduğunu yazır; üs
 
 **Mağazadan borcla satış.** Mağazada adlı müştəri üçün 6-cı addımdakı sual **Borca satış təsdiqlənsin?** olur: [mağazadan borcla satış](counter-sale.md#mağazadan-borcla-satış).
 
-Telefonda **Təsdiqlə və bağla** və **Yadda saxla** (təsdiqlənmiş qaimədə **Çap: Qaimə** və ondan nəsə yaratmaq mümkündürsə, **Əsasında yarat**) ekranın aşağısında sabit durur. **Daha çox** və **Bağla** yuxarıya yaxın bir sıradadır. Bu səhifədə adı çəkilən qalan qaimə düymələri **Daha çox** menyusundadır; işləməyən düymənin altında səbəbi yazılır.
+Telefonda **Təsdiqlə və bağla** və **Yadda saxla** (təsdiqlənmiş qaimədə **Göstər: Qaimə** və ondan nəsə yaratmaq mümkündürsə, **Əsasında yarat**) ekranın aşağısında sabit durur. **Daha çox** və **Bağla** yuxarıya yaxın bir sıradadır. Bu səhifədə adı çəkilən qalan qaimə düymələri **Daha çox** menyusundadır; işləməyən düymənin altında səbəbi yazılır.
 
 **Bağla** (Esc) siyahıya qaytarır. **Yadda saxla** Ctrl+S, **Təsdiqlə və bağla** isə Ctrl+Enter ilə də işləyir; təsdiqləmə həmişə sual verir. Yadda saxlanmamış dəyişiklik varsa, "Dəyişikliklər yadda saxlanılmayıb. Çıxmaq istəyirsiniz?" soruşulur. Menyudan başqa bölmə və ya bənd açanda, yaxud **ErpCore** adına basanda heç nə soruşulmur: sənəd öz pəncərəsində qoyduğunuz kimi qalır. Həmin pəncərəni açıq pəncərələr zolağından bağlayanda eyni sual verilir.
 
@@ -73,17 +73,17 @@ Telefonda **Təsdiqlə və bağla** və **Yadda saxla** (təsdiqlənmiş qaiməd
 - **Qiymət, ƏDV ilə** alıcının bir vahid üçün ödədiyi qiymətdir: sənədin qiymət növündən, sənədin tarixinə. Həmin tarixdə ƏDV ödəyicisi olmayan şirkət **Qiymət** görür. Qiymət növündə qiyməti olmayan məhsulda "qiymət yoxdur" yazılır. Sütun üçün `sales.write` lazımdır. Sənəd sətrinin özündə qiymət əvvəlki kimi ƏDV-sizdir.
 - Qalıq sütunu sənədin anbarındakı miqdarı və ya "yoxdur" göstərir. Xidmət üçün "Xidmət" yazılır. Sətirdə anbardakından çox varsa, "<miqdar> · çatmır" deyir. `inventory.read` lazımdır. Əvvəlcə **Anbar**ı seçin: anbar yoxdursa göstəriləcək qalıq yoxdur.
 
-**Anbar sənədində qalığı göstər.** Mədaxil, məxaric, yerdəyişmə, açılış qalığı və inventarlaşdırmada məhsul seçilən yerdə **Qalığı göstər** xanasını işarələmək olar (`showStock.test.tsx`).
+**Anbar sənədində qalığı göstər.** Mədaxil, açılış qalığı və inventarlaşdırmada məhsul seçilən yerdə **Qalığı göstər** xanasını işarələmək olar (`showStock.test.tsx`). Məxaricdə və yerdəyişmədə qalıq xanasız, hər sətrin miqdarının altında da görünür ([anbar sənədləri](stock-documents.md)).
 1. Əvvəlcə **Anbar**ı seçin: anbar yoxdursa siyahı "Qalığı görmək üçün anbar seçin." deyir.
-2. **Qalığı göstər** xanasını işarələyin. Əlavə bir sütun sənədin anbarındakı qalığı və ya "yoxdur" göstərir. Xidmət üçün "Xidmət" yazılır. Sətirdə anbardakından çox varsa, sütun "<miqdar> · çatmır" deyir (yalnız mal çıxaran sənədlərdə: məxaric, yerdəyişmə).
+2. **Qalığı göstər** xanasını işarələyin. Əlavə bir sütun sənədin anbarındakı qalığı və ya "yoxdur" göstərir. Xidmət üçün "Xidmət" yazılır. Məxaricdə və yerdəyişmədə (sütun orada həmişə var) sətirdə anbardakından çox varsa, sütun "<miqdar> · çatmır" deyir.
 3. Sətirdəki düyməni basın (və ya seçilmiş sətirdə →): məhsulu seçmədən digər anbarlar görünür. Qaimə və sifarişdə də belədir.
-4. Yalnız miqdar: maya dəyəri yoxdur. Yerdəyişmədə göndərən anbar göstərilir. Qiymət sənədi bütün anbarların cəmini göstərir; bəzi anbarlarla məhdud üzv yalnız öz anbarlarının cəmini görür.
+4. Yalnız miqdar: maya dəyəri yoxdur. Qiymət sənədi bütün anbarların cəmini göstərir; bəzi anbarlarla məhdud üzv yalnız öz anbarlarının cəmini görür.
 5. Xana əvvəlcə söndürülüb. Hər istifadəçi üçün həmin brauzerdə yadda qalır. `inventory.read` lazımdır: o olmadan xana yoxdur. Qalıq oxuna bilməsə, sütun tire göstərir, məhsulu yenə də seçmək olar.
 6. Telefonda sənəd sətrinin məhsul xanasına toxunmaq tam ekranlı seçim pəncərəsini açır. Orada qiymət hər məhsulun yuxarı sağında, qalıq isə onun altındadır, qalıq sütununda "yoxdur" əvəzinə "Anbarda yoxdur" yazılır.
 
 Təsdiqlənmiş qaimədə **Hərəkətlər** onun mühasibat yazılışlarını və anbar hərəkətlərini göstərir. **Əsasında yarat** ilə ödəniş qeyd edilir (aşağıda; `payments.write` lazımdır). Orada həmçinin [kredit qaiməsi](#qaytarmalar-kredit-qaimələri) yaradılır (`sales.credit` lazımdır). Yalnız icazənizin yol verdiyi seçimlər təklif olunur; hər iki icazə yoxdursa, **Əsasında yarat** düyməsi olmur.
 
-Təsdiqlənmiş qaimədə yekun məbləğlərin altında (telefonda statusun altında) ödəniş vəziyyəti yazılır: **Ödənilməyib**, **Qismən ödənilib** və ya **Tam ödənilib**, ödənilməli qalıq və kredit qaimələri ilə. Artıq ödənilibsə, **Alıcıya qaytarılmalı:** göstərilir; kredit qaimələri bütün məbləği örtürsə, **Ödəniş tələb olunmur**. Bu sətri görmək üçün ödənişləri oxumaq icazəsi lazımdır. Jurnal bunu hələ göstərmir.
+Təsdiqlənmiş qaimədə yekun məbləğlərin altında (telefonda statusun altında) ödəniş vəziyyəti yazılır: **Ödənilməyib**, **Qismən ödənilib** və ya **Tam ödənilib**, ödənilməli qalıq və kredit qaimələri ilə. Artıq ödənilibsə, **Alıcıya qaytarılmalı:** göstərilir; kredit qaimələri bütün məbləği örtürsə, **Ödəniş tələb olunmur**. Bu sətri görmək üçün ödənişləri oxumaq icazəsi lazımdır. Satışlar siyahısı bunu **Ödəniş** sütununda göstərir.
 
 ### ƏDV ödəyicisi olmayan şirkət
 
@@ -100,8 +100,14 @@ Sənədin tarixində şirkət ƏDV ödəyicisi deyilsə, qaralama qaimədə ƏDV
 - Məhsul seçəndə onun qiyməti sənədin tarixinə görə siyahıdan dolur. Sətrin ilk məhsulunu seçməzdən əvvəl yazdığınız qiymət qalır. Başqa məhsul seçsəniz, qiymət dəyişir; eyni məhsulu yenidən seçmək heç nəyi dəyişmir.
 - Siyahıda qiyməti olmayan məhsulda **Qiymət** boş qalır və altında **«…» üzrə qiymət yoxdur** yazılır. Qiyməti özünüz yazın.
 - Qiymət növünü və ya tarixi dəyişəndə sətirlərdəki qiymətlər qalır. **Qiymətləri yenilə** düyməsi siyahıda qiyməti olan hər sətrin qiymətini dəyişir; qalan sətirlər əvvəlki qiymətini saxlayır və ekran onların sayını yazır.
-- Siyahı dəyişəndə saxlanmış qiymət özü dəyişmir. Sənədin surəti siyahısını və qiymətlərini saxlayır.
-- Siyahını seçmək üçün `sales.write` lazımdır; başqaları yalnız adını görür.
+- **Qiymət yazmaq üçün icazə lazımdır.** Administrator, **Qiymət redaktoru** rolu olan və [satış limiti](api-appendix.md) olan istifadəçi qiymət və endirim yazır. Qalan hər kəs, o cümlədən Mühasib üçün **Qiymət**, **Endirim (%)** və **Qiymət növü** yalnız oxunur və malların üstündəki sətir bunu yazır:
+  - hər sətir əsas qiymət növünün bugünkü qiymətini endirimsiz alır; məhsul, müştəri və ya tarix dəyişəndə qiymətlər yenidən oxunur;
+  - qiyməti olmayan məhsul satılmır: forma sətri göstərir. Administratordan qiyməti əlavə etməsini istəyin və ya sətri silin;
+  - sətir yalnız bugünkü tarixli sənəddə əlavə edilir və ya dəyişdirilir: **Tarixi bu günə qoy** sənədi bugünkü tarixə və qiymətlərə keçirir;
+  - qaralamanın saxlanmış qiyməti sətir dəyişməyincə qalır. Bugünkü qiymətdən fərqlidirsə, bugünkü qiymət sahənin altında yazılır və **Qiymətləri yenilə** onu yazır;
+  - surət əsas qiymət növünün bugünkü qiymətlərini endirimsiz alır.
+- Siyahı dəyişəndə saxlanmış qiymət özü dəyişmir. Qiymət yazan istifadəçi üçün sənədin surəti siyahısını və qiymətlərini saxlayır. Satış limiti olan və **Qiymət redaktoru** rolu olmayan istifadəçidə siyahı onun öz siyahısı və ya əsas qiymət növü deyilsə, surətə onun öz siyahısı (yoxdursa əsas qiymət növü) yazılır; qiymətlər qalır.
+- Siyahını seçmək üçün `sales.write` lazımdır; başqaları yalnız adını görür. Satış limiti olan və **Qiymət redaktoru** rolu olmayan istifadəçi yalnız öz siyahısını, əsas qiymət növünü və ya (müştəri dəyişməyibsə) sənəddə artıq olanı seçə bilər.
 
 ## Sifariş və qaimələrdə şərh
 
@@ -123,9 +129,9 @@ Sifariş və ya qaimədə 1000 simvoladək şərh ola bilər. Onu sifariş və y
 
 **Köhnə qiymətlə satışlar.** **Satış > Köhnə qiymətlə satışlar** (qiyməti aşmaq hüququ) sifarişin köhnə qiyməti ilə, ən aşağı qiymətdən aşağı təsdiqlənmiş satışları göstərir: tarix, qaimə, sifariş, anbar, məhsul, miqdar, qiymət, endirim, ən aşağı qiymət, həmin an avans (ödənişləri oxumaq hüququ ilə), yazan və təsdiqləyən. Dövrə və anbara görə süzülür.
 
-**Sifariş nə deyir: Ödəniş, Köçürmə, Satış.** **Müştəri sifarişləri** siyahısında üç sütun var, açıq sifarişin başlığının altındakı sətir də eyni şeyi deyir. Hər vəziyyət siyahıda **Yox**, **Qismən** və ya **Tam** yazılır (sifarişin özündə: **Satılmayıb**, **Qismən satılıb**, **Tam satılıb**; köçürmə və ödəniş üçün də eyni).
+**Sifariş nə deyir: Ödəniş, Göndəriş, Satış.** **Müştəri sifarişləri** siyahısında üç sütun var, açıq sifarişin başlığının altındakı sətir də eyni şeyi deyir. Hər vəziyyət siyahıda **Yox**, **Qismən** və ya **Tam** yazılır (sifarişin özündə: **Satılmayıb**, **Qismən satılıb**, **Tam satılıb**; göndəriş və ödəniş üçün də eyni).
 - **Satış:** sifariş sətirlərinin nə qədəri təsdiqlənmiş qaimələrdədir. Qaralama qaimə sayılmır.
-- **Köçürmə:** sifarişin anbarı bu sifariş üçün göndərilmiş yerdəyişmələrdən malın nə qədərini qəbul edib. **Tam** — mal qəbul edilib, göndəriləsi və ya yolda olan heç nə qalmayıb; anbarın öz qalığından artıq satılmış mala yerdəyişmə lazım deyil. Xətt (—) sualın yaranmadığını bildirir: sifarişdə mal yoxdur, ya da tam satılıb və onun üçün heç nə göndərilməyib.
+- **Göndəriş:** sifarişin anbarı bu sifariş üçün göndərilmiş yerdəyişmələrdən malın nə qədərini qəbul edib. **Tam** — mal qəbul edilib, göndəriləsi və ya yolda olan heç nə qalmayıb; anbarın öz qalığından artıq satılmış mala yerdəyişmə lazım deyil. Xətt (—) sualın yaranmadığını bildirir: sifarişdə mal yoxdur, ya da tam satılıb və onun üçün heç nə göndərilməyib.
 - **Ödəniş** (yalnız ödənişləri oxumaq hüququ olanda): **Ödənilməyib**, **Qismən ödənilib** və ya **Tam ödənilib**. Siyahıda ödənilən məbləğ, başlığın altındakı sətirdə isə ödənilən məbləğ və sifarişin dəyəri göstərilir (məsələn `180,00 / 405,00`). Sifariş **Ödənilməyib** olanda heç birində rəqəm yoxdur. Sifarişdə saxlanan pul və təsdiqlənmiş qaimələrdə ödənilən məbləğ sayılır, kredit-notlar çıxılır; qaimədəki əlavə mal sayılmır. Tam satılmış və borcu qalmayan sifariş, məbləğ sifarişin dəyərindən az olsa da, **Tam ödənilib** göstərilir (məsələn, bugünkü aşağı qiymətlə satılanda).
 - Vəziyyətlər serverdən oxunur. Sifarişi yadda saxlayandan və ya üzərində pul hərəkəti edəndən sonra başlığın altındakı sətir onları yenidən oxuyur. Sifarişin status nişanı dəyişmir: qaimələri hamısını əhatə edənə qədər **Qaralama** qalır.
 - Sütunları siyahının sütun seçimində gizlətmək olar. Ödənişləri oxumaq hüququ olmayanda **Ödəniş** sütunu yoxdur.
@@ -149,15 +155,15 @@ Yadda saxlanmamış və ya silinməyə işarəli sifarişdən qaimə yaradılmı
 
 ## Sifarişin mallarını mağazasına göndərmək
 
-Anbar müştəri sifarişinin mallarını sifarişin **Anbar** sahəsindəki mağazaya anbarlar arası yerdəyişmə ilə göndərir. Bunun üçün sifariş üzrə göndərmək icazəsi lazımdır (`sales.order_transfer`; Admin və Warehouse rolları; bu icazədən əvvəl yaradılmış şirkətdə onu rola əlavə edənədək yalnız Admin rolunda olur).
+Anbar müştəri sifarişinin mallarını sifarişin **Anbar** sahəsindəki mağazaya anbarlar arası yerdəyişmə ilə göndərir. Bunun üçün sifariş üzrə göndərmək icazəsi lazımdır (`sales.order_transfer`; Administrator və Anbar rolları; bu icazədən əvvəl yaradılmış şirkətdə onu rola əlavə edənədək yalnız Administrator rolunda olur).
 
-1. **Anbar > Sifarişlər üzrə göndəriş** bəndini açın. Orada göndəriləcək malı olan sifarişlər mağazası, malları, **Köçürmə** vəziyyəti və **Yolda** olan malı ilə göstərilir. **Mağaza** və ya **Axtarış** (sifarişin nömrəsi və ya məhsul) ilə daraldın. Qiymət, müştəri və pul göstərilmir. Sifarişin özündən də eyni pəncərə **Əsasında yarat > Anbarlar arası yerdəyişmə** ilə açılır.
+1. **Anbar > Sifarişlər üzrə göndəriş** bəndini açın. Orada göndəriləcək malı olan sifarişlər mağazası, malları, **Göndəriş** vəziyyəti və **Yolda** olan malı ilə göstərilir. **Mağaza** və ya **Axtarış** (sifarişin nömrəsi və ya məhsul) ilə daraldın. Qiymət, müştəri və pul göstərilmir. Sifarişin özündən də eyni pəncərə **Əsasında yarat > Anbarlar arası yerdəyişmə** ilə açılır.
 2. Sifarişi açıb **Göndər** basın. **Haradan (anbar)** seçin. **Haraya (anbar)** sifarişin mağazasıdır, tarix bu gündür. Qalığı olan hər sətir bütün **Göndəriləcək** miqdarı ilə işarəlidir; miqdarı azaldın və ya işarəni götürün. Seriya ilə uçotu aparılan məhsul üçün seriya seçilməlidir. Anbar qalığını görmək icazəniz varsa, **Anbarda** sütunu seçilmiş anbardakı miqdarı göstərir.
-3. **Göndər** basın. Anbar sazlamalarını idarə edirsinizsə və yerdəyişmələr dərhal baş verirsə, düymə **Köçür** adlanır.
+3. **Göndər** basın.
 
 Bundan sonra:
 
-- Sifariş daha dəyişdirilmir. Sətirlərində **Köçürülüb** və **Yolda** göstərilir, **Sifarişin yerdəyişmələri** cədvəlində hər yerdəyişmə var. Yolda malı olan sifarişi silinməyə işarələmək olmur.
+- Sifariş daha dəyişdirilmir. Sətirlərində **Göndərilib** və **Yolda** göstərilir, **Sifarişin yerdəyişmələri** cədvəlində hər yerdəyişmə var. Yolda malı olan sifarişi silinməyə işarələmək olmur.
 - **Qəbulu təsdiqləmək tələb olunsun** açıqdırsa, mağaza malı [yolda olan mal](goods-on-the-way.md) kimi qəbul edir.
 - Mağazanın öz ehtiyatından artıq satdığı mal **Göndəriləcək** sayına daxil deyil.
 - Təsdiqlənmiş yerdəyişməni dəyişmək və ya ləğv etmək olmur.
@@ -171,12 +177,12 @@ Mal qaiməyə yazılmazdan əvvəl sifariş üzrə pul qəbul etmək, onu geri q
 | sifariş üzrə pulu görmək | `payments.read` (onsuz sifarişdə pul barədə heç nə görünmür) |
 | pul qəbul etmək | `payments.write` |
 | pulu qaytarmaq | `payments.refund` |
-| yazılışın əks yazılışını etmək, pulu qaimədən geri götürmək | `payments.reverse` |
+| yazılışı ləğv etmək, pulu qaimədən geri götürmək | `payments.reverse` |
 
 1. **Pul qəbul etmək.** **Satış > Müştəri sifarişləri** bəndində sifarişi açın, **Əsasında yarat** düyməsini basıb **Ödəniş qəbzi** seçin (sifarişdə pul yazılışı olandan sonra **Ödəniş qəbzi** düyməsi **Sifariş üzrə pul** bölməsində də olur). **Üsul** və kassanı seçin, **Məbləğ** yazın və **Yadda saxla** düyməsini basın. **Ən çoxu qəbul edilə bilər**: hələ təsdiqlənmiş qaiməyə düşməmiş malın dəyəri, saxlanılan pul çıxılmaqla. Qaralama qaimə buna mane olmur, bütün sifarişi əhatə etsə də.
 2. **Pulu qaytarmaq.** **Sifariş üzrə pul** bölməsində **Pulu qaytar** düyməsini basın, üsulu və kassanı seçin, məbləği və səbəbi yazın. Saxlanılandan artıq qaytarmaq olmur. Nağd pul müştərinin bu sifariş üzrə nağd ödədiyi qədər qaytarılır, sifariş və onun qaimələri üzrə artıq qaytarılmış nağd pul çıxılmaqla; qalanı ödənildiyi üsulla qaytarılır. Daha çox nağd pulu yalnız yazılışları ləğv edə bilən (`payments.reverse`) istifadəçi qaytara bilər.
-3. **Səhv yazılışın ləğvi.** Sətrindəki **Əks yazılış et** düyməsini basın və səbəbi yazın. Bu, yalnız səhv daxil edilmiş yazılış üçündür; alıcıya həqiqətən qaytarılan pul **Pulu qaytar** ilə yazılır.
-4. **Pulu qaimədən geri götürmək.** Pul qaimədə səhvən istifadə olunubsa, həmin sətirdə **Geri götür** düyməsini basın və səbəbi yazın. Pul bu günün tarixi ilə yenidən sifarişdə saxlanılır və qaimə üzrə borc yaranır. Onu bu qaimədə ikinci dəfə istifadə etmək olmur: qaimə adi qaydada ödənilir. Qaimə üzrə qaytarılmış pul bu məbləğə əsaslandıqda (əvvəlcə həmin qaytarmanın əks yazılışını edin) və sifariş silinməyə işarələnəndə imtina edilir.
+3. **Səhv yazılışın ləğvi.** Sətrindəki **Ödənişi ləğv et** düyməsini (pul qaytarılmasının sətrində **Ləğv et**) basın və səbəbi yazın. Bu, yalnız səhv daxil edilmiş yazılış üçündür; alıcıya həqiqətən qaytarılan pul **Pulu qaytar** ilə yazılır.
+4. **Pulu qaimədən geri götürmək.** Pul qaimədə səhvən istifadə olunubsa, həmin sətirdə **Geri götür** düyməsini basın və səbəbi yazın. Pul bu günün tarixi ilə yenidən sifarişdə saxlanılır və qaimə üzrə borc yaranır. Onu bu qaimədə ikinci dəfə istifadə etmək olmur: qaimə adi qaydada ödənilir. Qaimə üzrə qaytarılmış pul bu məbləğə əsaslandıqda (əvvəlcə həmin qaytarmanı ləğv edin) və sifariş silinməyə işarələnəndə imtina edilir.
 
 Hər yazılış bu günün tarixi ilə yazılır: əvvəlki tarixi, o cümlədən bank çıxarışının tarixini seçmək olmur.
 
@@ -208,15 +214,15 @@ Qəbz alıcının ödədiyi pulun kağızıdır. Bir A4 vərəqində iki eyni n�
 - [köhnə borc](old-debts.md) üzrə **Ödəniş al** ilə;
 - [müştərinin bütün borcunu bir məbləğlə](old-debts.md) aldıqdan sonra.
 
-**Təsdiqlə və bağla** ilə təsdiqləyəndə, qaimələr siyahısından təsdiqləyəndə və müştəri sifarişi üzrə pul alanda bu sətir çıxmır. Onda qəbzi siyahıdan çap edin.
+Nağd ödənilən piştaxta satışında bu sətir **Təsdiqlə və bağla** ilə və qaimələr siyahısından təsdiqləyəndə də çıxır. Kartla və ya bankla ödənilən satışı belə təsdiqləyəndə, həmçinin müştəri sifarişi üzrə pul alanda bu sətir çıxmır. Onda qəbzi siyahıdan çap edin.
 
 **Sonradan, siyahıdan** (`payments.read`).
 
-1. **Satış > Ödəniş qəbzləri** bəndini açın. **Yazılışlar** vərəqəsi açılır.
+1. **Satış > Ödəniş qəbzləri** bəndini açın. **Ödənişlər** vərəqəsi açılır.
 2. Aldığınız pulun sətrini seçin.
 3. **Qəbzi çap et** basın.
 
-Qaytarılan pulun, əks yazılışı olan ödənişin və əks yazılışın özünün qəbzi yoxdur: **Qəbzi çap et** sönük olur və səbəbi yazılır.
+Qaytarılan pulun, ləğv edilmiş ödənişin və ləğv sətrinin özünün qəbzi yoxdur: **Qəbzi çap et** sönük olur və səbəbi yazılır.
 
 **Vərəqdə nə var**
 
@@ -243,31 +249,31 @@ Qəbzin məlumatlarını yükləmək mümkün olmasa, ekran bunu yazır. Ödəni
 
 1. Təsdiqlənmiş qaiməni açın. Başlığın üstündə "Alıcıya qaytarılmalı:" və məbləğ göstərilir.
 2. **Pulu qaytar** basın.
-3. **Üsul** (əvvəlcə **Nağd** seçilidir) və **Məbləğ** xanalarını doldurun; məbləğ boş açılır. Nağd pul yalnız bu günün tarixi ilə qaytarılır. **Kart** və **Bank** üçün **Tarix** dəyişdirilə bilər: qaimənin son ödənişindən, kredit qaiməsindən və ya pul qaytarılmasının əks yazılışından bu günədək. Birdən çox aktiv anbar varsa, nağd və kart üçün **Kassa** da göstərilir.
+3. **Üsul** (əvvəlcə **Nağd** seçilidir) xanasını doldurun və **Məbləğ** xanasını yoxlayın: orada qaytarıla bilən məbləğ yazılmış olur. Nağd pul yalnız bu günün tarixi ilə qaytarılır. **Kart** və **Bank** üçün **Tarix** dəyişdirilə bilər: qaimənin son ödənişindən, kredit qaiməsindən və ya pul qaytarılmasının ləğvindən bu günədək. Birdən çox aktiv anbar varsa, nağd və kart üçün **Kassa** da göstərilir.
 4. **Pulu qaytar** (Enter) basın. "Pulun qaytarılması qeydə alındı." görünür.
 
 Alıcıya çatandan artıq məbləğ rədd edilir və ən çoxu nə qədər olduğu xananın altında yazılır. Qaimədə bu gündən sonrakı tarixli ödəniş və ya kredit qaiməsi varsa, pul həmin tarixədək qaytarılmır. ErpCore fiskal çek vermir.
 
-**Nağd pul qaimə üzrə alınmış nağd pul həddində qaytarılır.** Kartla və ya bankla ödənilmiş pulu eyni üsulla qaytarın. Qaimənin nağd pulu onun nağd ödənişləri və sifarişinin pulundan istifadə etdiyi nağd puldur, qaimə üzrə artıq qaytarılmış nağd pul çıxılmaqla. Sifarişdə hələ pul saxlanılırsa, nağd pul əvvəlcə sifarişdə sayılır. Sifariş və ya onun digər qaimələri üzrə artıq qaytarılmış nağd pul da nəzərə alınır. Bundan artıq nağd pul qaytarmaq üçün əks yazılış icazəsi də lazımdır (`payments.reverse`, Administrator və Mühasib); bu icazə olmadan heç nə qeydə alınmır və nağd alınandan çox nağd qaytarmağın olmadığı bildirilir (`payments.cash_above_taken`).
+**Nağd pul qaimə üzrə alınmış nağd pul həddində qaytarılır.** Kartla və ya bankla ödənilmiş pulu eyni üsulla qaytarın. Qaimənin nağd pulu onun nağd ödənişləri və sifarişinin pulundan istifadə etdiyi nağd puldur, qaimə üzrə artıq qaytarılmış nağd pul çıxılmaqla. Sifarişdə hələ pul saxlanılırsa, nağd pul əvvəlcə sifarişdə sayılır. Sifariş və ya onun digər qaimələri üzrə artıq qaytarılmış nağd pul da nəzərə alınır. Bundan artıq nağd pul qaytarmaq üçün ləğv etmək icazəsi də lazımdır (`payments.reverse`, Administrator və Mühasib); bu icazə olmadan heç nə qeydə alınmır və nağd alınandan çox nağd qaytarmağın olmadığı bildirilir (`payments.cash_above_taken`).
 
 ## Günün yekunu
 
 `payments.read` icazəsi lazımdır (Administrator, Mühasib, Kassir, Satış və Satıcı-menecer rolları).
 
 1. **Satış > Günün yekunu** bəndini açın (bu, **Ödəniş qəbzləri** səhifəsindəki **Günün yekunu** tabıdır). Əvvəlcə bu gün göstərilir; tarixi oxlarla, tarix xanası ilə və ya **Bu gün** düyməsi ilə dəyişin.
-2. Birdən çox anbar varsa, **Kassa** siyahısından bir kassanı seçə bilərsiniz. Bəzi anbarlarla məhdudlaşdırılmış istifadəçidə həmişə öz kassalarından biri seçilmiş olur və bütün kassaları birlikdə seçə bilmir; bir anbarı olanda ekranda **Kassa:** və onun adı yazılır.
-3. **Bu gün yazılmış pul** (başqa tarixdə **{date} tarixinə yazılmış pul**) başlığı altında nağd, kart və bank üzrə **Daxil olan**, **Alıcıya qaytarılan**, **Əks yazılış** və **Nəticə**, eyni rəqəmlər işçi və kassa üzrə, sonra seçilmiş tarixin yazılışları göstərilir. Həmin gün qeydə alınıb başqa tarix üçün olan yazılışlar ayrıca göstərilir və yekuna daxil deyil. Müştəri sifarişi üzrə alınan pul alındığı gün sayılır.
+2. Bir anbar varsa, günün yekunu həmin anbarındır. Birdən çoxdursa, ekran bu brauzerdə sonuncu seçilən kassada açılır; heç seçilməyibsə, **Hamısı** göstərilir. **Kassa** siyahısından başqasını seçə bilərsiniz. **Hamısı** seçiləndə, bu gün üçün və `payments.out` icazəsi olanlara **Kassalarda olmalıdır (nağd)** hissəsi hər kassadakı pulu göstərir; kassaya basanda o seçilir. Bəzi anbarlarla məhdudlaşdırılmış istifadəçidə həmişə öz kassalarından biri seçilmiş olur və bütün kassaları birlikdə seçə bilmir; bir anbarı olanda ekranda **Kassa:** və onun adı yazılır.
+3. Telefonda, ekranın yuxarısında kassada olmalı pul görünürsə, pulun hesabatı bağlı olur; başlığa basıb açın. **Bu gün yazılmış pul** (başqa tarixdə **{date} tarixinə yazılmış pul**) başlığı altında nağd, kart və bank üzrə **Daxil olan**, **Alıcıya qaytarılan**, **Ləğv** və **Nəticə**, eyni rəqəmlər işçi və kassa üzrə, sonra seçilmiş tarixin yazılışları göstərilir. Həmin gün qeydə alınıb başqa tarix üçün olan yazılışlar ayrıca göstərilir və yekuna daxil deyil. Müştəri sifarişi üzrə alınan pul alındığı gün sayılır.
 4. **Avans hesabına ödənilib** bölməsi həmin tarixdə pulu qaimədə istifadə olunan sifarişləri göstərir. Bu pul alındığı gün sayıldığı üçün yekuna əlavə edilmir.
 
 **Bir mağazanın gününün sonu.** Bir kassa seçiləndə pulun yuxarısında daha iki hissə görünür:
 
-- **Kassada olmalıdır**, yalnız bu gün üçün: **Günün əvvəli**, pulu dəyişən hərəkətlər və **İndi**. Sıfır olan sətirlər göstərilmir. Bunu həmin mağaza ilə məhdudlaşdırılmış istifadəçi və `payments.out` icazəsi olanlar görür ([kassa](tills.md)). Başqa tarixdə ekranda "Kassada olmalı olan yalnız bu gün üçün göstərilir." yazılır.
+- **Kassada olmalıdır (nağd)**, yalnız bu gün üçün (telefonda məbləğ yuxarıda iri yazılır): **Günün əvvəli**, pulu dəyişən hərəkətlər və **İndi**. Sıfır olan sətirlər göstərilmir. Bunu həmin mağaza ilə məhdudlaşdırılmış istifadəçi və `payments.out` icazəsi olanlar görür ([kassa](tills.md)). Başqa tarixdə ekranda "Kassada olmalı olan yalnız bu gün üçün göstərilir." yazılır.
 - **Bu gün satılıb, ödənilməyib** (başqa tarixdə **{date} tarixində satılıb, hələ ödənilməyib**): qaimələrin sayı və qalıq məbləği, sonra hər qaimə müştərisi, **Məbləğ** və **Qalıq** ilə. **Ödəniş qəbul et** (`payments.write` lazımdır) pulu elə buradan qəbul edir; nömrə qaiməni açır (`sales.read` lazımdır). Borc yoxdursa, "Bu gün satılanların hamısı ödənilib." yazılır.
 
 **Kağızda.** **Çap** düyməsi bir kassanın gününü A4 vərəqdə verir; rəqəmlər düyməni basanda yenidən oxunur. Bütün kassalar birlikdə göstərilirsə, əvvəlcə birini seçin. Vərəqdə bunlar olur:
 
 - mağaza və kassir: bu cihazda axırıncı seçilmiş işçi və ya sizin öz adınız;
-- bu gün üçün və yalnız **Kassada olmalıdır** hissəsini görənlərə: onun bütün sətirləri, sıfırlar da daxil olmaqla, və **Sayıldı** ilə **Fərq** əl ilə yazılması üçün yer;
+- bu gün üçün və yalnız **Kassada olmalıdır (nağd)** hissəsini görənlərə: onun bütün sətirləri, sıfırlar da daxil olmaqla, və **Sayıldı** ilə **Fərq** əl ilə yazılması üçün yer;
 - üsul üzrə pul;
 - həmin tarixin ödənilməmiş hər qaiməsi: məbləği, ödənilən və qalıq. Geri qaytarılan mal müştərinin adının altında **Kredit qaimələri** kimi yazılır;
 - kassanı təhvil verənin və qəbul edənin imza yerləri.
@@ -278,20 +284,20 @@ Bir anbarı olan şirkətdə məhdudiyyəti olmayan istifadəçinin seçəcəyi 
 
 Üsul üzrə göstərilən pul kassadakı nağd pul deyil: ilkin qalıq və xərclər daxil deyil, kart və bank ödənişi də kassadakı nağda daxil deyil. Başqa işçilərin adlarını Administrator və Mühasib görür; digərləri öz sətirlərində **Siz**, qalanlarında xətt görür.
 
-## Sifarişlərdəki pul
+## Sifarişlər üzrə alınmış pul
 
-`payments.read` icazəsi lazımdır. **Satış > Ödəniş qəbzləri** səhifəsində **Sifarişlərdəki pul** tabını seçin: seçilmiş günün sonunda pul saxlanılan müştəri sifarişləri və onların cəmi göstərilir. Sifarişi açmaq üçün üzərinə klikləyin. Yalnız bəzi anbarlarda işləyirsinizsə, həmin anbarların sifarişlərini görürsünüz.
+`payments.read` icazəsi lazımdır. **Satış > Ödəniş qəbzləri** səhifəsində **Sifarişlər üzrə alınmış pul** tabını seçin: seçilmiş günün sonunda pul saxlanılan müştəri sifarişləri və onların cəmi göstərilir. Sifarişi açmaq üçün üzərinə klikləyin. Yalnız bəzi anbarlarda işləyirsinizsə, həmin anbarların sifarişlərini görürsünüz.
 
-## Səhv daxil edilmiş yazılışın əks yazılışı
+## Səhv daxil edilmiş yazılışın ləğvi
 
-Bunu yalnız səhv daxil edilmiş yazılış üçün edin, məsələn, məbləğ səhv yazılıb və ya ödəniş iki dəfə daxil edilib. Pulun alıcıya həqiqətən qaytarılması əks yazılış deyil. Əks yazılışı Admin və Accountant edə bilər.
+Bunu yalnız səhv daxil edilmiş yazılış üçün edin, məsələn, məbləğ səhv yazılıb və ya ödəniş iki dəfə daxil edilib. Pulun alıcıya həqiqətən qaytarılması ləğv deyil. Ləğvi Administrator və Mühasib edə bilər.
 
 1. **Satış > Ödəniş qəbzləri** siyahısını açıb sətri seçin.
-2. **Əks yazılış et** basın.
-3. **Əks yazılışın tarixi** xanasını yoxlayın və **Səbəb** xanasında bir sətirlik səbəb yazın. Səbəbdə şəxsi məlumat yazmayın: o, siyahılarda və ixraclarda görünür.
-4. **Əks yazılış et** basın.
+2. **Ödənişi ləğv et** basın (pul qaytarılmasının sətri seçiləndə düymə **Ləğv et** adlanır).
+3. **Ləğvin tarixi** xanasını yoxlayın və **Səbəb** xanasında bir sətirlik səbəb yazın. Səbəbdə şəxsi məlumat yazmayın: o, siyahılarda və yüklənən fayllarda görünür.
+4. Pəncərədə eyni adlı düyməni basın.
 
-Əks yazılışı edilmiş sətir siyahıda qalır və **Əks yazılış edilib** işarəsi alır. Əks məbləğ və səbəblə yeni **Əks yazılış** sətri yaranır, jurnalda isə əks yazılışın tarixi ilə əks yazılış aparılır. Bir yazılışın əks yazılışı bir dəfə edilir, əks yazılışın özünün əks yazılışı edilmir. Pulu artıq alıcıya qaytarılmış ödənişin əks yazılışı edilmir: əvvəlcə pul qaytarılmasının əks yazılışını edin.
+Ləğv edilmiş sətir siyahıda qalır və **Ləğv edilib** işarəsi alır. Əks məbləğ və səbəblə yeni **Ləğv** sətri yaranır, jurnalda isə ləğvin tarixi ilə əks yazılış aparılır. Bir yazılış bir dəfə ləğv edilir, ləğvin özü ləğv edilmir. Pulu artıq alıcıya qaytarılmış ödəniş ləğv edilmir: əvvəlcə pul qaytarılmasını ləğv edin.
 
 ## Anbarda kifayət qədər qalıq yoxdur
 
@@ -299,7 +305,7 @@ Anbardakından çox məhsul tələb edən təsdiqləmə rədd edilir. Mesaj məh
 
 Miqdarı azaldın və ya, anbar səhv seçilibsə, düzgününü seçin, sonra yenidən təsdiqləyin. Mal anbardadırsa, amma qalıqda yoxdursa, onu mədaxil etmək lazımdır (`inventory.write`). Bu icazəsi olmayan istifadəçiyə (məsələn, Kassirə) satış ekranı bunu anbardardan və ya administratordan xahiş etməyi yazır.
 
-Satış qaiməsində mal **Təsdiqlə** basılan kimi yoxlanılır: çatmayan varsa, eyni mesaj pul alınan pəncərədən əvvəl çıxır. Təsdiqləmədə rədd edilən satış qaralama kimi saxlanılır və mesaj bunu yazır. Satış və qaytarma siyahılarının altındakı cəmlər yalnız təsdiqlənmiş sənədləri sayır.
+Satış qaiməsində mal **Təsdiqlə** basılan kimi yoxlanılır: çatmayan varsa, eyni mesaj pul alınan pəncərədən əvvəl çıxır. Bu erkən yoxlamada dayandırılan satışı yoxlama yadda saxlamır: yeni satış yadda saxlanılmamış qalır. Sonra, təsdiqləmə zamanı rədd edilən satış qaralama kimi saxlanılır və mesaj bunu yazır. Satış və qaytarma siyahılarının altındakı cəmlər yalnız təsdiqlənmiş sənədləri sayır.
 
 ## Qaytarmalar (kredit qaimələri)
 
@@ -311,7 +317,7 @@ Satış qaiməsində mal **Təsdiqlə** basılan kimi yoxlanılır: çatmayan va
 2. `sales.credit_price` icazəniz varsa, **Növ** seçin: **Malın qaytarılması** və ya **Qiymətin azaldılması**. Bu icazə olmadan seçim yoxdur, forma qaytarmadır. Tarixi yoxlayın (susmaya görə bu gün). Tarix qaimənin tarixindən əvvəl ola bilməz: yadda saxlama da, təsdiqləmə də rədd edilir. Qaimədən əvvəlki tarixli qaralama silinmək üçün işarələnir və yenidən yaradılır. Bəzi anbarlarla məhdudlaşdırılmış istifadəçi yalnız bugünkü tarixlə yazır ([bir neçə mağaza](several-shops.md)).
 3. Qaytarmada uyğun sətirlərə qaytarılan miqdarı yazın; xidmətlər siyahıda yoxdur, çünki xidmət qaytarılmır. Qiymət azalmasında yeni qiyməti yazın.
    Hər sətirdə **Qalan miqdar** (qaimədəki miqdardan təsdiqlənmiş qaytarmalar çıxılmaqla) və **Cari qiymət** (son təsdiqlənmiş qiymət azalmasının qiyməti, yoxdursa qaimədəki qiymət) də göstərilir. Kredit qaiməsi qaralamaları sayılmır. Qaytarılan miqdar **Qalan miqdar**-dan çox ola bilməz, yeni qiymət isə **Cari qiymət**-dən aşağı olmalıdır (PR #450).
-4. **Yadda saxla** basın. Məbləğlər qaralama saxlananda hesablanır. Saxlanmış qaralama açılır.
+4. Yekun məbləğlər yazdıqca sətirlərin altında göstərilir. **Yadda saxla** basın. Saxlanmış qaralama açılır.
 5. **Təsdiqlə** və ya **Təsdiqlə və bağla** basın.
 
 Kredit qaiməsinin qaralaması dəyişdirilmir; lazım olsa, yenisini yaradın. Qiymət artımı üçün debet qaiməsi lazım olardı; belə sənəd yoxdur.

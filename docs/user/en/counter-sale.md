@@ -62,7 +62,7 @@ The buyer's name follows the company's country: "Pərakəndə alıcı, <shop>" f
 
 Result: the invoice is posted and paid in full, the goods leave the shop's stock, and the money is in the shop's till (cash and card) or in the bank. **Cancel** (Esc) posts nothing and records no money.
 
-**The receipt.** If you posted with **Post** on the invoice, **Print receipt** is offered right away. After **Post and close**, or from the invoice list, print it from **Sales > Payment receipts** ([print a payment receipt](sales-documents.md#print-a-payment-receipt)).
+**The receipt.** After a cash sale **Print receipt** is offered right away: after **Post**, after **Post and close** (the invoice stays open until you press **Close**) and from the invoice list. After a card or bank sale it is offered only after **Post** on the invoice; otherwise print it from **Sales > Payment receipts** ([print a payment receipt](sales-documents.md#print-a-payment-receipt)).
 
 **How the customer box follows the warehouse on an invoice**
 
@@ -126,7 +126,7 @@ Elsewhere in the program:
 1. Close the return to go back to the invoice, or open the invoice again. It shows **To give back to the buyer:** and the amount.
 2. Press **Give money back**.
 3. Choose the **Method** the shopper paid with. It starts at **Cash**, also when the shopper paid by card.
-4. Choose the **Till** if the screen asks, and type the **Amount**. The box is empty.
+4. Choose the **Till** if the screen asks, and check the **Amount**. The box already holds what can be given back.
 5. Press **Give money back** (here Enter works too). You see "The money returned is recorded."
 
 Money paid by card or bank goes back the same way. Giving back more in cash than was taken in cash needs `payments.reverse` (Admin and Accountant). The other rules are under [Give money back](sales-documents.md#give-money-back).

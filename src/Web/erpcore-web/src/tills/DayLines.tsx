@@ -10,15 +10,22 @@ const isZero = (amount: string) => /^-?[0.]+$/.test(amount)
 
 /**
  * Today in a till, line by line: what it started with, what moved it and what is in it now. `short` leaves out the lines that are
- * zero, all but the start and now.
+ * zero, all but the start and now; `lead` puts what is in the till now above the lines as well.
  */
-export function DayLines({ day, heading, short = false }: { day: TillDay; heading: string; short?: boolean }) {
+type Props = { day: TillDay; heading: string; short?: boolean; lead?: boolean }
+
+export function DayLines({ day, heading, short = false, lead = false }: Props) {
   const intl = useIntl()
   const format = useDisplayFormat()
   const label = (key: MessageKey) => intl.formatMessage(message(key))
   return (
     <>
       <h3>{heading}</h3>
+      {lead && (
+        <p className="day-till-lead">
+          <MoneyText amount={day.now} currency={day.currency} />
+        </p>
+      )}
       <dl className="till-lines">
         {LINES.filter(({ figure }) => !short || figure === 'start' || !isZero(day[figure])).map(({ figure, label: name, out }) => (
           <div key={figure}>

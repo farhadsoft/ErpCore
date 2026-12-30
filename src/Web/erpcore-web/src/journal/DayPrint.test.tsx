@@ -152,7 +152,7 @@ describe('the printed day total', () => {
     const [cash, methods, unpaid] = tables()
     expect(cash).toEqual([
       ['Günün əvvəli', '150,00'],
-      ['Satışdan gələn', '1 284,60'],
+      ['Satışdan və borcdan gələn', '1 284,60'],
       ['Müştərilərdən alınan avans', '200,00'],
       ['Müştərilərə qaytarılan', '-45,60'],
       ['Qaytarılan avans', '0,00'],
@@ -160,7 +160,7 @@ describe('the printed day total', () => {
       ['Təchizatçılara ödənilən', '-300,00'],
       ['Köçürmələr', '-500,00'],
       ['Sahibkarın pulu', '0,00'],
-      ['Kassada olmalıdır', '727,00 ₼'],
+      ['Kassada olmalıdır (nağd)', '727,00 ₼'],
     ])
     expect(methods.slice(1)).toEqual([
       ['Nağd', '1 484,60', '45,60', '0,00', '1 439,00'],
@@ -194,7 +194,7 @@ describe('the printed day total', () => {
     now = '700.00'
     await press()
     await waitFor(() => expect(printed).toHaveBeenCalledTimes(2))
-    expect(tables()[0].at(-1)).toEqual(['Kassada olmalıdır', '700,00 ₼'])
+    expect(tables()[0].at(-1)).toEqual(['Kassada olmalıdır (nağd)', '700,00 ₼'])
   })
 
   it('has no till and no count for a day gone by, and dates the unpaid sales', async () => {
@@ -235,7 +235,7 @@ describe('the printed day total', () => {
     await isPrinted()
 
     expect(server.asked('/api/payments/day-totals/till')).toEqual([])
-    expect(plain(sheet()!)).not.toContain('Kassada olmalıdır')
+    expect(plain(sheet()!)).not.toContain('Kassada olmalıdır (nağd)')
     // One shop: there is no till to choose, and the sheet is of that one.
     expect(server.asked('/api/payments/day-totals').at(-1)!.searchParams.get('warehouseId')).toBe('w-1')
   })
@@ -353,7 +353,7 @@ describe('the printed day total', () => {
     // The first read is the screen's own; the sheet's never ends.
     api({ till: () => (asks++ ? new Promise<Response>(() => {}) : json(TILL)) })
     open({ warehouseIds: ['w-1'] })
-    await screen.findByText('Satışdan gələn')
+    await screen.findByText('Satışdan və borcdan gələn')
     await screen.findByRole('button', { name: 'FV/1' })
     await press()
     await screen.findByText(az['dayTotal.print.waiting'])

@@ -36,6 +36,12 @@ internal static class StarterRoles
     /// </summary>
     public const string ShopExpenses = "Shop expenses";
 
+    /// <summary>
+    /// Only the right to change prices and discounts on sales documents (decision 36). The administrator ticks it beside a selling role
+    /// for whom they want; no other role but <see cref="Admin"/> has the right.
+    /// </summary>
+    public const string PriceEditor = "Price editor";
+
     private const string AllPermissions = "*";
 
     /// <summary>What a seller may do. The shop manager's list is built from it, so a right added here reaches both.</summary>
@@ -116,6 +122,7 @@ internal static class StarterRoles
                 IdentityPermissions.EmployeesRead,
             ]),
         (ShopExpenses, [PaymentsPermissions.ShopExpense]),
+        (PriceEditor, [SalesPermissions.PriceEdit]),
         ("Sales", SellerPermissions),
         (ShopManager, [.. SellerPermissions, PaymentsPermissions.ShopExpense]),
         ("Warehouse",

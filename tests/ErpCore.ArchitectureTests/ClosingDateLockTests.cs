@@ -29,8 +29,8 @@ public sealed partial class ClosingDateLockTests
             .Where(method => method.Change.Success)
             .ToList();
 
-        // Profile, legal details, time zone, closing date, session lifetime, logo, display format, the workers' sign-in code.
-        Assert.Equal(8, methods.Count);
+        // Profile, legal details, time zone, closing date, session lifetime, logo, display format, the workers' sign-in code, payment term.
+        Assert.Equal(9, methods.Count);
         Assert.All(methods, method => Assert.Contains("LockCompanyRowAsync(", method.Body[..method.Change.Index], StringComparison.Ordinal));
     }
 

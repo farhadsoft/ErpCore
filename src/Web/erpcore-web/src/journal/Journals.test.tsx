@@ -4,6 +4,7 @@ import { IntlProvider } from 'react-intl'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import az from '../locales/az.json'
 import { PriceListsJournal, UnitsJournal, VatRatesJournal, WarehousesJournal } from './CatalogJournals'
+import { DocumentsContext } from '../components/documentWindows'
 import { MovementsJournal, OrdersJournal, PaymentsJournal } from './RegisterJournals'
 
 // This file renders the whole shell, which takes 0.3 to 1.7 s a test alone and several times that on a machine busy with other work;
@@ -323,15 +324,61 @@ describe('journals on existing APIs (ERPCO-247)', () => {
     // The document's date, then when it was posted.
     expect(row[0]).toBe('02.12.2026')
     expect(row[1]).toContain('06.12.2026')
-    expect(row.slice(2, 5)).toEqual([az['journal.movement.countAdjustment'], 'Kağız A4 A4-80', 'Əsas anbar'])
+    expect(row.slice(2, 6)).toEqual([
+      az['journal.movement.countAdjustment'],
+      az['sales.missing'],
+      'Kağız A4 A4-80',
+      'Əsas anbar',
+    ])
     // The quantity loses its empty zeros and takes its unit; the unit cost keeps its four decimals (GH #967).
-    expect(row.slice(5).map((cell) => cell?.replace(/\s/g, ' '))).toEqual(['−2 Ədəd', '3,2500', '−6,50 ₼'])
+    expect(row.slice(6).map((cell) => cell?.replace(/\s/g, ' '))).toEqual(['−2 Ədəd', '3,2500', '−6,50 ₼'])
     expect(screen.queryByRole('button', { name: az['journal.action.create'] })).toBeNull()
 
     fireEvent.change(screen.getByLabelText(az['journal.column.warehouse']), { target: { value: 'w-1' } })
     await waitFor(() =>
       expect(api.asked('/api/inventory/movements').at(-1)!.searchParams.get('warehouseId')).toBe('w-1'),
     )
+  })
+
+  it('names the document of a movement and opens it (decision 210)', async () => {
+    const movement = (n: number, document?: object) => ({
+      id: `m-${n}`,
+      kind: 'issue',
+      warehouseId: 'w-1',
+      warehouseName: 'Əsas anbar',
+      productId: 'p-1',
+      quantity: '-1',
+      occurredAt: '2026-12-06T09:30:00Z',
+      documentDate: '2026-12-06',
+      ...(document && { document }),
+    })
+    stubApi((url) =>
+      url.pathname === '/api/inventory/warehouses'
+        ? json([])
+        : json({
+            items: [
+              movement(1, { kind: 'invoice', id: 'i-1', number: 'SF/2026/0007' }),
+              movement(2, { kind: 'opening', id: 'd-2', number: 'IQ/2026/0001' }),
+              movement(3),
+            ],
+            nextCursor: null,
+          }),
+    )
+    const open = vi.fn()
+    signedIn.permissions = ['inventory.read', 'sales.read']
+    show(
+      <DocumentsContext.Provider value={{ open, holdsBack: () => false, gone: () => {} }}>
+        <MovementsJournal />
+      </DocumentsContext.Provider>,
+    )
+
+    await waitFor(() => expect(bodyRows()).toHaveLength(3))
+    expect(bodyRows().map((row) => cells(row)[3])).toEqual(['SF/2026/0007', 'IQ/2026/0001', az['sales.missing']])
+    // Opening stock has its own right: without it the number is text.
+    expect(screen.queryByRole('button', { name: 'IQ/2026/0001' })).toBeNull()
+    fireEvent.click(button('SF/2026/0007'))
+    expect(open).toHaveBeenCalledExactlyOnceWith({ type: 'invoice', id: 'i-1' })
+    signedIn.permissions = []
   })
 
   it('has no cost columns for stock movements that come without costs', async () => {
@@ -351,7 +398,7 @@ describe('journals on existing APIs (ERPCO-247)', () => {
     show(<MovementsJournal />)
 
     await waitFor(() => expect(bodyRows()).toHaveLength(1))
-    expect(cells(bodyRows()[0]).slice(5).map((cell) => cell?.replace(/\s/g, ' '))).toEqual(['2 Ədəd'])
+    expect(cells(bodyRows()[0]).slice(6).map((cell) => cell?.replace(/\s/g, ' '))).toEqual(['2 Ədəd'])
     expect(screen.queryByText(az['journal.column.unitCost'])).toBeNull()
     expect(screen.queryByText(az['journal.column.totalCost'])).toBeNull()
   })

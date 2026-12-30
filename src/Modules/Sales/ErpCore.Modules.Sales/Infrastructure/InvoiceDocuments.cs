@@ -27,7 +27,8 @@ internal sealed partial class InvoiceDocuments(
     IVatStatusReader vatStatuses,
     IClock clock,
     ILogger<InvoiceDocuments> log,
-    IDataScope dataScope) : IInvoiceDocuments
+    IDataScope dataScope,
+    UnissuedPaperGate unissued) : IInvoiceDocuments
 {
     private static readonly JsonSerializerOptions Json = new() { PropertyNameCaseInsensitive = true };
 
@@ -129,6 +130,13 @@ internal sealed partial class InvoiceDocuments(
             return Result.Failure<InvoiceFile>(refusal);
         }
 
+        var entered = await unissued.EnterAsync(invoice.TenantId, cancellationToken);
+        if (entered.IsFailure)
+        {
+            return Result.Failure<InvoiceFile>(entered.Error!);
+        }
+
+        using var turn = entered.Value;
         var content = await RenderAsync(
             invoice,
             Seller(invoice) with { TaxId = null },
@@ -195,6 +203,15 @@ internal sealed partial class InvoiceDocuments(
             seller = seller with { TaxId = null };
             buyerParty = buyerParty with { TaxId = null };
         }
+
+        // After every check, so that a refused request takes no turn.
+        var entered = await unissued.EnterAsync(invoice.TenantId, cancellationToken);
+        if (entered.IsFailure)
+        {
+            return Result.Failure<InvoiceFile>(entered.Error!);
+        }
+
+        using var turn = entered.Value;
 
         // Rendered fresh on every request and never written to storage or the document table: only posting issues a document.
         var labels = InvoiceLabels.For(profile?.CountryCode);

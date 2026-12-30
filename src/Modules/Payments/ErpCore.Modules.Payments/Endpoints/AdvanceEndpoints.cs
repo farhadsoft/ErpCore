@@ -70,7 +70,7 @@ internal static class AdvanceEndpoints
             .ScopeFiltered()
             .Idempotent<AdvanceView>("payments", Created)
             .WithSummary("Gives advance money of a customer order back")
-            .WithDescription("Needs an `Idempotency-Key` header. At most the money held on the order, dated the company's today. Cash is given back up to the cash taken on the order; more needs `payments.reverse` too, else `409` `payments.cash_above_taken`. `reason` is required: 1 to 500 characters on one line. The answer is the row of the order's money: kind `refund`, amount negative.");
+            .WithDescription("Needs an `Idempotency-Key` header. At most the money held on the order, dated the company's today. Cash is given back up to the cash taken on the order; more needs `payments.reverse` too, else `409` `payments.cash_above_taken`, with `most` and `currency` for who has `payments.read`. `reason` is required: 1 to 500 characters on one line. The answer is the row of the order's money: kind `refund`, amount negative.");
 
         group.MapPost("/advances/{id:guid}/reverse", async (
                 Guid id,

@@ -5,6 +5,7 @@ import { LocaleProvider } from './i18n/LocaleProvider'
 import az from './locales/az.json'
 import en from './locales/en.json'
 import { resetUnsavedChanges } from './unsaved'
+import { sellingCompany } from './testingSold'
 
 // This file renders the whole shell; see App.shell.test.tsx for why the limit is raised.
 vi.setConfig({ testTimeout: 15_000 })
@@ -60,6 +61,7 @@ const hints = () => screen.getByRole('list', { name: az['status.shortcuts'] }).t
 beforeEach(() => {
   resetUnsavedChanges()
   session.permissions = ['*']
+  sellingCompany()
   vi.stubGlobal(
     'matchMedia',
     () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn(), addListener: vi.fn(), removeListener: vi.fn() }),

@@ -203,7 +203,9 @@ public sealed class AdvancePostingTests(PostgresFixture postgres, SharedHost hos
         await HandleAsync(Received());
         await OwnerAsync("UPDATE ledger.accounts SET is_active = false WHERE code = '543' AND tenant_id = '{0}'");
 
-        Assert.Equal("ledger.account_unknown", (await ReadinessAsync()).Error?.Code);
+        var refused = (await ReadinessAsync()).Error;
+        Assert.Equal("ledger.account_unknown", refused?.Code);
+        Assert.Equal("543", refused?.Extensions?["account"]);
     }
 
     [Fact]

@@ -29,6 +29,8 @@ describe('the code of a new warehouse', () => {
   it('may be left out: the box says the program gives it, and shows it after saving, the retail tick too', async () => {
     const api = stubApi({
       [RULE]: rule(true),
+      // With a shop already, a new warehouse starts as a warehouse and has the retail tick.
+      'GET /api/inventory/warehouses': () => json(200, [{ ...saved, id: 'w-1', kind: 'shop' }]),
       'POST /api/inventory/warehouses': () => json(201, saved),
       'GET /api/parties/retail-buyers': () => json(200, []),
       'PUT /api/parties/retail-buyers/w-9': () => new Response(null, { status: 204 }),

@@ -86,7 +86,7 @@ To correct a wrong entry, press **Reverse** next to it, choose the date and writ
 
 | Message | What to do |
 |---|---|
-| **The till is below zero** | Some cash that came in is not recorded, or an expense, a move or the opening cash is wrong. Nothing is blocked |
+| **The till is below zero** | Some cash that came in is not recorded, or an expense, a move or the opening cash is wrong. Nothing is blocked for the Admin and the Accountant. A member limited to some shops cannot take more cash out of a till than the program says is in it |
 | **…: the till will be below zero. You can still record it.** | Check the amount and the till the money leaves |
 | **Choose two different places: the money would stay where it is.** | Change **From** or **To** |
 | **The opening cash of this till is not entered** | Only recorded money is counted. Enter the opening money |

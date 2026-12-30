@@ -1068,6 +1068,7 @@ fieldset.form-body {
 .off-bubble {
   position: fixed;
   z-index: 20;
+  box-sizing: border-box;
   max-width: 240px;
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-1);
@@ -1075,6 +1076,9 @@ fieldset.form-body {
   color: var(--surface);
   font-size: var(--text-13);
   line-height: 1.4;
+  /* In a table cell it would take the cell's single line and its end alignment. */
+  white-space: normal;
+  text-align: start;
   box-shadow: var(--elevation-2);
 }
 
@@ -1781,6 +1785,12 @@ fieldset.form-body {
   margin: 0;
 }
 
+/* What the server said of a header field stands under its box (GH #822). */
+.document-fields > :is(label, div) > .field-error,
+.document-fields > .retail-customer .field-error {
+  grid-column: 2;
+}
+
 /* What the server has not given yet: text in the field's place, with no box to type in (GH #881). */
 .document-fields .field-pending {
   display: flex;
@@ -2275,6 +2285,37 @@ fieldset.form-body {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
+}
+
+/* The sending warehouse's stock under a line's quantity (decision 206). */
+.line-stock {
+  display: block;
+  margin-top: var(--space-1);
+  color: var(--ink-3);
+  font-size: var(--text-13);
+}
+
+/* A receipt price far from the average cost (decision 209): the box and the sentence under it, and in the question. */
+td .line-stock {
+  white-space: normal;
+}
+
+.line-stock.price-far,
+.post-line-warning {
+  color: var(--error);
+  font-weight: 600;
+}
+
+.document-lines td[data-price-far] input {
+  border-color: var(--error);
+}
+
+.post-lines tr.warned td {
+  border-block-end: 0;
+}
+
+.post-lines td.post-line-warning {
+  padding-block-start: 0;
 }
 
 /* Room for a unit's name, taken or not, so the boxes of a column line up. */
@@ -3216,6 +3257,26 @@ fieldset.form-body {
 
 .line-toolbar .count-progress ~ .line-position {
   margin-inline-start: 0;
+}
+
+/* Finding goods in a count's list (ERPCO-947). */
+.count-find {
+  display: grid;
+  gap: var(--space-2);
+  margin-block-end: var(--space-2);
+}
+
+.count-find input[type='search'] {
+  max-width: 28rem;
+}
+
+.count-find .count-progress {
+  margin-inline-start: 0;
+}
+
+.count-find p {
+  margin: 0;
+  font-size: var(--text-13);
 }
 
 .post-lines.count-differences {
@@ -4243,6 +4304,57 @@ tr.total .stock-states {
   background: var(--amber-tint);
 }
 
+/* What makes a new product ready to sell: its price and stock, in a box of their own among the card's fields (ERPCO-936). */
+.product-card .sell-start {
+  margin-block: var(--space-2);
+  padding: var(--space-2) var(--space-2) 0;
+  border: 1px solid var(--rule-strong);
+  border-inline-start: 3px solid var(--accent);
+  border-radius: var(--radius-2);
+  background: var(--sunken);
+}
+
+.product-card .sell-start h3 {
+  margin: 0 0 var(--space-1);
+  font-size: 15px;
+}
+
+.product-card .sell-start p {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-13);
+}
+
+/* The label stands over its box here: "You paid (1 piece), ₼" is too long to stand beside it. */
+.product-card .card-form .sell-start .field {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.product-card .sell-start-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: end;
+  gap: 0 var(--space-2);
+}
+
+.product-card .sell-missing {
+  margin-block-end: var(--space-3);
+  padding: var(--space-3);
+  border-inline-start: 4px solid var(--red);
+  border-radius: var(--radius-2);
+  background: var(--red-tint);
+  color: var(--ink);
+}
+
+.product-card .sell-missing :is(p, ul) {
+  margin-block: 0 var(--space-2);
+}
+
+.product-card .sell-missing-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
 /* The product's series, between the card and the prices. */
 .product-series {
   margin-block-end: var(--space-4);
@@ -4421,6 +4533,30 @@ tr.total .stock-states {
   font-size: var(--text-13);
 }
 
+/* The way back to the start list (ERPCO-935): one row under the top bar, and what a save has done under it. */
+.start-bar-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--rule);
+  background: var(--accent-tint);
+}
+
+.start-bar-back {
+  min-height: 32px;
+  font-weight: 600;
+}
+
+.start-bar-saved {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-2) var(--space-3) 0;
+}
+
 /* The first-day list (ERPCO-761): above the section cards, its lines in two columns where there is room for them. */
 .home-first {
   margin-bottom: var(--space-4);
@@ -4496,6 +4632,27 @@ tr.total .stock-states {
 .home-first-hint {
   color: var(--ink-3);
   font-size: var(--text-13);
+}
+
+/* The optional lines (ERPCO-962): a dashed circle and a name that is not bold say "not required". */
+.home-first-more {
+  border-top: 1px solid var(--rule);
+}
+
+.home-first-more h4 {
+  margin: 0;
+  padding: var(--space-2) var(--space-3) 0;
+  color: var(--ink-3);
+  font-size: var(--text-13);
+  font-weight: 400;
+}
+
+.home-first .home-first-more .home-first-todo {
+  border-style: dashed;
+}
+
+.home-first .home-first-more li:not([data-done]) .home-first-name {
+  font-weight: 400;
 }
 
 /* Today by shop (ERPCO-809): above the section cards, no wider than its three columns need. */
@@ -6065,4 +6222,86 @@ li .problem-list > * {
 .supplier-split {
   padding: 0;
   margin-block-start: var(--space-3);
+}
+
+/* What should be in the till as one figure, and every till on a line of its own that chooses it (ERPCO-940). */
+.day-till-lead {
+  margin: 0;
+  font-size: var(--text-27);
+  line-height: 1.3;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.day-all-tills {
+  max-inline-size: 32rem;
+  padding: var(--space-3);
+  border: 1px solid var(--rule);
+  background: var(--surface);
+}
+
+.day-all-tills h3 {
+  margin: 0;
+  font-size: var(--text-14);
+}
+
+.day-all-tills ul {
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.day-all-tills li {
+  border-block-start: 1px solid var(--rule);
+}
+
+.day-all-tills li > * {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  inline-size: 100%;
+  min-block-size: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+}
+
+.day-all-tills li > button {
+  cursor: pointer;
+}
+
+.day-all-tills li strong {
+  margin-inline-start: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.day-money > summary {
+  min-block-size: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-inline: var(--space-3);
+  border: 1px solid var(--rule);
+  background: var(--surface);
+  cursor: pointer;
+}
+
+.day-money > summary::after {
+  content: '▸';
+}
+
+.day-money[open] > summary {
+  margin-block-end: var(--space-2);
+}
+
+.day-money[open] > summary::after {
+  content: '▾';
+}
+
+.day-total .day-money > * + * {
+  margin-block-start: var(--space-2);
 }

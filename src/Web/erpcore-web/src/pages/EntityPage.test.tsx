@@ -276,9 +276,10 @@ describe('the record page in the app language (GH #350)', () => {
     stub()
     renderPage()
     await screen.findByText('A-1')
+    expect(screen.getByRole('heading', { level: 2, name: az['nav.item.products'] })).toBeTruthy()
 
     fireEvent.click(action('journal.action.create'))
-    expect(await screen.findByRole('heading', { name: 'Yeni Product' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'Yeni məhsul' })).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Close' })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Bağla' }))
 
@@ -329,11 +330,18 @@ describe('the record page’s refusals in the app language (GH #353)', () => {
 
   const fieldError = () => document.querySelector('[id$="-code-error"]')?.textContent
 
-  it('words a known code in az, over the form and beside the field', async () => {
+  /** What the box says of one refused field (GH #822). */
+  const boxed = (line: string) => `${az['validation.summary.notSaved']} ${line}`
+
+  it('words a known code in az, in the box over the form and beside the field, and nowhere a third time', async () => {
     stub(taken)
     await saveFirstProduct()
 
-    expect((await screen.findByRole('alert')).textContent).toBe('Bu kod artıq başqa məhsulda var.')
+    // One alert: the box. A banner saying the same beside it would be a second one.
+    expect((await screen.findByRole('alert')).textContent).toBe(boxed('Kod: Bu kod artıq başqa məhsulda var.'))
+    const code = screen.getByDisplayValue('A-1')
+    expect(code.getAttribute('aria-invalid')).toBe('true')
+    expect(document.activeElement).toBe(code)
     expect(fieldError()).toBe('Bu kod artıq başqa məhsulda var.')
   })
 
@@ -341,7 +349,7 @@ describe('the record page’s refusals in the app language (GH #353)', () => {
     stub(taken)
     await saveFirstProduct('uk')
 
-    expect((await screen.findByRole('alert')).textContent).toBe('Такий код уже має інший товар.')
+    expect((await screen.findByRole('alert')).textContent).toBe(`${uk['validation.summary.notSaved']} Code: Такий код уже має інший товар.`)
     expect(fieldError()).toBe('Такий код уже має інший товар.')
   })
 
@@ -349,7 +357,7 @@ describe('the record page’s refusals in the app language (GH #353)', () => {
     stub({ title: 'A rule of tomorrow.', code: 'catalog.not_yet_known', errors: { '/code': ['Too new.'] } })
     await saveFirstProduct()
 
-    expect((await screen.findByRole('alert')).textContent).toBe('A rule of tomorrow.')
+    expect((await screen.findByRole('alert')).textContent).toBe(boxed('Kod: Too new.'))
     expect(fieldError()).toBe('Too new.')
   })
 
@@ -357,7 +365,7 @@ describe('the record page’s refusals in the app language (GH #353)', () => {
     stub({ title: '/code: too long', code: 'metadata.record_invalid', errors: { '/code': ['At most 64 characters.'] } })
     await saveFirstProduct()
 
-    expect((await screen.findByRole('alert')).textContent).toBe(az['record.refusal.metadata.record_invalid'])
+    expect((await screen.findByRole('alert')).textContent).toBe(boxed('Kod: At most 64 characters.'))
     expect(fieldError()).toBe('At most 64 characters.')
   })
 
@@ -370,7 +378,7 @@ describe('the record page’s refusals in the app language (GH #353)', () => {
     })
     await saveFirstProduct()
 
-    expect((await screen.findByRole('alert')).textContent).toBe(az['record.refusal.metadata.record_invalid'])
+    expect((await screen.findByRole('alert')).textContent).toBe(boxed('Kod: Ən çox 64 simvol.'))
     expect(fieldError()).toBe('Ən çox 64 simvol.')
   })
 
@@ -385,6 +393,15 @@ describe('the record page’s refusals in the app language (GH #353)', () => {
 
     await screen.findByRole('alert')
     expect(fieldError()).toBe('A rule of tomorrow.')
+  })
+
+  it('keeps the banner for a refusal that names no field on the card (GH #822)', async () => {
+    stub({ title: 'Odd.', code: 'metadata.record_invalid', errors: { '/nowhere': ['No such box.'] } })
+    await saveFirstProduct()
+
+    const said = (await screen.findAllByRole('alert')).map((alert) => alert.textContent)
+    expect(said).toContain(az['record.refusal.metadata.record_invalid'])
+    expect(said).toContain('No such box.')
   })
 
   it('words a refused read of the definition', async () => {
@@ -591,6 +608,27 @@ describe('EntityPage partner details', () => {
     await waitFor(() => expect(reads).toEqual(['record v1', 'record v2']))
   })
 
+  it.each([
+    ['customer', 'nav.item.customers', 'nav.document.new.customer'],
+    ['supplier', 'nav.item.suppliers', 'nav.document.new.supplier'],
+  ] as const)('heads the %s list as the menu does, and a new card as its tab does (GH #1692)', async (role, list, fresh) => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = new URL(String(input), 'http://localhost').pathname
+        if (url.endsWith('/company/calendar')) return json({ timeZone: 'Asia/Baku', today: '2026-12-29' })
+        if (url === `/api/metadata/entities/${role}`) return json({ name: role, label: { en: 'Partner', az: 'Tərəf' }, fields: [{ name: 'name', type: 'string', label: { en: 'Name' } }] })
+        if (url === `/api/metadata/records/${role}`) return json({ items: [], nextCursor: null })
+        return json({}, 404)
+      }),
+    )
+    renderPage(role)
+
+    expect(await screen.findByRole('heading', { level: 2, name: az[list] })).toBeTruthy()
+    fireEvent.click(action('journal.action.create'))
+    expect(await screen.findByRole('heading', { level: 2, name: az[fresh] })).toBeTruthy()
+  })
+
   it('heads the card with the role and catalog, puts the role button in the toolbar and names the row keys', async () => {
     vi.stubGlobal(
       'fetch',
@@ -684,5 +722,25 @@ describe('EntityPage partner details', () => {
     await screen.findByRole('button', { name: (az as Record<string, string>)['product.close'] })
     expect(screen.queryByRole('heading', { name: (az as Record<string, string>)['parties.addresses'] })).toBeNull()
     expect(reads.filter((url) => url.startsWith('/api/parties/x'))).toEqual([])
+  })
+})
+
+describe('a record list on a phone', () => {
+  it('keeps its import, its downloads, copy and the mark: the phone bar is for journals', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === 'screen and (max-width: 600px)',
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }))
+    stub()
+    renderPage()
+
+    fireEvent.click((await screen.findByText('Alma')).closest('tr')!)
+
+    expect(screen.getByRole('button', { name: az['import.button'] })).toBeTruthy()
+    expect(screen.getByRole('link', { name: /CSV/ })).toBeTruthy()
+    expect(screen.getByRole('link', { name: /XLSX/ })).toBeTruthy()
+    expect(action('journal.action.copy')).toBeTruthy()
+    expect(action('journal.action.markDeleted')).toBeTruthy()
   })
 })

@@ -6,8 +6,8 @@ Post stock in, out and between warehouses, post a stock count, and know what to 
 
 ## Prerequisites
 
-- **Goods receipt**, **Goods issue** and **Warehouse transfer** are in the menu only for a member with both `inventory.write` and `inventory.read`. Of the starter roles these are Admin and Warehouse.
-- **Stocktaking** and **Stock movements** need `inventory.read` (Admin, Accountant, Cashier, Sales, Shop manager, Warehouse). Saving and posting a count need `inventory.write`: without it **Stocktaking** has no **Create**; on an existing draft the buttons are shown, but the server refuses.
+- **Goods receipt**, **Goods issue** and **Warehouse transfer** are in the menu for a member with `inventory.read` (Admin, Accountant, Cashier, Sales, Shop manager, Warehouse). Creating and posting need `inventory.write` as well; of the starter roles Admin and Warehouse have it. Without it the three journals are read only: no **Create** (Ins does nothing), a posted document opens as usual, and a draft opens without **Save** and **Post**. Costs still need `inventory.cost.read`.
+- **Stocktaking** and **Stock movements** need `inventory.read` (Admin, Accountant, Cashier, Sales, Shop manager, Warehouse). Saving and posting a count need `inventory.write`: without it **Stocktaking** has no **Create**; a draft opens without **Save**, **Post** and **Post and close**.
 - An active warehouse and at least one product of the goods kind ([warehouses and stocktaking](stocktaking.md), [products](products.md)).
 
 ## The journals
@@ -22,14 +22,18 @@ Post stock in, out and between warehouses, post a stock count, and know what to 
 - There is no **Copy**, **Post**, **Mark for deletion** or **Print** on these journals yet. A draft has **Post** and **Mark for deletion** in its own window; a posted goods receipt and a posted transfer have their own **Print** button.
 - A document posted before numbering was added shows "—" as its number. An old document whose movements are not all of one kind is in none of the three journals. Use **Stock movements**.
 
+**Stock movements** has a **Document** column with the number of what moved the goods: a receipt, issue, transfer, opening stock document, count, sales document or credit note. Click the number to open it. A cancellation shows the number of the document it cancelled. The number of a sales document or credit note shows only to a member who may read sales, and an opening stock number is a link only with `inventory.opening`. The downloads (CSV, XLSX) do not have this column.
+
 ## Receipt, issue and transfer
 
 On a phone the bar at the foot of the form always shows the number of lines, and on a receipt the **Amount** too (to a member who may see the cost; a tap goes to the last line). The notes over the fields are folded into one line, **How to fill this in**. The chosen employee is one button in the same bar.
 
+On a phone a new receipt, issue or transfer has no empty line. Press **+ Add goods** under the lines: the product list opens, and after the choice the cursor is in the quantity. **✕** at the top of a line takes it out. A new receipt or issue starts with the warehouse last chosen on this phone; choose another at any time. The phone forgets it when you sign out or switch company. A member limited to one warehouse starts with that one, as before. A transfer and a wide screen work as before.
+
 1. Open **Warehouse > Goods receipt**, **Goods issue** or **Warehouse transfer**, then press **Create**.
 2. Choose the **Warehouse**. A transfer asks for **From warehouse** and **To warehouse**, which must differ. Only active warehouses are offered.
 3. On each line choose a **Product** (goods only) and enter the **Quantity** (above zero, at most 4 decimals). **Add line** adds more, up to 500 lines. You can also type in a **Warehouse** or **Product** box. While you type, **Enter** takes the highlighted row of the list under it: the one whose whole name or code you typed, otherwise the first. If you leave the box instead, only a whole name or code is taken. A part of a name is not taken then: the box is shown empty with "Not chosen: “…”. Pick from the list." The product's code then stands under it, and its unit beside the quantity box.
-4. On a receipt also enter **Unit cost without VAT**, in the company's base currency. An issue or a transfer uses the average cost of the source warehouse. In a company that pays no VAT the field is called **Unit price (what you paid)**: enter the price as you paid it.
+4. On a receipt also enter **Unit cost without VAT**, in the company's base currency. An issue or a transfer uses the average cost of the source warehouse. In a company that pays no VAT the field is called **Unit price (what you paid)**: enter the price as you paid it. A member who may see costs has, under the field, the **Average cost** of the product in the chosen warehouse. If the typed price is more than twice that, or under half of it, the field and the sentence turn red and say how many times, and the same sentence stands under the line in the question before posting. It is a warning only: nothing is filled in and posting is not blocked. With none of the product in that warehouse, nothing is said.
 5. On a receipt also choose the **Supplier**: the form does not post without one. A member who cannot read partners has no such box and posts without a supplier. The **Supplier's document number** (up to 64 characters) is optional. For market purchases, an Admin or Accountant creates one supplier named "Bazar" once under **Purchases > Suppliers**; choose it on such receipts.
 6. A receipt and an issue have a **Comment** (up to 500 characters). Do not enter personal data: the supplier, their number and the comment cannot be changed after posting.
 
@@ -49,14 +53,14 @@ A goods issue has no **Save** button: it has no saved draft. If you close its fo
 
 On a new issue or transfer, **Number** and **Date** read **Given when posted**: the server gives both when it posts the document. On a new goods receipt only the number does; its **Date** is a box you can change (see [Date of a goods receipt](#date-of-a-goods-receipt)).
 
-**Windows and stock.** Each of these documents opens in a window of its own, beside its journal ([navigation](navigation.md)). Where you choose a product, tick **Show stock** to see the quantity in the document's warehouse; for a transfer it is the sending one ([sales documents](sales-documents.md), `documents/stockColumn.tsx`).
+**Windows and stock.** Each of these documents opens in a window of its own, beside its journal ([navigation](navigation.md)). On a goods receipt, tick **Show stock** where you choose a product to see the quantity in the document's warehouse ([sales documents](sales-documents.md), `documents/stockColumn.tsx`). A goods issue and a transfer need no tick: the choice shows the quantity in the issuing or sending warehouse at once, and under each line's quantity the form says it too, for example "Main warehouse: 24 Piece". When the line asks for more, the words end "not enough"; when there is none, "none". This is a warning only; nothing is blocked on the form. It needs the right to see stock (`inventory.read`) (`inventory/lineStock.tsx`).
 
 ## Save a receipt or a transfer and post it later
 
 Press **Save** (Ctrl+S). The document stays open and says "Saved. Not in stock yet." Nothing goes into stock or the accounts until you post it.
 
 - Only the warehouse is needed to save (for a transfer, **From warehouse**). The rest can wait: the supplier, a quantity, a cost. A line with nothing in it is not saved. A line with a quantity or a cost needs its product.
-- To go on, open the draft from the journal. Any member who may write stock can change it, on any device. A member who may only read stock can look at it. The draft keeps the **Employee** it was saved with, also when a colleague opens it, unless you choose another or that name was switched off.
+- To go on, open the draft from the journal. Any member who may write stock can change it, on any device. The draft keeps the **Employee** it was saved with, also when a colleague opens it, unless you choose another or that name was switched off.
 - **Post** and **Post and close** save what is on screen first, then post. The question before posting is the same. If posting is refused, the draft stays as it was saved.
 - The date of a receipt is not saved. If you choose another day than today, choose it again when you post.
 - **Mark for deletion** marks a draft you do not need. It stays in the journal and cannot be posted. **Unmark** makes it an ordinary draft again.
@@ -77,7 +81,8 @@ Press **Save** (Ctrl+S). The document stays open and says "Saved. Not in stock y
 A date is refused when it is:
 
 - after today, or before 1 January 2000;
-- on or before the day of a posted stock count of one of the receipt's products in that warehouse: the count already covers those goods. Today is always accepted.
+- on or before the day of a posted stock count of one of the receipt's products in that warehouse: the count already covers those goods;
+- earlier than the date of the opening stock of one of the receipt's products in that warehouse: the opening stock already holds those goods. Today is always accepted.
 
 The average cost follows the order of posting, not the date: issues and sales already posted keep their cost.
 
@@ -163,7 +168,7 @@ Goods on the way are listed in **Warehouse > Goods on the way**.
 Creating, saving and posting a count is described in [warehouses and stocktaking](stocktaking.md#count-stock). A count differs from the three documents above:
 
 - **Save** keeps a draft. **Post** and **Post and close** save what is on screen first, then post.
-- The question is "Post the count?". It lists each line with its **Counted quantity** and unit, and the number of **Lines**; it adds up no quantities.
+- The question is "Post the count?". It says how many lines were counted, match and differ, and lists only the lines that differ, with **Expected**, **Counted quantity** and **Difference**. It also says how many lines were not counted.
 - After **Post** the badge says **Posted**, the form says "A posted count cannot be changed.", and **Save**, **Post** and **Post and close** are gone. A count has no **Create** button on its form: close it and press **Create** in the list.
 - While saving or posting, the toolbar says "Posting… please wait."
 - If posting gets no clear answer, the screen reads the count again. If it was posted, it is shown as posted. If you still see an error, open **Warehouse > Stocktaking** and check the status of the count before you try again.
@@ -177,9 +182,9 @@ Creating, saving and posting a count is described in [warehouses and stocktaking
 A posted document opens read only, with the note "A posted stock document cannot be changed."
 
 - It shows the number, the date, the warehouse or warehouses, the lines and the comment, if there is one.
-- A receipt also shows its supplier, by the name it had at posting, and the supplier's document number, if they were given. Everyone who can open the receipt sees the supplier's name, including Sales; the cost keeps its own right.
+- A receipt also shows its supplier, by the name it had at posting, and the supplier's document number, if they were given. Everyone who can open the receipt sees the supplier's name; the cost keeps its own right.
 - It shows the unit cost and **Total cost** of the lines, and the total at the foot. On a receipt the unit cost column is **Unit cost without VAT**; on an issue or a transfer it is **Unit cost**.
-- **Close** returns to the journal. A posted stock document has no **Create based on** or **Actions** yet. A goods receipt and a transfer have **Print**; a goods issue does not.
+- **Close** returns to the journal. A posted stock document has no **Create based on** or **Entries and movements** yet. A goods receipt and a transfer have **Print**; a goods issue does not.
 
 Only members with `inventory.cost.read` see costs, the zero-cost mark and the warnings below (Admin, Accountant, Warehouse). For others, such as Sales, the cost columns are left out.
 
@@ -249,7 +254,7 @@ The count list has **Number** and **Date** columns, and a posted count shows bot
 
 ## Known limits
 
-- When you close a document or a new form, the journal starts again: the filters and the page are lost (GH #863).
+- When you close a document or a new form, the journal stays as it was: the filters and the page are kept.
 
 ## Language note
 

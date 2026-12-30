@@ -1,5 +1,6 @@
 using ErpCore.Modules.Payments.Contracts;
 using ErpCore.Modules.Sales.Contracts;
+using ErpCore.SharedKernel;
 using Microsoft.EntityFrameworkCore;
 
 namespace ErpCore.Modules.Payments.Infrastructure;
@@ -33,6 +34,28 @@ internal static class InvoiceCash
         }
 
         return orders;
+    }
+
+    /// <summary>
+    /// The refusal of more cash than is left of the cash taken. <paramref name="left"/> is null for a member who may not read payments:
+    /// the sentence then names no sum.
+    /// </summary>
+    public static Error AboveTaken(string document, decimal? left, string currency)
+    {
+        const string otherwise = "Give the rest back the way it was paid, or ask someone who may undo payments.";
+        var most = left is { } value ? DecimalText.Amount(Math.Max(0m, value)) : null;
+        var message = (most, left) switch
+        {
+            (null, _) => $"More cash was to be given back than is left of the cash taken on this {document}. {otherwise}",
+            (_, <= 0m) => $"None of the cash taken on this {document} is left to give back. {otherwise}",
+            _ => $"At most {most} {currency} of the cash taken on this {document} can still be given back in cash. {otherwise}",
+        };
+
+        return new Error(
+            "payments.cash_above_taken",
+            message,
+            new Dictionary<string, IReadOnlyList<string>> { ["/amount"] = [message] },
+            most is null ? null : new Dictionary<string, object?> { ["most"] = most, ["currency"] = currency });
     }
 
     /// <summary>Below zero when somebody who may undo payments gave back more cash than was taken.</summary>

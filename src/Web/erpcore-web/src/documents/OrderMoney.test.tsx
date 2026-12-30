@@ -230,6 +230,8 @@ describe('money on a customer order', () => {
     expect(within(region).queryAllByRole('button')).toHaveLength(0)
   })
 
+  const UNDO = new RegExp(`^(${az['journal.action.reverse']}|${az['journal.action.cancelRecord']})$`)
+
   it('offers Reverse only for an entry that is not undone and, for money taken, still held', async () => {
     // 50 was taken and 30, then 40 of it went back: 40 of the second receipt of 30... is what is left.
     api(() =>
@@ -247,8 +249,9 @@ describe('money on a customer order', () => {
     const reverse = within(region)
       .getAllByRole('row')
       .slice(1)
-      .map((line) => within(line).queryByRole('button', { name: az['journal.action.reverse'] }) !== null)
-    expect(reverse).toEqual([false, true, true, false, false])
+      .map((line) => within(line).queryByRole('button', { name: UNDO })?.textContent ?? null)
+    // Money returned is not a payment, so its button does not call it one.
+    expect(reverse).toEqual([null, az['journal.action.reverse'], az['journal.action.cancelRecord'], null, null])
   })
 
   it('names the cells of an entry, so a phone can stack them', async () => {
@@ -304,6 +307,24 @@ describe('money on a customer order', () => {
     amount(dialog, '50')
     fireEvent.click(within(dialog).getByRole('button', { name: 'Yadda saxla' }))
     await waitFor(() => expect(text(within(dialog).getByRole('alert'))).toContain(said.replace(/\s/g, '')))
+  })
+
+  it('says at the amount how much cash may still go back when less cash was taken', async () => {
+    api(() => money('50.00', '83.33', [row()]), {
+      [`POST ${ADVANCES}/refunds`]: () =>
+        json(409, { title: 'Refused.', code: 'payments.cash_above_taken', most: '20.00', currency: 'AZN' }),
+      [`GET ${ORDERS}/o-1`]: () => json(200, order({ number: 'SS-7' })),
+    })
+    await openOrder()
+    fireEvent.click(within(await panel()).getByRole('button', { name: az['refund.title'] }))
+    const dialog = await screen.findByRole('dialog', { name: az['refund.title'] })
+    await dated(dialog)
+    amount(dialog, '30')
+    fireEvent.change(within(dialog).getByRole('textbox', { name: az['journal.reverse.reason'] }), { target: { value: 'imtina' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: new RegExp(`^${az['refund.title']}`) }))
+    // Decision 174: which order, the most and what was typed.
+    await waitFor(() => expect(text(within(dialog).getByRole('alert'))).toContain('SS-7:nağdənçoxu20,00₼qaytarmaqolar,siz30,00₼yazmısınız.'))
+    expect(within(dialog).getByRole('textbox', { name: az['payment.amount'] }).getAttribute('aria-invalid')).toBe('true')
   })
 
   it('asks for no smaller sum when nothing is held any more', async () => {

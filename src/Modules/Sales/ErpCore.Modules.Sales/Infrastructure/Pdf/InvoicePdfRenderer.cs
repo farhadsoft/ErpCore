@@ -102,7 +102,7 @@ internal static class InvoicePdfRenderer
     /// country may change later. Bump the number whenever the layout changes. A stored document keeps
     /// its bytes and its number: nothing is rendered again.
     /// </summary>
-    internal static string VersionFor(InvoiceLabels labels) => "4-" + labels.Language;
+    internal static string VersionFor(InvoiceLabels labels) => "5-" + labels.Language;
 
     /// <summary>The bytes of a complete PDF. <paramref name="logo"/> is the stored file, or null when the company has none.</summary>
     public static byte[] Render(InvoiceDocumentModel model, byte[]? logo)
@@ -385,6 +385,8 @@ internal static class InvoicePdfRenderer
         // From the right: amount, VAT, VAT rate, net, discount.
         private int Vat => Last - 1;
 
+        private int VatRate => Last - 2;
+
         private int Net => Last - 3;
 
         public void Add()
@@ -536,7 +538,10 @@ internal static class InvoicePdfRenderer
             .Select(unit => $"{_format.Quantity(unit.Sum(line => line.Quantity))}\u00a0{unit.Key}")
             .Prepend(_labels.LineCount(_model.Lines.Count)));
 
-        /// <summary>Net, VAT and gross of each rate, under the columns they add up.</summary>
+        /// <summary>
+        /// Each rate in the rate column, with its net, VAT and gross under the columns they add up. A rate that ends under the
+        /// discount reads as a discount (GH #1697).
+        /// </summary>
         private void Rates()
         {
             for (var index = 0; index < Math.Max(1, _model.VatSummary.Count); index++)
@@ -554,9 +559,8 @@ internal static class InvoicePdfRenderer
                 }
 
                 var rate = _model.VatSummary[index];
-                row.Cells[UnitWord + 1].MergeRight = Net - UnitWord - 2;
-                row.Cells[UnitWord + 1].AddParagraph(Rate(rate.Category, rate.VatPercent)).Format.Alignment = ParagraphAlignment.Right;
                 Put(row, Net, _format.Amount(rate.Net));
+                Put(row, VatRate, Rate(rate.Category, rate.VatPercent));
                 Put(row, Vat, _format.Amount(rate.Vat));
                 Put(row, Last, _format.Amount(rate.Net + rate.Vat));
             }

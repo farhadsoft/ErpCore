@@ -46,6 +46,25 @@ public sealed class LedgerPostingTests(PostgresFixture postgres, SharedHost host
         Assert.Equal("ledger.request_invalid", await SalesHarness.CodeOf(response));
     }
 
+    [Theory]
+    [InlineData("card")]
+    [InlineData("rename")]
+    [InlineData("map")]
+    public async Task An_account_that_is_not_in_the_chart_is_named_in_the_answer(string asked)
+    {
+        using var response = asked switch
+        {
+            "card" => await _sales.Client.GetAsync("/api/ledger/accounts/9A7/entries", Ct),
+            "rename" => await _sales.PutJsonAsync("/api/ledger/accounts/9A7", new { name = "Renamed", isActive = true }),
+            _ => await _sales.PutJsonAsync("/api/ledger/roles/vat_output", new { accountCode = "9A7" }),
+        };
+
+        Assert.Equal(System.Net.HttpStatusCode.NotFound, response.StatusCode);
+        using var body = System.Text.Json.JsonDocument.Parse(await response.Content.ReadAsStringAsync(Ct));
+        Assert.Equal("ledger.account_unknown", body.RootElement.GetProperty("code").GetString());
+        Assert.Equal("9A7", body.RootElement.GetProperty("account").GetString());
+    }
+
     [Fact]
     public async Task A_posted_invoice_posts_receivable_revenue_vat_and_cost_of_goods()
     {

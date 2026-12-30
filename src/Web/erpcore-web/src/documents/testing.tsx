@@ -62,7 +62,7 @@ export const json = (status: number, body: unknown) =>
 
 export type Call = { method: string; path: string; query: URLSearchParams; body: unknown; key: string | null }
 
-/** Answers `"METHOD /path"` from `answers` (warehouses are built in), anything else with 404, and keeps every call. */
+/** Answers `"METHOD /path"` from `answers` (warehouses and a member free to set prices are built in), anything else with 404, and keeps every call. */
 export function stubApi(answers: Record<string, () => Response | Promise<Response>> = {}) {
   const calls: Call[] = []
   vi.stubGlobal(
@@ -80,6 +80,7 @@ export function stubApi(answers: Record<string, () => Response | Promise<Respons
       })
       const answer = answers[`${method} ${url.pathname}`]
       if (answer) return answer()
+      if (url.pathname === '/api/sales/price-rule') return json(200, { rule: 'free' })
       if (url.pathname === '/api/inventory/warehouses') return json(200, [{ id: 'w-1', name: 'Əsas anbar' }])
       return json(404, { title: 'Not stubbed' })
     }),

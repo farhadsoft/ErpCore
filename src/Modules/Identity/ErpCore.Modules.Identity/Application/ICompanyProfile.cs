@@ -39,6 +39,12 @@ internal interface ICompanyProfile
     /// audit row, which holds the old and the new value. Moving it back reopens the days after it.
     /// </summary>
     Task<Result> SetClosedUntilAsync(DateOnly? closedUntil, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Sets the payment term of invoices that state no due date (GH #74), 0 to 365 days, or puts the 14 days back with null, in the same
+    /// transaction as its audit row, which holds the old and the new value. No stored due date changes.
+    /// </summary>
+    Task<Result> SetPaymentTermAsync(int? days, CancellationToken cancellationToken);
 }
 
 internal sealed record StoredCompanyAddress(string? Line1, string? Line2, string? City, string? PostalCode);

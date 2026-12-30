@@ -81,7 +81,7 @@ export function OrderMoneyPanel({ money, invoiceNumbers, offReason, onTake, onGi
             <th scope="col" className="amount">
               {label('journal.column.amount')}
             </th>
-            {acts && <th scope="col" aria-label={label('journal.action.reverse')} />}
+            {acts && <th scope="col" aria-label={label('journal.action.cancelRecord')} />}
           </tr>
         </thead>
         <tbody>
@@ -125,7 +125,7 @@ export function OrderMoneyPanel({ money, invoiceNumbers, offReason, onTake, onGi
                 {acts && (
                   <td className="act">
                     {onReverse && mayUndo(row, money.held) && (
-                      <FormButton text={label('journal.action.reverse')} offReason={offReason} onClick={() => onReverse(row)} />
+                      <FormButton text={label(row.kind === 'refund' ? 'journal.action.cancelRecord' : 'journal.action.reverse')} offReason={offReason} onClick={() => onReverse(row)} />
                     )}
                   </td>
                 )}

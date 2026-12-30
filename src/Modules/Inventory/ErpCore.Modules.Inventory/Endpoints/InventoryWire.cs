@@ -481,7 +481,8 @@ internal static class InventoryWire
             ? (DecimalText.Format(unitCost), new MoneyResponse(DecimalText.Amount(totalCost.Amount), totalCost.Currency.Code))
             : (null, null);
 
-    public static MovementResponse Movement(StockMovementDto movement, bool seesCost, string? warehouseName = null)
+    public static MovementResponse Movement(
+        StockMovementDto movement, bool seesCost, string? warehouseName = null, MoveDocument? document = null)
     {
         var (unitCost, totalCost) = Cost(movement.UnitCost, movement.TotalCost, seesCost);
         return new(
@@ -498,7 +499,8 @@ internal static class InventoryWire
             movement.DocumentDate,
             warehouseName,
             movement.StateId,
-            movement.CharacteristicId);
+            movement.CharacteristicId,
+            document);
     }
 
     public static BalanceResponse Balance(StockBalanceDto balance, bool seesCost) =>
@@ -770,7 +772,8 @@ internal sealed record MovementResponse(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateOnly? DocumentDate,
     string? WarehouseName = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? StateId = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? CharacteristicId = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? CharacteristicId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MoveDocument? Document = null);
 
 /// <summary>A stock document in the journal; <c>number</c> is null on a document older than the numbering.</summary>
 internal sealed record DocumentRowResponse(

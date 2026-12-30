@@ -19,7 +19,7 @@ public static class AuthSchemes
     public const string Bearer = "OpenIddict.Validation.AspNetCore";
 
     /// <summary>
-    /// The BFF session's property that holds when the user signed in at the token server (round-trip UTC). Set once per sign-in and
+    /// The BFF session's property that holds when the password was entered at the token server (round-trip UTC). Set once per sign-in and
     /// carried by a company switch, so the session store measures the absolute lifetime from it (GH #6, T78-08).
     /// </summary>
     public const string BffSignedInAtItem = "erp.signed_in_at";

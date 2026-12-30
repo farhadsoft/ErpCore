@@ -42,6 +42,7 @@ internal sealed class TenantProfileQuery(IdentityDbContext db, ITenantContext te
                 entity.TimeZone,
                 entity.ClosedUntil,
                 entity.DisplayFormat,
+                entity.DefaultPaymentTermDays,
             })
             .FirstOrDefaultAsync(cancellationToken);
 
@@ -72,6 +73,7 @@ internal sealed class TenantProfileQuery(IdentityDbContext db, ITenantContext te
             profile.IssueEQaime,
             CompanyTime.Effective(profile.CountryCode, profile.TimeZone),
             profile.ClosedUntil,
-            profile.DisplayFormat);
+            profile.DisplayFormat,
+            profile.DefaultPaymentTermDays);
     }
 }

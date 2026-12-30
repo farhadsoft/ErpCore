@@ -2,10 +2,13 @@ using ErpCore.Infrastructure.Authorization;
 using ErpCore.Infrastructure.Modules;
 using ErpCore.Infrastructure.Idempotency;
 using ErpCore.Infrastructure.Persistence;
+using ErpCore.Modules.Audit.Contracts;
 using ErpCore.Modules.Identity.Contracts;
+using ErpCore.Modules.Inventory.Contracts;
 using ErpCore.Modules.Ledger.Contracts;
 using ErpCore.Modules.Payments.Application;
 using ErpCore.Modules.Payments.Contracts;
+using ErpCore.Modules.Payments.Domain;
 using ErpCore.Modules.Payments.Endpoints;
 using ErpCore.Modules.Payments.Infrastructure;
 using Microsoft.AspNetCore.Builder;
@@ -39,6 +42,10 @@ public sealed class PaymentsModule : IModule
         services.AddScoped<ISupplierDebtQuery>(provider => provider.GetRequiredService<SupplierDebtReader>());
         services.AddScoped<ISupplierPaymentService, SupplierPaymentService>();
         services.AddScoped<ISupplierOpeningDebtService, SupplierOpeningDebtService>();
+        // The screen of these debts needs the right to see costs, so the audit log asks for it too (ERPCO-816).
+        services.AddSingleton(new AuditFieldMask(nameof(SupplierOpeningDebt), [nameof(SupplierOpeningDebt.Amount)], InventoryPermissions.CostRead));
+        // A paid receipt's amount divided by its quantity is the cost, and an expense may be a salary: as in their lists (ERPCO-925).
+        services.AddSingleton(new AuditFieldMask(nameof(MoneyOut), [nameof(MoneyOut.Amount)], PaymentsPermissions.Out));
         services.AddScoped<ExpenseArticleService>();
         services.AddScoped<IExpenseArticleService>(provider => provider.GetRequiredService<ExpenseArticleService>());
         services.AddSingleton<ICompanyCreatedHandler, ExpenseArticlesAtSignUp>();

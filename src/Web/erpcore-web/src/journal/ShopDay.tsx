@@ -21,6 +21,10 @@ type Props = {
   warehouseId: string
   /** The date picked; empty for the company's today. */
   date: string
+  /** Shows what should be in the till as one large figure above its lines. */
+  lead?: boolean
+  /** The till's opening cash is not entered yet. */
+  notStarted?: boolean
   /** A payment was taken from the list: what was recorded for the day has changed. */
   onPaid: () => void
 }
@@ -29,7 +33,7 @@ type Props = {
  * The end of one shop's day (decision 183): what should be in its till, and what was sold on the date and is not paid for. The
  * till is for today only, and is shown to a member limited to the shop or holding the right to money paid out.
  */
-export function ShopDay({ warehouseId, date, onPaid }: Props) {
+export function ShopDay({ warehouseId, date, lead, notStarted, onPaid }: Props) {
   const { user } = useAuth()
   const [version, setVersion] = useState(0)
   const today = useCompanyToday()
@@ -38,7 +42,14 @@ export function ShopDay({ warehouseId, date, onPaid }: Props) {
   return (
     <div className="day-shop">
       {(isLimited(user) || can(user, 'payments.out')) && (
-        <Till key={warehouseId} warehouseId={warehouseId} isToday={isToday} version={version} />
+        <Till
+          key={warehouseId}
+          warehouseId={warehouseId}
+          isToday={isToday}
+          version={version}
+          lead={lead}
+          notStarted={notStarted}
+        />
       )}
       <Unpaid
         warehouseId={warehouseId}
@@ -60,7 +71,19 @@ function useLoadFailure() {
   return (cause: unknown) => intl.formatMessage(message('journal.error'), { reason: reason(cause) })
 }
 
-function Till({ warehouseId, isToday, version }: { warehouseId: string; isToday: boolean; version: number }) {
+function Till({
+  warehouseId,
+  isToday,
+  version,
+  lead,
+  notStarted,
+}: {
+  warehouseId: string
+  isToday: boolean
+  version: number
+  lead?: boolean
+  notStarted?: boolean
+}) {
   const intl = useIntl()
   const failed = useLoadFailure()
   const till = useRead(isToday ? `shop-till:${warehouseId}:${version}` : null, (signal) => readShopTill(warehouseId, signal))
@@ -71,7 +94,8 @@ function Till({ warehouseId, isToday, version }: { warehouseId: string; isToday:
       {!isToday && <p className="day-note">{intl.formatMessage(message('dayTotal.inTillToday'))}</p>}
       {till.loading && <Skeleton />}
       {till.failure !== null && <LoadError text={failed(till.failure)} cause={till.failure} onRetry={till.retry} />}
-      {till.data && <DayLines day={till.data} heading={heading} short />}
+      {till.data && <DayLines day={till.data} heading={heading} short lead={lead} />}
+      {till.data && notStarted && <p className="muted">{intl.formatMessage(message('till.notStarted'))}</p>}
     </div>
   )
 }

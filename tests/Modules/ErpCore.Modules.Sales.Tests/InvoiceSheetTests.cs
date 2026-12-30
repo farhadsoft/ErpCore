@@ -131,9 +131,33 @@ public sealed class InvoiceSheetTests
 
         var text = string.Join(' ', document.GetPage(1).GetWords().Select(word => word.Text));
 
-        Assert.Contains("18% 200.00 36.00 236.00", text);
-        Assert.Contains("exempt 100.00 0.00 100.00", text);
+        Assert.Contains("200.00 18% 36.00 236.00", text);
+        Assert.Contains("100.00 exempt 0.00 100.00", text);
         Assert.Contains("Net total: 300.00 · VAT: 36.00 · Total: AZN 336.00", text);
+    }
+
+    // A rate that ends under "Discount, %" reads as a discount (GH #1697).
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(2, false)]
+    [InlineData(1, true)]
+    [InlineData(2, true)]
+    public void A_rate_is_printed_under_the_rate_column_never_under_the_discount(int rates, bool priceChange)
+    {
+        var model = Model(InvoiceLabels.English, isVatPayer: true, 3, withExempt: rates == 2);
+        if (priceChange)
+        {
+            model = model with { Lines = [.. model.Lines.Select(line => line with { NewUnitPrice = 40m })] };
+        }
+
+        using var document = Open(model);
+        var printed = document.GetPage(1).GetWords().Where(word => word.Text is "18%" or "exempt").ToList();
+
+        // Three lines and one totals row for each rate, all ending at the right edge of the rate column.
+        var widths = priceChange ? InvoicePdfRenderer.PriceChangeWidths : InvoicePdfRenderer.InvoiceWidths;
+        var edge = (15 + widths.Take(widths.Count - 2).Sum() - 1) * PointsPerMm;
+        Assert.Equal(3 + rates, printed.Count);
+        Assert.All(printed, word => Assert.Equal(edge, word.Letters[^1].EndBaseLine.X, 0.5));
     }
 
     private static PdfDocument Open(InvoiceDocumentModel model) => PdfDocument.Open(InvoicePdfRenderer.Render(model, logo: null));
@@ -143,11 +167,11 @@ public sealed class InvoiceSheetTests
     private static string Squash(string text) => string.Concat(text.Where(character => !char.IsWhiteSpace(character)));
 
     /// <summary>Lines at 100.00; on a payer's invoice the first is exempt and the rest carry 18 %.</summary>
-    private static InvoiceDocumentModel Model(InvoiceLabels labels, bool isVatPayer, int count)
+    private static InvoiceDocumentModel Model(InvoiceLabels labels, bool isVatPayer, int count, bool withExempt = true)
     {
         var lines = Enumerable.Range(1, count).Select(number =>
         {
-            var taxed = isVatPayer && number > 1;
+            var taxed = isVatPayer && (number > 1 || !withExempt);
             var vat = taxed ? 18m : 0m;
             var category = taxed ? VatCategory.Taxable : isVatPayer ? VatCategory.Exempt : VatCategory.NotSubject;
             return new InvoiceLineModel(number, string.Create(CultureInfo.InvariantCulture, $"Item {number}."), 2m, "C62", 50m, 0m, 100m, vat, category, vat, 100m + vat);
@@ -172,8 +196,8 @@ public sealed class InvoiceSheetTests
             lines.Sum(line => line.Net),
             lines.Sum(line => line.Vat),
             lines.Sum(line => line.Gross),
-            isVatPayer ? 100m : 0m,
-            isVatPayer ? "164.1.2" : null,
+            isVatPayer && withExempt ? 100m : 0m,
+            isVatPayer && withExempt ? "164.1.2" : null,
             isVatPayer);
     }
 }

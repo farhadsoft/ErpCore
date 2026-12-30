@@ -22,7 +22,7 @@ These are your company's own duties. This page is not legal advice and does not 
 1. Run `scripts/backup.sh` every day and before every update. It stops the app while it runs, so schedule it outside working hours. By default it writes to the same server: [Backup](../../self-hosting.md#backup).
 2. Encrypt each backup and copy it to another machine. A backup on the same disk is lost with the disk.
 3. Keep the backups in Azerbaijan.
-4. Keep `secrets.tar.gz` apart from the database dump. Together they open the data and the sign-ins.
+4. Keep `secrets.tar.gz` apart from the database dump. The dump alone shows all your data. With the secrets it also opens the sign-ins.
 5. Write down who can reach the backups.
 6. Before real data, try a restore once on an empty server: [Restore](../../self-hosting.md#restore).
 

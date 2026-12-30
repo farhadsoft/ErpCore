@@ -31,6 +31,7 @@ internal sealed class InventoryService(
     IProductQuery products,
     IWarehouseCodes codes,
     IDataScope dataScope,
+    StockMoveDocuments moveDocuments,
     IProductCharacteristics characteristics,
     IUnpostedSalesQuery unpostedSales,
     StockCharacteristicUsage characteristicUsage,
@@ -891,7 +892,13 @@ internal sealed class InventoryService(
         var names = await db.Warehouses.AsNoTracking()
             .Where(warehouse => warehouseIds.Contains(warehouse.Id))
             .ToDictionaryAsync(warehouse => warehouse.Id.Value, warehouse => warehouse.Name, cancellationToken);
-        return Result.Success(new MovementList(items, next, names));
+        var documents = filter.Named
+            ? await moveDocuments.OfMovementsAsync(
+                db,
+                [.. rows.Take(take).Select(row => (row.Id.Value, new StockMove(row.ProductId, row.DocumentId, row.SourceKey, row.OccurredAt)))],
+                cancellationToken)
+            : null;
+        return Result.Success(new MovementList(items, next, names, documents));
     }
 
     /// <summary>The first line a count may not hold: a negative counted quantity, then a part counted twice.</summary>

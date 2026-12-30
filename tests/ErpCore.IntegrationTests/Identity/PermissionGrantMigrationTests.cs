@@ -45,6 +45,8 @@ public sealed class PermissionGrantMigrationTests(PostgresFixture postgres) : IC
 
     private const string CashierNarrowing = "20261228100000_NarrowCashierCustomerRight";
 
+    private const string PriceEditorRole = "20261229150000_AddPriceEditorRole";
+
     private const string ProbeGrantId = "29990101000000_ProbeGrant";
 
     private const string GrantRoleRefusal = "migrations require a role that bypasses row-level security";
@@ -401,6 +403,39 @@ public sealed class PermissionGrantMigrationTests(PostgresFixture postgres) : IC
 
             var back = await ReadPermissionsAsync(database);
             Assert.All(tenants, tenant => Assert.Equal(["parties.write"], Permissions(back, tenant, "Cashier", "parties.")));
+        }
+        finally
+        {
+            await DropDatabaseAsync(database);
+        }
+    }
+
+    [Fact]
+    public async Task The_price_editor_role_reaches_every_existing_company_with_nobody_in_it_and_is_taken_back()
+    {
+        const string PriceEditor = "Price editor";
+        var database = await CreateDatabaseAsync();
+        try
+        {
+            await MigrateEveryModuleAsync(database);
+            await MigrateAsync(database, CashierNarrowing);
+            var tenants = await SeedCompaniesAsync(database);
+
+            await MigrateAsync(database, PriceEditorRole);
+
+            // No other role gets the right: selling at a price of one's own is given by the administrator.
+            var granted = await ReadPermissionsAsync(database);
+            Assert.Equal(
+                tenants.Select(tenant => (tenant, PriceEditor, "sales.price.edit")).Order(),
+                granted.Select(row => (row.TenantId, row.Role, row.Permission)).Order());
+            Assert.True(await ScalarBooleanAsync(DatabaseConnection(database), "SELECT NOT EXISTS (SELECT 1 FROM identity.membership_roles)"));
+            Assert.Equal(
+                Sorted([.. tenants.Select(tenant => Entry(tenant, PriceEditor, "Created", null, "sales.price.edit"))]),
+                await ReadTrailAsync(database, PriceEditorRole));
+
+            await MigrateAsync(database, CashierNarrowing);
+
+            Assert.Empty(await ReadPermissionsAsync(database));
         }
         finally
         {

@@ -14,7 +14,7 @@ Kiçik mağaza sahibi üçün bir həftəlik sınaq ssenarisi: mədaxil, satış
 
 ### Bazar ertəsindən əvvəl (bir dəfə)
 
-1. **Tənzimləmələr > Şirkət**, **Vergi**: **ƏDV-yə cəlb olunmayan** əsasdır. **Şirkət** bölməsində **VÖEN**-i yazın və yadda saxlayın. VÖEN olmadan satış təsdiqlənmir.
+1. **Tənzimləmələr > Şirkət**, **Vergi**: bu həftə ƏDV ödəyicisi olmayan şirkət üçündür. **ƏDV qeydiyyatı** bölməsində **ƏDV ödəyicisidir: Xeyr** olmalıdır (qeydiyyatda soruşulur). Onda əsas dərəcə **ƏDV-yə cəlb olunmayan** olur. **Şirkət** bölməsində **VÖEN**-i yazın və yadda saxlayın. ƏDV ödəyicisi olmayan şirkət satışı VÖEN-siz də təsdiqləyir.
 
    ![1-ci addım](../img/first-week/0208-01-vergi.png)
 
@@ -30,7 +30,7 @@ Kiçik mağaza sahibi üçün bir həftəlik sınaq ssenarisi: mədaxil, satış
 
    ![3-ci addım](../img/first-week/0208-05-qiymet-siyahilari.png)
 
-4. **Anbar > Məhsullar**: məhsulu yaradıb yadda saxlayın, sonra **Qiymət əlavə et**, **Satış** siyahısı. Çay 250 q = 10, Qəhvə 200 q = 15, Şəkər 1 kq = 8.
+4. **Anbar > Məhsullar**: məhsulu yaradın, **Satış qiyməti** yazıb yadda saxlayın. Qiyməti sonra **Qiymət əlavə et** ilə də yazmaq olar. Çay 250 q = 10, Qəhvə 200 q = 15, Şəkər 1 kq = 8.
 
    ![4-ci addım](../img/first-week/0208-06-mehsul.png)
 
@@ -44,7 +44,7 @@ Kiçik mağaza sahibi üçün bir həftəlik sınaq ssenarisi: mədaxil, satış
 
    ![6-ci addım](../img/first-week/0208-09-alici.png)
 
-7. **Tənzimləmələr > İstifadəçilər və rollar**: satıcını **Satış** rolu ilə dəvət edin. Satıcı dəvəti qəbul etməlidir. Satıcının **Satış** rolu ödəniş qəbzi və qaytarma yarada bilir. Mal qaytarılmadan qiymətin endirilməsi və ödənişin əks yazılışı Administrator və ya Mühasib üçündür.
+7. **Tənzimləmələr > İstifadəçilər və rollar**: satıcını **Satış** rolu ilə dəvət edin. Satıcı dəvəti qəbul etməlidir. Satıcının **Satış** rolu ödəniş qəbzi və qaytarma yarada bilir. Mal qaytarılmadan qiymətin endirilməsi və ödənişin ləğvi Administrator və ya Mühasib üçündür.
 
    ![7-ci addım](../img/first-week/0208-10-devet.png)
 
@@ -84,11 +84,11 @@ Kiçik mağaza sahibi üçün bir həftəlik sınaq ssenarisi: mədaxil, satış
 
 Qalıqlar düz gəlsin deyə ikinci satışı da təsdiqləyin: Şəkər 5 × 8 (şəkli yoxdur). Onu ödənişsiz qoyun. (Kartla ödənişi necə qeyd etmək: [Ödəniş qeyd etmək](sales-documents.md#ödəniş-qeyd-etmək).)
 
-3. **Qəsdən səhv:** yeni satış, Qəhvə 20 ədəd, qiymət 15, **Təsdiqlə**, **Bəli**. Anbarda 8 ədəd var, sənəd təsdiqlənmir.
+3. **Qəsdən səhv:** yeni satış, Qəhvə 20 ədəd, qiymət 15, **Təsdiqlə**. Anbarda 8 ədəd var, ona görə proqram dərhal rədd edir.
 
    ![3-ci addım](../img/first-week/0209-04-anbarda-catmir.png)
 
-4. Sənədi bağlayın (qaralama kimi qalır). **Anbar qalıqları**: Çay 16, Qəhvə 8, Şəkər 15.
+4. Sənədi yadda saxlamadan bağlayın. **Anbar qalıqları**: Çay 16, Qəhvə 8, Şəkər 15.
 
    ![4-ci addım](../img/first-week/0209-05-qaliqlar.png)
 
@@ -128,7 +128,7 @@ Bu addımlarda 10 manat geri qaytarılmır. Necə qaytarılır: [Alıcıya pul q
 
    ![3-ci addım](../img/first-week/0213-03-say.png)
 
-4. **Anbar qalıqları**: Şəkər 14. Ekranda qeyd çıxır: jurnal bu fərqi hələ yazmır, mühasibə bildirin.
+4. **Anbar qalıqları**: Şəkər 14. Jurnal bu əskiyi də yazır: Dt 731, Kt 205.
 
    ![4-ci addım](../img/first-week/0213-04-qaliqlar.png)
 
@@ -160,7 +160,7 @@ Hər sətri kağızda işarələyin. "Ekran" addımın klikləməklə edilib-edi
 | ☐ | 14 fev | Seçilmiş qiymətlə qalıq | **Yoxdur** | qalıq hesabatı yalnız maya göstərir |
 | ☐ | 14 fev | Digər hesabatlar (məhsul üzrə satış, dövriyyə-qalıq cədvəli, günün yekunu) | Var | Hesabatlar; Satış > Ödəniş qəbzləri, Günün yekunu |
 
-Ssenaridə yoxdur, amma indi ekranı var: müştəri sifarişi üzrə pul, sifarişin siyahısında Ödəniş / Köçürmə / Satış ([satış sənədləri](sales-documents.md)); köhnə qiymətlə satışlar; başlanğıc pul; sifariş malının mağazaya göndərilməsi. Kassalar və bank arasında pul köçürməsi və **Sahibkarın pulu** **Pul vəsaitləri > Kassa** ekranındadır ([kassa](tills.md#pulu-köçürmək)).
+Ssenaridə yoxdur, amma indi ekranı var: müştəri sifarişi üzrə pul, sifarişin siyahısında Ödəniş / Göndəriş / Satış ([satış sənədləri](sales-documents.md)); köhnə qiymətlə satışlar; başlanğıc pul; sifariş malının mağazaya göndərilməsi. Kassalar və bank arasında pul köçürməsi və **Sahibkarın pulu** **Pul vəsaitləri > Kassa** ekranındadır ([kassa](tills.md#pulu-köçürmək)).
 
 ## Hələ ekranı olmayan addımlar
 

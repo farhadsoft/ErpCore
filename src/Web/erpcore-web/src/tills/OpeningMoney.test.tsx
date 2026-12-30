@@ -27,7 +27,7 @@ const open = (...permissions: string[]) => {
 const started = (rows: Opening[] = []) => () => ({ startDate: '2026-12-01', currency: 'AZN', rows })
 const row = (name: string) => screen.findByRole('form', { name })
 const GENCLIK = 'Kassa · Gənclik'
-const REVERSE = `${az['journal.action.reverse']}: ${GENCLIK}`
+const REVERSE = `${az['journal.action.cancelRecord']}: ${GENCLIK}`
 
 function type(form: HTMLElement, amount: string, date?: string) {
   const field = within(form).getByLabelText(az['payment.amount'])
@@ -38,6 +38,30 @@ function type(form: HTMLElement, amount: string, date?: string) {
 }
 
 describe('the opening money', () => {
+  // Poland takes no old debts from customers: there the screen goes to the suppliers'.
+  it.each([
+    ['AZ', 'opening-debts'],
+    ['PL', 'opening-suppliers'],
+  ])('brings the old debts into view when it was opened for them in %s (ERPCO-962)', async (country, part) => {
+    const shown: string[] = []
+    Element.prototype.scrollIntoView = function (this: Element) {
+      shown.push(this.className)
+    }
+    try {
+      serveTills({ openings: started(), country })
+      session.permissions = ['payments.out', 'payments.read', 'payments.opening', 'inventory.cost.read']
+      render(
+        <IntlProvider locale="az" messages={az} defaultLocale="en">
+          <OpeningMoney atDebts />
+        </IntlProvider>,
+      )
+
+      await waitFor(() => expect(shown).toEqual([part]))
+    } finally {
+      delete (Element.prototype as Partial<Element>).scrollIntoView
+    }
+  })
+
   it('asks for the start date first, and for no figure before it', async () => {
     const { sent } = serveTills({ answer: () => json({ startDate: '2026-12-01' }) })
     open('payments.opening')
@@ -58,7 +82,7 @@ describe('the opening money', () => {
     open('payments.opening')
     type(await row(GENCLIK), '10', '2026-12-05')
 
-    expect((await screen.findByRole('alert')).textContent).toMatch(/Əvvəlcə 20\.11\.2026 tarixli nağd pulun əks yazılışını/)
+    expect((await screen.findByRole('alert')).textContent).toMatch(/Əvvəlcə 20\.11\.2026 tarixli nağd pul yazılışını/)
   })
 
   it('says which row stands before the date that was chosen', async () => {

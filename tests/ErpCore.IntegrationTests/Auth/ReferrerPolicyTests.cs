@@ -60,6 +60,7 @@ public sealed class ReferrerPolicyTests(PostgresFixture postgres) : IAsyncLifeti
     [Theory]
     [InlineData("/Account/AcceptInvitation")]
     [InlineData("/Account/ResetPassword")]
+    [InlineData("/Account/ConfirmEmail")]
     public async Task A_post_without_the_antiforgery_token_is_refused_and_still_sends_no_referrer(string page)
     {
         // A fresh browser has neither the antiforgery cookie nor the form field: the antiforgery filter answers before the page does.

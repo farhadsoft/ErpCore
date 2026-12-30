@@ -4,6 +4,7 @@ import { message, type MessageKey } from '../i18n/locale'
 import { useReason } from '../i18n/useProblemTitle'
 import { ProblemError } from '../metadata/api'
 import { ClosedUntilSetting } from './ClosedUntilSetting'
+import { PaymentTermSetting } from './PaymentTermSetting'
 import { getCompany, saveCompany, uploadLogo, type Company } from './api'
 import { SettingsForm } from './SettingsForm'
 import { TimeZoneSetting } from './TimeZoneSetting'
@@ -39,12 +40,14 @@ export function CompanyTab() {
   const t = (id: MessageKey, values?: Record<string, string>) => intl.formatMessage(message(id), values)
   const [hasLogo, setHasLogo] = useState(false)
   const [baseCurrency, setBaseCurrency] = useState('')
+  const [paymentTerm, setPaymentTerm] = useState<number | null>(null)
   const currencyHint = useId()
   const form = useSettingsForm<Company>({
     load: async (signal) => {
       const loaded = await getCompany(signal)
       setHasLogo(loaded.hasLogo)
       setBaseCurrency(loaded.baseCurrency)
+      setPaymentTerm(loaded.paymentTermDays)
       return loaded.company
     },
     persist: async (draft) => {
@@ -109,6 +112,7 @@ export function CompanyTab() {
         }}
       </SettingsForm>
       {form.draft !== undefined && <Logo hasLogo={hasLogo} onSaved={() => setHasLogo(true)} />}
+      {form.draft !== undefined && <PaymentTermSetting saved={paymentTerm} onSaved={setPaymentTerm} />}
       {form.draft !== undefined && <TimeZoneSetting />}
       {form.draft !== undefined && <ClosedUntilSetting />}
     </>

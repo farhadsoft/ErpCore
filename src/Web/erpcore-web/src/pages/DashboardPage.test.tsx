@@ -166,7 +166,7 @@ describe('DashboardPage (GH #472)', () => {
     renderInAzerbaijani()
 
     expect(await rowsUnder('Bu gün mağazalar üzrə, AZN')).toEqual([
-      ['Mağaza', 'ƏDV ilə satış', 'Alınan pul'],
+      ['Mağaza', 'ƏDV ilə satış', 'Daxil olan pul'],
       ['Gənclik', '1 200,50', '700,00'],
       ['Mağazasız', '−20,00', '200,00'],
       ['Cəmi', '1 180,50', '900,00'],
@@ -174,7 +174,7 @@ describe('DashboardPage (GH #472)', () => {
   })
 
   const NOTE_SALES = 'Satış: bu günün tarixi ilə təsdiqlənmiş qaimələr, qaytarmalar və qiymət azaltmaları çıxılıb, ƏDV ilə.'
-  const NOTE_MONEY = 'Alınan pul: nağd, kart və bank, qaytarılan pul çıxılıb.'
+  const NOTE_MONEY = 'Daxil olan pul: nağd, kart və bank, qaytarılan pul çıxılıb.'
   const dayCard = async () => (await screen.findByRole('heading', { level: 3, name: 'Bu gün mağazalar üzrə, AZN' })).closest('section')!
   const withDay = (day: object) => (url: string) =>
     url.startsWith('/api/reporting/dashboard') ? { ...dashboard, day } : answer(url)
@@ -200,7 +200,7 @@ describe('DashboardPage (GH #472)', () => {
     renderInAzerbaijani()
 
     const card = await dayCard()
-    await waitFor(() => expect(within(card).getAllByRole('columnheader').map((cell) => cell.textContent)).toEqual(['Mağaza', 'Satış', 'Alınan pul']))
+    await waitFor(() => expect(within(card).getAllByRole('columnheader').map((cell) => cell.textContent)).toEqual(['Mağaza', 'Satış', 'Daxil olan pul']))
     expect(card.textContent).not.toContain('ƏDV')
   })
 
@@ -235,7 +235,7 @@ describe('DashboardPage (GH #472)', () => {
 
   it.each([
     ['money', ['Mağaza', 'ƏDV ilə satış'], ['Gənclik', '5,00']],
-    ['sales', ['Mağaza', 'Alınan pul'], ['Gənclik', '5,00']],
+    ['sales', ['Mağaza', 'Daxil olan pul'], ['Gənclik', '5,00']],
   ])('has no column for the %s the member may not read', async (hidden, head, row) => {
     const shown = { sales: '5.00', money: '5.00', [hidden]: null }
     const day = { ...shown, shops: [{ warehouseId: 'w1', name: 'Gənclik', ...shown }] }

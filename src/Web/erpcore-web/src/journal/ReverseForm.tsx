@@ -49,6 +49,8 @@ type Props<Undo> = {
   /** The notes under the fields. */
   hint: MessageKey
   personalHint: MessageKey
+  /** False where `hint` already says that both records stay, and where nothing is cancelled. */
+  ledgerNote?: boolean
   /** No date is asked for and `send` gets an empty one. `closed` says what a closed period means where the undo takes the row's own date. */
   undated?: { closed?: MessageKey }
   /** The word on the button that does it, where "Reverse" is not it. */
@@ -73,6 +75,7 @@ export function ReverseForm<Undo>({
   children,
   hint,
   personalHint,
+  ledgerNote = true,
   undated,
   action = 'journal.action.reverse',
   earlierYear,
@@ -177,6 +180,7 @@ export function ReverseForm<Undo>({
           </div>
         </div>
         <p className="dialog-note under strong">{label(hint)}</p>
+        {ledgerNote && <p className="dialog-note under">{label('journal.reverse.ledgerNote')}</p>}
         <p className="dialog-note under">{label(personalHint)}</p>
         {earlierYear && today && record.date.slice(0, 4) < today.slice(0, 4) && (
           <p role="status" className="undo-warn">
@@ -197,7 +201,7 @@ export function ReverseForm<Undo>({
             <kbd aria-hidden="true">Enter</kbd>
           </button>
           <button type="button" className="journal-button" onClick={close}>
-            {label('journal.confirm.cancel')}
+            {label('form.close')}
             <kbd aria-hidden="true">Esc</kbd>
           </button>
         </div>

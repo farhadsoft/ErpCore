@@ -16,6 +16,7 @@ import { showTyped } from './draft'
 import { TillField, useTill } from './TillField'
 import { useFailureText } from './useFailureText'
 import { useLostAnswer } from './useLostAnswer'
+import { cashAboveTaken } from './cashAboveTaken'
 import { isAbove, isNotPositive } from './money'
 
 const NOTHING = /^-?0*(\.0*)?$/
@@ -28,7 +29,7 @@ function toGive({ outstanding, refundable }: Receivable): string {
 }
 
 /** Where a refusal is said: under the field it is about, with the figure that bounds it, or at the foot of the window. */
-const AMOUNT_REFUSALS = ['payments.exceeds_overpaid', 'payments.amount_invalid', 'payments.amount_format']
+const AMOUNT_REFUSALS = ['payments.exceeds_overpaid', 'payments.cash_above_taken', 'payments.amount_invalid', 'payments.amount_format']
 const DATE_REFUSALS = [
   'payments.date_invalid',
   'payments.refund_date_future',
@@ -158,7 +159,11 @@ export function RefundDialog({ invoiceId, warehouseId, number, keys, onRefunded,
     // Someone else moved the money or a document since the window was opened. If it cannot be read, the old figures stay.
     const next = STALE.includes(code) ? await getReceivable(invoiceId).catch(() => null) : null
     if (next) setReceivable(next)
-    const above = code === 'payments.exceeds_overpaid' ? tooMuch(typed, next) : null
+    const cashLeft =
+      code === 'payments.cash_above_taken' && cause instanceof ProblemError && number && receivable
+        ? cashAboveTaken(intl, format, cause, number, typed, receivable.currency)
+        : null
+    const above = code === 'payments.exceeds_overpaid' ? tooMuch(typed, next) : cashLeft
     const said = above ? { ...reason(cause), text: above } : reason(cause)
     setRefused({
       at,

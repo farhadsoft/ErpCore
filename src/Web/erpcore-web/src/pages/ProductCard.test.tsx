@@ -194,7 +194,7 @@ describe('product card (UI redesign v1)', () => {
     await effectsRun(view, tree)
 
     press('F9')
-    await screen.findByRole('heading', { level: 2, name: 'Yeni Məhsul' })
+    await screen.findByRole('heading', { level: 2, name: 'Yeni məhsul' })
     expect(screen.queryByRole('alertdialog')).toBeNull()
 
     // The copy's window closes to the card it was copied from, and that one to the list.
@@ -211,12 +211,13 @@ describe('product card (UI redesign v1)', () => {
 
     press('F9')
 
-    await screen.findByRole('heading', { level: 2, name: 'Yeni Məhsul' })
+    await screen.findByRole('heading', { level: 2, name: 'Yeni məhsul' })
     expect(input('code').value).toBe('')
     expect(input('name').value).toBe('Alma')
-    // A new record has no copy, and no price until it is saved.
+    // A new record has no copy; its price is asked for among its fields (ERPCO-936).
     expect(screen.queryByRole('button', { name: say('journal.action.copy') })).toBeNull()
-    expect(screen.getByText(say('product.price.saveFirst'))).toBeTruthy()
+    expect(await screen.findByLabelText(/^Satış qiyməti/)).toBeTruthy()
+    expect(screen.queryByText(say('product.price.saveFirst'))).toBeNull()
   })
 
   // jsdom does no layout: what can be tested is that a rule spanning every column of the card's grid applies to the error list.
@@ -227,9 +228,11 @@ describe('product card (UI redesign v1)', () => {
     // The product card is drawn only once the company's date has arrived.
     await waitFor(() => expect(document.querySelector('form.card-form')).not.toBeNull())
 
-    fireEvent.submit(document.querySelector('form.card-form')!)
-
-    const errors = screen.getByRole('alert')
+    // On a busy machine the form can be submitted before it listens; an empty one saves nothing, so it is submitted until it answers.
+    const errors = await waitFor(() => {
+      fireEvent.submit(document.querySelector('form.card-form')!)
+      return screen.getByRole('alert')
+    })
     const css = readFileSync(`${process.cwd()}/src/styles/components.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
     const fullRow = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
       .filter(([, , body]) => /grid-column:\s*1\s*\/\s*-1/.test(body))

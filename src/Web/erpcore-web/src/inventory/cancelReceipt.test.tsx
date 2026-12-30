@@ -150,6 +150,9 @@ describe('the question before a receipt is cancelled', () => {
     const dialog = await ask(locale)
 
     expect(said(within(dialog).getByRole('heading'))).toBe(messages['openingStock.cancel.title'])
+    // The other button only closes the box: it must not read as a second "cancel" (GH #1692).
+    expect(within(dialog).getByRole('button', { name: messages['form.close'] })).toBeTruthy()
+    expect(within(dialog).queryByRole('button', { name: messages['journal.confirm.cancel'] })).toBeNull()
     const head = said(dialog.querySelector('.cancel-receipt-head')!)
     expect(head).toContain(plain(total))
     expect(head).toContain(`MQ/2026/0007 · Bakı Təchizat · ${formatDate('2026-12-21', format)}`)
@@ -236,7 +239,7 @@ const lack = [
   { productName: 'Detal', unit: 'C62', received: '100.0000', available: '0.0000' },
 ]
 // A product name often holds a comma of its own.
-const named = [{ productName: 'Yağ filtri, 1,6 l' }, { productName: 'Detal' }]
+const named = [{ productName: 'Yağ filtri, 1,6 l', productCode: 'FL-1' }, { productName: 'Detal' }]
 
 /** The line that says how short one product is. */
 const short = (locale: Language, product: string, received: string, available: string) => {
@@ -258,7 +261,7 @@ const plainRefusal = (code: string): Refusal => [
 const namingRefusal = (code: 'inventory.cancel_counted_after' | 'inventory.cancel_no_value'): Refusal => [
   code,
   { products: named },
-  (locale) => fill(LANGUAGES[locale][`refusalFacts.${code}`], { products: 'Yağ filtri, 1,6 l; Detal' }),
+  (locale) => fill(LANGUAGES[locale][`refusalFacts.${code}`], { products: 'Yağ filtri, 1,6 l, FL-1; Detal' }),
 ]
 
 const REFUSALS: Refusal[] = [

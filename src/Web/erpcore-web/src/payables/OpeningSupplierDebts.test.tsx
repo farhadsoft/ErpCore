@@ -168,7 +168,7 @@ describe('the opening debts to suppliers', () => {
   it('takes a debt back with a reason and no date', async () => {
     const { sent } = serveSuppliers({ debts: () => [supplierDebt('d-1')], answer: () => json(supplierDebt('d-2'), 201) })
     show()
-    fireEvent.click(await screen.findByRole('button', { name: `${az['journal.action.reverse']}: Alfa MMC` }))
+    fireEvent.click(await screen.findByRole('button', { name: `${az['journal.action.cancelRecord']}: Alfa MMC` }))
     const dialog = await screen.findByRole('dialog')
     expect(within(dialog).queryByLabelText(az['journal.reverse.date'])).toBeNull()
     fireEvent.change(within(dialog).getByLabelText(az['journal.reverse.reason']), { target: { value: 'səhv' } })
@@ -196,6 +196,6 @@ describe('the opening debts to suppliers', () => {
 
     await screen.findByText('Alfa MMC')
     expect(screen.queryByRole('form')).toBeNull()
-    expect(screen.queryByRole('button', { name: `${az['journal.action.reverse']}: Alfa MMC` })).toBeNull()
+    expect(screen.queryByRole('button', { name: `${az['journal.action.cancelRecord']}: Alfa MMC` })).toBeNull()
   })
 })

@@ -214,13 +214,37 @@ internal sealed partial class BffHarness : IAsyncLifetime
         return result.Value;
     }
 
-    /// <summary>Follows the confirmation link of the message the host sent, through the page a user would open.</summary>
-    public async Task ConfirmAsync(string email)
+    /// <summary>The confirmation link of the last such message the host sent to an address.</summary>
+    public Uri ConfirmationLinkFor(string email) =>
+        Link(Emails.Messages.Last(m => m.To == email && m.Subject == "Confirm your ErpCore account").Text);
+
+    /// <summary>Follows that link through the page a user would open: it asks for the password chosen at sign-up.</summary>
+    public async Task ConfirmAsync(string email, string? password = null)
     {
-        var message = Emails.Messages.Last(m => m.To == email && m.Subject == "Confirm your ErpCore account");
-        var link = Link(message.Text);
-        var response = await Client.GetAsync(link.PathAndQuery);
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var response = await PostConfirmationLinkAsync(Client, ConfirmationLinkFor(email), password);
+        var body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        Assert.True(response.StatusCode == HttpStatusCode.OK && body.Contains("message success", StringComparison.Ordinal), $"the confirmation link answered {(int) response.StatusCode}: {body}");
+    }
+
+    /// <summary>Opens a confirmation link and posts its form with a password, in the browser given.</summary>
+    public static async Task<HttpResponseMessage> PostConfirmationLinkAsync(HttpClient client, Uri link, string? password = null)
+    {
+        ArgumentNullException.ThrowIfNull(client);
+        ArgumentNullException.ThrowIfNull(link);
+
+        var page = await client.GetAsync(link.PathAndQuery, TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.OK, page.StatusCode);
+        var html = await page.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        return await client.PostAsync(
+            link.PathAndQuery,
+            new FormUrlEncodedContent(new Dictionary<string, string>
+            {
+                ["UserId"] = QueryValue(link, "userId"),
+                ["Code"] = QueryValue(link, "code"),
+                ["Password"] = password ?? Password,
+                ["__RequestVerificationToken"] = HiddenValue(html, "__RequestVerificationToken"),
+            }),
+            TestContext.Current.CancellationToken);
     }
 
     /// <summary>

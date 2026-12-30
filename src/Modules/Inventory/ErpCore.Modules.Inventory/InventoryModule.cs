@@ -3,10 +3,12 @@ using ErpCore.Infrastructure.Modules;
 using ErpCore.Infrastructure.Idempotency;
 using ErpCore.Infrastructure.Import;
 using ErpCore.Infrastructure.Persistence;
+using ErpCore.Modules.Audit.Contracts;
 using ErpCore.Modules.Catalog.Contracts;
 using ErpCore.Modules.Inventory.Application;
 using ErpCore.Modules.Inventory.Application.OpeningFile;
 using ErpCore.Modules.Inventory.Contracts;
+using ErpCore.Modules.Inventory.Domain;
 using ErpCore.Modules.Inventory.Endpoints;
 using ErpCore.Modules.Inventory.Infrastructure;
 using ErpCore.Modules.Ledger.Contracts;
@@ -59,10 +61,17 @@ public sealed class InventoryModule : IModule
         services.AddScoped<ISupplierReceiptQuery, SupplierReceiptQuery>();
         services.AddScoped<IInventoryService, InventoryService>();
         services.AddScoped<ICostAccess, CostAccess>();
+        // The audit log is one more read that carries costs (ERPCO-816): without the right it shows that a cost was there, not how much.
+        services.AddSingleton(Costs(nameof(StockMovement), nameof(StockMovement.UnitCost), nameof(StockMovement.TotalCost)));
+        services.AddSingleton(Costs(nameof(StockBalance), nameof(StockBalance.TotalCost), nameof(StockBalance.LastUnitCost)));
+        services.AddSingleton(Costs(nameof(StockDocumentDraftLine), nameof(StockDocumentDraftLine.UnitCost)));
+        services.AddSingleton(Costs(nameof(StockTransferReceiptLine), nameof(StockTransferReceiptLine.Cost)));
         services.AddScoped<IWarehouseCodes, WarehouseCodes>();
         services.AddScoped<IStockStates, StockStates>();
     }
 
     public void MapEndpoints(IEndpointRouteBuilder app) =>
         app.MapGroup("/api/inventory").MapInventory().MapOpeningStockImport().MapWarehouseCodes().MapStockStates().MapInventoryExports();
+
+    private static AuditFieldMask Costs(string entity, params string[] fields) => new(entity, fields, InventoryPermissions.CostRead);
 }

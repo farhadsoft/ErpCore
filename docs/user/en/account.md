@@ -9,7 +9,7 @@ Reset a forgotten password and resend the confirmation email if it never arrived
 ## Prerequisites
 
 - No role or permission is required.
-- Password reset works only for a **confirmed** email address.
+- Password reset works for an account that has a password, confirmed or not; using the reset link also **confirms** the address. A person who was only invited sets the first password with the invitation link.
 - The account pages have a rate limit: 10 requests per 60 seconds per address (the sign-in page: 30), 5 requests per 300 seconds per email (see below). The confirmation link `/Account/ConfirmEmail` has its own 10-per-60-seconds bucket (`auth-confirm`, PR #172), so confirming an email never spends the sign-in budget and the other way round.
 
 **Workers who sign in with a user name** have no email, so these steps are not for them. A worker who forgot the password asks the administrator to press **New first password** (see [invitations.md](invitations.md#workers-who-have-no-email)). The "Reset your password" page says the same.
@@ -22,7 +22,7 @@ Reset a forgotten password and resend the confirmation email if it never arrived
 
    ![](../img/account/01-forgot-password.png)
 
-2. **Press the "Send a reset link" button.** The heading becomes "Link sent", with "The link is valid for 24 hours." under the message. The response is always the same: "If that address belongs to a confirmed account, a reset link is on its way." This is deliberate: the page does not reveal which addresses exist.
+2. **Press the "Send a reset link" button.** The heading becomes "Link sent", with "The link is valid for 24 hours." under the message. The response is always the same: "If that address belongs to an account, a reset link is on its way." This is deliberate: the page does not reveal which addresses exist.
 
 3. **Open the link from the email** — the `/Account/ResetPassword` page (heading "New password"). Enter the new password in the "New password (at least 12 characters)" field (demo: `Demo!Passw0rd#1`):
 
@@ -41,7 +41,7 @@ Reset a forgotten password and resend the confirmation email if it never arrived
 ## Expected result
 
 - Sign-in works with the new password; the old password is no longer accepted.
-- The confirmation link is renewed; you can confirm as in step 4 of [getting-started](getting-started.md).
+- The confirmation link is renewed; you can confirm (with the password chosen at sign-up) as in step 4 of [getting-started](getting-started.md).
 - In the demo setup messages are written to the application log (no real SMTP); links are never printed or shown in a screenshot.
 
 ## Common errors
@@ -49,10 +49,11 @@ Reset a forgotten password and resend the confirmation email if it never arrived
 | Code | Message on screen | Cause and fix |
 |---|---|---|
 | `identity.invalid_password` | "The password must have at most 128 characters." or Identity's message (for example "Passwords must be at least 12 characters.") | The password is shorter than 12 or longer than 128 characters, or lacks an upper-case letter, a lower-case letter, a digit or a symbol. |
-| `identity.invalid_token` | "The link is not valid any more. Ask for a new one." | The reset/confirmation link has expired, was already used or is wrong. Request a new link. |
-| (no code) | "The link is incomplete." | The link has no `userId` parameter — it was not copied in full. |
+| `identity.invalid_token` | "The link is not valid any more. Ask for a new one." | The link has expired or is wrong. A reset link that was already used also shows this. Request a new link. |
+| `identity.not_the_sign_up_password` | "That is not the password chosen at sign-up. If you do not know it, reset the password." | The confirmation page asks for the password typed at sign-up. Type it, or reset the password. |
+| (no code) | "The link is incomplete." | A part of the link is missing (`userId`, or on the confirmation page `code`) — it was not copied in full. |
 | (no code) | "Enter your email address." | The email field was submitted empty. |
-| (rate limit, 429) | "Too many attempts. Try again later." | The limit of 10 requests per 60 seconds per address or 5 requests per 300 seconds per email is reached. Wait a minute. |
+| (rate limit, 429) | "Too many attempts. Try again later." | The limit of 10 requests per 60 seconds per address or 5 requests per 300 seconds per email is reached. Wait a minute for the address limit, and up to five minutes for the email limit. |
 
 Note: `identity.email_taken` is an internal code — signing up with an existing address shows no error; the page gives the standard "Check your email…" response and an email goes to the account's owner.
 

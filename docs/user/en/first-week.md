@@ -12,7 +12,7 @@ A one-week trial script for a small shop owner: goods receipt, sale, payment, re
 
 ### Once, before Monday
 
-1. **Settings > Company**, **Tax**: the basic choice is **Not subject to VAT** (the Azerbaijani screen says **ƏDV-yə cəlb olunmayan**). In the **Company** part, enter the company's tax number (VÖEN) and save. Without it a sale cannot be posted.
+1. **Settings > Company**, **Tax**: this week is for a company that is not a VAT payer. Under **VAT registration**, **VAT payer** must be **No** (sign-up asks this). Then the default rate is **Not subject to VAT** (the Azerbaijani screen says **ƏDV-yə cəlb olunmayan**). In the **Company** part, enter the company's tax number (VÖEN) and save. A company that is not a VAT payer can post a sale without it.
 
    ![step 1](../img/first-week/0208-01-vergi.png)
 
@@ -28,7 +28,7 @@ A one-week trial script for a small shop owner: goods receipt, sale, payment, re
 
    ![step 3](../img/first-week/0208-05-qiymet-siyahilari.png)
 
-4. **Warehouse > Products**: create the product and save it, then press **Add price**, list **Satış**. Tea 250 g = 10, Coffee 200 g = 15, Sugar 1 kg = 8.
+4. **Warehouse > Products**: create the product, type its **Selling price** and save. A price can also be added later with **Add price**. Tea 250 g = 10, Coffee 200 g = 15, Sugar 1 kg = 8.
 
    ![step 4](../img/first-week/0208-06-mehsul.png)
 
@@ -62,7 +62,7 @@ A one-week trial script for a small shop owner: goods receipt, sale, payment, re
 
    ![step 3](../img/first-week/0208-14-medaxil-kecirildi.png)
 
-4. **Warehouse > Stock balances**, **Create**. Mağaza 1: Tea 20, Coffee 10, Sugar 20.
+4. **Warehouse > Stock balances**, **Generate**. Mağaza 1: Tea 20, Coffee 10, Sugar 20.
 
    ![step 4](../img/first-week/0208-15-qaliqlar.png)
 
@@ -82,11 +82,11 @@ A one-week trial script for a small shop owner: goods receipt, sale, payment, re
 
 Post a second sale too, so the stock figures match: Sugar 5 × 8 (no picture). Leave it unpaid. (How to take a card payment: [Record a payment](sales-documents.md#record-a-payment).)
 
-3. **A deliberate mistake:** a new sale, Coffee 20 pieces, price 15, **Post**, **Yes**. There are only 8 in stock, so the document is refused.
+3. **A deliberate mistake:** a new sale, Coffee 20 pieces, price 15, **Post**. There are only 8 in stock, so the program refuses at once.
 
    ![step 3](../img/first-week/0209-04-anbarda-catmir.png)
 
-4. Close the document (it stays a draft). **Stock balances**: Tea 16, Coffee 8, Sugar 15.
+4. Close the document without saving it. **Stock balances**: Tea 16, Coffee 8, Sugar 15.
 
    ![step 4](../img/first-week/0209-05-qaliqlar.png)
 
@@ -96,7 +96,7 @@ Post a second sale too, so the stock figures match: Sugar 5 × 8 (no picture). L
 
    ![step 1](../img/first-week/0210-01-tam-odenilib.png)
 
-2. Open the 70 AZN sales invoice of 9 February: **Create based on > Return (credit note)**. Tea, **Returned quantity** 1. **Save**, **Post**, **Yes**. The return gets a KOR number.
+2. Open the 70 AZN sales invoice of 9 February: **Create based on > Return (credit note)**. Tea, **Quantity returned** 1. **Save**, **Post**, **Yes**. The return gets a KOR number.
 
    ![step 2](../img/first-week/0210-02-qaytarma.png)
 
@@ -126,7 +126,7 @@ The steps here do not give the 10.00 back. How to do it: [Give money back](sales
 
    ![step 3](../img/first-week/0213-03-say.png)
 
-4. **Stock balances**: Sugar 14. The screen shows a note that the ledger does not record this difference yet; tell your accountant.
+4. **Stock balances**: Sugar 14. The journal records this shortage too: debit 731, credit 205.
 
    ![step 4](../img/first-week/0213-04-qaliqlar.png)
 

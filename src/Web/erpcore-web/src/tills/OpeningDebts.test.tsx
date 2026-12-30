@@ -261,7 +261,7 @@ describe('the old debts of customers', () => {
     const { sent } = serveTills({ openings, debts: () => [debt('d-1')], answer: () => json(debt('d-9'), 201) })
     open('payments.read', 'payments.opening')
 
-    fireEvent.click(await screen.findByRole('button', { name: `${az['journal.action.reverse']}: Sahil Market, FS-57` }))
+    fireEvent.click(await screen.findByRole('button', { name: `${az['journal.action.cancelRecord']}: Sahil Market, FS-57` }))
     const reason = screen.getByLabelText(az['journal.reverse.reason'])
     fireEvent.change(reason, { target: { value: 'səhv' } })
     fireEvent.submit(reason.closest('form')!)
@@ -279,7 +279,7 @@ describe('the old debts of customers', () => {
     await screen.findByRole('table', { name: az['opening.debt.title'] })
     expect(screen.queryByRole('group', { name: az['opening.debt.new'] })).toBeNull()
     expect(screen.queryByRole('button', { name: az['opening.debt.add'] })).toBeNull()
-    expect(screen.queryByRole('button', { name: new RegExp(az['journal.action.reverse']) })).toBeNull()
+    expect(screen.queryByRole('button', { name: new RegExp(az['journal.action.cancelRecord']) })).toBeNull()
   })
 
   it('reads no debts for a member who may not read payments', async () => {

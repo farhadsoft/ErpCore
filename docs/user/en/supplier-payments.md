@@ -8,7 +8,7 @@ A goods receipt makes the company owe its supplier. This part keeps that debt, l
 
 ## Who can use it
 
-- The company must **not** be a VAT payer, today and on the payment's date. Otherwise the server refuses with `payments.supplier_debts_vat_payer` ("Debts to suppliers are not kept here for a VAT payer yet").
+- To see whom you owe, to pay and to enter opening debts, the company must **not** be a VAT payer today. It must also not be one on the payment's date or on the start date. Otherwise the server refuses with `payments.supplier_debts_vat_payer` ("Debts to suppliers are not kept here for a VAT payer yet"). Listing payments and reversing them are not refused.
 - To see whom you owe, to pay, and to list opening debts: the right to pay money out (`payments.out`) **and** the right to see costs (`inventory.cost.read`), because a debt is made of what goods cost. Admin holds every right. Accountant has them in a company created after the pay-money-out right came (`StarterRoles.cs`). Warehouse has the cost right but not `payments.out`, so it cannot use this.
 - To undo a payment: `payments.out` and `payments.reverse`.
 - To list payments: `payments.out`.
@@ -30,9 +30,9 @@ A payment does not name a receipt. It closes the oldest debts first: the opening
 **Purchases > Reports > Whom we owe.** Needs `payments.out` and `inventory.cost.read`.
 
 1. The top line shows **We owe**, the total, and the number of suppliers.
-2. The list shows each **Supplier**, **Receipts** (how many are unpaid), **Oldest debt** (its date) and **Debt**. The oldest debt comes first. **Find a supplier** narrows the list.
+2. The list shows each **Supplier**, **Receipts** (how many are unpaid), **Oldest debt** (its date) and **Debt**. The supplier with the oldest debt comes first. The row without a supplier is always last. **Find a supplier** narrows the list.
 3. Open a supplier (double-click, or Enter). You see the name, the phone (if you may read partners), **We owe**, the date the debt starts, and a table: **Receipt**, **Date**, **Shop**, **Debt**. The opening debt comes first.
-4. **← Whom we owe** goes back.
+4. Press **Close** to close the supplier's window.
 
 The row **Goods from no named supplier** cannot be opened or paid here.
 
@@ -92,7 +92,7 @@ API: `POST /api/payments/supplier-payments/{id}/reverse`.
 
 The list opens on **This month**; change the period above it. Columns: **Number**, **Date**, **Supplier**, **Paid from** (with the shop for cash), **Amount**, **Status**. The status says whether the books have the row: **Posted**, **Not in the journal yet** or **Posting failed**, and marks reversals. It shows 50 rows at a time, newest first; the arrows under the list bring the next ones.
 
-Today's payments also show in the till's day, under **Cash and bank > Tills**, as **Paid to suppliers**.
+Today's cash payments also show in that till's day, under **Cash and bank > Tills**, as **Paid to suppliers**.
 
 API: `GET /api/payments/supplier-payments` (`from`, `to`, `supplierId`; `limit` 1-500 and `cursor` for pages, the next one in the `Next-Cursor` header).
 
@@ -122,7 +122,7 @@ API: `POST` and `GET /api/payments/supplier-opening-debts`, `POST …/{id}/rever
 ## What it does to the books
 
 - A payment: debit the supplier-debts account, credit the till (cash) or the bank.
-- An opening debt: debit opening balances (`000`), credit the supplier-debts account. Account `000` waits for the accountant: do not enter real company data before that. See [Opening money in the accounts](posting-reference.md#opening-money).
+- An opening debt: debit opening balances (`000`; `9000` in the German chart), credit the supplier-debts account. Account `000` waits for the accountant: do not enter real company data before that. See [Opening money in the accounts](posting-reference.md#opening-money).
 - The supplier-debts account is the one each goods receipt books to (chart role `grni`): **531** in the Azerbaijani chart, **300** in the Polish, **631** in the Ukrainian, **1610** in the German (`templates/charts-of-accounts/`).
 
 ## How to test it in the UI

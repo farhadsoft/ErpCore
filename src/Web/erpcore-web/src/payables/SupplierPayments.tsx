@@ -131,6 +131,10 @@ function Entries({ today, period, onPeriod }: EntriesProps) {
                   setSelectedId(payment.id)
                   setDone(false)
                 },
+                onDrop: () => {
+                  setSelectedId(null)
+                  setDone(false)
+                },
                 // A payment has no screen of its own to open.
                 onOpen: () => undefined,
               }

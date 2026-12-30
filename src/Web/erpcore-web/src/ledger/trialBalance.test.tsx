@@ -172,6 +172,18 @@ describe('trial balance (ERPCO-253)', () => {
     expect((await screen.findByRole('alert')).textContent).toContain('2')
   })
 
+  it('says on the printed paper that the period is all, when none is chosen (ERPCO-879)', async () => {
+    stubApi(() => json(report()))
+    show()
+    await screen.findByRole('table')
+
+    fireEvent.click(screen.getByRole('button', { name: /^Dövr:/ }))
+    const dialog = screen.getByRole('dialog', { name: az['journal.period.dialog'] })
+    fireEvent.click(within(dialog).getByRole('button', { name: az['journal.period.all'] }))
+
+    await waitFor(() => expect(document.querySelector('.report-paper .report-summary li')?.textContent).toBe('Dövr: Hamısı'))
+  })
+
   it('says there are no entries, and clears a period that has none', async () => {
     const api = stubApi(() => json(report({ rows: [] })))
     show()

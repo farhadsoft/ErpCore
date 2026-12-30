@@ -8,7 +8,7 @@ Məhsulun qiyməti harada daxil edilir və satış hansı qiyməti götürür.
 
 - Bir məhsulun bir qiyməti: **məhsul kartında**, **Qiymətlər** blokunda daxil edilir.
 - Çoxlu məhsul və ya qiymət növü birdən: [qiymət təyini sənədi](#qiymət-təyini-sənədi).
-- Satış sifarişi və ya qaiməsi məhsul seçiləndə qiyməti seçilmiş qiymət növündən götürür ([sifariş və qaimədə qiymət növü](sales-documents.md#sifariş-və-qaimədə-qiymət-növü)). Üstündən başqa qiymət yaza bilərsiniz.
+- Satış sifarişi və ya qaiməsi məhsul seçiləndə qiyməti seçilmiş qiymət növündən götürür ([sifariş və qaimədə qiymət növü](sales-documents.md#sifariş-və-qaimədə-qiymət-növü)). Üstündən yalnız Administrator, **Qiymət redaktoru** rolu olan və ya satış limiti olan istifadəçi başqa qiymət yaza bilər.
 
 ## İlkin şərtlər
 
@@ -34,7 +34,7 @@ Hər şirkətin üç standart qiymət növü var. Adlar ekranın dilindən asıl
 
 **Qiymət əlavə et** əvvəlcə əsas siyahını seçir. Bu, **Satış** siyahısıdır; şirkətin əvvəldən öz əsas siyahısı varsa, həmin siyahı əsas qalır.
 
-Şirkətin bu versiyadan əvvəl **Maya** adlı əsas siyahısı varsa, o, hər kəsin gördüyü adi siyahı kimi qalır və maya dəyəri üçün ikinci **Maya** əlavə olunur. Administrator maya qiymətlərini yeni siyahıya keçirməlidir.
+Azərbaycandakı şirkətin bu versiyadan əvvəl **Maya** adlı əsas siyahısı varsa, o, hər kəsin gördüyü adi siyahı kimi qalır və maya dəyəri üçün **Maya 2** adlı ayrı siyahı əlavə olunur (əvvəlki versiyada əlavə olunubsa, onun adı da **Maya** ola bilər). Administrator maya qiymətlərini yeni siyahıya keçirməlidir.
 
 ### Qiymət növü yaratmaq
 
@@ -150,12 +150,12 @@ O, yazılmış qiymətə, xana boşdursa cari qiymətə tətbiq olunur. Nəticə
 
 Sənədin yazdığı qiymətlər götürülür və əvvəlki qiymətlər qayıdır. Təsdiqlənmiş satış sənədlərindəki qiymətlər dəyişmir. Sənədi yenidən təsdiqləmək olmur. Siyahıda o, **Ləğv edilib** kimi görünür.
 
-Təsdiqlənmiş sənəddəki **Növbəti sənəd** ondan sonra təsdiqlənmiş və eyni məhsullardan birinə eyni qiymət növündə qiymət qoymuş ilk sənədə aparır.
+Təsdiqlənmiş sənəddə məhsulun adı ilə **üçün növbəti qiymət** sətri və bir nömrə görünür: bu, ondan sonra təsdiqlənmiş və eyni məhsullardan birinə eyni qiymət növündə qiymət qoymuş ilk sənəddir. Açmaq üçün nömrəyə basın.
 
 Aşağıdakı hallarda ləğv rədd edilir və heç nə dəyişmir:
 
 - sənədin qiymətlərindən biri sonradan eyni məhsul, qiymət növü və tarix üçün başqa sənədlə və ya məhsul kartında dəyişdirilib. Ekran həmin qiymətləri göstərir;
-- təsdiqlənmiş satış qaiməsi bu sənəddən qiymət götürüb. Ekran görməyə icazəniz olan qaimələrdən ən çox onunu göstərir.
+- təsdiqlənmiş satış qaiməsi bu sənəddən qiymət götürüb. Ekran görməyə icazəniz olan qaimələri (ən çox 200) göstərir və qalanların sayını yazır.
 
 ### Keçmiş tarixlər
 
@@ -169,7 +169,7 @@ Susmaya görə qiymət bu gündən əvvəl başlaya bilməz (gün UTC ilə hesab
 
 ## İnterfeysdə necə yoxlamaq olar
 
-Bu addımlar koda və testlərə (`ProductPrices.test.tsx`, `PriceSetting.test.tsx`) əsaslanır. Brauzerdə icra edilməyib. `catalog.prices.post` və `inventory.cost.read` olan Admin ilə işləyin.
+Bu addımlar koda və testlərə (`ProductPrices.test.tsx`, `PriceSetting.test.tsx`) əsaslanır. Brauzerdə icra edilməyib. `catalog.prices.post` və `inventory.cost.read` olan Administrator ilə işləyin.
 
 **Qiymət tarixçəsi**
 
@@ -201,7 +201,7 @@ Bugünkü qiymətləri fayl kimi çıxarmaq, yeni qiymətləri doldurmaq və fay
 
 Eyni işi API ilə də görmək olar ([API əlavəsi](api-appendix.md#qiymət-faylı)).
 
-- **Kim:** faylı serverdən götürmək üçün `catalog.read` və `reporting.export` lazımdır (başlanğıc rollar: Admin və Accountant). Faylı yükləmək üçün `catalog.write` lazımdır (Admin, Accountant, Warehouse).
+- **Kim:** faylı serverdən götürmək üçün `catalog.read` və `reporting.export` lazımdır (başlanğıc rollar: Administrator və Mühasib). Faylı yükləmək üçün `catalog.write` lazımdır (Administrator, Mühasib, Anbar).
 - **Sütunlar:** `Kod` (məhsulun kodu), oxunmayan opsional `Ad` və hər qiymət növü üçün bir sütun, sütunun adı qiymət növünün adıdır. Başqa hər hansı sütun bütün faylı rədd edir.
 - **Yüklənən faylda** silinməyə işarələnməmiş bütün məhsullar bu gün qüvvədə olan qiyməti ilə olur. Boş xana o deməkdir ki, məhsulun həmin növ üzrə qiyməti yoxdur. **Maya** sütunu yalnız `inventory.cost.read` icazəsi olan üzvlər üçün olur.
 - **Yeni qiymətlər** ƏDV-sizdir, 4-ə qədər onluq işarə ilə, nöqtə və ya vergüllə yazılır. Daha çox onluq işarə yuvarlaqlaşdırılmır, rədd edilir. `1,200` kimi dəyər də rədd edilir, çünki həm 1200, həm də 1.2 demək ola bilər: `1200` və ya `1,20` yazın. XLSX-də rəqəm xanası saxladığı rəqəm kimi oxunur. Boş xana heç nəyi dəyişmir, qiyməti olmayan sətir nəzərə alınmır.
@@ -217,8 +217,8 @@ Eyni işi API ilə də görmək olar ([API əlavəsi](api-appendix.md#qiymət-fa
 
 | Sənəd | Qiymət haradan gəlir |
 |---|---|
-| Müştəri sifarişi | Məhsul seçiləndə seçilmiş qiymət növündən; üzərindən yazmaq olar |
-| Əl ilə daxil edilən satış qaiməsi | Məhsul seçiləndə seçilmiş qiymət növündən; üzərindən yazmaq olar |
+| Müştəri sifarişi | Məhsul seçiləndə seçilmiş qiymət növündən; üzərindən Administrator, **Qiymət redaktoru** və ya satış limiti olan istifadəçi yaza bilər |
+| Əl ilə daxil edilən satış qaiməsi | Məhsul seçiləndə seçilmiş qiymət növündən; üzərindən Administrator, **Qiymət redaktoru** və ya satış limiti olan istifadəçi yaza bilər |
 | Sifarişdən yaradılan qaimə | Sifarişin qiymətləri |
 | Kredit qaiməsi | Qaimədəki qiymət, qiymət azaldılmasında isə yazdığınız yeni qiymət |
 

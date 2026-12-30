@@ -8,9 +8,9 @@ Proqramın ünvanı: ....................................... Serverə baxan adam
 
 ### 1. Günün yekunu
 
-**Satış > Günün yekunu** açın. Bu gün göstərilir. **Nəticə** sütunu: **Daxil olan** məbləğdən **Alıcıya qaytarılan** çıxılır, **Əks yazılış** isə öz işarəsi ilə hesablanır (alınmış pulun ləğvi azaldır, qaytarmanın ləğvi artırır). Nağd, kart, bank, işçi və kassa üzrə ayrıca görünür.\
+**Satış > Günün yekunu** açın. Bu gün göstərilir. **Nəticə** sütunu: **Daxil olan** məbləğdən **Alıcıya qaytarılan** çıxılır, **Ləğv** isə öz işarəsi ilə hesablanır (alınmış pulun ləğvi azaldır, qaytarmanın ləğvi artırır). Nağd, kart, bank, işçi və kassa üzrə ayrıca görünür.\
 **Bu, kassadakı pul deyil:** kassanı kassir sayır («[Kassirin bir günü](cashier-day.md)» vərəqi).\
-Bir mağazanın kassasında nə qədər nağd pul olmalı olduğunu görmək üçün **Kassa** siyahısından o mağazanı seçin: **Kassada olmalıdır** hissəsində **İndi** rəqəmi göstərilir (yalnız bu gün üçün). Şirkətdə bir anbar varsa, **Kassa** siyahısı yoxdur: **Pul vəsaitləri > Kassa** açın ([kassa](tills.md)).
+Bir mağazanın kassasında nə qədər nağd pul olmalı olduğunu görmək üçün **Kassa** siyahısından o mağazanı seçin: **Kassada olmalıdır (nağd)** hissəsində **İndi** rəqəmi göstərilir (yalnız bu gün üçün). Şirkətdə bir anbar varsa, **Kassa** siyahısı yoxdur, günün yekunu həmin anbarındır ([kassa](tills.md)).
 
 ### 2. Ödənilməmiş satış
 
@@ -36,7 +36,7 @@ Həmin səhifədə **Ödənilməmiş pərakəndə satış** sətri varsa, pulu y
 **Hesabatlar > Anbar qalıqları** açın, **Miqdar** və **Sərbəst** sütunlarına baxın.
 
 - **Proqram "mal azalır" xəbərdarlığı vermir.**
-- Tam qurtarmış mal bu siyahıda adətən **görünmür**. **Əsas göstəricilər** səhifəsindəki **Bitmiş məhsullar** yalnız onların sayını yazır. Rəfə özünüz baxın.
+- Tam qurtarmış mal bu siyahıda adətən **görünmür**. **Əsas göstəricilər** səhifəsindəki **Tükənmiş məhsullar** yalnız onların sayını yazır. Rəfə özünüz baxın.
 
 ### 6. Bir rəfi saymaq
 

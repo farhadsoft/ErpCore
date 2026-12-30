@@ -116,13 +116,14 @@ describe('the menu follows permissions', () => {
     expect(visibleTo(member('*'), empty)).toBe(true)
   })
 
-  it('shows the receipt, issue and transfer entries only to a member who can post and read the warehouse list', () => {
+  it('shows the receipt, issue and transfer entries to every member who reads stock, and to no other', () => {
     const posting = ['warehouse.receipt', 'warehouse.issue', 'warehouse.transfer']
     const seen = (user: SessionUser) => idsOf(visibleNavigation(user)).filter((id) => posting.includes(id))
 
     expect(seen(member('inventory.write', 'inventory.read'))).toEqual(posting)
-    expect(seen(member('inventory.write'))).toEqual([]) // the form's warehouse list would answer 403
-    expect(seen(member('inventory.read'))).toEqual([]) // read-only: the post would answer 403
+    expect(seen(member('inventory.write'))).toEqual([]) // the list and the form's warehouse list would answer 403
+    expect(seen(member('inventory.read'))).toEqual(posting) // read-only: decision 210
+    expect(seen(member('catalog.read', 'sales.read'))).toEqual([])
     expect(seen(member('*'))).toEqual(posting)
   })
 
@@ -144,7 +145,7 @@ describe('the menu follows permissions', () => {
   it('lands on the first visible live item: sales documents when permitted, else the first the member may use, else Home', () => {
     expect(menuOf(visibleNavigation(member('*'))).landing).toEqual({ sectionId: 'sales', itemId: 'sales.documents' })
     expect(menuOf(visibleNavigation(member('sales.read'))).landing).toEqual({ sectionId: 'sales', itemId: 'sales.documents' })
-    expect(menuOf(visibleNavigation(member('inventory.read'))).landing).toEqual({ sectionId: 'warehouse', itemId: 'warehouse.stocktaking' })
+    expect(menuOf(visibleNavigation(member('inventory.read'))).landing).toEqual({ sectionId: 'warehouse', itemId: 'warehouse.receipt' })
     expect(menuOf(visibleNavigation(member())).landing).toBeNull()
     expect(firstLiveItem(SECTIONS[0])?.id).toBe('sales.documents')
   })

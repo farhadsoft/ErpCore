@@ -68,6 +68,48 @@ public sealed class RefundCashTests(PostgresFixture postgres, RefundHost host)
     }
 
     [Fact]
+    public async Task The_refusal_says_how_much_may_still_go_back_in_cash_only_to_who_may_read_payments()
+    {
+        var invoice = await InvoiceAsync();
+        await PayAsync(invoice, "30.00", "cash");
+        await PayAsync(invoice, "70.00", "bank");
+        await CreditAsync(invoice);
+
+        var told = await (await SellerGivesAsync(invoice, "30.01")).Content.ReadFromJsonAsync<JsonElement>(Ct);
+
+        Assert.Equal(("30.00", "AZN"), (told.GetProperty("most").GetString(), told.GetProperty("currency").GetString()));
+        Assert.StartsWith("At most 30.00 AZN of the cash taken on this invoice", told.GetProperty("title").GetString());
+
+        // A role that gives money back without reading payments is told no sum.
+        await AddRoleAsync("Refunds only", "sales.read", "payments.refund");
+        var blind = (await MemberAsync(host.Harness, _sales.Client, "Refunds only")).Browser;
+        var response = await RefundAsync(blind, invoice, "30.01", "cash");
+        var untold = await response.Content.ReadFromJsonAsync<JsonElement>(Ct);
+
+        Assert.Equal((HttpStatusCode.Conflict, Above), (response.StatusCode, untold.GetProperty("code").GetString()));
+        Assert.False(untold.TryGetProperty("most", out _));
+        Assert.DoesNotMatch("[0-9]", untold.GetProperty("title").GetString()!);
+    }
+
+    [Fact]
+    public async Task On_an_order_too_who_may_not_read_payments_is_told_no_sum()
+    {
+        var order = await OrderAsync("4");
+        await TakeAsync(order, "20.00", "cash");
+        await TakeAsync(order, "40.00", "bank");
+        await AddRoleAsync("Refunds only", "sales.read", "payments.refund");
+        var blind = (await MemberAsync(host.Harness, _sales.Client, "Refunds only")).Browser;
+
+        var response = await AdvanceCalls.GiveBackAsync(blind, order, "20.01", "cash");
+        var untold = await response.Content.ReadFromJsonAsync<JsonElement>(Ct);
+
+        Assert.Equal((HttpStatusCode.Conflict, Above), (response.StatusCode, untold.GetProperty("code").GetString()));
+        Assert.False(untold.TryGetProperty("most", out _));
+        Assert.False(untold.TryGetProperty("currency", out _));
+        Assert.DoesNotMatch("[0-9]", untold.GetProperty("title").GetString()!);
+    }
+
+    [Fact]
     public async Task The_refusal_names_the_amount_field_and_leaves_nothing_behind()
     {
         var invoice = await PaidByBankAndReturnedAsync();
@@ -433,6 +475,23 @@ public sealed class RefundCashTests(PostgresFixture postgres, RefundHost host)
             $"/api/sales/invoices/{invoice.Id}/credit-notes",
             new { issueDate = _sales.Today, lines = new[] { new { invoiceLineId = invoice.Line, quantity } } }))).GetProperty("id").GetGuid();
         await _sales.TrackedAsync(() => _sales.PostAndReadAsync(note));
+    }
+
+    /// <summary>A role no company starts with, written as the table owner.</summary>
+    private async Task AddRoleAsync(string name, params string[] permissions)
+    {
+        var tenant = _sales.Tenant.Value;
+        var role = Guid.CreateVersion7();
+        await using var owner = await TestDatabase.OpenOwnerConnectionAsync(host.Harness.OwnerConnectionString, Ct);
+        await TestDatabase.ExecuteAsync(
+            owner, $"INSERT INTO identity.tenant_roles (id, tenant_id, name) VALUES ('{role}', '{tenant}', '{name}')", Ct);
+        foreach (var permission in permissions)
+        {
+            await TestDatabase.ExecuteAsync(
+                owner,
+                $"INSERT INTO identity.tenant_role_permissions (role_id, permission, tenant_id) VALUES ('{role}', '{permission}', '{tenant}')",
+                Ct);
+        }
     }
 
     /// <summary>A refund by a member who may give money back and may not undo payments.</summary>

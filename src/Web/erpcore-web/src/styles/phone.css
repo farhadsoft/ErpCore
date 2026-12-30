@@ -212,6 +212,10 @@
     border-block-end: 0;
   }
 
+  .post-line-warning {
+    flex-basis: 100%;
+  }
+
   .post-line-name {
     flex: 1 1 8rem;
     min-width: 0;
@@ -291,7 +295,7 @@
 
   /* The bar at the foot of a journal ("Yarat") and of a document form ("Təsdiqlə və bağla", "Yadda saxla"). */
   .records.product-card:has(.card-form .journal-button.primary),
-  .records.journal:has(> fieldset .journal-button.primary, > .list-toolbar .journal-button.primary) {
+  .records.journal:has(> fieldset .journal-button.primary, > .list-toolbar:not(.phone-list-bar) .journal-button.primary) {
     padding-block-end: 76px;
   }
 
@@ -309,7 +313,7 @@
     scroll-margin-block-end: var(--space-3);
   }
 
-  .records.journal .list-toolbar .journal-button.primary,
+  .records.journal .list-toolbar:not(.phone-list-bar) .journal-button.primary,
   .document .list-toolbar .document-primary:has(> button:not([aria-disabled='true'])) {
     position: fixed;
     inset-inline: var(--space-3);
@@ -322,7 +326,7 @@
     display: none;
   }
 
-  .records.journal .list-toolbar .journal-button.primary {
+  .records.journal .list-toolbar:not(.phone-list-bar) .journal-button.primary {
     min-height: 48px;
     box-shadow: var(--elevation-2);
   }
@@ -464,6 +468,273 @@
     grid-column: 1 / -1;
     justify-self: end;
     margin: 0;
+  }
+
+  /* A journal's bar (ERPCO-927): the chosen card's name over the buttons, at the foot of the screen; its height is measured. */
+  .records.journal:has(.phone-list-bar) {
+    padding-block-end: var(--pinned-bar, 84px);
+  }
+
+  .records.journal .list-toolbar.phone-list-bar {
+    position: fixed;
+    inset-inline: var(--space-3);
+    inset-block-end: var(--space-3);
+    z-index: 5;
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    margin: 0;
+    padding: var(--space-2);
+    box-shadow: var(--elevation-2);
+  }
+
+  .phone-list-bar > .journal-button {
+    flex: 1;
+    min-height: 48px;
+  }
+
+  .phone-list-bar-selected {
+    flex-basis: 100%;
+  }
+
+  .records.journal:has(.phone-list-bar) .toast {
+    inset-block-end: var(--pinned-bar, 84px);
+  }
+
+  /* The filter row (ERPCO-927): search and "Süzgəc", under them the chosen values and the count. */
+  .journal-filters.phone-filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .phone-filters-search {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .phone-filters-search:empty {
+    display: none;
+  }
+
+  .phone-filters-search > label {
+    display: block;
+  }
+
+  .phone-filters.journal-filters :is(.phone-filters-open, .phone-filters-clear, .phone-filters-action) {
+    width: auto;
+  }
+
+  .phone-filters-open.set {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+
+  .phone-filters-line {
+    display: flex;
+    flex-basis: 100%;
+    align-items: center;
+    gap: var(--space-3);
+    min-width: 0;
+  }
+
+  .phone-filters-line .phone-filters-clear {
+    flex: none;
+    border-color: transparent;
+    background: transparent;
+    color: var(--accent);
+    padding-inline: 0;
+  }
+
+  .phone-filters-values {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .journal-filters .phone-filters-line .journal-count {
+    flex: none;
+    margin-inline-start: auto;
+  }
+
+  .phone-filters-files {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+
+  .phone-filters-files .exports {
+    display: contents;
+  }
+
+  /* The downloads look like "Sütunlar" beside them, as in the toolbar of a wide screen: "Yarat" is the one yellow button. */
+  .phone-filters-files .exports a {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    min-width: 44px;
+    min-height: 44px;
+    padding-block: 0;
+    border-color: var(--field);
+    background: var(--surface);
+    color: var(--ink);
+    font-weight: 400;
+  }
+
+  .phone-filters-files .journal-button {
+    min-height: 44px;
+  }
+
+  /* The panel of "Sütunlar" starts at the row's left edge, not at its button, so it stays on the screen. */
+  .phone-filters-files {
+    position: relative;
+  }
+
+  .phone-filters-files .popover {
+    position: static;
+  }
+
+  .phone-filters-files .popover-panel {
+    inset-inline: 0 auto;
+  }
+
+  /* The whole screen: over the bars, under a dialog that a filter opens. */
+  .phone-filter-screen {
+    position: fixed;
+    inset: 0;
+    z-index: 90;
+    display: flex;
+    flex-direction: column;
+    background: var(--surface);
+  }
+
+  .phone-filter-screen[hidden] {
+    display: none;
+  }
+
+  .phone-filter-head,
+  .phone-filter-foot {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+  }
+
+  .phone-filter-head {
+    justify-content: space-between;
+    border-block-end: 1px solid var(--rule);
+  }
+
+  .phone-filter-head h3 {
+    margin: 0;
+  }
+
+  .phone-filter-head .journal-button {
+    min-width: 44px;
+    min-height: 44px;
+    border-color: transparent;
+  }
+
+  .phone-filter-foot {
+    border-block-start: 1px solid var(--rule);
+  }
+
+  .phone-filter-foot .journal-button {
+    min-height: 48px;
+  }
+
+  .phone-filter-foot .journal-button.primary {
+    flex: 1;
+  }
+
+  .phone-filter-body {
+    flex: 1;
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: var(--space-3);
+  }
+
+  .phone-filter-fields {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-3);
+  }
+
+  .phone-filter-fields > label,
+  .phone-filter-fields .journal-filter-reference {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 2px;
+  }
+
+  .phone-filter-fields :is(select, input, .journal-button) {
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 44px;
+  }
+
+  .phone-filter-fields .journal-filter-reference .picker-row .journal-button {
+    width: 44px;
+    min-height: 44px;
+  }
+
+  .phone-filter-fields .journal-filter-reference input {
+    inline-size: 100%;
+  }
+
+  .phone-period {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-2);
+  }
+
+  .phone-period > span,
+  .phone-period > .popover-presets {
+    grid-column: 1 / -1;
+  }
+
+  .phone-period > .popover-presets {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+
+  .phone-period > .popover-presets button {
+    min-height: 44px;
+    padding-inline: var(--space-3);
+    border: 1px solid var(--field);
+    border-radius: var(--radius-1);
+    background: var(--surface);
+    box-shadow: none;
+    color: var(--ink);
+    font: inherit;
+  }
+
+  .phone-period > .popover-presets button[aria-pressed='true'] {
+    border-color: var(--accent);
+    background: var(--accent-tint);
+    color: var(--ink);
+  }
+
+  .phone-period > label {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .phone-filter-files {
+    margin-block-start: var(--space-3);
+    border-block-start: 1px solid var(--rule);
+  }
+
+  .phone-filter-files h4 {
+    margin-block: var(--space-3) var(--space-2);
+    font-size: var(--text-13);
+    font-weight: 400;
   }
 
   /* Journals: each row is a card. The header stays for a screen reader. */
@@ -681,6 +952,69 @@
     display: none;
   }
 
+  /* A count's search box, and what is added under its list (ERPCO-947). */
+  .count-find input[type='search'] {
+    max-width: none;
+    min-height: 48px;
+  }
+
+  .count-add {
+    margin-block: var(--space-3) 0;
+  }
+
+  .count-add > p {
+    flex-basis: 100%;
+    margin: 0;
+  }
+
+  .count-add .journal-button {
+    min-height: 44px;
+  }
+
+  .count-add .count-add-goods {
+    width: 100%;
+    min-height: 48px;
+  }
+
+  /* A posting line's ✕ stands at the top right of its card, and one button under the lines adds goods (ERPCO-946). */
+  .document .document-lines[data-cards] tbody tr:has(> td[data-card='remove']) {
+    position: relative;
+  }
+
+  .document .document-lines[data-cards] tbody td[data-card='remove'] {
+    position: absolute;
+    inset-block-start: var(--space-2);
+    inset-inline-end: var(--space-2);
+  }
+
+  .document-lines[data-cards] td[data-card='remove'] button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .document-lines[data-cards] tr:has(> td[data-card='remove']) > td[data-card='title'] {
+    padding-inline-end: 52px;
+    min-height: 44px;
+  }
+
+  .line-add {
+    margin-block: var(--space-3) 0;
+  }
+
+  .line-add > button {
+    width: 100%;
+    min-height: 48px;
+  }
+
+  .line-add > p {
+    margin-block: var(--space-2) 0;
+  }
+
+  .document-lines[data-cards] .line-name {
+    display: block;
+    overflow-wrap: anywhere;
+  }
+
   .document .document-lines[data-cards] tbody tr {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -701,6 +1035,20 @@
     display: block;
     color: var(--ink-3);
     font-size: var(--text-13);
+  }
+
+  /* The sign stands beside the label, and the field goes under both. */
+  .document-lines[data-cards] tbody td[data-locked] {
+    white-space: normal;
+  }
+
+  .document-lines[data-cards] tbody td[data-locked]::before {
+    display: inline;
+    margin-inline-end: var(--space-1);
+  }
+
+  .document-lines[data-cards] tbody td[data-locked] > .lock-mark {
+    display: inline;
   }
 
   .document-lines[data-cards] tbody td[data-card='index'] {
@@ -1288,8 +1636,29 @@
     white-space: nowrap;
   }
 
+  /* A finger needs 44 px for each line of the box of what to fix (GH #822). */
+  .form-errors button.problem-link {
+    min-block-size: 44px;
+    min-inline-size: 44px;
+  }
+
   .product-card .card-form .field {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* A new product's kind and unit share a line, so the box under them is on the first screen. */
+  .product-card .starts-selling > fieldset:first-of-type {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 var(--space-2);
+  }
+
+  .product-card .starts-selling > fieldset:first-of-type > :not(.field-radios, .field-radios + .field) {
+    grid-column: 1 / -1;
+  }
+
+  .product-card .sell-missing-actions button {
+    min-block-size: 44px;
   }
 
   .product-card .card-form .field-error,
@@ -2965,4 +3334,31 @@
   .records.document:has(.document-primary > .bar-total ~ button) {
     padding-block-end: 112px;
   }
+}
+
+/* Day total on a phone: the till is a card of its own, and "Print" closes the screen (ERPCO-940). */
+@media screen and (max-width: 600px) {
+  .day-total .day-shop-till:has(.till-lines) {
+    padding: var(--space-3);
+    border: 1px solid var(--rule);
+    background: var(--surface);
+  }
+
+  .day-total .day-shop-till .till-lines {
+    margin-block-end: 0;
+    padding-inline: 0;
+    border-width: 1px 0 0;
+    border-radius: 0;
+  }
+
+  .day-total > .day-print-button {
+    justify-content: center;
+    min-block-size: 44px;
+    inline-size: 100%;
+  }
+}
+
+/* A journal whose downloads are not this member's to take has no heading for them (ERPCO-927). */
+.phone-filter-files:has(> .phone-filters-files:empty) {
+  display: none;
 }

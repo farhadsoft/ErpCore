@@ -20,6 +20,7 @@ import { hasUnsavedChanges } from '../unsaved'
 import { readCookie } from './session'
 import type { SessionUser } from './session'
 import { forgetEmployeeChoices } from '../employees/memory'
+import { forgetWarehouses } from '../inventory/lastWarehouse'
 
 type SessionBarProps = {
   user: SessionUser | null
@@ -55,8 +56,9 @@ export function SessionBar({ user, themeChoice, onChooseTheme }: SessionBarProps
 
   function signOut() {
     setAsking(false)
-    // The next person on a shared device does not inherit the name chosen on documents.
+    // The next person on a shared device does not inherit the name or the warehouse chosen on documents.
     forgetEmployeeChoices()
+    forgetWarehouses()
     logout.current?.requestSubmit()
   }
 

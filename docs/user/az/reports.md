@@ -8,7 +8,7 @@
 
 ## İlkin şərtlər
 
-- İcazələr: Satış tabı `reporting.sales`, Anbar tabı `reporting.stock`, Debitor borcları tabı `reporting.receivables`, yükləmə düymələri əlavə olaraq `reporting.export` tələb edir. Administrator və Mühasibdə hamısı var; Satış rolunda yalnız `reporting.sales` var (ixrac yoxdur).
+- İcazələr: Satış tabı `reporting.sales`, Anbar tabı `reporting.stock`, Debitor borcları tabı `reporting.receivables`, yükləmə düymələri əlavə olaraq `reporting.export` tələb edir. Administrator və Mühasibdə hamısı var; Satış rolunda yalnız `reporting.sales` var (fayla yükləmə yoxdur).
 - Qaimə PDF endpoint-i (`GET /api/sales/invoices/{id}/pdf`) üçün `sales.read` icazəsi lazımdır. Onun düyməsi bu ekranda deyil, **Satış sənədləri**ndədir (aşağıda addım 6); `sales.read` həm Administratorda, həm Satış rolunda var.
 - Demo qaimələrin tarixi demo məlumatların yaradıldığı gündən 2–75 gün əvvələ düşür: satış hesabatında "Başlanğıc" tarixini genişləndirmək lazım gələ bilər (şəkil 1-dəki kimi).
 
@@ -66,7 +66,7 @@ Filtrlərin çoxu dəyişən kimi hesabatı yeniləyir. **Anbar**da **Parametrl�
 
 **Əsas göstəricilər**də filtr yoxdur. Onun mesajı belədir: **Göstəriciləri burada hesablamaq üçün məlumat çox böyükdür. Hesabatlar bölməsindən lazım olan hesabatı açın və dövr və ya filtrlə daraldın.**
 
-**Qaimə siyahısının yükləməsi** (**Satış sənədləri** və **Qaytarmalar**) siyahının bütün sənədlərini verir, ən çoxu 99 999 sənəd, digər yükləmələrdə olduğu kimi. Daha çox olanda pəncərə yazır: **İxracda 100 000 və ya daha çox sətir var. Filtri daraldıb yenidən cəhd edin.**
+**Qaimə siyahısının yükləməsi** (**Satış sənədləri** və **Qaytarmalar**) siyahının bütün sənədlərini verir, ən çoxu 99 999 sənəd, digər yükləmələrdə olduğu kimi. Daha çox olanda pəncərə yazır: **Fayla 100 000 və ya daha çox sətir düşür. Filtri daraldıb yenidən cəhd edin.**
 
 Nadir halda çox böyük bir hesabat yenə tətbiqi dayandıra bilər. Onda Docker onu yenidən işə salır. Hesabatı yenidən istəməzdən əvvəl daraldın.
 
@@ -101,7 +101,7 @@ Bu, yalnız hesabatlara deyil, tətbiqdəki bütün **CSV** və **XLSX** yüklə
 
 ## Addımlar
 
-1. **Hesabatlar bölməsini açın** və alt menyuda **Satış təhlili**, **Anbar qalıqları** və ya **Debitor borcları** seçin; hər biri öz tabını açır. Ekranın başlığı seçilmiş tabın adıdır və üç tab var: **Satış**, **Anbar**, **Debitor borcları**. Satış tabında filtrlər: **Başlanğıc** (tarix), **Son** (tarix), **Qruplaşdırma** (Müştəri, Məhsul, Ay), habelə məcburi olmayan **Müştəri** və **Məhsul** ([yuxarıya baxın](#müştəri-və-ya-məhsul-seçimi)). "Başlanğıc" tarixini geriyə çəkin ki, köhnə demo sənədləri də düşsün:
+1. **Hesabatlar bölməsini açın** və alt menyuda **Satış təhlili**, **Anbar qalıqları** və ya **Debitor borcları** seçin; hər biri öz tabını açır. Ekranın başlığı hesabatın adıdır, məsələn, **Satış təhlili**. Yalnız baxa bildiyiniz tablar görünür: **Satış**, **Anbar**, **Debitor borcları**. Satış tabında filtrlər: **Başlanğıc** (tarix), **Son** (tarix), **Qruplaşdırma** (Müştəri, Məhsul, Ay), habelə məcburi olmayan **Müştəri** və **Məhsul** ([yuxarıya baxın](#müştəri-və-ya-məhsul-seçimi)). "Başlanğıc" tarixini geriyə çəkin ki, köhnə demo sənədləri də düşsün:
 
    ![](../img/reports/01-sales.png)
 
@@ -116,7 +116,7 @@ Bu, yalnız hesabatlara deyil, tətbiqdəki bütün **CSV** və **XLSX** yüklə
    ![](../img/reports/03-stock.png)
 
    **Parametrlər…** hesabatın nə göstərdiyini saxlayır; pəncərədəki **Yarat** düyməsi basılana qədər heç nə dəyişmir:
-   - **Tarixə** (qalıqların tarixi; hər dəfə bu gündən başlayır);
+   - **Tarixə** (qalıqların tarixi; yadda saxlanılmır: yeni açılan hesabat bu gündən başlayır);
    - **Qruplaşdırma**: **Anbar, sonra məhsul** və ya **Məhsul, sonra anbar**;
    - **Anbar** (biri və ya hamısı) və **Məhsul adının hissəsi**;
    - **Göstəricilər**: Miqdar, Dəyər (ən azı biri açıq qalır);
@@ -125,11 +125,11 @@ Bu, yalnız hesabatlara deyil, tətbiqdəki bütün **CSV** və **XLSX** yüklə
 
    **Seriya və vəziyyətlər** seçiləndə seriya üzrə uçotda olan məhsulun altında hər seriya üçün ayrıca sətir olur: əvvəl **Seriyasız**, sonra ada görə. Seriya sətrində yalnız miqdar göstərilir: rezerv, sərbəst miqdar və dəyər seriyalar üzrə aparılmır. Sətirləri yığmaq üçün məhsulun yanındakı oxa klikləyin. Şirkətdə mal vəziyyətləri işlədilirsə, vəziyyətlər miqdarın altında yazılır. **Satmağa yoxdur** bütün qalığı satıla bilməyən vəziyyətlərdə olan məhsulu göstərir. **Sərbəst** yenə miqdardan rezerv çıxılmaqla hesablanır, ona görə satıla bilməyən mal da ora daxildir. Anbar və **Cəmi** sətirlərində seriya və vəziyyət rəqəmləri yoxdur. Bölgü üçün `inventory.read` lazımdır.
 
-   Düymələrin altındakı sətir hansı parametrlərin tətbiq olunduğunu göstərir. Tarixdən başqa hər şey bu brauzerdə, hər istifadəçi üçün ayrıca yadda saxlanılır. Anbar və ya məhsul filtri qoyulubsa, cəmlər süzülmüş sətirlərin cəmidir, üzləşdirmə isə bütün hesabata aiddir. Yüklənən fayllar tarixə, qruplaşdırmaya və filtrlərə uyğundur; onlarda həmişə anbar, məhsul, miqdar, vahid və dəyər sütunları (dəyər: aşağıya bax), bu gün üçün isə rezervdə və sərbəst sütunları da olur. **Seriya və vəziyyətlər** seçiləndə bölünən sətirdən sonra hər seriya və vəziyyət üçün bir sətir gəlir, onun miqdarı **Of which** sütunundadır.
+   Düymələrin altındakı sətir hansı parametrlərin tətbiq olunduğunu göstərir. Tarixdən başqa hər şey bu brauzerdə, hər istifadəçi üçün ayrıca yadda saxlanılır. Anbar və ya məhsul filtri qoyulubsa, cəmlər süzülmüş sətirlərin cəmidir, jurnalla müqayisə isə göstərilmir. Yüklənən fayllar tarixə, qruplaşdırmaya və filtrlərə uyğundur; onlarda həmişə anbar, məhsul, miqdar, vahid və dəyər sütunları (dəyər: aşağıya bax), bu gün üçün isə rezervdə və sərbəst sütunları da olur. **Seriya və vəziyyətlər** seçiləndə bölünən sətirdən sonra hər seriya və vəziyyət üçün bir sətir gəlir. Ekranda onun miqdarı **Miqdar** sütunundadır, fayllarda isə **Of which** sütunundadır.
 
-   **Dəyər** anbarın maya dəyəridir. Server onu yalnız `inventory.cost.read` ilə (və `reporting.stock` ilə) göstərir. Bu hüquq olmasa hər pul məbləği hesabatdan və onun CSV və XLSX fayllarından buraxılır: **Dəyər** sütunu, dəyər üzrə aralıq yekunlar və yekun, jurnalla müqayisə. Miqdarlar qalır, anbar sətirlərində və **Yekun** sətrində də, sorğu uğurla bitir. Veb boş və ya sıfır dəyər sütunu göstərmir, hesabatın parametrləri pəncərəsi isə **Miqdar** və **Dəyər** açarlarını təklif etmir (`StockReportTable.tsx`, `StockSettingsDialog.tsx`, `StockReport.test.tsx`, `StockValueVisibilityTests.cs`, PR #1042). Azərbaycan mətnini ana dilində oxuyan yoxlamayıb. Keçmiş günün dəyəri satışın yazıldığı vaxt məlum olan maya dəyəri ilə hesablanır.
+   **Dəyər** anbarın maya dəyəridir. Server onu yalnız `inventory.cost.read` ilə (və `reporting.stock` ilə) göstərir. Bu hüquq olmasa hər pul məbləği hesabatdan və onun CSV və XLSX fayllarından buraxılır: **Dəyər** sütunu, dəyər üzrə aralıq yekunlar və yekun, jurnalla müqayisə. Miqdarlar qalır, anbar sətirlərində və **Cəmi** sətrində də, sorğu uğurla bitir. Veb boş və ya sıfır dəyər sütunu göstərmir, hesabatın parametrləri pəncərəsi isə **Miqdar** və **Dəyər** açarlarını təklif etmir (`StockReportTable.tsx`, `StockSettingsDialog.tsx`, `StockReport.test.tsx`, `StockValueVisibilityTests.cs`, PR #1042). Azərbaycan mətnini ana dilində oxuyan yoxlamayıb. Keçmiş günün dəyəri satışın yazıldığı vaxt məlum olan maya dəyəri ilə hesablanır.
 
-4. **Debitor borclar və yaşlanma.** **Debitor borcları** tabında filtrlər: **Tarixə** və məcburi olmayan **Müştəri**. Sütunlar: Müştəri, **Vaxtı çatmayıb**, **1-30**, **31-60**, **61-90**, **90+** (gecikmə günləri), **Kredit qalığı**, Cəmi:
+4. **Debitor borclar və yaşlanma.** **Debitor borcları** tabında filtrlər: **Tarixə** və məcburi olmayan **Müştəri**. Sütunlar: Müştəri, **Vaxtı çatmayıb**, **1-30**, **31-60**, **61-90**, **90+** (gecikmə günləri), **Artıq ödəniş**, Cəmi:
 
    ![](../img/reports/04-receivables-ageing.png)
 
@@ -137,7 +137,7 @@ Bu, yalnız hesabatlara deyil, tətbiqdəki bütün **CSV** və **XLSX** yüklə
 
    ![](../img/reports/05-export-buttons.png)
 
-   Klikləmək faylı yükləyir — məsələn `sales-2026-12-01-2026-12-09-customer.csv` — və tab hesabatda qalır. Klik linkin ünvanına keçmir: tətbiq faylı əvvəlcə özü alır, sonra serverin verdiyi adla yükləmələr qovluğuna saxlayır (`src/Web/erpcore-web/src/components/ExportLinks.tsx`). Yükləmə rədd edilsə və ya alınmasa, hesabatda qalırsınız və mesaj çıxır: **İxracda 100 000 və ya daha çox sətir var. Filtri daraldıb yenidən cəhd edin.**, **Bunu ixrac etmək üçün icazəniz yoxdur.**, **Faylı yükləmək mümkün olmadı.** və ya [böyük hesabatlar](#böyük-hesabatlar-növbə-ilə-hazırlanır) barədə iki cümlədən biri. Eyni fayl hələ alınarkən ikinci klik heç nə etmir. Ctrl, Cmd, Shift və ya Alt ilə klik brauzerin öhdəsinə qalır: o, linki özü açır, məsələn yeni tabda; service worker `/api`-ni şəbəkəyə buraxır (PR #169), ona görə həmin sorğu serverə çatır.
+   Klikləmək faylı yükləyir — məsələn `sales-2026-12-01-2026-12-09-customer.csv` — və tab hesabatda qalır. Klik linkin ünvanına keçmir: tətbiq faylı əvvəlcə özü alır, sonra serverin verdiyi adla yükləmələr qovluğuna saxlayır (`src/Web/erpcore-web/src/components/ExportLinks.tsx`). Yükləmə rədd edilsə və ya alınmasa, hesabatda qalırsınız və mesaj çıxır: **Fayla 100 000 və ya daha çox sətir düşür. Filtri daraldıb yenidən cəhd edin.**, **Bunu fayla yükləmək üçün icazəniz yoxdur.**, **Faylı yükləmək mümkün olmadı.** və ya [böyük hesabatlar](#böyük-hesabatlar-növbə-ilə-hazırlanır) barədə iki cümlədən biri. Eyni fayl hələ alınarkən ikinci klik heç nə etmir. Ctrl, Cmd, Shift və ya Alt ilə klik brauzerin öhdəsinə qalır: o, linki özü açır, məsələn yeni tabda; service worker `/api`-ni şəbəkəyə buraxır (PR #169), ona görə həmin sorğu serverə çatır.
 
 6. **Qaimə PDF-i.** **Satış > Satış sənədləri**ni açın, **təsdiqlənmiş** sətri seçib **Çap** basın, ya da qaiməni açıb **Çap: Qaimə** basın ([satış sənədləri](sales-documents.md)). Fayl `GET /api/sales/invoices/{id}/pdf` ünvanından gəlir (`sales.read` icazəsi). Aşağıdakı şəkildə AZ demo şirkətinin **FV/2026/0014** demo qaiməsinin yuxarı hissəsi görünür. Çap olunan sözlər interfeys dilindən yox, şirkətin ölkəsindən asılıdır: Azərbaycandakı şirkət üçün Azərbaycan dilində, Ukrayna, Polşa və Almaniya üçün həmin ölkənin dilində, qalan ölkələr üçün ingiliscə. Şəkil bu dəyişiklikdən əvvəl çəkilib və köhnə mətni göstərir:
 
@@ -148,7 +148,7 @@ Bu, yalnız hesabatlara deyil, tətbiqdəki bütün **CSV** və **XLSX** yüklə
 ## Gözlənilən nəticə
 
 - Hər tab öz cədvəlini və cəmi sətrini göstərir; cəmilər bütün dövrü əhatə edir, bir səhifəni yox.
-- **CSV/XLSX:** ixrac endpoint-ləri (`GET /api/reporting/{tab}/export`) məbləğləri onluq dəqiqliklə ixrac edir və ekrandakı linklər faylı yükləyir: tətbiq onu alıb saxlayır (addım 5).
+- **CSV/XLSX:** yükləmə endpoint-ləri (`GET /api/reporting/{tab}/export`) məbləğləri fayla onluq dəqiqliklə yazır və ekrandakı linklər faylı yükləyir: tətbiq onu alıb saxlayır (addım 5).
 - **Qaimə PDF:** **Satış sənədləri**ndə **Çap** ilə, ya da `GET /api/sales/invoices/{id}/pdf` ilə — daxil olmuş sessiya və ya bearer token ilə.
 
 ### Uyğunlaşma (reconciliation) bannerləri
@@ -209,7 +209,7 @@ Bu ekranda yükləmə düyməsi yoxdur.
 2. Lazımdırsa başqa dövr seçin. Başlanğıc tarixi yoxdursa, ilkin qalıq sətri olmur. Jurnala düşməyən yazılışlar varsa, xəbərdarlıq onların sayını göstərir.
 3. Bütün yazılışı hesabları ilə görmək üçün təsvirə klikləyin.
 
-Ekran bir dəfəyə 100 sətir göstərir; **Daha 100 sətir göstər** növbətiləri əlavə edir. **Dövriyyə** və **Son qalıq** həmişə bütün dövrə aiddir. **Çap** yalnız ekranda açılmış sətirləri çap edir və bunu yazır. Əks yazılış düyməsi və yükləmə yoxdur.
+Ekran bir dəfəyə 100 sətir göstərir; **Daha 100 sətir göstər** növbətiləri əlavə edir. **Dövriyyə** və **Son qalıq** həmişə bütün dövrə aiddir. **Çap** yalnız ekranda açılmış sətirləri çap edir və bunu yazır. Ləğv düyməsi və fayla yükləmə yoxdur.
 
 ## Jurnala yazılmayan əməliyyatlar
 
@@ -240,7 +240,7 @@ Eyni səhifədəki ikinci siyahıdır. Həmişə boş olmalıdır. Orada 15 dəq
 | `reporting.request_invalid` (400) | "Hesabat yüklənmədi: A date is yyyy-MM-dd." | Tarix formatı səhvdir (məsələn 2026-12-08). |
 | `reporting.request_invalid` (400) | "Hesabat yüklənmədi: A grouping is period, customer or product." | Qruplaşdırma dəyəri yanlışdır (API-də). |
 | 403 | "Bu hesabata baxmaq icazəniz yoxdur." | Tabın icazəsi yoxdur (Satış rolunda Anbar və Debitor borcları yoxdur). |
-| 403 (yükləmə) | "Bunu ixrac etmək üçün icazəniz yoxdur." | `reporting.export` icazəsi yoxdur. |
+| 403 (yükləmə) | "Bunu fayla yükləmək üçün icazəniz yoxdur." | `reporting.export` icazəsi yoxdur. |
 | `app.report_busy` (503) | "Başqa böyük hesabat hazırlanır. Bir az sonra yenidən cəhd edin." | [Bir az gözləyib yenidən cəhd edin](#məşğuldur). |
 | `app.report_too_large` (503) | "Bir hesabat üçün məlumat çox böyükdür. Daha qısa dövr seçin və ya filtr əlavə edin." | [Daha az məlumat istəyin](#məlumat-çox-böyükdür). |
 

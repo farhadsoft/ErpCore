@@ -76,6 +76,9 @@ internal sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> opti
                     "ck_tenants_session_lifetime_hours",
                     $"session_lifetime_hours BETWEEN {Tenant.MinSessionLifetimeHours} AND {Tenant.MaxSessionLifetimeHours}");
                 table.HasCheckConstraint(
+                    "ck_tenants_default_payment_term_days",
+                    $"default_payment_term_days BETWEEN 0 AND {Tenant.MaxDefaultPaymentTermDays}");
+                table.HasCheckConstraint(
                     "ck_tenants_time_zone",
                     $"time_zone IN ({string.Join(", ", CompanyTime.Zones.Select(zone => $"'{zone}'"))})");
             });

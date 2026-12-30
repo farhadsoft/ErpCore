@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { useIntl } from 'react-intl'
 import { useAuth } from '../auth/AuthProvider'
 import { can } from '../auth/session'
@@ -37,7 +37,7 @@ const untouched = (line: Line) => !line.id && !line.amount.trim()
 type Fault = { key: number; field: 'supplier' | 'amount'; said: Said }
 
 /** What the company owed each supplier on its start date: entered once per supplier, and taken back when typed wrong. */
-export function OpeningSupplierDebts({ currency }: { currency: string }) {
+export function OpeningSupplierDebts({ currency, arrive }: { currency: string; arrive?: boolean }) {
   const intl = useIntl()
   const { user } = useAuth()
   const reason = useReason('journal.forbidden')
@@ -51,6 +51,12 @@ export function OpeningSupplierDebts({ currency }: { currency: string }) {
   // The list stays on screen while it is read again.
   const [shown, setShown] = useState<SupplierDebt[] | null>(null)
   if (read.data && read.data !== shown) setShown(read.data)
+  // Opened for the old debts: the list comes into view once it is there.
+  const section = useRef<HTMLElement>(null)
+  const loaded = shown !== null
+  useEffect(() => {
+    if (arrive && loaded) section.current?.scrollIntoView?.({ block: 'start' })
+  }, [arrive, loaded])
 
   function changed(text: MessageKey | null) {
     setSaid(text)
@@ -62,7 +68,7 @@ export function OpeningSupplierDebts({ currency }: { currency: string }) {
   const enters = can(user, 'payments.opening') && can(user, 'parties.read')
 
   return (
-    <section className="opening-suppliers" aria-busy={read.loading}>
+    <section ref={section} className="opening-suppliers" aria-busy={read.loading}>
       <div className="opening-heading">
         <h3>{label('opening.suppliers')}</h3>
         {shown && (
@@ -99,13 +105,13 @@ export function OpeningSupplierDebts({ currency }: { currency: string }) {
                 <button
                   type="button"
                   className="journal-button"
-                  aria-label={`${label('journal.action.reverse')}: ${debt.supplierName}`}
+                  aria-label={`${label('journal.action.cancelRecord')}: ${debt.supplierName}`}
                   onClick={() => {
                     setSaid(null)
                     setReversing(debt)
                   }}
                 >
-                  {label('journal.action.reverse')}
+                  {label('journal.action.cancelRecord')}
                 </button>
               )}
             </li>
@@ -126,6 +132,7 @@ export function OpeningSupplierDebts({ currency }: { currency: string }) {
           record={{ id: reversing.id, date: reversing.entryDate }}
           undated={{ closed: 'opening.reverse.closed' }}
           hint="opening.suppliers.reverse.hint"
+          action="journal.action.cancelRecord"
           personalHint="journal.reverse.hintPersonal"
           send={(input, key) => reverseSupplierDebt(reversing.id, input.reason, key)}
           keys={keys}

@@ -17,14 +17,14 @@ internal static class EmailTemplates
                 "ErpCore-a xoş gəlmisiniz.",
                 "Hesabınızı aktivləşdirmək üçün e-poçt ünvanınızı təsdiqləyin",
                 link,
-                "Bu hesabı siz yaratmamısınızsa, bu məktubu nəzərə almayın.")
+                "Qeydiyyatdan siz keçməmisinizsə, heç nə etməyin.")
             : Compose(
                 to,
                 "Confirm your ErpCore account",
                 "Welcome to ErpCore.",
                 "Confirm your email address to activate your account",
                 link,
-                "If you did not create this account, ignore this message.");
+                "If you did not sign up, do nothing.");
 
     public static EmailMessage ResetPassword(string to, Uri link, string? language) =>
         IsAzerbaijani(language)

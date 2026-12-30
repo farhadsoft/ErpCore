@@ -21,6 +21,8 @@ type HomeProps = {
   userId?: string
   tenantId?: string
   onOpen: (sectionId: string, itemId: string, recordId?: string) => void
+  /** Runs the opening of a line of the start list. */
+  onStep?: (open: () => void) => void
 }
 
 /** Home: the cashier's own first screen (GH #1640), everyone else's the sections of the program. */
@@ -33,7 +35,7 @@ export function HomePage(props: HomeProps) {
  * "Əsas" (UI redesign v1, Home.dc.html): every section with its functions, and the user's most used screens. The only
  * figures are today's; the others are under Hesabatlar > Göstəricilər.
  */
-function SectionsHome({ userId, tenantId, onOpen }: HomeProps) {
+function SectionsHome({ userId, tenantId, onOpen, onStep }: HomeProps) {
   const intl = useIntl()
   const t = (key: MessageKey, values?: Record<string, string | number>) => intl.formatMessage(message(key), values)
   const format = useDisplayFormat()
@@ -87,7 +89,7 @@ function SectionsHome({ userId, tenantId, onOpen }: HomeProps) {
         <span className="muted">{t('home.subtitle')}</span>
         <span className="home-date">{formatDate(today, format)}</span>
       </div>
-      <FirstDayCard userId={userId} tenantId={tenantId} today={today} items={items} onOpen={onOpen} />
+      <FirstDayCard userId={userId} tenantId={tenantId} today={today} items={items} onOpen={onOpen} onStep={onStep} />
       <TodayCard onOpen={onOpen} />
       <div className="home-columns">
         <div className="home-sections">

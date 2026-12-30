@@ -101,7 +101,7 @@ This applies to every **CSV** and **XLSX** download in the app, not only to repo
 
 ## Steps
 
-1. **Open the Reports section** and pick **Sales analysis**, **Stock balances** or **Receivables** in the sub-menu; each opens its tab. The screen is headed with the chosen tab's name and has three tabs: **Sales**, **Stock**, **Receivables**. The Sales tab's filters: **From** (start date), **To** (end date), **Group by** (grouping: Customer, Product, Month), and the optional **Customer** and **Product** ([see above](#choosing-a-customer-or-a-product)). Pull the "From" date back so the older demo documents are included:
+1. **Open the Reports section** and pick **Sales analysis**, **Stock balances** or **Receivables** in the sub-menu; each opens its tab. The screen is headed with the report's name, such as **Sales analysis**. It shows only the tabs you may read: **Sales**, **Stock**, **Receivables**. The Sales tab's filters: **From** (start date), **To** (end date), **Group by** (grouping: Customer, Product, Month), and the optional **Customer** and **Product** ([see above](#choosing-a-customer-or-a-product)). Pull the "From" date back so the older demo documents are included:
 
    ![](../img/reports/01-sales.png)
 
@@ -116,7 +116,7 @@ This applies to every **CSV** and **XLSX** download in the app, not only to repo
    ![](../img/reports/03-stock.png)
 
    **Settings…** holds what the report shows; nothing changes until you press **Generate** in the dialog:
-   - **As of** (the date of the balances; it starts at today every time);
+   - **As of** (the date of the balances; it is not remembered, so a newly opened report starts at today);
    - **Grouping**: **Warehouse, then product** or **Product, then warehouse**;
    - **Warehouse** (one or all) and **Product name contains**;
    - **Indicators**: Quantity, Value (at least one stays on);
@@ -125,7 +125,7 @@ This applies to every **CSV** and **XLSX** download in the app, not only to repo
 
    With **Series and states** on, a product that is kept by series has a line for each series under it, **No series** first, then by name. A series line shows the quantity only: reserved, free and value are not kept by series. Click the arrow by the product to fold them. Where a company keeps stock states, the states are written under the quantity, for example New 28 · Damaged 2. **Nothing to sell** marks a product whose whole quantity is in states that may not be sold. **Free** is still quantity less reserved, so it counts goods that may not be sold. The warehouse and **Total** lines carry no series or state figures. The split needs `inventory.read`.
 
-   The line under the buttons says which settings apply. Everything except the date is remembered in this browser, separately for each user. With a warehouse or product filter, the totals are those of the filtered rows, and the reconciliation stays that of the whole report. The download files follow the date, grouping and filters; they always carry the warehouse, product, quantity, unit and value columns (value: see below), and for today also reserved and free. With **Series and states** on, a row that is split is followed by one line for each series and state, its quantity under **Of which**.
+   The line under the buttons says which settings apply. Everything except the date is remembered in this browser, separately for each user. With a warehouse or product filter, the totals are those of the filtered rows, and the comparison with the journal is not shown. The download files follow the date, grouping and filters; they always carry the warehouse, product, quantity, unit and value columns (value: see below), and for today also reserved and free. With **Series and states** on, a row that is split is followed by one line for each series and state. On screen its quantity is under **Quantity**; in the files it is under **Of which**.
 
    **Value** is a stock cost. The server shows it only with `inventory.cost.read` (and `reporting.stock`). Without that right every money figure is left out, of the report and of its CSV and XLSX files: the **Value** column, the value subtotals and total, and the comparison with the journal. Quantities stay, also in the warehouse lines and the **Total** row, and the request still succeeds. The web shows no empty or zero value column, and the report settings dialog then does not offer the **Quantity** and **Value** switches (`StockReportTable.tsx`, `StockSettingsDialog.tsx`, `StockReport.test.tsx`, `StockValueVisibilityTests.cs`, PR #1042). The value of a past day uses the cost known when the sale was written.
 

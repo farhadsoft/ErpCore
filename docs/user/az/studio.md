@@ -2,13 +2,13 @@
 
 ## Məqsəd
 
-Metadata təriflərini dəyişmək: mövcud sahəni yenidən adlandırmaq, gizlətmək, arxivləşdirmək və yeni xüsusi sahə əlavə etmək — hər dəyişiklik əvvəlcə **preview** olunur, sonra tətbiq edilir və versiya tarixçəsindən geri qaytarıla bilir. Şəkillər demo şirkəti "Nümunə Ticarət MMC" üzərində, Administrator sessiyası ilə çəkilib; nümunə sahə **"Endirim %"** (`x_endirim`).
+Metadata təriflərini dəyişmək: sahəni yenidən adlandırmaq və ya gizlətmək, yeni xüsusi sahə əlavə etmək və xüsusi sahəni arxivləşdirmək — hər dəyişiklik əvvəlcə **preview** olunur, sonra tətbiq edilir və versiya tarixçəsindən geri qaytarıla bilir. Şəkillər demo şirkəti "Nümunə Ticarət MMC" üzərində, Administrator sessiyası ilə çəkilib; nümunə sahə **"Endirim %"** (`x_endirim`).
 
 **Dil qeydi:** Studio seçilmiş interfeys dilinə uyğun dəyişir; bu səhifə Azərbaycan dilindəki yazıları verir.
 
 ## İlkin şərtlər
 
-- İcazə: Studio-nu açmaq və işlətmək (o cümlədən overlay və versiya tarixçəsini oxumaq) `metadata.definitions.manage` tələb edir (`StudioPage.tsx:157-176` `/overlay` və `/versions` endpoint-lərini çağırır, hər ikisi `EntityDefinitionEndpoints.cs:50-73`-də bu icazə ilə qorunur; yalnız Administratorda var, Mühasib, Satış, Anbar rollarında yoxdur). `metadata.definitions.read` yalnız qeyd ekranlarının (Tərəfdaşlar, Məhsullar) effektiv varlıq tərifini və JSON sxemini oxuması üçündür, Studio-nu açmağa kifayət etmir.
+- İcazə: Studio-nu açmaq və işlətmək (o cümlədən overlay və versiya tarixçəsini oxumaq) `metadata.definitions.manage` tələb edir (`StudioPage.tsx:167-186` `/overlay` və `/versions` endpoint-lərini çağırır, hər ikisi `EntityDefinitionEndpoints.cs:52-74`-də bu icazə ilə qorunur; yalnız Administratorda var, Mühasib, Satış, Anbar rollarında yoxdur). `metadata.definitions.read` yalnız qeyd ekranlarının (Tərəfdaşlar, Məhsullar) effektiv varlıq tərifini və JSON sxemini oxuması üçündür, Studio-nu açmağa kifayət etmir.
 - Studio səhifəsinin yuxarısındakı **Obyekt** siyahısı ilə hansı varlıq üzərində işlədiyinizi seçin: Müştəri, Təchizatçı, Məhsul.
 - AI modulunun metadata dəyişiklikləri də eyni qaydadan keçir: sxemaya uyğun olmayan patch tətbiq edilmir. PR #214-dən bəri assistent yalnız patch **təklif edir** — heç nə yazmır; tətbiq etmək sizin əməliyyatınızdır və Studio-da oxuduğunuz versiya ilə aparılır. Sahələr cədvəlinin yanındakı **AI-dan soruş** panelində dəyişikliyi öz sözlərinizlə istəyirsiniz (PR #326). Yuxarı paneldəki **AI köməkçi** düyməsi Studio-nu bu paneldə açır. Operator model provayderini konfiqurasiya edənə qədər panel söndürülüdür və bunu yazır ([bələdçi](../../ai-configurator.md)); əl ilə redaktəyə təsir etmir. Panel işlək olanda: cavab yalnız önbaxışda göstərilir (izah, xəbərdarlıqlar və tətbiq edilmədiyi barədə qeydlə), **Dəyişikliyi tətbiq et** basmayınca heç nə dəyişmir. Mətn qutusuna müştəri məlumatı yapışdırmayın: mətniniz AI provayderinə göndərilir.
 
@@ -48,15 +48,15 @@ Metadata təriflərini dəyişmək: mövcud sahəni yenidən adlandırmaq, gizl�
 
    Geri qaytarmaq məlumatı silmir: arxivlənmiş/geri qaytarılmış sahələrin saxlanmış dəyərləri qeyddə qalır.
 
-**Yadda saxlanmamış dəyişiklik.** Baxılmış, amma tətbiq edilməmiş dəyişiklik və ya yarımçıq giriş varsa, başqa ekrana keçəndə o, öz pəncərəsində qalır. Başqa obyekt seçsəniz və ya pəncərəni bağlasanız, "Dəyişikliklər yadda saxlanmayıb. Çıxmaq istəyirsiniz?" soruşulur (obyekt siyahısında PR #298-dən bəri).
+**Yadda saxlanmamış dəyişiklik.** Baxılmış, amma tətbiq edilməmiş dəyişiklik və ya yarımçıq giriş varsa, başqa ekrana keçəndə o, öz pəncərəsində qalır. Başqa obyekt seçsəniz və ya pəncərəni bağlasanız, "Dəyişikliklər yadda saxlanılmayıb. Çıxmaq istəyirsiniz?" soruşulur (obyekt siyahısında PR #298-dən bəri).
 
 Yoxlamaq üçün: **Tənzimləmələr > Studio** açın, yeni sahə əlavə etmə blokunda sahə adı yazın, sonra **Obyekt** siyahısında başqa bəndi seçin. **Qal** yazdığınızı saxlayır; **Çıx** onu atır.
 
 ## Gözlənilən nəticə
 
 - Xüsusi sahə `x_endirim` müştəri formasında və siyahısında görünür, dəyərlər saxlanılır.
-- Hər tətbiq yeni versiya yaradır; istənilən əvvəlki versiyaya qayıtmaq mümkündür.
-- Başqa bir yazıçı ilə toqquşmada dəyişiklik itmir — xəta verir və yenidən yükləməyi təklif edir.
+- Hər tətbiq yeni versiya yaradır. Əvvəlki versiyaya qayıtmaq olar. Qeydlərdə həmin versiyada olmayan seçim varsa, proqram rədd edir.
+- Tərifi əvvəlcə başqası dəyişibsə, sizin dəyişikliyiniz tətbiq olunmur və önbaxış silinir. Xəta göstərilir: **Yenidən yüklə** basın, sonra dəyişikliyi yenidən edin.
 
 ## Tez-tez rast gəlinən xətalar
 
@@ -67,10 +67,10 @@ Yoxlamaq üçün: **Tənzimləmələr > Studio** açın, yeni sahə əlavə etm�
 | `metadata.personal_downgrade_refused` (400) | "x_endirim sahəsində əvvəllər şəxsi məlumat olub, ona görə o, şəxsi qalmalıdır. …" | "Şəxsi məlumat (GDPR)" işarəsini qoyun və ya başqa ad seçin. Mesajda cədvəldə artıq olan sahənin adı varsa, əvvəlcə onun "Şəxsi" işarəsini qoyun, sonra dəyişikliyi yenidən edin. Versiyaya qayıdanda iki sahə bu işarəni itiribsə, birini işarələmək o birinə görə rədd edilir: tarixçədə hər ikisinin işarəli olduğu versiyada "Bu versiyaya qayıt" düyməsini basın. |
 | `metadata.remove_refused` (400) | "A custom field cannot be removed; archive it instead: '<path>'." | Xüsusi sahə silinə bilməz — "Arxiv" seçimini işarələyin. |
 | `metadata.option_in_use` (400) | "Qeydlərdə x_colour sahəsinin “red” seçimi istifadə olunur, ona görə silinə bilməz. Əvvəlcə həmin qeydləri dəyişin və ya seçimi saxlayın: seçimlərin altında “Ləğv et” düyməsini basıb onları yenidən açın." | Qeydlərdən biri hələ bu dəyəri saxlayır. Qeydi dəyişin və ya seçimi saxlayın. Bu mesaj həmin seçimin olmadığı versiyaya qayıdanda və ya köhnə seçim sahəsini onsuz yenidən əlavə edəndə də çıxır. |
-| `metadata.overlay_stale` (409) | Səhifədə: "Bu obyekti başqası dəyişib; yenidən yükləyin" + "Yenidən yüklə" düyməsi (server mesajı: "The definition changed since it was loaded; reload and apply the change again.") | Tərifi başqası dəyişib; "Yenidən yüklə" ilə təzələyib yenidən tətbiq edin. |
+| `metadata.overlay_stale` (409) | Səhifədə: "Bu obyekti başqası dəyişib; yenidən yükləyin" + "Yenidən yüklə" düyməsi (server mesajı: "The definition changed since it was loaded; reload and apply the change again.") | Tərifi başqası dəyişib; "Yenidən yüklə" ilə təzələyib dəyişikliyi yenidən edin. |
 | — | Menyuda Studio bəndi yoxdur | `metadata.definitions.manage` icazəsi yoxdur. |
 | (forma) | "Sahəyə ad verin: latın hərfləri və rəqəmlər, məsələn \"discount\"." | Sahə adı boşdur. |
-| (forma) | "Sahənin adı çox uzundur: “x_” ilə birlikdə 51 simvol, ən çoxu 50 ola bilər. Adı qısaldın." | Ad 50 simvoldan uzundur. |
+| (forma) | "Sahənin adı çox uzundur: “x_” ilə birlikdə 51 simvol, ən çoxu 50 ola bilər. Adı qısaldın." | Ad `x_` ilə birlikdə 50 simvoldan uzundur. |
 | (forma) | "Dəqiqlik onluq rəqəmlərin sayıdır: 0-dan 18-ə qədər." | Ondalıq yer sayı 0–18 arası tam ədəd deyil. |
 
 **Şəxsi məlumat qaydası:** "Şəxsi" işarələnmiş sahə geri alına bilməz — üzərindəki izah deyir: "Şəxsi məlumat işarəsi geri götürülmür: sahədə belə məlumat olubsa, audit jurnalı onu gizlətməyə davam edir (GDPR)."
@@ -83,4 +83,4 @@ Yoxlamaq üçün: **Tənzimləmələr > Studio** açın, yeni sahə əlavə etm�
 
 - [partners.md](partners.md), [products.md](products.md) — dəyişdirilən formalar
 - [navigation.md](navigation.md) — bölmələr və alt menyular
-- [not-yet-on-screen.md](not-yet-on-screen.md) — rollar və icazələrin idarəsi (API)
+- [not-yet-on-screen.md](not-yet-on-screen.md) — hələ ekranda olmayanlar

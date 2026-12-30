@@ -79,7 +79,7 @@ export function CountsJournal({ onOpen, onCreate }: { onOpen: (id: string) => vo
         rows={journal.rows}
         rowKey={(row) => row.id}
         state={{ of: (row) => row.status, legend: ['posted', 'draft'] }}
-        selection={{ key: selected, onSelect: (row) => setSelected(row.id), onOpen: (row) => onOpen(row.id) }}
+        selection={{ key: selected, onSelect: (row) => setSelected(row.id), onDrop: () => setSelected(null), onOpen: (row) => onOpen(row.id) }}
         loading={journal.loading}
         error={journal.error}
         cause={journal.cause}

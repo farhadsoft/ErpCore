@@ -88,7 +88,7 @@ describe('the sale’s form', () => {
       })
     const api = await pressPost({ 'POST /api/sales/invoices/i-1/stock-check': onDate })
 
-    const refusal = await screen.findByRole('alertdialog')
+    const refusal = await screen.findByRole('alert')
     expect(refusal.textContent).toContain('P-1 Süd 1 L')
     expect(payWindow()).toBeNull()
     expect(api.sent('POST', '/api/sales/invoices/i-1/post')).toHaveLength(0)
@@ -104,7 +104,7 @@ describe('the sale’s form', () => {
     const dated = () => json(status, { title: 'Refused.', code, errors: { '/issueDate': ['Refused.'] } })
     const api = await pressPost({ 'POST /api/sales/invoices/i-1/stock-check': dated })
 
-    const refusal = await screen.findByRole('alertdialog')
+    const refusal = await screen.findByRole('alert')
     expect(refusal.textContent).toContain(az[`refusal.${code}`])
     expect(payWindow()).toBeNull()
     expect(api.sent('POST', '/api/sales/invoices/i-1/post')).toHaveLength(0)

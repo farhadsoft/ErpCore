@@ -143,8 +143,8 @@ internal sealed partial class LedgerService(
 
         if (!await db.Accounts.AnyAsync(account => account.Code == accountCode && account.IsActive, cancellationToken))
         {
-            return Result.Failure<RoleView>(new Error(
-                "ledger.account_unknown",
+            return Result.Failure<RoleView>(AccountRefusals.Unknown(
+                accountCode,
                 $"Account '{accountCode}' is not an active account of this company."));
         }
 
@@ -896,7 +896,7 @@ internal sealed partial class LedgerService(
 
     private static Error NoTenant() => new("ledger.tenant_required", "The ledger works inside a company.");
 
-    private static Error UnknownAccount(string code) => new("ledger.account_unknown", $"No account has the code '{code}'.");
+    private static Error UnknownAccount(string code) => AccountRefusals.Unknown(code, $"No account has the code '{code}'.");
 
     private static Error EntryNotFound(Guid id) => new("ledger.entry_not_found", $"No journal entry has the id {id}.");
 

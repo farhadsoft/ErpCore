@@ -4,7 +4,10 @@ import { useAuth } from '../auth/AuthProvider'
 import { can } from '../auth/session'
 import { ProductActions } from '../catalog/ProductActions'
 import { ProductPrices } from '../catalog/ProductPrices'
+import { SellingMissing, SellingQuestion } from '../catalog/SellingDialogs'
+import { writeSelling, type SellingLeft, type SellingPlan } from '../catalog/sellingStart'
 import { useArticleCheck } from '../catalog/useArticleCheck'
+import { useSellingStart } from '../catalog/useSellingStart'
 import { defaultVatRate, useVatRates, withVatRateField } from '../catalog/vatRateField'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { useDocumentName, useDocumentWindow } from '../components/documentWindows'
@@ -18,13 +21,14 @@ import { useGroups } from '../groups/useGroups'
 import { useDisplayFormat } from '../i18n/displayFormat'
 import { message } from '../i18n/locale'
 import { ProblemError, createRecord, getDefinition, getRecord, updateRecord } from '../metadata/api'
-import { pick } from '../metadata/fields'
+import { activeFields, pick } from '../metadata/fields'
 import type { EntityDefinition, FieldErrors, RecordView } from '../metadata/types'
 import { useRecordRefusal } from '../metadata/useRecordRefusal'
 import { canAddRecord, definitionToAdd, recordWritePermission } from '../metadata/writePermission'
 import { CardSeries } from '../series/CardSeries'
+import { ActionKeys } from '../sales/actionKeys'
 import { useCompanyToday } from '../today'
-import { useWindowUnsaved } from '../unsaved'
+import { useUnsavedChanges, useWindowUnsaved } from '../unsaved'
 import { countryDefault, useCompanyCountry } from '../parties/companyCountry'
 import { PartnerCard } from './PartnerCard'
 
@@ -34,12 +38,33 @@ const CARD_COLUMNS = [
   ['kind', 'unit', 'vatRate', 'isActive'],
 ]
 
-function cardLayout(definition: EntityDefinition): EntityDefinition {
+/** A new product's: what its selling block depends on stands over it, and what can wait under it (ERPCO-936). */
+const START_COLUMNS = [
+  ['name', 'kind', 'unit'],
+  ['article', 'code', 'vatRate', 'isActive'],
+]
+
+/** What most new products are: goods counted in pieces (the unit's UN/ECE code). Only what the form offers. */
+function startValues(definition: EntityDefinition): Record<string, string> {
+  const offers = (name: string, value: string) => activeFields(definition).some((field) => field.name === name && field.options?.some((option) => option.value === value))
+  return { ...(offers('kind', 'goods') ? { kind: 'goods' } : {}), ...(offers('unit', 'C62') ? { unit: 'C62' } : {}) }
+}
+
+function cardLayout(definition: EntityDefinition, standard = CARD_COLUMNS): EntityDefinition {
   // A company's own layout (set_form_layout, ADR-0008) wins; the group and what it does not place make one more column.
-  const columns = definition.form?.layout ?? CARD_COLUMNS.map((fields) => ({ fields }))
+  const columns = definition.form?.layout ?? standard.map((fields) => ({ fields }))
   const placed = new Set(columns.flatMap((column) => column.fields))
   const rest = ['group', ...definition.fields.map((field) => field.name).filter((name) => name !== 'group')].filter((name) => !placed.has(name))
   return { ...definition, form: { layout: [...columns, { fields: rest }] } }
+}
+
+/**
+ * What is left to write once a price was added by hand. Only one in the waiting price's own list that is in force on its date
+ * takes its place; a price in another list, or from a later date, leaves it waiting.
+ */
+function afterPrice(left: SellingLeft | null, listId: string, validFrom: string): SellingLeft | null {
+  if (!left?.plan.price || left.plan.price.list.id !== listId || validFrom > left.plan.today) return left
+  return left.plan.stock ? { ...left, plan: { ...left.plan, price: undefined }, priceSaved: true } : null
 }
 
 type View = { kind: 'opening' } | { kind: 'new'; initial: Record<string, unknown> } | { kind: 'edit'; record: RecordView }
@@ -110,6 +135,19 @@ export function RecordCard({
   const storedName = view.kind === 'edit' && typeof view.record.data.name === 'string' ? view.record.data.name : ''
   useDocumentName(view.kind === 'edit' ? view.record.id : id, { party: storedName || undefined, posted: true })
   const documentWindow = useDocumentWindow()
+  const isNewProduct = entity === 'product' && view.kind === 'new' && canWrite
+  // A new product starts as goods in pieces; a copy keeps what it was copied with.
+  const presets = isNewProduct && !copyOf && definition ? startValues(definition) : {}
+  const selling = useSellingStart(isNewProduct && definition !== null && today !== '', { ...presets, ...(view.kind === 'new' ? view.initial : {}) })
+  // The question before a save that records stock, and what a save has left undone after the product itself.
+  const [question, setQuestion] = useState<{ data: Record<string, unknown>; then?: string; plan: SellingPlan } | null>(null)
+  const [left, setLeft] = useState<SellingLeft | null>(null)
+  const [allSaved, setAllSaved] = useState(false)
+  // Counts the prices written from here, for the list under the card to read them again.
+  const [priced, setPriced] = useState(0)
+  const keys = useRef(new ActionKeys())
+  // Figures typed and not in the books yet are lost with the card. While they are being written the form itself still counts as unsaved.
+  useUnsavedChanges(left !== null)
   const articles = useArticleCheck({
     active: entity === 'product',
     except: view.kind === 'edit' ? view.record.id : undefined,
@@ -181,13 +219,32 @@ export function RecordCard({
   // Only a tree that holds the record's own group is offered: a select without it would read as "No group".
   const groupOffered = tree.groups.length > 0 && (!storedGroup || tree.groups.some((candidate) => candidate.id === storedGroup))
 
-  async function save(data: Record<string, unknown>, then?: string) {
+  /** Writes what the plan holds for a saved product; true when nothing is left of it. */
+  async function writePlan(productId: string, plan: SellingPlan): Promise<boolean> {
+    const still = await writeSelling(productId, plan, keys.current)
+    setLeft(still)
+    if (plan.price && !still?.plan.price) setPriced((count) => count + 1)
+    return still === null
+  }
+
+  async function writeLeft(productId: string) {
+    if (!left) return
+    setBusy(true)
+    try {
+      setAllSaved(await writePlan(productId, left.plan))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function save(data: Record<string, unknown>, then?: string, plan: SellingPlan | null = left?.plan ?? null) {
     if (view.kind === 'opening') return
 
     setBusy(true)
     setBanner(null)
     setStale(false)
     setFieldErrors({})
+    setAllSaved(false)
     try {
       let saved: RecordView
       if (view.kind === 'new') {
@@ -209,7 +266,10 @@ export function RecordCard({
 
       tree.reload()
       setTyped(false)
-      if (then !== 'stay') {
+      // The product is stored from here on: whatever fails now, the card goes on as that product's, so no later press makes another.
+      const complete = plan === null || (await writePlan(saved.id, plan))
+      if (complete && plan?.stock) setAllSaved(true)
+      if (complete && then !== 'stay') {
         onClose()
         return
       }
@@ -219,11 +279,14 @@ export function RecordCard({
       setView({ kind: 'edit', record: stored })
       setSaves((count) => count + 1)
     } catch (cause) {
-      setBanner({ cause })
-      if (cause instanceof ProblemError) {
-        setFieldErrors(refusal.fields(cause))
-        setStale(cause.code === 'metadata.record_stale')
-      }
+      const fields = cause instanceof ProblemError ? refusal.fields(cause) : {}
+      setFieldErrors(fields)
+      // A refusal of fields on screen is said by the form, in its box and under each field (GH #822); the card's banner says
+      // every other one, and one that points at a field the card does not show.
+      const pointers = Object.keys(fields)
+      const onScreen = (pointer: string) => definition !== null && activeFields(definition).some((field) => `/${field.name}` === pointer || pointer.startsWith(`/${field.name}/`))
+      if (pointers.length === 0 || !pointers.every(onScreen)) setBanner({ cause })
+      if (cause instanceof ProblemError) setStale(cause.code === 'metadata.record_stale')
     } finally {
       setBusy(false)
     }
@@ -307,12 +370,17 @@ export function RecordCard({
   // A new product starts on the company's standard rate; a copy keeps the rate it was copied with.
   const newInitial =
     view.kind === 'new'
-      ? { ...(ratesOffered ? { vatRate: defaultVatRate(vatRates, today) } : {}), ...countryDefault(definition, country), ...view.initial }
+      ? { ...presets, ...(ratesOffered ? { vatRate: defaultVatRate(vatRates, today) } : {}), ...countryDefault(definition, country), ...view.initial }
       : undefined
   const form = {
     initial: view.kind === 'edit' ? view.record.data : newInitial,
     fieldErrors,
-    onSubmit: (data: Record<string, unknown>, then?: string) => void articles.beforeSave(data.article, () => void save(data, then)),
+    onSubmit: (data: Record<string, unknown>, then?: string) =>
+      void articles.beforeSave(data.article, () => {
+        const plan = isNewProduct ? selling.plan(today) : undefined
+        if (plan?.stock) setQuestion({ data, then, plan })
+        else void save(data, then, plan)
+      }),
     busy: busy || articles.checking,
     locale,
   }
@@ -323,27 +391,66 @@ export function RecordCard({
   if (entity === 'product') {
     const record = view.kind === 'edit' ? view.record : null
     const name = record && typeof record.data.name === 'string' ? record.data.name : ''
+    const textOf = (value: unknown) => (typeof value === 'string' ? value : '')
+    const drawn = !record && selling.offered ? cardLayout(shownDefinition, START_COLUMNS) : cardLayout(shownDefinition)
+    // Under the unit; a company that took the unit off the form still has the kind, which every product needs.
+    const under = activeFields(drawn).some((field) => field.name === 'unit') ? 'unit' : 'kind'
     return (
       <section className="records journal product-card" {...articles.watch}>
         <div className="journal-heading">
-          <h2>{name || intl.formatMessage(message(record ? 'record.title.edit' : 'record.title.new'), { name: pick(definition.label, locale) })}</h2>
+          {/* A new card is headed as its window's tab is: the whole phrase is translated, not built around the entity's label. */}
+          <h2>{name || (record ? intl.formatMessage(message('record.title.edit'), { name: pick(definition.label, locale) }) : intl.formatMessage(message('nav.document.new.product')))}</h2>
           {(!record || typed) && <span className="tag">{intl.formatMessage(message('form.unsaved'))}</span>}
           {record?.markedForDeletion && <span className="tag">{intl.formatMessage(message('product.marked'))}</span>}
           <span className="muted">{intl.formatMessage(message('product.catalog'))}</span>
         </div>
         {notices}
         {articles.dialog}
+        {question && (
+          <SellingQuestion
+            product={textOf(question.data.name)}
+            unit={textOf(question.data.unit) || null}
+            currency={selling.currency}
+            plan={question.plan}
+            onYes={() => {
+              setQuestion(null)
+              void save(question.data, question.then, question.plan)
+            }}
+            onNo={() => setQuestion(null)}
+          />
+        )}
+        {record && left && (
+          <SellingMissing
+            product={name}
+            unit={textOf(record.data.unit) || null}
+            left={left}
+            busy={busy}
+            onAgain={() => void writeLeft(record.id)}
+            onOpenStock={openItem && (() => openItem('warehouse', 'warehouse.opening'))}
+          />
+        )}
+        {allSaved && (
+          <p role="status" className="muted">
+            {intl.formatMessage(message('form.saved'))}
+          </p>
+        )}
         <CardSeries key={`series:${record?.id ?? 'new'}`} record={record} unsaved={unsavedHere} onMarked={reload}>
           {(mark, series) => (
             <>
               <MetadataForm
                 key={record ? `${record.id}:${record.version}:${saves}` : 'new'}
-                definition={cardLayout(shownDefinition)}
+                definition={drawn}
                 {...form}
-                className="card-form"
+                className={!record && selling.offered && !shownDefinition.form?.layout ? 'card-form starts-selling' : 'card-form'}
                 radios={['kind']}
                 readOnly={!canWrite}
-                onChanged={() => setTyped(true)}
+                onChanged={(event) => {
+                  setTyped(true)
+                  setAllSaved(false)
+                  if (!record) selling.follow(event)
+                }}
+                after={record ? undefined : { field: under, node: selling.node }}
+                checks={record ? undefined : selling.checks}
                 extra={{ beside: 'kind', node: mark }}
                 notes={{ article: articles.note }}
                 actions={
@@ -360,8 +467,14 @@ export function RecordCard({
           )}
         </CardSeries>
         {record ? (
-          <ProductPrices key={record.id} productId={record.id} openItem={openItem} />
-        ) : (
+          <ProductPrices
+            key={`${record.id}:${priced}`}
+            productId={record.id}
+            openItem={openItem}
+            // A price added by hand stands: the one still waiting would be written over it.
+            onAdded={(listId, validFrom) => setLeft((now) => afterPrice(now, listId, validFrom))}
+          />
+        ) : selling.pricedHere ? null : (
           <p className="muted">{intl.formatMessage(message('product.price.saveFirst'))}</p>
         )}
       </section>

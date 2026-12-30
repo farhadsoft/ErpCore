@@ -62,7 +62,7 @@ Alıcının adı şirkətin ölkəsindən asılıdır: Azərbaycan üçün "Pər
 
 Nəticə: qaimə təsdiqlənib və tam ödənilib, mal mağazanın qalığından çıxıb, pul isə mağazanın kassasında (nağd və kart) və ya bankdadır. **Ləğv et** (Esc) heç nə təsdiqləmir və pul qeyd etmir.
 
-**Qəbz.** Qaimədə **Təsdiqlə** ilə təsdiqləmisinizsə, **Qəbzi çap et** dərhal təklif olunur. **Təsdiqlə və bağla** ilə və ya qaimələr siyahısından təsdiqlədikdə qəbzi **Satış > Ödəniş qəbzləri** bölməsindən çap edin ([ödəniş qəbzini çap etmək](sales-documents.md#ödəniş-qəbzini-çap-etmək)).
+**Qəbz.** Nağd satışdan sonra **Qəbzi çap et** dərhal təklif olunur: **Təsdiqlə** və **Təsdiqlə və bağla** ilə, həmçinin qaimələr siyahısından təsdiqlədikdə. **Təsdiqlə və bağla** ilə qaimə **Bağla** basılana qədər açıq qalır. Kart və ya bank satışında qəbz yalnız qaimədə **Təsdiqlə** ilə təklif olunur; qalan halda onu **Satış > Ödəniş qəbzləri** bölməsindən çap edin ([ödəniş qəbzini çap etmək](sales-documents.md#ödəniş-qəbzini-çap-etmək)).
 
 **Qaimədə müştəri xanası anbarla necə dəyişir**
 
@@ -77,7 +77,7 @@ Nəticə: qaimə təsdiqlənib və tam ödənilib, mal mağazanın qalığından
 
 ## Mağazadan borcla satış
 
-Adlı müştəri mağazadan götürdüyü mala görə borclu qala bilər. ErpCore təsdiqləməzdən əvvəl bunu yazır (`PostConfirm.tsx`, `retailPost.ts`, `RetailSale.test.tsx`).
+Adlı müştəri mağazadan malı borca (nisyə) götürə bilər: pulu ödəyənə qədər borclu qalır. ErpCore təsdiqləməzdən əvvəl bunu yazır (`PostConfirm.tsx`, `retailPost.ts`, `RetailSale.test.tsx`).
 
 1. Yeni qaimədə mağazanı və müştərini seçin, malları əlavə edib **Təsdiqlə** basın. Qaimələr siyahısında qaralamanı seçib **Təsdiqlə** basmaq da olar.
 2. **Borca satış təsdiqlənsin?** soruşulur və yazılır: "Ödəniş alınmayıb. <müştəri> <məbləğ> borclu qalacaq." Müştərinin əvvəlki borcu varsa (ödənişləri oxumaq hüququ olan üçün): "Ödəniş alınmayıb. <müştəri> <cəmi> borclu olacaq. Əvvəlki borc: <əvvəlki>." Əvvəlki borc oxunana qədər **Borca təsdiqlə** işləmir; oxunmasa, **Yenidən cəhd et** basın.
@@ -109,7 +109,7 @@ Proqramın başqa yerlərində:
 
 - Bir mağazanın pərakəndə alıcısının sifarişi yalnız həmin mağazanın anbarı ilə saxlanılır və onun üzrə pul yalnız orada qəbul edilir.
 - Pərakəndə alıcının heç vaxt borcu olmur, ona görə ona [köhnə borc](old-debts.md) yazılmır.
-- Pərakəndə qaimənin ödənişinə [əks yazılış](sales-documents.md#səhv-daxil-edilmiş-yazılışın-əks-yazılışı) edilibsə, qaimə üzrə yenidən borc yaranır. Yeni ödənişi **Əsasında yarat > Ödəniş qəbzi** ilə, borcun tam məbləği qədər qeyd edin; hissə-hissə ödənişə imtina edilir.
+- Pərakəndə qaimənin ödənişinə [ləğv](sales-documents.md#səhv-daxil-edilmiş-yazılışın-ləğvi) edilibsə, qaimə üzrə yenidən borc yaranır. Yeni ödənişi **Əsasında yarat > Ödəniş qəbzi** ilə, borcun tam məbləği qədər qeyd edin; hissə-hissə ödənişə imtina edilir.
 - Belə satış ödənilməmiş qaldıqca **Hesabatlar > Debitor borcları** hesabatında və **Ödəniş qəbzləri** səhifəsinin **Günün yekunu** tabında onların sayı, məbləği və nömrələri göstərilir, hansı tarix seçilsə də. Günün yekununda kassa seçiləndə o mağazanın satışları qalır. Bəzi mağazalarla məhdudlaşdırılmış istifadəçi bu sətri görmür.
 
 ## Qaytarma: malı geri qəbul etmək və pulu qaytarmaq
@@ -126,7 +126,7 @@ Proqramın başqa yerlərində:
 1. Qaiməyə qayıtmaq üçün qaytarmanı bağlayın və ya qaiməni yenidən açın. **Alıcıya qaytarılmalı:** və məbləğ göstərilir.
 2. **Pulu qaytar** basın.
 3. Alıcının ödədiyi **Üsul**u seçin. Alıcı kartla ödəyibsə də, əvvəlcə **Nağd** seçili olur.
-4. Ekran soruşursa, **Kassa** seçin və **Məbləğ** yazın. Xana boş açılır.
+4. Ekran soruşursa, **Kassa** seçin və **Məbləğ** xanasını yoxlayın. Xanada qaytarıla bilən məbləğ artıq yazılıb.
 5. **Pulu qaytar** basın (burada Enter də işləyir). "Pulun qaytarılması qeydə alındı." görünür.
 
 Kartla və ya bankla ödənilmiş pul eyni üsulla qaytarılır. Nağd alınandan artıq nağd qaytarmaq üçün `payments.reverse` lazımdır (Administrator və Mühasib). Qalan qaydalar [Alıcıya pul qaytarmaq](sales-documents.md#alıcıya-pul-qaytarmaq) bölməsindədir.

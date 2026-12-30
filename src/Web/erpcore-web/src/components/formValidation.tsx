@@ -12,6 +12,24 @@ import { message } from '../i18n/locale'
 export type Options = {
   /** The form checks `pattern` itself and shows the message beside the field: a control that fails only its pattern is not reported here. */
   ownPatterns?: boolean
+  /** The form's own checks, run in the same press as the browser's. */
+  also?: (form: HTMLFormElement) => Problem[]
+}
+
+/** A fault the form found itself or the server refused, to stand in the box with the rest. */
+export type Problem = {
+  /** Where its line leads, and what is marked. */
+  element: HTMLElement
+  /** The field's label, as the user reads it. */
+  label: string
+  /** What is wrong, without the label. */
+  problem: string
+  /** The field's name, for a form that says the problem under the field too, or drops it when the field is set another way. */
+  field?: string
+  /** The id of the text under the field that says the same: the field is described by it, not by its line in the box. */
+  saidBelow?: string
+  /** Typing does not put it right (a picker: only a choice does), so the form drops it with `drop(field)`. */
+  chosenOnly?: boolean
 }
 
 /** One control that is not valid, with the message that names it. */
@@ -125,12 +143,22 @@ export function invalidControls(form: HTMLFormElement, intl: IntlShape, options:
   return found
 }
 
-type Shown = { id: string; text: string; element: Control; described: string | null }
+/** A problem as it stands in the box. */
+export type Shown = Problem & { id: string; text: string; described: string | null }
+
+const inPageOrder = (a: Problem, b: Problem) => (a.element.compareDocumentPosition(b.element) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1)
+
+const goTo = (element: HTMLElement) => {
+  element.focus()
+  // In the middle, so that neither a phone's keyboard nor the bar at the bottom lies over the field. jsdom has no scrolling.
+  element.scrollIntoView?.({ block: 'center' })
+}
 
 /**
  * App-level validation for a plain form. Spread `validation.form(onValid)` on the `<form>` (it carries `noValidate`, the submit check
- * and the clearing of a message once its field is fixed) and render `validation.alert` inside it. On a failed submit the first
- * invalid control gets the focus, `aria-invalid` and a `aria-describedby` that names its message (its own description is kept).
+ * and the clearing of a message once its field is fixed) and render `validation.alert` inside it: one box, each line a button that
+ * leads to its field (GH #822). On a failed submit the first field of the page that is wrong gets the focus, and every one of them
+ * `aria-invalid` and a `aria-describedby` that names its message (its own description is kept).
  */
 export function useFormValidation(options: Options = {}) {
   const intl = useIntl()
@@ -148,37 +176,57 @@ export function useFormValidation(options: Options = {}) {
     }
   }
 
-  function show(items: Shown[]) {
-    unmark(marked.current)
+  function show(problems: Problem[]) {
+    const before = marked.current
+    unmark(before)
+    const items = [...problems].sort(inPageOrder).map((problem, index) => {
+      // What the control already pointed at, without the message of an earlier failed submit: `unmark` has put it back.
+      const described = problem.element.getAttribute('aria-describedby')
+      return {
+        ...problem,
+        id: `${base}-${index}`,
+        text: problem.label === '' ? problem.problem : `${problem.label}: ${problem.problem}`,
+        described,
+      }
+    })
     marked.current = items
+    // Nothing was wrong and nothing is: no new render, so a form handed a fresh empty refusal each time does not loop.
+    if (before.length === 0 && items.length === 0) return
     for (const item of items) {
       item.element.setAttribute('aria-invalid', 'true')
-      item.element.setAttribute('aria-describedby', [item.described, item.id].filter(Boolean).join(' '))
+      item.element.setAttribute('aria-describedby', [item.described, item.saidBelow ?? item.id].filter(Boolean).join(' '))
     }
     setShown(items)
-    if (items.length > 0) setRound((count) => count + 1)
+    if (items.length === 0) return
+    setRound((count) => count + 1)
+    goTo(items[0].element)
+  }
+
+  function take(out: (item: Shown) => boolean) {
+    const gone = marked.current.filter(out)
+    if (gone.length === 0) return
+    unmark(gone)
+    marked.current = marked.current.filter((item) => !gone.includes(item))
+    setShown(marked.current)
   }
 
   function check(form: HTMLFormElement): boolean {
-    const found = invalidControls(form, intl, options)
-    if (found.length === 0) {
-      show([])
-      return true
-    }
-    show(
-      found.map((item, index) => ({
-        id: `${base}-${index}`,
-        text: item.text,
-        element: item.element,
-        // What the control already pointed at, unless it is a message of an earlier failed submit.
-        described: marked.current.find((old) => old.element === item.element)?.described ?? item.element.getAttribute('aria-describedby'),
-      })),
-    )
-    found[0].element.focus()
-    return false
+    const detected = invalidControls(form, intl, options)
+    const own = options.also?.(form) ?? []
+    const found: Problem[] = [...detected, ...own.filter((one) => !detected.some((other) => other.element === one.element))]
+    show(found)
+    return found.length === 0
   }
 
   return {
+    /** The problems still standing. */
+    shown,
+    /** Says what the server refused, field by field, as a failed submit does; an empty list takes the box away. */
+    refuse: show,
+    /** Takes away a field's problems, for a field set without typing (a picker). */
+    drop(field: string) {
+      take((item) => item.field === field)
+    },
     /** Props for the `<form>`: `<form {...validation.form(save)}>`. `onValid` runs only when every control is valid. */
     form(onValid: (event: FormEvent<HTMLFormElement>) => void) {
       return {
@@ -191,25 +239,60 @@ export function useFormValidation(options: Options = {}) {
           const target = event.target
           if (!(target instanceof Element) || !isControl(target) || !target.validity.valid) return
           // A radio group is reported on its first button and fixed by any of them.
-          const fixed = (item: Shown) =>
-            item.element === target || (isRadio(target) && isRadio(item.element) && item.element.name === target.name)
-          const now = marked.current.filter((item) => !fixed(item))
-          if (now.length === marked.current.length) return
-          unmark(marked.current.filter(fixed))
-          marked.current = now
-          setShown(now)
+          take(
+            (item) =>
+              !item.chosenOnly &&
+              (item.element === target || (isRadio(target) && item.element instanceof HTMLInputElement && item.element.name === target.name)),
+          )
         },
       }
     },
-    /** The messages of the last failed submit, one line each; nothing when the form is valid. */
+    /** The box of the last failed submit; nothing when the form is valid. */
     alert: (shown.length > 0 ? (
-      <div role="alert" key={round} className="form-errors">
-        {shown.map((item) => (
-          <p key={item.id} id={item.id} className="error">
-            {item.text}
-          </p>
-        ))}
-      </div>
+      <ProblemBox
+        key={round}
+        heading={intl.formatMessage(message('validation.summary.notSaved'))}
+        items={shown}
+        onGo={(id) => goTo(shown.find((item) => item.id === id)!.element)}
+      />
     ) : null) as ReactNode,
   }
+}
+
+/** The one box of what is wrong (GH #822): a heading, then each problem as a button that goes to its field. */
+export function ProblemBox({
+  heading,
+  items,
+  onGo,
+  note,
+}: {
+  heading: string
+  items: readonly { id: string; text: string }[]
+  onGo: (id: string) => void
+  /** What a refusal says beside its problems: the next step, what support needs. */
+  note?: ReactNode
+}) {
+  const intl = useIntl()
+  const line = (item: { id: string; text: string }) => (
+    <button type="button" id={item.id} className="problem-link" onClick={() => onGo(item.id)}>
+      {item.text}
+    </button>
+  )
+  return (
+    // Not atomic: a line that is fixed changes the count, and the whole box is not read again for it.
+    <div role="alert" aria-atomic="false" className="form-errors">
+      <p>
+        <strong>{heading}</strong>{' '}
+        {items.length === 1 ? line(items[0]) : intl.formatMessage(message('validation.summary.count'), { count: items.length })}
+      </p>
+      {items.length > 1 && (
+        <ul>
+          {items.map((item) => (
+            <li key={item.id}>{line(item)}</li>
+          ))}
+        </ul>
+      )}
+      {note && <p>{note}</p>}
+    </div>
+  )
 }

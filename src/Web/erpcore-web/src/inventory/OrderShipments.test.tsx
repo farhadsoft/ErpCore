@@ -66,10 +66,10 @@ describe('the orders waiting to be sent', () => {
     wrap(<OrderShipments />)
     const waiting = await rowOf('ZAM/2026/0045')
     await waitFor(() => expect(waiting.textContent).toContain('Mərkəz mağazası'))
-    expect(waiting.textContent).toContain('Köçürülməyib')
+    expect(waiting.textContent).toContain('Göndərilməyib')
     const partly = await rowOf('ZAM/2026/0044')
     expect(partly.textContent).toContain('Çörək +1')
-    expect(partly.textContent).toContain('Qismən köçürülüb')
+    expect(partly.textContent).toContain('Qismən göndərilib')
     expect(partly.textContent).toContain('Yolda')
     // An empty circle where nothing left the warehouse, a half one where part did.
     expect(waiting.querySelector('.list-mark svg circle')).toBeTruthy()

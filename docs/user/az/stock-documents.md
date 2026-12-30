@@ -7,7 +7,7 @@ Məhsulu anbara daxil etmək, çıxarmaq və anbarlar arasında yerdəyişmə et
 ## İlkin şərtlər
 
 - **Mədaxil**, **Məxaric** və **Anbarlar arası yerdəyişmə** menyuda yalnız həm `inventory.write`, həm də `inventory.read` icazəsi olan üzvə görünür. İlkin rollardan bunlar Administrator və Anbardır.
-- **İnventarizasiya** və **Anbar hərəkətləri** üçün `inventory.read` lazımdır (Administrator, Mühasib, Kassir, Satış, Satıcı-menecer, Anbar). İnventarizasiyanı saxlamaq və təsdiqləmək üçün `inventory.write` lazımdır: bu icazə olmadan **İnventarizasiya** siyahısında **Yarat** yoxdur; mövcud qaralamada düymələr görünür, amma server rədd edir.
+- **İnventarizasiya** və **Anbar hərəkətləri** üçün `inventory.read` lazımdır (Administrator, Mühasib, Kassir, Satış, Satıcı-menecer, Anbar). İnventarizasiyanı saxlamaq və təsdiqləmək üçün `inventory.write` lazımdır: bu icazə olmadan **İnventarizasiya** siyahısında **Yarat** yoxdur; qaralama isə **Yadda saxla**, **Təsdiqlə** və **Təsdiqlə və bağla** düymələri olmadan açılır.
 - Aktiv anbar və ən azı bir mal növlü məhsul ([anbarlar və inventarizasiya](stocktaking.md), [məhsullar](products.md)).
 
 ## Jurnallar
@@ -22,14 +22,18 @@ Məhsulu anbara daxil etmək, çıxarmaq və anbarlar arasında yerdəyişmə et
 - Bu jurnallarda **Kopyala**, **Təsdiqlə**, **Silinməyə işarələ** və **Çap** düymələri hələ yoxdur. Qaralamanın öz pəncərəsində **Təsdiqlə** və **Silinməyə işarələ**, təsdiqlənmiş mədaxil və yerdəyişmədə isə **Çap** düyməsi var.
 - Nömrələmədən əvvəl təsdiqlənmiş sənədin nömrəsi yerində "—" yazılır. Hərəkətlərinin hamısı bir növdən olmayan köhnə sənəd üç jurnalın heç birində yoxdur. **Anbar hərəkətləri**-ndən istifadə edin.
 
+**Anbar hərəkətləri**-ndə **Sənəd** sütunu malı hərəkət etdirənin nömrəsini göstərir: mədaxil, məxaric, yerdəyişmə, ilkin qalıq, inventarizasiya, satış sənədi və ya kredit-nota. Açmaq üçün nömrəyə klikləyin. Ləğvetmə hərəkətində ləğv edilmiş sənədin nömrəsi yazılır. Satış sənədinin və kredit-notanın nömrəsi yalnız satışlara baxmaq icazəsi olan üzvə görünür, ilkin qalıq nömrəsi isə yalnız `inventory.opening` ilə keçiddir. Yükləmələrdə (CSV, XLSX) bu sütun yoxdur.
+
 ## Mədaxil, məxaric və yerdəyişmə
 
 Telefonda formanın aşağısındakı panel sətirlərin sayını, mədaxildə isə **Məbləğ**i də həmişə göstərir (maya dəyərini görmək icazəsi olana; basanda son sətrə keçilir). Xanaların üstündəki izahlar bir sətrə yığılır: **Doldurma qaydaları**. Seçilmiş işçi də həmin paneldə bir düymədir.
 
+Telefonda yeni mədaxil, məxaric və ya yerdəyişmədə boş sətir olmur. Sətirlərin altındakı **+ Mal əlavə et** basın: məhsulların siyahısı açılır, seçəndən sonra kursor miqdarda olur. Sətrin yuxarısındakı **✕** onu silir. Yeni mədaxil və məxaric bu telefonda sonuncu seçilmiş anbarla açılır; istənilən vaxt başqasını seçə bilərsiniz. Hesabdan çıxanda və ya şirkəti dəyişəndə telefon onu unudur. Bir anbarla məhdudlaşdırılmış işçidə əvvəlki kimi həmin anbar gəlir. Yerdəyişmə və geniş ekran əvvəlki kimidir.
+
 1. **Anbar > Mədaxil**, **Məxaric** və ya **Anbarlar arası yerdəyişmə** bəndini açın və **Yarat** basın.
 2. **Anbar** seçin. Yerdəyişmədə **Haradan (anbar)** və **Haraya (anbar)** seçilir; onlar fərqli olmalıdır. Yalnız aktiv anbarlar təklif olunur.
 3. Hər sətirdə **Məhsul** seçin (yalnız mallar) və **Miqdar** daxil edin (sıfırdan böyük, ən çox 4 onluq rəqəm). **Sətir əlavə et** yeni sətir açır, ən çox 500 sətir. **Anbar** və ya **Məhsul** xanasına yazmaq da olar. Siz yazarkən **Enter** altındakı siyahıda seçilmiş sətri götürür: tam adını və ya kodunu yazdığınız qeyd, yoxdursa birinci sətir. Xanadan çıxsanız, yalnız tam ad və ya kod götürülür. Onda adın bir hissəsi qəbul olunmur: xana boş qalır və altında "Seçilməyib: “…”. Siyahıdan seçin." yazılır. Seçilən məhsulun altında kodu, miqdar xanasının yanında isə vahidi görünür.
-4. Mədaxildə **Vahidin maya dəyəri (ƏDV-siz)** də şirkətin əsas valyutasında daxil edilir. Məxaric və yerdəyişmə mənbə anbarın orta maya dəyəri ilə gedir. ƏDV ödəyicisi olmayan şirkətdə bu xana **Vahidin qiyməti (ödədiyiniz)** adlanır: ödədiyiniz qiyməti olduğu kimi yazın.
+4. Mədaxildə **Vahidin maya dəyəri (ƏDV-siz)** də şirkətin əsas valyutasında daxil edilir. Məxaric və yerdəyişmə mənbə anbarın orta maya dəyəri ilə gedir. ƏDV ödəyicisi olmayan şirkətdə bu xana **Vahidin qiyməti (ödədiyiniz)** adlanır: ödədiyiniz qiyməti olduğu kimi yazın. Maya dəyərini görməyə icazəsi olan üzv xananın altında malın seçilmiş anbardakı **Orta maya dəyəri**ni görür. Yazılan qiymət ondan iki dəfədən çox baha və ya iki dəfədən çox ucuzdursa, xana və yazı qırmızı olur, neçə dəfə fərqləndiyi deyilir və həmin cümlə təsdiq sualında da sətrin altında durur. Bu yalnız xəbərdarlıqdır: heç nə özü yazılmır və təsdiqləmə bağlanmır. Anbarda bu maldan yoxdursa, heç nə yazılmır.
 5. Mədaxildə **Təchizatçı** da seçilir: onsuz forma təsdiqləmir. Tərəfdaşlara baxmaq icazəsi olmayan istifadəçidə bu xana yoxdur və mədaxil təchizatçısız təsdiqlənir. **Təchizatçının sənəd nömrəsi** (ən çox 64 simvol) məcburi deyil. Bazardan alınan mallar üçün Administrator və ya Mühasib **Alış > Təchizatçılar** bölməsində bir dəfə "Bazar" adlı təchizatçı yaradır; belə mədaxildə onu seçin.
 6. Mədaxil və məxaricdə **Şərh** var (ən çox 500 simvol). Şəxsi məlumat yazmayın: təsdiqləndikdən sonra təchizatçı, onun sənəd nömrəsi və şərh dəyişdirilmir.
 
@@ -49,14 +53,14 @@ Məxaricdə **Yadda saxla** düyməsi yoxdur: onun saxlanılan qaralaması yoxdu
 
 Yeni məxaric və yerdəyişmədə **Nömrə** və **Tarix** yerində **Təsdiqlənəndə verilir** yazılır: hər ikisini sənəd təsdiqlənəndə server verir. Yeni mədaxildə belə yazılan yalnız nömrədir; **Tarix** dəyişə biləcəyiniz xanadır (bax: [Mədaxilin tarixi](#mədaxilin-tarixi)).
 
-**Pəncərələr və qalıq.** Bu sənədlərin hər biri jurnalın yanında öz pəncərəsində açılır ([naviqasiya](navigation.md)). Məhsul seçəndə **Qalığı göstər** xanasını işarələsəniz, sənədin anbarındakı miqdar görünür; yerdəyişmədə göndərən anbar göstərilir ([satış sənədləri](sales-documents.md), `documents/stockColumn.tsx`).
+**Pəncərələr və qalıq.** Bu sənədlərin hər biri jurnalın yanında öz pəncərəsində açılır ([naviqasiya](navigation.md)). Mədaxildə məhsul seçəndə **Qalığı göstər** xanasını işarələsəniz, sənədin anbarındakı miqdar görünür ([satış sənədləri](sales-documents.md), `documents/stockColumn.tsx`). Məxaricdə və yerdəyişmədə xana lazım deyil: seçimdə məxaric edən və ya göndərən anbarın qalığı dərhal görünür, formada isə hər sətrin miqdarının altında yazılır, məsələn "Mərkəzi anbar: 24 Ədəd". Sətirdəki miqdar qalıqdan çoxdursa, yazı "çatmır" ilə bitir; qalıq yoxdursa, "yoxdur" yazılır. Bu yalnız xəbərdarlıqdır: forma heç nəyi bağlamır. Bunun üçün qalığı görmək icazəsi (`inventory.read`) lazımdır (`inventory/lineStock.tsx`).
 
 ## Mədaxili və ya yerdəyişməni saxlayıb sonra təsdiqləmək
 
 **Yadda saxla** (Ctrl+S) basın. Sənəd açıq qalır və "Yadda saxlanılıb. Anbara hələ yazılmayıb." yazılır. Təsdiqləyənədək anbara və mühasibata heç nə yazılmır.
 
 - Saxlamaq üçün yalnız anbar lazımdır (yerdəyişmədə **Haradan (anbar)**). Qalanı sonra yazıla bilər: təchizatçı, miqdar, maya dəyəri. Boş sətir saxlanmır. Miqdarı və ya maya dəyəri olan sətirdə məhsul seçilməlidir.
-- Davam etmək üçün qaralamanı jurnaldan açın. Anbara yazmaq icazəsi olan hər üzv onu istənilən cihazda dəyişə bilər. Yalnız baxmaq icazəsi olan üzv ona baxa bilər. Qaralama saxlanıldığı **İşçi** ilə qalır, onu həmkarınız açanda da; siz başqasını seçsəniz və ya həmin ad söndürülübsə, dəyişir.
+- Davam etmək üçün qaralamanı jurnaldan açın. Anbara yazmaq icazəsi olan hər üzv onu istənilən cihazda dəyişə bilər. Qaralama saxlanıldığı **İşçi** ilə qalır, onu həmkarınız açanda da; siz başqasını seçsəniz və ya həmin ad söndürülübsə, dəyişir.
 - **Təsdiqlə** və **Təsdiqlə və bağla** əvvəlcə ekrandakını saxlayır, sonra təsdiqləyir. Təsdiqləmədən əvvəlki sual eynidir. Təsdiqləmə rədd edilsə, qaralama saxlanıldığı kimi qalır.
 - Mədaxilin tarixi saxlanmır. Bu gündən başqa gün seçmisinizsə, təsdiqləyəndə onu yenidən seçin.
 - Lazım olmayan qaralama üçün **Silinməyə işarələ** basın. O, jurnalda qalır və təsdiqlənmir. **İşarəni götür** onu yenidən adi qaralama edir.
@@ -77,7 +81,8 @@ Yeni mədaxildə **Tarix** şirkətinizin saat qurşağı üzrə bu günlə baş
 Tarix bu hallarda qəbul edilmir:
 
 - bu gündən sonradırsa və ya 1 yanvar 2000-dən əvvəldirsə;
-- mədaxildəki mallardan biri həmin anbarda o gün və ya daha sonra inventarizasiya edilib təsdiqlənibsə: inventarizasiya o malı artıq nəzərə alıb. Bu gün həmişə qəbul edilir.
+- mədaxildəki mallardan biri həmin anbarda o gün və ya daha sonra inventarizasiya edilib təsdiqlənibsə: inventarizasiya o malı artıq nəzərə alıb;
+- mədaxildəki mallardan birinin həmin anbardakı ilkin qalığının tarixindən əvvəldirsə: ilkin qalıq o malı artıq nəzərə alıb. Bu gün həmişə qəbul edilir.
 
 Orta maya dəyəri tarixə yox, təsdiqləmə ardıcıllığına görə hesablanır: artıq təsdiqlənmiş məxaric və satışların maya dəyəri dəyişmir.
 
@@ -163,7 +168,7 @@ Yoldakı mallar **Anbar > Yolda olan mallar** siyahısında görünür.
 İnventarizasiyanın yaradılması, saxlanması və təsdiqlənməsi [anbarlar və inventarizasiya](stocktaking.md#qalığı-saymaq) səhifəsində təsvir olunub. Yuxarıdakı üç sənəddən fərqləri:
 
 - **Yadda saxla** qaralamanı saxlayır. **Təsdiqlə** və **Təsdiqlə və bağla** əvvəlcə ekrandakını saxlayır, sonra təsdiqləyir.
-- Sual belədir: "İnventarizasiya təsdiqlənsin?". Orada hər sətir **Faktiki miqdar** və vahidi ilə, həmçinin **Sətir sayı** göstərilir; miqdarlar cəmlənmir.
+- Sual belədir: "İnventarizasiya təsdiqlənsin?". Orada sayılan, uyğun gələn və fərqli sətirlərin sayı yazılır. Yalnız fərqli sətirlər **Uçot üzrə**, **Faktiki miqdar** və **Fərq** ilə göstərilir. Sayılmayan sətirlərin sayı da yazılır.
 - **Təsdiqlə**-dən sonra nişan **Təsdiqlənib** olur, forma "Təsdiqlənmiş inventarizasiya dəyişdirilə bilməz." yazır və **Yadda saxla**, **Təsdiqlə** və **Təsdiqlə və bağla** düymələri yox olur. İnventarizasiya formasında **Yarat** düyməsi yoxdur: formanı bağlayıb siyahıda **Yarat** basın.
 - Saxlama və təsdiqləmə zamanı "Təsdiqlənir… Gözləyin." yazılır.
 - Təsdiqləməyə aydın cavab gəlməyəndə ekran inventarizasiyanı yenidən oxuyur. Təsdiqlənibsə, təsdiqlənmiş kimi göstərilir. Yenə xəta görürsünüzsə, təkrar cəhddən əvvəl **Anbar > İnventarizasiya** siyahısında statusunu yoxlayın.
@@ -177,7 +182,7 @@ Yoldakı mallar **Anbar > Yolda olan mallar** siyahısında görünür.
 Təsdiqlənmiş sənəd yalnız oxumaq üçün açılır və "Təsdiqlənmiş anbar sənədi dəyişdirilə bilməz." yazılır.
 
 - Nömrə, tarix, anbar (yerdəyişmədə iki anbar), sətirlər və varsa şərh görünür.
-- Mədaxildə göstərilibsə, təchizatçı (təsdiqləmə anındakı adı ilə) və onun sənəd nömrəsi də görünür. Təchizatçının adını mədaxili aça bilən hər kəs, o cümlədən Satış rolu görür; maya dəyəri üçün ayrıca icazə qalır.
+- Mədaxildə göstərilibsə, təchizatçı (təsdiqləmə anındakı adı ilə) və onun sənəd nömrəsi də görünür. Təchizatçının adını mədaxili aça bilən hər kəs görür; maya dəyəri üçün ayrıca icazə qalır.
 - Sətirlərin vahid maya dəyəri və **Ümumi maya dəyəri**, aşağıda isə yekun göstərilir. Mədaxildə vahid sütunu **Vahidin maya dəyəri (ƏDV-siz)**, məxaric və yerdəyişmədə isə **Vahidin maya dəyəri** adlanır.
 - **Bağla** jurnala qaytarır. Təsdiqlənmiş anbar sənədində **Əsasında yarat** və **Hərəkətlər** düymələri hələ yoxdur. Mədaxil və yerdəyişmədə **Çap** var; məxaricdə yoxdur.
 
@@ -205,10 +210,10 @@ Vərəqdə bunlar var:
 
 ### UI-də necə yoxlamalı
 
-1. Admin kimi təchizatçısı və vahidləri fərqli iki məhsulu olan **Mədaxil** təsdiqləyin. Bağlayın, jurnaldan açın və **Çap** basın. **Gözlənilən:** **Qiymət**, **Məbləğ**, **Cəmi**, hər vahid üzrə cəmi miqdar və iki imza yeri olan A4 vərəq.
+1. Administrator kimi təchizatçısı və vahidləri fərqli iki məhsulu olan **Mədaxil** təsdiqləyin. Bağlayın, jurnaldan açın və **Çap** basın. **Gözlənilən:** **Qiymət**, **Məbləğ**, **Cəmi**, hər vahid üzrə cəmi miqdar və iki imza yeri olan A4 vərəq.
 2. Çap pəncərəsini bağlayın və **Ctrl+P** basın. **Gözlənilən:** eyni vərəq.
 3. **Satış** rolu olan üzv kimi daxil olun. **Gözlənilən:** **Anbar** menyusunda **Mədaxil** yoxdur, ona görə mədaxili açmaq və çap etmək olmur.
-4. Admin kimi [mədaxili ləğv edin](cancel-goods-receipt.md) və çap edin. **Gözlənilən:** vərəqdə **Ləğv edilib** yazılıb, imza yeri yoxdur.
+4. Administrator kimi [mədaxili ləğv edin](cancel-goods-receipt.md) və çap edin. **Gözlənilən:** vərəqdə **Ləğv edilib** yazılıb, imza yeri yoxdur.
 
 ## Maya dəyəri 0
 
@@ -249,7 +254,7 @@ Server təsdiqlənən hər mədaxil, məxaric, yerdəyişmə və inventarizasiya
 
 ## Məlum məhdudiyyətlər
 
-- Sənədi və ya yeni formanı bağlayanda jurnal yenidən başlayır: filtrlər və səhifə itir (GH #863).
+- Sənədi və ya yeni formanı bağlayanda jurnal olduğu kimi qalır: filtrlər və səhifə itmir.
 
 ## Dil qeydi
 

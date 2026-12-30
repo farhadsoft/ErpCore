@@ -25,7 +25,8 @@ export function StockDocuments({ kind }: { kind: DocumentKind }) {
   return (
     <StockDocumentsJournal
       kind={kind}
-      onCreate={() => documents.open({ type: kind, id: null })}
+      // A reader only looks (decision 210); opening stock has its own right, checked above.
+      onCreate={kind === 'opening' || can(user, 'inventory.write') ? () => documents.open({ type: kind, id: null }) : undefined}
       onOpen={(id, draft) => documents.open(draft && keepsDrafts(kind) ? { type: kind, id, draft: true } : { type: kind, id })}
       onImport={kind === 'opening' ? () => documents.open({ type: 'openingFile', id: null }) : undefined}
     />

@@ -47,14 +47,14 @@ internal sealed class PriceList : ITenantOwned
     /// <summary>One of the three lists every company has. The cost list is never the default.</summary>
     public static PriceList CreateStandard(
         TenantId tenantId,
-        StandardPriceKind kind,
-        string countryCode,
+        string kind,
+        string name,
         bool isDefault,
         string currency,
         DateTimeOffset now)
     {
-        var list = Create(tenantId, kind.NameFor(countryCode), isDefault, currency, now);
-        list.BecomeStandard(kind.Code, now);
+        var list = Create(tenantId, name, isDefault, currency, now);
+        list.BecomeStandard(kind, now);
         return list;
     }
 

@@ -43,12 +43,21 @@ export const COMPANY_FIELDS = [
 /** `baseCurrency` is set when the company is created and no request changes it, so it is not part of the form. */
 export async function getCompany(
   signal?: AbortSignal,
-): Promise<{ company: Company; hasLogo: boolean; baseCurrency: string }> {
+): Promise<{ company: Company; hasLogo: boolean; baseCurrency: string; paymentTermDays: number | null }> {
   const body = await getJson<
-    Partial<Record<keyof Company, string | null>> & { hasLogo?: boolean; baseCurrency?: string | null }
+    Partial<Record<keyof Company, string | null>> & {
+      hasLogo?: boolean
+      baseCurrency?: string | null
+      paymentTermDays?: number | null
+    }
   >('/api/identity/company', signal)
   const company = Object.fromEntries(COMPANY_FIELDS.map((field) => [field, body[field] ?? ''])) as Company
-  return { company, hasLogo: body.hasLogo === true, baseCurrency: body.baseCurrency ?? '' }
+  return {
+    company,
+    hasLogo: body.hasLogo === true,
+    baseCurrency: body.baseCurrency ?? '',
+    paymentTermDays: body.paymentTermDays ?? null,
+  }
 }
 
 /** The whole profile; an empty box is sent as no value. */
@@ -152,6 +161,11 @@ export function getCalendar(
 
 export async function saveTimeZone(timeZone: string): Promise<void> {
   await put('/api/identity/company/time-zone', { timeZone })
+}
+
+/** The days from the issue date to the due date of an invoice without one; null puts the 14 days back (GH #74). */
+export async function savePaymentTerm(days: number | null): Promise<void> {
+  await put('/api/identity/company/payment-term', { days })
 }
 
 /** The last closed day; null reopens every period. */

@@ -1,6 +1,7 @@
-import { useEffect, useId, useState } from 'react'
+import { useContext, useEffect, useId, useState } from 'react'
 import { useIntl } from 'react-intl'
 import { ProductName } from '../catalog/ProductName'
+import { DocumentsContext } from '../components/documentWindows'
 import { MoneyText, useDisplayFormat } from '../i18n/displayFormat'
 import { formatDate, formatDateTime, formatQuantity } from '../i18n/format'
 import { message, type MessageKey } from '../i18n/locale'
@@ -51,6 +52,7 @@ import { can, isLimited } from '../auth/session'
 import { ActionKeys } from '../sales/actionKeys'
 import { PaymentReceipt } from '../documents/PaymentReceipt'
 import { hasReceipt } from '../documents/readReceipt'
+import { lastTill } from '../tills/lastTill'
 import { PaymentEntry } from './PaymentEntry'
 import { ReverseDialog } from './ReverseDialog'
 
@@ -199,7 +201,7 @@ export function OrdersJournal({ onOpen, onCreate, holdsBack, userId }: OrdersPro
         actions={actions}
         selected={selected && named(selected)}
         actionError={actionError}
-        selection={onOpen && { key: selectedId, onSelect: (order) => setSelectedId(order.id), onOpen }}
+        selection={onOpen && { key: selectedId, onSelect: (order) => setSelectedId(order.id), onDrop: () => setSelectedId(null), onOpen }}
         filters={
           <>
             <PeriodPopover value={period} onChange={setPeriod} />
@@ -316,7 +318,7 @@ export function PaymentsJournal({ userId, openItem, initialShop, dayTotal }: Pay
   const { user } = useAuth()
   const limited = isLimited(user)
   // Kept here, so that a look at the entries does not lose the date and the till the day total was read for.
-  const [day, setDay] = useState<DayChoice>({ date: '', warehouseId: initialShop ?? '' })
+  const [day, setDay] = useState<DayChoice>(() => ({ date: '', warehouseId: initialShop ?? lastTill(user) }))
   const [heldOn, setHeldOn] = useState('')
   const openOrder =
     openItem && can(user, 'sales.read') ? (id: string) => openItem('sales', 'sales.orders', id) : undefined
@@ -391,6 +393,8 @@ function PaymentEntries({ userId, recorders }: { userId?: string; recorders: Rea
       : selected.reversedById
         ? 'refusal.payments.already_reversed'
         : null
+  // Money given back is not a payment, so its button does not call it one.
+  const cancelLabel: MessageKey = selected && isGivenBack(selected) ? 'journal.action.cancelRecord' : 'journal.action.reverse'
   /** Counts the presses, so each one reads the payment anew; the row is the one it was pressed on. */
   const [receipt, setReceipt] = useState<{ payment: Payment; customer: string | null; press: number } | null>(null)
   const print: JournalAction =
@@ -414,9 +418,10 @@ function PaymentEntries({ userId, recorders }: { userId?: string; recorders: Rea
           print,
           ...(canReverse && {
             reverse: offReason
-              ? { kind: 'off', reason: intl.formatMessage(message(offReason)) }
+              ? { kind: 'off', reason: intl.formatMessage(message(offReason)), label: cancelLabel }
               : {
                   kind: 'live',
+                  label: cancelLabel,
                   onClick: () => {
                     setDone(false)
                     setReversing(selected!)
@@ -430,6 +435,11 @@ function PaymentEntries({ userId, recorders }: { userId?: string; recorders: Rea
           onSelect: (payment) => {
             if (payment.id === selectedId) return
             setSelectedId(payment.id)
+            setDone(false)
+            setReceipt(null)
+          },
+          onDrop: () => {
+            setSelectedId(null)
             setDone(false)
             setReceipt(null)
           },
@@ -527,6 +537,18 @@ export function MovementsJournal() {
   const [warehouseId, setWarehouseId] = useState('')
   const [warehouses, setWarehouses] = useState<readonly WarehouseName[]>([])
   const range = usePeriodRange(period)
+  const { user } = useAuth()
+  const documents = useContext(DocumentsContext)
+  const documentOf = ({ document }: Movement) => {
+    if (!document) return missing
+    // Opening stock has a page of its own right; without it the number is only read.
+    if (!documents || (document.kind === 'opening' && !can(user, 'inventory.opening'))) return document.number
+    return (
+      <button type="button" className="journal-number plain" onClick={() => documents.open({ type: document.kind, id: document.id })}>
+        {document.number}
+      </button>
+    )
+  }
   const journal = useJournal<Movement>(
     JSON.stringify([range, warehouseId]),
     (cursor, signal) => listMovements(range, warehouseId, cursor, signal),
@@ -573,6 +595,7 @@ export function MovementsJournal() {
         { label: 'journal.column.date', cell: (movement) => formatDate(movement.documentDate, format) },
         { label: 'journal.column.postedAt', cell: (movement) => formatDateTime(movement.occurredAt, format) },
         { label: 'journal.column.movement', cell: (movement) => intl.formatMessage(message(KINDS[movement.kind])) },
+        { label: 'journal.column.document', cell: documentOf },
         { label: 'journal.column.product', cell: (movement) => <ProductName product={products[movement.productId]} /> },
         { label: 'journal.column.warehouse', cell: (movement) => movement.warehouseName || missing },
         {

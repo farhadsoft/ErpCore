@@ -5,6 +5,14 @@ import { assertSession, endSession, holdSession, SessionError, sessionHeld, sess
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS', 'TRACE'])
 
+const writeListeners = new Set<(path: string) => void>()
+
+/** Told the path of every request that may change data and was accepted. Returns the way to stop listening. */
+export function subscribeWrites(listener: (path: string) => void): () => void {
+  writeListeners.add(listener)
+  return () => void writeListeners.delete(listener)
+}
+
 /**
  * A 403 the host explained: its problem title (or a default), and its `code` so a page can word it in the app language. `traceId`
  * is the 32 hex digits of the answer's trace, when it sent a valid one: what support looks a refusal up by. `body` is the
@@ -85,6 +93,7 @@ export async function apiFetch(input: string, init: RequestInit = {}): Promise<R
   // A 4xx or 5xx the page does not explain may mean it is talking to a newer server than the bundle it runs: the
   // watcher compares build ids and offers a reload. It never blocks the caller's own error handling.
   reportApiFailure(response.status)
+  if (write && response.ok && !input.startsWith('/bff/')) writeListeners.forEach((listener) => listener(input))
 
   return response
 }

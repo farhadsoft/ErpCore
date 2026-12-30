@@ -37,7 +37,10 @@ internal enum InvoiceStatus
 /// </summary>
 internal sealed class Invoice : ITenantOwned, ICustomFields
 {
-    /// <summary>The payment term a draft starts with when nobody states one: 14 days, the common European default.</summary>
+    /// <summary>
+    /// The payment term of a draft when neither the document nor the company's settings state one (GH #74): 14 days, the common
+    /// European default. A credit note always starts with it.
+    /// </summary>
     public const int DefaultTermDays = 14;
 
     // EF Core materializes the entity through this constructor and the private setters.
@@ -263,16 +266,17 @@ internal sealed class Invoice : ITenantOwned, ICustomFields
 
     /// <summary>
     /// Moves the dates of a draft. Without a sale date the sale date follows the issue date, which is what makes the common case
-    /// (the supply happened when the invoice was issued) one field on the wire. Without a due date the payment term is the default.
+    /// (the supply happened when the invoice was issued) one field on the wire. Without a due date it is the issue date plus
+    /// <paramref name="termDays"/>, the company's payment term, or <see cref="DefaultTermDays"/> when the company set none.
     /// </summary>
-    public Result SetDates(DateOnly issueDate, DateOnly? saleDate, DateOnly? dueDate)
+    public Result SetDates(DateOnly issueDate, DateOnly? saleDate, DateOnly? dueDate, int? termDays)
     {
         if (!IsDraft)
         {
             return Fail("sales.invoice_posted", "A posted invoice never changes; correct it with a credit note.");
         }
 
-        var due = dueDate ?? issueDate.AddDays(DefaultTermDays);
+        var due = dueDate ?? issueDate.AddDays(termDays ?? DefaultTermDays);
         if (due < issueDate)
         {
             return Fail("sales.due_date_invalid", "A due date is not before the issue date.");

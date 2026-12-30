@@ -31,8 +31,8 @@ import { orderName, orderTitle } from './documentName'
 import { OrderStateLine, OrderStateRoom } from './OrderStateMark'
 import { useOrderStates } from './useOrderStates'
 import type { Draft, LineDraft } from './draft'
-import { FIELD_LABELS } from './fieldLabels'
 import { useAsked } from './useAsked'
+import { documentProblems, gapId, missingCells, useDocumentProblems, type HeaderPlace } from './useDocumentProblems'
 import { useSeries } from '../series/useSeries'
 import { InvoiceFromOrderDialog } from './InvoiceFromOrderDialog'
 import { OrderTransfers } from './OrderTransfers'
@@ -41,6 +41,7 @@ import { isPositive, movedByLine } from '../sales/orderSend'
 import { missingInOrder, orderDraft, orderInput } from './orderDraft'
 import { invoiceState } from './orderInvoices'
 import { priceListOf, withPriceList } from './priceList'
+import { HeldPriceNotes } from './HeldPriceNotes'
 import { PriceListField } from './PriceListField'
 import { usePriceList } from './usePriceList'
 import { useCompanyToday } from '../today'
@@ -48,8 +49,8 @@ import { ReferenceSelect } from './ReferenceSelect'
 import { RetailFix, RetailHint } from './RetailNotes'
 import { useRetailBuyers, useShopChoice } from './useRetailBuyers'
 import { buyerOfShop, retailBuyer } from '../sales/retail'
-import { lineItems, lineSaid, priceItems } from './lineSaid'
-import { refusedAt, refusedCells, refusedLine, stillRefused, type Refused, type RefusedCell } from './refusedAt'
+import { fieldFaults } from './lineSaid'
+import { refusedCells, stillRefused, type Refused } from './refusedAt'
 import { useFailureText } from './useFailureText'
 import { refusedMark, withOrderDocuments } from './orderDocuments'
 import { ProblemText } from '../components/ProblemText'
@@ -118,6 +119,9 @@ export function OrderForm({ id, onClose, onOpenInvoice, onOpenTransfer }: Props)
   return <OrderEditor initial={loaded} onClose={onClose} onOpenInvoice={onOpenInvoice} onOpenTransfer={onOpenTransfer} />
 }
 
+/** The header's fields as the page has them, for the order of the box's lines. */
+const HEADER_ORDER: HeaderPlace[] = ['date', 'customer', 'warehouse', 'priceList']
+
 function OrderEditor({ initial, onClose, onOpenInvoice, onOpenTransfer }: Omit<Props, 'id'> & { initial: OrderDetail | null }) {
   const intl = useIntl()
   const format = useDisplayFormat()
@@ -129,7 +133,7 @@ function OrderEditor({ initial, onClose, onOpenInvoice, onOpenTransfer }: Omit<P
   const [draft, setDraft] = useState<Draft>(() => orderDraft(initial, '', ownShop))
   const [saved, setSaved] = useState<string>(() => JSON.stringify(orderInput(orderDraft(initial, '', ownShop))))
   // A new order gets the company's date when the server answers: a typed date stays, and the form is not marked changed.
-  useCompanyToday((today) => {
+  const companyToday = useCompanyToday((today) => {
     if (initial || !today) return
     setDraft((current) => ({ ...current, issueDate: current.issueDate || today }))
     const blank = JSON.stringify(orderInput(orderDraft(null, '', ownShop)))
@@ -146,8 +150,7 @@ function OrderEditor({ initial, onClose, onOpenInvoice, onOpenTransfer }: Omit<P
   const [sending, setSending] = useState(false)
   const [structure, setStructure] = useState(false)
   const [busy, setBusy] = useState(false)
-  // `cells`: the wrong fields a refused save lists one by one, in the order of the list. A later message replaces both.
-  const [error, setError] = useState<(Said & { cells?: RefusedCell[] }) | null>(null)
+  const [error, setError] = useState<Said | null>(null)
   const [refused, setRefused] = useState<Refused[]>([])
   const [notice, setNotice] = useState<string | null>(null)
   const [keys] = useState(() => new ActionKeys())
@@ -216,6 +219,9 @@ function OrderEditor({ initial, onClose, onOpenInvoice, onOpenTransfer }: Omit<P
     editable: !linesLocked,
     isNew: initial === null && order === null,
     savedName: order?.priceListName,
+    storedCustomer: order?.customerId ?? null,
+    storedList: order?.priceListId,
+    today: companyToday,
   })
 
   // In a window of its own nothing this form opens takes its place, so what was typed stays where it is.
@@ -272,29 +278,23 @@ function OrderEditor({ initial, onClose, onOpenInvoice, onOpenTransfer }: Omit<P
     const next = { ...draft, ...patch }
     // A mark goes when its own value changes; the others stay, with the list (decision 174).
     setRefused((current) => stillRefused(current, draft, next))
-    // The list counts the rows as they were saved: with a row added or removed its numbers would be wrong.
-    if (next.lines.length !== draft.lines.length || next.lines.some((line, index) => line.key !== draft.lines[index].key)) {
-      setError((current) => (current?.cells ? null : current))
-    }
     setDraft((current) => ({ ...current, ...patch }))
   }
 
-  const missing = useAsked(
-    missingInOrder(draft, book).map((gap) => ({
-      ...gap,
-      id: gap.line === undefined ? gap.field : `${gap.field}:${draft.lines[gap.line - 1].key}`,
-    })),
-  )
-  const fields = missing.left.map((gap) => {
-    const field = intl.formatMessage(message(FIELD_LABELS[gap.field]))
-    return gap.line === undefined ? field : intl.formatMessage(message('form.required.line'), { field, line: gap.line })
+  // One box at the top says what a press found empty and what the server refused in a field (GH #822).
+  const gaps = useAsked(missingInOrder(draft, book).map((gap) => ({ ...gap, id: gapId(gap, draft) })))
+  const [footnote, setFootnote] = useState<Said>()
+  const priced = prices.explained(gaps.left)
+  const problems = useDocumentProblems(form, documentProblems(intl, draft, priced.fields, refused, HEADER_ORDER, priced.said), {
+    busy,
+    heading: intl.formatMessage(message('validation.summary.notSaved')),
+    note: footnote,
   })
-  const alert = error ?? (fields.length > 0 ? { text: intl.formatMessage(message('form.required'), { fields: fields.join(', ') }) } : null)
-  const [holdRefusal, showRefusal] = useShownRefusal(error)
+  const [holdRefusal] = useShownRefusal(error)
 
   function complete(): boolean {
-    if (missing.ask()) return true
-    showRefusal()
+    if (gaps.ask()) return true
+    problems.raise()
     setNotice(null)
     return false
   }
@@ -310,7 +310,6 @@ function OrderEditor({ initial, onClose, onOpenInvoice, onOpenTransfer }: Omit<P
     setOrder(next)
     // What was marked and listed belongs to the draft that is replaced here.
     setRefused([])
-    setError((current) => (current?.cells ? null : current))
     setDraft(fresh)
     setSaved(JSON.stringify(orderInput(fresh)))
     prices.settled()
@@ -373,6 +372,7 @@ function OrderEditor({ initial, onClose, onOpenInvoice, onOpenTransfer }: Omit<P
   async function onSave() {
     setError(null)
     setRefused([])
+    setFootnote(undefined)
     setFix(null)
     if (!complete()) return
     setBusy(true)
@@ -385,47 +385,25 @@ function OrderEditor({ initial, onClose, onOpenInvoice, onOpenTransfer }: Omit<P
       show(await getOrder(next.id).catch(() => next))
       setNotice(intl.formatMessage(message('form.saved')))
     } catch (cause) {
-      const at = refusedAt(cause, draft)
-      const cells = refusedCells(cause, draft)
-      const several = cells.length > 1
-      setRefused(several ? cells : at ? [at] : [])
-      if (cause instanceof ProblemError && cause.code === 'sales.order_advance_other_shop') otherShop()
-      // `lines` carry the product names the rows show.
-      else {
-        const sent = { ...draft, lines }
+      if (cause instanceof ProblemError && cause.code === 'sales.order_advance_other_shop') {
+        setRefused(refusedCells(cause, draft))
+        otherShop()
+      } else {
         const said = reason(cause)
         if (order) said.text = await withOrderDocuments(intl, cause, order.id, said.text)
-        setError(
-          several
-            ? {
-                ...said,
-                text: saveFailure(intl, intl.formatMessage(message('lineRefusal.several'))),
-                items: priceItems(intl, reason, cause, sent)?.map(({ item }) => item) ?? lineItems(intl, said, cause, cells, sent),
-                cells,
-              }
-            : inSentence(lineSaid(intl, said, cause, at, sent), (text) => saveFailure(intl, text, refusedLine(at))),
-        )
+        // `lines` carry the product names the rows show.
+        const faults = fieldFaults(intl, reason, cause, { ...draft, lines }, said)
+        if (faults.length > 0) {
+          setRefused(faults)
+          setFootnote(said)
+          problems.raise()
+        } else setError(inSentence(said, (text) => saveFailure(intl, text)))
       }
       // The server may have refused it for money taken since it was read: the lines and the panel must show that.
       if (cause instanceof ProblemError) moneyRead.reread()
     } finally {
       setBusy(false)
     }
-  }
-
-  /** A click on a listed fault goes to its field. */
-  function goToCell(index: number) {
-    const cell = error?.cells?.[index]
-    if (!cell) return
-    const { key, field } = cell
-    const row = form.current?.querySelector(`tr[data-line="${key}"]`)
-    const box = row?.querySelector<HTMLElement>(
-      field === 'characteristicId'
-        ? '[data-field="productId"] [aria-invalid="true"]'
-        : `[data-field="${field}"] :is(input, select, button)`,
-    )
-    box?.focus()
-    box?.scrollIntoView?.({ block: 'center', inline: 'nearest' })
   }
 
   const title = order ? orderTitle(intl, order, format) : intl.formatMessage(message('order.title.new'))
@@ -587,9 +565,10 @@ function OrderEditor({ initial, onClose, onOpenInvoice, onOpenTransfer }: Omit<P
           onCancel={() => setConfirmMark(false)}
         />
       )}
-      {alert && (
+      {problems.alert}
+      {error && (
         <div role="alert" className="error form-refusal" ref={holdRefusal}>
-          <ProblemText said={alert} onItem={error?.cells ? goToCell : undefined} />
+          <ProblemText said={error} />
         </div>
       )}
       {notice && (
@@ -654,13 +633,15 @@ function OrderEditor({ initial, onClose, onOpenInvoice, onOpenTransfer }: Omit<P
           onUse={() => edit({ customerId: shopBuyer.id, customerLabel: shopBuyer.name })}
         />
       )}
+      <HeldPriceNotes prices={prices} date={draft.issueDate} />
       {/* The answer to a save replaces the draft, so nothing is edited while one is on its way. */}
       <fieldset className="form-body" disabled={busy}>
         <div className="document-fields">
-          <label>
+          <label data-field="date">
             {intl.formatMessage(message('form.field.issueDate'))}
             <input
               type="date"
+              aria-label={intl.formatMessage(message('form.field.issueDate'))}
               value={draft.issueDate}
               disabled={readOnly}
               aria-invalid={refused.some((one) => one.field === 'date') || undefined}
@@ -668,9 +649,10 @@ function OrderEditor({ initial, onClose, onOpenInvoice, onOpenTransfer }: Omit<P
                 prices.dateChanged()
                 edit({ issueDate: event.target.value })
               }} />
+            {problems.under('date')}
           </label>
           <div className={retail.buyers.length > 0 ? 'retail-customer retail-wide' : 'retail-customer'}>
-            <label>
+            <label data-field="customer">
               {intl.formatMessage(message('form.field.customer'))}
               <ReferenceSelect
                 entity="customer"
@@ -688,7 +670,7 @@ function OrderEditor({ initial, onClose, onOpenInvoice, onOpenTransfer }: Omit<P
             </label>
             <RetailHint text={swapped ? 'retail.swapped' : null} />
           </div>
-          <label>
+          <label data-field="warehouse">
             {intl.formatMessage(message('form.field.warehouse'))}
             <WarehouseSelect
               ariaLabel={intl.formatMessage(message('form.field.warehouse'))}
@@ -710,7 +692,9 @@ function OrderEditor({ initial, onClose, onOpenInvoice, onOpenTransfer }: Omit<P
               }}
             />
           </label>
-          <PriceListField prices={prices} invalid={refused.some((one) => one.field === 'priceList')} />
+          <PriceListField prices={prices} invalid={refused.some((one) => one.field === 'priceList')}>
+            {problems.under('priceList')}
+          </PriceListField>
           {currency && (
             <label>
               {intl.formatMessage(message('form.field.currency'))}
@@ -731,11 +715,12 @@ function OrderEditor({ initial, onClose, onOpenInvoice, onOpenTransfer }: Omit<P
           totals={preview.priced}
           currency={currency}
           readOnly={linesLocked}
-          refused={refused}
+          refused={[...refused, ...missingCells(gaps.left, draft)]}
           vatFree={vatFree}
           onChange={(next) => edit({ lines: next })}
           onProduct={prices.productChosen}
           priceHint={prices.hint}
+          priceLock={prices.lock}
           stockWarehouseId={draft.warehouseId}
           priceAt={{ listId: draft.priceListId, on: draft.issueDate }}
           series={{ book, warehouseId: draft.warehouseId }}

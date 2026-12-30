@@ -1,3 +1,4 @@
+using ErpCore.Modules.Audit.Contracts;
 using ErpCore.Modules.Inventory.Contracts;
 using ErpCore.Modules.Sales.Contracts;
 using ErpCore.Infrastructure.Authorization;
@@ -5,6 +6,7 @@ using ErpCore.Infrastructure.Modules;
 using ErpCore.Infrastructure.Persistence;
 using ErpCore.Modules.Ledger.Application;
 using ErpCore.Modules.Ledger.Contracts;
+using ErpCore.Modules.Ledger.Domain;
 using ErpCore.Modules.Ledger.Endpoints;
 using ErpCore.Modules.Ledger.Handlers;
 using ErpCore.Modules.Ledger.Infrastructure;
@@ -29,6 +31,12 @@ public sealed class LedgerModule : IModule
         services.AddScoped<LedgerPostingService>();
         services.AddScoped<ILedgerPosting, LedgerPostingService>();
         services.AddScoped<ILedgerService, LedgerService>();
+        // The entry of a sale or a receipt carries its cost, and a refused posting keeps the whole event. Who may read the journal sees
+        // both there, so the audit log shows them to the same people and to nobody else (ERPCO-816).
+        services.AddSingleton(new AuditFieldMask(
+            nameof(JournalLineRow), [nameof(JournalLineRow.Debit), nameof(JournalLineRow.Credit)], LedgerPermissions.Read));
+        services.AddSingleton(new AuditFieldMask(
+            nameof(PostingFailure), [nameof(PostingFailure.Payload), nameof(PostingFailure.ErrorMessage)], LedgerPermissions.Read));
         services.AddScoped<ILedgerBalanceQuery, LedgerBalanceQuery>();
         services.AddScoped<UnpostedDocuments>();
         services.AddSingleton<UnpostedStatus>();

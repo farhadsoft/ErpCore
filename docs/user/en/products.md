@@ -17,11 +17,11 @@ Create and edit product and service records: code, article, group, name, kind, u
 
    ![](../img/products/01-list.png)
 
-2. **Press Create** (Ins). The card is headed "New Product". The fields are **Code**, **Article** (optional: the vendor's number, up to 64 characters, the list search finds it; see [A repeated article](#a-repeated-article)), **Name**, **Group** (once the company has groups), **Kind** (Goods / Service), **Unit** (Piece, Kilogram, Gram, Litre, Metre, Square metre, Hour, Day, Set, Kilometre), **VAT rate** and **Active**. The card shows them in columns, without section headings. Example: code `MHS-001`, name `Çay dəsti` (tea set), kind Goods, unit Piece, VAT rate "ƏDV 18%" (VAT 18%), Active checked:
+2. **Press Create** (Ins). The card is headed "New Product". **Goods** and **Piece** are already chosen, and the price and the stock can be typed here too (see [Price and stock of a new product](#price-and-stock-of-a-new-product)). The fields are **Code**, **Article** (optional: the vendor's number, up to 64 characters, the list search finds it; see [A repeated article](#a-repeated-article)), **Name**, **Group** (once the company has groups), **Kind** (Goods / Service), **Unit** (Piece, Kilogram, Gram, Litre, Metre, Square metre, Hour, Day, Set, Kilometre), **VAT rate** and **Active**. The card shows them in columns, without section headings. Example: code `MHS-001`, name `Çay dəsti` (tea set), kind Goods, unit Piece, VAT rate "ƏDV 18%" (VAT 18%), Active checked:
 
    ![](../img/products/02-form.png)
 
-3. **The VAT rate is a list** of the rates your company offers; you cannot type one. A new product starts on the company's **default** rate. A new company has none yet, so the box opens empty: choose one in **Settings > Company**, on the **Tax** tab.
+3. **The VAT rate is a list** of the rates your company offers; you cannot type one. A new product starts on the company's **default** rate. A new Azerbaijani company starts with 18 % if it said at sign-up that it pays VAT. An Azerbaijani or Polish company that said it does not starts with "not subject to VAT". Otherwise the box opens empty: choose a rate in **Settings > Company**, on the **Tax** tab.
 
 4. **Check the rate and press "Save and close".** The product appears in the list (**Save** alone saves and stays on the card):
 
@@ -40,6 +40,26 @@ The card shows names and codes, then kind, unit, VAT rate and **Active**, then t
 - **Close** (Esc): returns to the list, asking first if anything was typed.
 
 **Prices** lists the price in force today in each price list, without VAT, with its currency and start date. For a company that is not a VAT payer today the screen says instead that the price is what the buyer pays. **Add price** (Ins) asks for the price list, the price (up to 4 decimals) and the date it applies from. It needs `catalog.prices.post`, a saved product and at least one price list.
+
+## Price and stock of a new product
+
+A new product starts as **Goods** in **Piece**; change either if it is not so. The box **For selling** takes what you need to sell it at once. All of it may stay empty.
+
+- **Selling price** goes into the default price list and applies from today. For a VAT payer the prices are typed without VAT.
+- **How many you have** and **You paid** (for one unit) are typed together. The stock goes to your warehouse; with more than one, choose the **Warehouse**.
+
+With a quantity typed, **Save** first shows the product, the stock and its cost and asks "Record the stock?". **No** saves nothing. **Yes** saves the product, then the price, then the stock, as one opening stock document for this product. The stock enters the warehouse and the accounts at once and cannot be edited. While the product is not sold yet, the document can be cancelled in **Warehouse > Opening stock** and entered again.
+
+If something stops in the middle, the card stays open and says what is saved, what is not and why. **Try again** writes only what is missing, so the stock is never written twice.
+
+The price needs `catalog.prices.post`. The stock needs `inventory.opening` and `inventory.read`, and a company in Azerbaijan or Ukraine. Without the right, that part is not shown. A service has no stock boxes, and a copy keeps the kind and unit of its product.
+
+### How to test it in the UI
+
+1. Open **Sales > Products** and press **Create**. Expected: **Goods** and **Piece** are chosen.
+2. Type a name, choose the VAT rate, type 2.50 in **Selling price**, 20 in **How many you have** and 1.60 in **You paid**. Press **Save**. Expected: the question shows the cost 32.00.
+3. Press **No**. Expected: nothing is saved. Press **Save** again, then **Yes**. Expected: "Saved.", and **Prices** shows 2.50 from today.
+4. Open **Warehouse > Opening stock**. Expected: one document with 20 of this product.
 
 ## A repeated article
 
@@ -125,7 +145,7 @@ Type in the **Search** box above the list. The list filters as you type, on the 
 ## Expected result
 
 - The product appears in the list; its code must be unique.
-- **The code can be left empty.** The save gives the next code of the company's code rule (on by default), and a code you type is kept. If the rule was switched off through the API (see [API appendix](api-appendix.md)), the code is required. The code of a saved product cannot be cleared. A warehouse form still asks for its code. A file import still needs a code in every row.
+- **The code can be left empty.** The save gives the next code of the company's code rule (on by default), and a code you type is kept. If the rule was switched off through the API (see [API appendix](api-appendix.md)), the code is required. The code of a saved product cannot be cleared. A new warehouse may leave its code empty too. A file import still needs a code in every row.
 - **The unit of a used product cannot change.** A product is used once it has a stock movement, a line of a stock count (a draft too), a line of a draft goods receipt or transfer, a line of an open sales order or a line of a posted invoice. Saving with the same unit still works. To free the unit, remove the product from the draft or open order that holds it. Otherwise create a new product.
 - The VAT rate and the unit of measure are validated: a wrong value is not saved, and the error is shown next to the field.
 - A product that is inactive or marked for deletion cannot be put on a new sales order or invoice. A new product is always created active.

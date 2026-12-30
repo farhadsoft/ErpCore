@@ -109,8 +109,9 @@ describe('the series of a sales invoice line', () => {
     fireEvent.change(screen.getByRole('textbox', { name: 'Miqdar 1' }), { target: { value: '3' } })
     save()
 
-    await screen.findByRole('alertdialog')
-    expect(screen.getByRole('alertdialog').textContent).toContain(`${az['series.label']} (sətir 1)`)
+    const box = await screen.findByRole('alert')
+    expect(box.textContent).toContain(`${az['series.label']} (sətir 1)`)
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('combobox', { name: new RegExp(`^${az['series.label']}`) })))
     expect(server.sent('PUT', INVOICE)).toHaveLength(0)
   })
 

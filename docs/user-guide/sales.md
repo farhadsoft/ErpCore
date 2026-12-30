@@ -2,7 +2,7 @@
 
 ## What it is for
 
-The Sales module (`src/Modules/Sales/`) manages draft sales orders, draft and posted sales invoices, credit notes that correct posted invoices, rendered invoice and credit-note PDFs, and email delivery to the buyer snapshot. Every quantity and money amount on the wire is a decimal string (`SalesEndpoints.cs`). Invoice payment terms set a `DueDate` deadline only (`Invoice.DefaultTermDays = 14` in `src/Modules/Sales/ErpCore.Modules.Sales/Domain/Invoice.cs`): by permanent project rule ([ADR-0007](../adr/0007-no-riba.md), guarded by `tests/ErpCore.ArchitectureTests/NoInterestTests.cs`), ErpCore contains no riba (no late-payment interest, no interest-bearing installments, no interest accrual, and no system-generated interest postings).
+The Sales module (`src/Modules/Sales/`) manages draft sales orders, draft and posted sales invoices, credit notes that correct posted invoices, rendered invoice and credit-note PDFs, and email delivery to the buyer snapshot. Every quantity and money amount on the wire is a decimal string (`SalesEndpoints.cs`). Invoice payment terms set a `DueDate` deadline only (`Invoice.DefaultTermDays = 14` in `src/Modules/Sales/ErpCore.Modules.Sales/Domain/Invoice.cs`, unless the company set its own: Settings, Company, 0 to 365): by permanent project rule ([ADR-0007](../adr/0007-no-riba.md), guarded by `tests/ErpCore.ArchitectureTests/NoInterestTests.cs`), ErpCore contains no riba (no late-payment interest, no interest-bearing installments, no interest accrual, and no system-generated interest postings).
 
 ## Feature status
 
@@ -85,7 +85,7 @@ Role needed: `sales.read` to see documents, `sales.write` to create and save, `s
 1. Sign in. The app opens **Sales > Sales documents** (az **Satış > Satış sənədləri**).
 2. Result: the journal lists invoices newest first, 50 at a time; the arrows under the table turn the pages. **Sales > Returns** lists credit notes in the same journal, read-only.
 3. Click a row to select it; click the number, double-click or press Enter to open it. **Copy** opens a new invoice filled from the selected one, **Post** posts a selected draft after a confirmation, **Print** downloads the PDF of a selected posted document. A disabled button says why.
-4. **Create** opens the form: customer, warehouse, date, sale date and the lines on the **Goods** tab; **Additional** holds the due date and the VAT exemption basis, and **Comment** is below the lines. For customer, warehouse and product, type to get quick matches, or press the choose button (or F4) to open a window with a search box. Arrow keys move; Enter or a double-click chooses; Esc closes. While text is typed, **Enter** takes the highlighted row of the list under the field (a list opened in an empty box highlights nothing): the entry whose whole name or code was typed (the upper of two), otherwise the first row. A list holds 10 rows; an entry typed in full that they leave out is put on top. Leaving the box takes the text only when it is the whole name or code of exactly one entry (PR #1549, `LookupField.tsx`, `LookupField.test.tsx`). A number box keeps a half-typed number when another window takes the focus, and a value that arrives in the focused empty box is selected, so typing replaces it (PR #1549, `DecimalInput.tsx`, `DecimalInput.test.tsx`). **Create** in the window adds a new record (PR #270, `SelectionDialog.tsx`, `LookupField.tsx`). When choosing a product on a line, tick **Show stock** to add a column with the quantity on hand in the document's warehouse; the button on a row (or → on the highlighted row) lists the other warehouses. The tick is off at first and is remembered in the browser. The same tick is on every document with product lines; a price list shows the total of all warehouses (`stockColumn.tsx`).
+4. **Create** opens the form: customer, warehouse, date, sale date and the lines on the **Goods** tab; **Additional** holds the due date and the VAT exemption basis, and **Comment** is below the lines. A due date left empty is set at saving to the date plus the company's [payment term](identity.md#5-view-or-update-company-profile-and-logo), 14 days if none is set (PR #1727). For customer, warehouse and product, type to get quick matches, or press the choose button (or F4) to open a window with a search box. Arrow keys move; Enter or a double-click chooses; Esc closes. While text is typed, **Enter** takes the highlighted row of the list under the field (a list opened in an empty box highlights nothing): the entry whose whole name or code was typed (the upper of two), otherwise the first row. A list holds 10 rows; an entry typed in full that they leave out is put on top. Leaving the box takes the text only when it is the whole name or code of exactly one entry (PR #1549, `LookupField.tsx`, `LookupField.test.tsx`). A number box keeps a half-typed number when another window takes the focus, and a value that arrives in the focused empty box is selected, so typing replaces it (PR #1549, `DecimalInput.tsx`, `DecimalInput.test.tsx`). **Create** in the window adds a new record (PR #270, `SelectionDialog.tsx`, `LookupField.tsx`). When choosing a product on a line, tick **Show stock** to add a column with the quantity on hand in the document's warehouse; the button on a row (or → on the highlighted row) lists the other warehouses. The tick is off at first and is remembered in the browser. The same tick is on every document with product lines; a price list shows the total of all warehouses (`stockColumn.tsx`).
 5. Amount, VAT and Total come from the server while you type (preview); **Save** stores the draft. The screen calculates no money itself. **Post** or **Post and close** saves unsaved changes, then posts after a confirmation, with an `Idempotency-Key`.
 6. **Close** (Esc) asks before leaving unsaved changes. Another section, menu item or the **ErpCore** name also asks first; **Stay** keeps the form (PR #253, `App.tsx`, `App.unsaved.test.tsx`).
 
@@ -161,6 +161,7 @@ Role needed: `sales.read`. Screen: **Preview (PDF)** on a saved, unchanged draft
 1. Call `GET /api/sales/invoices/{id}/pdf-preview` for a draft invoice or credit note.
 2. Result: a PDF in the posted layout with a diagonal draft watermark and no number. The watermark is in the invoice language: `QARALAMA` (az), `DRAFT` (en), `WERSJA ROBOCZA` (pl), `ENTWURF` (de) or the Ukrainian word (`Infrastructure/Pdf/InvoiceLabels.cs`). It shows the customer and company data as they are now (`InvoiceDocuments.cs`).
 3. It is not stored or mailed. A posted document answers `409 sales.invoice_posted`; use `/pdf` (`InvoicePdfTests.cs`).
+4. Previews and copies without tax numbers are drawn one at a time and at most 60 a minute per company. Over that the answer is `429 sales.print_rate_limited` or `sales.print_busy` with `Retry-After`; the issued PDF has neither limit (`UnissuedPaperGate.cs`, `UnissuedPaperLimitTests.cs`).
 
 ### What the printed invoice and credit note show
 
@@ -231,7 +232,7 @@ The menu item is off on a draft invoice and on a credit note. **Credit note** in
 
 ### 12. See the movements of a posted document (UI)
 
-1. Open a posted invoice or credit note and press **Actions**.
+1. Open a posted invoice or credit note and press **Entries and movements**.
 2. Result: **Journal entries** (needs `ledger.read`) and **Stock movements** (needs `inventory.read`) of that document. Press **Close** (`src/Web/erpcore-web/src/documents/MovementsDialog.tsx`).
 
 ### 13. Mark a draft for deletion (UI)
@@ -276,9 +277,11 @@ On screen: type **Comment** below the lines on the order or invoice form (`Comme
 
 ### 16. Lowest selling price of a member (PR #1161)
 
-A member with a [selling limit](identity.md#6-set-a-members-selling-limit) sells no lower than the price from their price list, less their largest discount. The price compared is the unit price after the line discount. A member without a limit is not affected (`PriceFloorCheck.cs`, `PriceFloor.cs`).
+A member with a [selling limit](identity.md#6-set-a-members-selling-limit) sells no lower than the price from their price list, less their largest discount. The price compared is the unit price after the line discount. A member without a limit is held to the price list instead, unless they may type prices (workflow 16a). Both rules live in `PriceFloorCheck.cs` (`PriceFloor.cs`).
 
-Which list: the member's own. For a product it has no price for, the company's default list. The default list serves for every product when the member has no list, or it is gone or in another currency. The list named on the document does not matter.
+Which list: the member's own. For a product it has no price for, the company's default list. The default list serves for every product when the member has no list, or it is gone or in another currency. The list named on the document does not change this.
+
+Which list the document may name: the member's own, the company's default one, the one already saved on the draft while its customer is unchanged, or none. Another is refused with `409 sales.price_list_change_not_allowed` on `/priceListId` (`listName`: the member's own, else the default one), or `sales.price_list_missing` when there is neither. A colleague held to the list (workflow 16a) sells at the prices of the list on the document, so a limited member must not choose a cheaper one for them. With `sales.price.edit` any list may be named. The form offers only the allowed lists (`usePriceList.ts`).
 
 When the check runs:
 
@@ -308,7 +311,7 @@ With several lines below the limit or without a price, one answer names them all
 What the order and invoice forms show (`useProblemTitle.ts`):
 
 - Price too low: "Your lowest price for “{product}” is {price}." in the app language, with a reference that holds the code (`refusalFacts.sales.price_below_minimum` in `locales/en.json`).
-- No price: "There is no price for this product. Ask the Admin to add one or to give you the "Price editor" role." No starter role has that name (`StarterRoles.cs`).
+- No price: "There is no price for this product. Ask the Admin to add one or to give you the "Price editor" role." The role is a starter role (`StarterRoles.cs`).
 - Several lines: a list with the line number and the reason of each. The lines are marked, and a click goes to the line. The sale window does the same; a price credit note lists the lines and a click goes there, without a mark. The first-money window, the unmark message and the document list only list them.
 - Wrong date: "To add or change a line, the document needs a current date."
 
@@ -318,6 +321,23 @@ Also:
 - A new order or invoice sent without `priceListId` by a limited member starts with their own list.
 - Unit prices are rounded to 4 decimals and discounts to 2 before totals are counted, for everyone.
 - `GET /api/sales/price-lists/{id}/prices` also answers `limited` and `lowestPrices` for the caller, at today's prices. A product they cannot sell is left out.
+
+### 16a. Who may type prices (GH #841)
+
+`GET /api/sales/price-rule` (`sales.write`) answers which rule holds the caller, in this order, and in `priceListId` the list a new document of theirs starts with (null when none is theirs):
+
+| Answer | Who | What the server accepts on a new or changed line |
+|---|---|---|
+| `free` | `sales.price.override` | Any price; a save below the creator's limit is audited |
+| `limit` | A selling limit, also with `sales.price.edit` | Any price down to the lowest (workflow 16) |
+| `free` | `sales.price.edit` (starter role `Price editor`) | Any price |
+| `list` | Everybody else, `Accountant` included | The list's price on the document's date, discount 0, the document dated the company's today |
+
+- The list is the company's default one, or the one already saved on the draft while its customer is unchanged.
+- A line with the same product, price and discount and no larger quantity is kept as it was, while the document's customer, date and list stay. A line of an order's invoice may also carry the order's own price.
+- Refusals are `409`, all lines at once in `priceLines`: `sales.price_change_not_allowed`, `sales.discount_change_not_allowed`, `sales.price_not_in_list`, `sales.price_list_missing`, `sales.price_date_not_allowed`. Another list on a save without a new line is `sales.price_list_change_not_allowed` (`listName`: the one that may be used).
+- Posting keeps the saved price. Credit notes are not checked: a price reduction needs `sales.credit_price`.
+- The forms show price, discount and list read-only (`usePriceList.ts`, `HeldPriceNotes.tsx`; tests `heldPrice.test.tsx`, `ListPriceRuleTests.cs`).
 
 ### 17. An order with money keeps its prices (PR #1289)
 
@@ -454,7 +474,7 @@ Start `scripts/local-up.sh --seed` and sign in as `admin@demo.example.com` / `De
 2. **Create based on** > **Sales invoice**, warehouse **Hauptlager**, **Create**. **Expected:** a draft invoice with the same line.
 3. **Post**, **Continue**. **Expected:** the invoice has a number and the status **Posted**.
 4. **Create based on** > **Payment receipt**. **Expected:** "Still to be paid: EUR 380.80". Enter `200.00`, press **Save**. **Expected:** "Payment recorded."
-5. **Actions**. **Expected:** journal entries (debit 380.80 on trade receivables) and a goods issue of 10 GADGET. **Close**.
+5. **Entries and movements**. **Expected:** journal entries (debit 380.80 on trade receivables) and a goods issue of 10 GADGET. **Close**.
 6. **Close**, then **Sales > Customer orders**. **Expected:** the order shows **Invoiced**.
 7. Create and save one more order, select it in the journal, press **Mark for deletion**. **Expected:** the status is **Marked for deletion**; **Unmark** restores it.
 
@@ -604,7 +624,7 @@ On screen: the **CSV** and **XLSX** buttons of **Customer orders** (period and s
 - **Posting does not repeat the price check for a draft saved today:** a limited member can post a draft saved today below their limit by anyone no limit binds, such as a member without a limit or a holder of `sales.price.override` (`SalesService.PostAsync`; read from the code, not run).
 - An order saved before PR #1134 may still hold a line out of range: the change does not touch saved orders. Making an invoice from it is refused with `sales.lines_invalid`, because the invoice runs the line check too (`InvoiceOrderAsync` in `SalesService.cs`, `VatCalculator.cs`). Saving a change to it is refused until the line is corrected. TODO(verify): no test covers such an old order.
 - Invoices made from orders before PR #373 have no stored order link. Their structure does not show the order. Opened from the order, it still shows the invoice.
-- The structure window shows no stock movements or journal entries. Use **Actions** for those.
+- The structure window shows no stock movements or journal entries. Use **Entries and movements** for those.
 
 - **Money taken on an order:** it keeps the order's prices (workflow 17). Posting the order's invoice uses it by itself, and may refuse another customer or warehouse while money is held. See [Payments, money in advance](payments.md#8-money-in-advance-on-a-customer-order).
 - **Not on screen yet:** sending a document by e-mail and deleting a sales order.

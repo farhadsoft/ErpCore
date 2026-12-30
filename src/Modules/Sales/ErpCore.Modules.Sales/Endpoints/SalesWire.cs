@@ -293,6 +293,17 @@ internal static class SalesWire
         currency = list.Currency,
     };
 
+    public static object Response(SellingRule selling) => new
+    {
+        rule = selling.Rule switch
+        {
+            PriceRule.List => "list",
+            PriceRule.Limit => "limit",
+            _ => "free",
+        },
+        priceListId = selling.PriceListId,
+    };
+
     public static object Response(PriceLookup lookup) => new
     {
         currency = lookup.Currency,

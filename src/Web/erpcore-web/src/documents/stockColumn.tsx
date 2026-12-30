@@ -80,7 +80,7 @@ function subscribe(changed: () => void) {
 }
 
 /** `quantity` is less than `needed`; false when either is not a number. */
-function isShort(quantity: string, needed: string | undefined): boolean {
+export function isShort(quantity: string, needed: string | undefined): boolean {
   if (!needed) return false
   return addDecimals([quantity, `-${needed}`])?.startsWith('-') === true
 }

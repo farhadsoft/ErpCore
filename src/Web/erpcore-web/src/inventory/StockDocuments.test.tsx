@@ -19,6 +19,9 @@ vi.mock('../metadata/useRecordNames', () => ({
   }),
 }))
 
+const signedIn = vi.hoisted(() => ({ permissions: [] as string[] }))
+vi.mock('../auth/AuthProvider', () => ({ useAuth: () => ({ user: signedIn }) }))
+
 const DOCUMENTS = '/api/inventory/documents'
 const warehouses = [
   { id: 'w-1', code: '01', name: 'Əsas anbar', isActive: true, negativeStockPolicy: 'block' },
@@ -79,7 +82,8 @@ function stubApi(rows: StockDocumentRow[], document: StockDocument = receipt, ne
   }
 }
 
-function show(kind: PostingKind) {
+function show(kind: PostingKind, permissions = ['inventory.read', 'inventory.write']) {
+  signedIn.permissions = permissions
   render(
     <IntlProvider locale="az" messages={az} defaultLocale="en">
       <main>
@@ -199,6 +203,19 @@ describe('stock document journals (GH #772)', () => {
 
     expect(toolbarButtons()).toEqual([`${az['journal.action.create']}Ins`, `${az['journal.action.open']}F2`])
   })
+
+  it.each(['receipt', 'issue', 'transfer'] as const)(
+    'gives a member who only reads a %s journal no way to make a document (decision 210)',
+    async (kind) => {
+      stubApi([{ ...row, kind }])
+      show(kind, ['inventory.read'])
+      await waitFor(() => expect(bodyRows()).toHaveLength(1))
+
+      expect(toolbarButtons()).toEqual([`${az['journal.action.open']}F2`])
+      fireEvent.keyDown(document.body, { key: 'Insert' })
+      expect(document.querySelectorAll('.window-pane')).toHaveLength(1)
+    },
+  )
 
   it('shows both warehouses of a transfer', async () => {
     const api = stubApi([{ ...row, targetWarehouseId: 'w-2' }])

@@ -25,6 +25,9 @@ import { canAddRecord, recordWritePermission } from '../metadata/writePermission
 import { recordExport } from '../reporting/api'
 import { useVatPayerToday } from '../sales/useVatPayerToday'
 
+/** A catalog's list is headed as its menu item is ("Customers"); the entity's label names one record. */
+const LIST_HEADINGS = { customer: 'nav.item.customers', supplier: 'nav.item.suppliers', product: 'nav.item.products' } as const
+
 /** What was refused; it is worded when it is shown. `during` is the sentence a refused action puts around the reason. */
 type Refused = { cause: unknown; during?: MessageKey }
 
@@ -190,6 +193,7 @@ export function EntityPage({ entity }: { entity: string }) {
       )}
       <RecordList
         definition={listed}
+        heading={Object.hasOwn(LIST_HEADINGS, entity) ? intl.formatMessage(message(LIST_HEADINGS[entity as keyof typeof LIST_HEADINGS])) : undefined}
         // The product list opens with the cursor in its search; not on a phone, where the keyboard would cover the list.
         focusSearch={entity === 'product' && !phone}
         locale={locale}

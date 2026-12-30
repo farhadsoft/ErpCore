@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Claims;
 using ErpCore.Infrastructure.Auditing;
 using ErpCore.Infrastructure.RateLimiting;
@@ -8,7 +9,6 @@ using ErpCore.Modules.Identity.Domain;
 using ErpCore.SharedKernel;
 using Microsoft.AspNetCore;
 using Microsoft.AspNetCore.Authentication;
-using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
@@ -36,6 +36,12 @@ internal static class ConnectEndpoints
     /// </summary>
     internal const string SecurityStampClaim = "erpcore_security_stamp";
 
+    /// <summary>
+    /// The item of the login cookie that holds when the password was entered, in Unix seconds. It reaches the host as
+    /// <c>auth_time</c> of the identity token.
+    /// </summary>
+    internal const string PasswordTimeItem = "erpcore.password_at";
+
     public static IEndpointRouteBuilder MapConnectEndpoints(this IEndpointRouteBuilder app)
     {
         ArgumentNullException.ThrowIfNull(app);
@@ -55,7 +61,7 @@ internal static class ConnectEndpoints
         HttpContext context,
         [FromServices] UserManager<AppUser> users,
         [FromServices] IMembershipDirectory memberships,
-        [FromServices] IOptionsMonitor<CookieAuthenticationOptions> cookies)
+        [FromServices] IClock clock)
     {
         var request = context.GetOpenIddictServerRequest() ?? throw new InvalidOperationException("The authorize request cannot be retrieved.");
 
@@ -87,12 +93,11 @@ internal static class ConnectEndpoints
             return Forbid(Errors.AccessDenied, "No active company membership.");
         }
 
-        // The company's absolute session lifetime counts from the password (GH #6, T78-08): a login cookie older than that must not
-        // sign the host in again without one, or the cap would end in a silent new session. With the 24 h default the 8 h cookie never
-        // reaches it. The cookie's age is measured on the clock its handler stamped it with.
+        // The company's absolute session lifetime counts from the password (GH #6, T78-08, GH #727): once it has passed, the login
+        // cookie must not sign the host in again without one, or the cap would end in a silent new session. The cookie's own age does
+        // not tell: each account page renews it. A cookie that does not say when the password was entered asks for it again.
         var lifetime = TimeSpan.FromHours(await memberships.SessionLifetimeHoursAsync(tenant.Value, context.RequestAborted));
-        var cookieClock = cookies.Get(IdentityConstants.ApplicationScheme).TimeProvider ?? TimeProvider.System;
-        if (authentication.Properties?.IssuedUtc is not { } issued || issued + lifetime <= cookieClock.GetUtcNow())
+        if (PasswordTime(authentication.Properties) is not { } passwordAt || passwordAt + lifetime <= clock.UtcNow)
         {
             if (request.Prompt == PromptValues.None)
             {
@@ -106,6 +111,7 @@ internal static class ConnectEndpoints
         }
 
         var principal = BuildPrincipal(user, tenant.Value, await users.GetSecurityStampAsync(user));
+        principal.SetClaim(Claims.AuthenticationTime, passwordAt.ToUnixTimeSeconds());
         principal.SetScopes(request.GetScopes());
         SetDestinations(principal);
 
@@ -221,6 +227,13 @@ internal static class ConnectEndpoints
         }
 
         var principal = BuildPrincipal(user, tenant.Value, stamp);
+
+        // The password time goes from the code to every token of the grant.
+        if (authentication.Principal.FindFirst(Claims.AuthenticationTime) is { } passwordTime)
+        {
+            ((ClaimsIdentity)principal.Identity!).AddClaim(passwordTime.Clone());
+        }
+
         principal.SetScopes(authentication.Principal.GetScopes());
         SetDestinations(principal);
 
@@ -310,6 +323,12 @@ internal static class ConnectEndpoints
         return new ClaimsPrincipal(identity);
     }
 
+    private static DateTimeOffset? PasswordTime(AuthenticationProperties? properties) =>
+        properties?.Items.TryGetValue(PasswordTimeItem, out var value) == true
+        && long.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var seconds)
+            ? DateTimeOffset.FromUnixTimeSeconds(seconds)
+            : null;
+
     /// <summary>
     /// Where each claim goes. The subject and the company go into both tokens because the host builds its cookie's principal from
     /// the identity token. The security stamp goes into neither. No permission claim is stored: permissions are read from the database, so a change applies at once.
@@ -323,6 +342,7 @@ internal static class ConnectEndpoints
             {
                 ErpClaims.Subject or ErpClaims.TenantId => [Destinations.AccessToken, Destinations.IdentityToken],
                 SecurityStampClaim => [],
+                Claims.AuthenticationTime => [Destinations.IdentityToken],
                 Claims.Email or Claims.Name => identityScopes
                     ? [Destinations.AccessToken, Destinations.IdentityToken]
                     : [Destinations.AccessToken],

@@ -44,7 +44,10 @@ public sealed class InvoiceCostVisibilityTests(PostgresFixture postgres, Permiss
     [Fact]
     public async Task Every_invoice_answer_shows_cost_only_with_the_permission()
     {
-        var sales = host.StarterMembers["Sales"].Browser;
+        // The documents are dated back and priced by hand, which a seller alone may not do.
+        var email = $"seller-{Guid.NewGuid():N}@example.com";
+        Assert.Equal(HttpStatusCode.Created, (await BffHarness.InviteAsync(Admin, email, ["Sales", "Price editor"])).StatusCode);
+        var sales = (await LocationScopeSetup.AcceptAsync(host.Harness, email)).Browser;
         var allButCost = await host.MemberWithAllButAsync("inventory.cost.read");
         (string Who, HttpClient Browser, bool SeesCost, bool Credits, bool Exports)[] callers =
         [

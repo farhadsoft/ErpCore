@@ -314,6 +314,39 @@ public sealed class OldPriceSaleTests(PostgresFixture postgres, RefundHost host)
     }
 
     [Fact]
+    public async Task A_seller_held_to_the_list_sells_at_the_orders_price_or_todays_and_at_no_typed_one()
+    {
+        var order = await OldOrderAsync("110.00");
+        await _sales.TakenAsync(order, "1.00");
+        _seller = await MemberAsync(host.Harness, _sales.Client, "Sales");
+
+        await RefusedAsync(
+            _sales.SellAsync(_seller.Browser, order, "1", "105.00"), HttpStatusCode.Conflict, "sales.price_change_not_allowed");
+        var asOrdered = await CreatedAsync(SellAsync(order));
+        var atToday = await CreatedAsync(AtTodayPriceAsync(order, "1"));
+
+        Assert.Equal((110m, 100m), (PriceOf(asOrdered), PriceOf(atToday)));
+
+        static decimal PriceOf(JsonElement invoice) => SalesHarness.Amount(invoice.GetProperty("lines")[0].GetProperty("unitPrice"));
+    }
+
+    [Fact]
+    public async Task A_seller_held_to_the_list_moves_an_orders_invoice_to_no_other_list()
+    {
+        var order = await OldOrderAsync("110.00");
+        await _sales.TakenAsync(order, "1.00");
+        _seller = await MemberAsync(host.Harness, _sales.Client, "Sales");
+        var invoice = await DraftAsync(order, "1");
+        var cheap = Id(await CreatedAsync(_sales.PostJsonAsync("/api/catalog/price-lists", new { name = "Cheap", isDefault = false })), "id");
+        await PriceAsync(cheap, "1", "2026-01-01");
+
+        // Every line stays at the order's price, so there is no line to refuse: the list itself is.
+        await RefusedAsync(
+            EditAsync(invoice, cheap, Line("1", "110.00")), HttpStatusCode.Conflict, "sales.price_list_change_not_allowed");
+        await SavedAsync(EditAsync(invoice, Line("1", "110.00")));
+    }
+
+    [Fact]
     public async Task Todays_price_is_offered_only_while_money_is_on_the_order()
     {
         var order = await OldOrderAsync("110.00");
@@ -466,12 +499,15 @@ public sealed class OldPriceSaleTests(PostgresFixture postgres, RefundHost host)
     private object Line(string quantity, string unitPrice) => new { productId = _product, quantity, unitPrice, discountPercent = "0" };
 
     /// <summary>The seller saves their draft with today's date and these lines.</summary>
-    private async Task<HttpResponseMessage> EditAsync(Guid invoice, params object[] lines) =>
+    private Task<HttpResponseMessage> EditAsync(Guid invoice, params object[] lines) => EditAsync(invoice, null, lines);
+
+    private async Task<HttpResponseMessage> EditAsync(Guid invoice, Guid? list, params object[] lines) =>
         await BffHarness.PutJsonAsync(_seller.Browser, $"/api/sales/invoices/{invoice}", new
         {
             customerId = _customer,
             issueDate = _sales.Today,
             warehouseId = _shop,
+            priceListId = list,
             version = (await InvoiceAsync(invoice)).GetProperty("version").GetInt32(),
             lines,
         });

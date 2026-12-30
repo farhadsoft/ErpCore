@@ -60,6 +60,10 @@ internal static class SalesProblems
                 or "sales.price_below_minimum"
                 or "sales.price_not_in_list"
                 or "sales.price_date_not_allowed"
+                or "sales.price_change_not_allowed"
+                or "sales.discount_change_not_allowed"
+                or "sales.price_list_missing"
+                or "sales.price_list_change_not_allowed"
                 or "sales.date_not_today"
                 or "identity.employee_inactive"
                 or "sales.vat_status_changed"
@@ -73,7 +77,7 @@ internal static class SalesProblems
                 or "sales.print_form_not_allowed" => StatusCodes.Status409Conflict,
             "sales.credit_required" or "sales.credit_price_required" or "sales.payment_right_required" => StatusCodes.Status403Forbidden,
             "sales.sender_unconfirmed" or "sales.owner_unconfirmed" => StatusCodes.Status403Forbidden,
-            "sales.send_rate_limited" => StatusCodes.Status429TooManyRequests,
+            "sales.send_rate_limited" or "sales.print_rate_limited" or "sales.print_busy" => StatusCodes.Status429TooManyRequests,
             _ => StatusCodes.Status400BadRequest,
         };
 

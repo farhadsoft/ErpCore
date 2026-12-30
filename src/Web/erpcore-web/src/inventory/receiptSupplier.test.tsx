@@ -23,10 +23,16 @@ vi.mock('../metadata/useRecordNames', () => ({ useRecordSummaries: () => ({}) })
 
 // The picker has its own tests; here a choice is one click.
 vi.mock('../documents/ReferenceSelect', () => ({
-  ReferenceSelect: (props: { entity: string; ariaLabel: string; label: string; onChange: (id: string, label: string) => void }) => (
+  ReferenceSelect: (props: {
+    entity: string
+    ariaLabel: string
+    label: string
+    opener?: { text: string }
+    onChange: (id: string, label: string) => void
+  }) => (
     <button
       type="button"
-      aria-label={props.ariaLabel}
+      aria-label={props.opener?.text ?? props.ariaLabel}
       onClick={() => (props.entity === 'supplier' ? props.onChange('s-1', 'Alfa MMC') : props.onChange('p-1', 'Süd 1 L'))}
     >
       {props.label || '…'}
@@ -96,7 +102,8 @@ const press = (name: string) => fireEvent.click(screen.getByRole('button', { nam
 
 function fill(kind: DocumentKind) {
   press(az['form.field.warehouse'])
-  press(`${az['form.line.product']} (sətir 1)`)
+  // A phone has no empty line: one button under the table adds it (ERPCO-946).
+  press(screen.queryByRole('button', { name: az['count.find.add'] }) ? az['count.find.add'] : `${az['form.line.product']} (sətir 1)`)
   type(`${az['posting.quantity']} (sətir 1)`, '2')
   if (kind === 'receipt') type(`${az['posting.unitCost']} (sətir 1)`, '10')
 }

@@ -50,7 +50,9 @@ Ekrany, których jeszcze nie ma, nie są pokazywane w menu.
 - Wysyłanie zaksięgowanej faktury e-mailem.
 - Dodawanie kodów kreskowych do towarów.
 - Storno dziennika i przypisanie ról kont księgi.
-- Lista wszystkich zapisów dziennika.
+- Ponowienie jednego nieudanego księgowania (ekran ponawia wszystkie naraz).
+- Kończenie otwartych sesji członka firmy.
+- Reguła automatycznych kodów towarów i magazynów.
 
 **Jeszcze nie do użycia:**
 

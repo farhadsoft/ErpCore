@@ -344,6 +344,10 @@ namespace ErpCore.Modules.Identity.Infrastructure.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
+                    b.Property<int?>("DefaultPaymentTermDays")
+                        .HasColumnType("integer")
+                        .HasColumnName("default_payment_term_days");
+
                     b.Property<string>("DisplayFormat")
                         .HasColumnType("jsonb")
                         .HasColumnName("display_format");
@@ -430,6 +434,8 @@ namespace ErpCore.Modules.Identity.Infrastructure.Migrations
 
                     b.ToTable("tenants", "identity", t =>
                         {
+                            t.HasCheckConstraint("ck_tenants_default_payment_term_days", "default_payment_term_days BETWEEN 0 AND 365");
+
                             t.HasCheckConstraint("ck_tenants_session_lifetime_hours", "session_lifetime_hours BETWEEN 1 AND 720");
 
                             t.HasCheckConstraint("ck_tenants_time_zone", "time_zone IN ('Asia/Baku', 'Europe/Kyiv', 'Europe/Warsaw', 'Europe/Berlin', 'UTC')");

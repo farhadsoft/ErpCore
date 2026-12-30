@@ -17,11 +17,11 @@ Məhsul və xidmət qeydlərini yaratmaq və redaktə etmək: kod, artikul, qrup
 
    ![](../img/products/01-list.png)
 
-2. **Yarat** (Ins) düyməsini basın. Kartın başlığı "Yeni Məhsul"-dur. Sahələr: **Kod**, **Artikul** (məcburi deyil: təchizatçının nömrəsi, ən çox 64 simvol, siyahıda axtarışla tapılır; bax [Təkrarlanan artikul](#təkrarlanan-artikul)), **Ad**, **Qrup** (şirkətdə qrup yaradıldıqdan sonra), **Növ** (Mal / Xidmət), **Vahid** (Ədəd, Kiloqram, Qram, Litr, Metr, Kvadrat metr, Saat, Gün, Dəst, Kilometr), **ƏDV dərəcəsi**, **Aktiv**. Kart onları bölmə başlığı olmadan, sütunlarla göstərir. Nümunə: kod `MHS-001`, ad `Çay dəsti`, növ Mal, vahid Ədəd, ƏDV dərəcəsi "ƏDV 18%", Aktiv işarələnmiş:
+2. **Yarat** (Ins) düyməsini basın. Kartın başlığı "Yeni Məhsul"-dur. **Mal** və **Ədəd** artıq seçilib, qiyməti və qalığı da burada yazmaq olar (bax [Yeni məhsulun qiyməti və qalığı](#yeni-məhsulun-qiyməti-və-qalığı)). Sahələr: **Kod**, **Artikul** (məcburi deyil: təchizatçının nömrəsi, ən çox 64 simvol, siyahıda axtarışla tapılır; bax [Təkrarlanan artikul](#təkrarlanan-artikul)), **Ad**, **Qrup** (şirkətdə qrup yaradıldıqdan sonra), **Növ** (Mal / Xidmət), **Vahid** (Ədəd, Kiloqram, Qram, Litr, Metr, Kvadrat metr, Saat, Gün, Dəst, Kilometr), **ƏDV dərəcəsi**, **Aktiv**. Kart onları bölmə başlığı olmadan, sütunlarla göstərir. Nümunə: kod `MHS-001`, ad `Çay dəsti`, növ Mal, vahid Ədəd, ƏDV dərəcəsi "ƏDV 18%", Aktiv işarələnmiş:
 
    ![](../img/products/02-form.png)
 
-3. **ƏDV dərəcəsi siyahıdır:** şirkətinizin tətbiq etdiyi dərəcələr. Əl ilə yazmaq olmur. Yeni məhsulda şirkətin **Əsas** dərəcəsi seçilmiş olur. Yeni şirkətdə əsas dərəcə hələ seçilməyib, ona görə xana boş açılır: onu **Tənzimləmələr > Şirkət** ekranının **Vergi** tabında seçin.
+3. **ƏDV dərəcəsi siyahıdır:** şirkətinizin tətbiq etdiyi dərəcələr. Əl ilə yazmaq olmur. Yeni məhsulda şirkətin **Əsas** dərəcəsi seçilmiş olur. Qeydiyyatda ƏDV ödədiyini bildirən yeni Azərbaycan şirkətində dərəcə 18 % olur. ƏDV ödəmədiyini bildirən Azərbaycan və ya Polşa şirkətində “ƏDV-yə cəlb olunmayan” seçilir. Qalan halda xana boş açılır: dərəcəni **Tənzimləmələr > Şirkət** ekranının **Vergi** tabında seçin.
 
 4. **Dərəcəni yoxlayıb "Yadda saxla və bağla" basın.** Məhsul siyahıya düşür (təkcə **Yadda saxla** saxlayır və kartda qalır):
 
@@ -40,6 +40,26 @@ Kartda əvvəlcə ad və kodlar, sonra növ, vahid, ƏDV dərəcəsi və **Aktiv
 - **Bağla** (Esc): siyahıya qayıdır; nəsə yazılıbsa, əvvəlcə soruşur.
 
 **Qiymətlər** hər qiymət siyahısı üzrə bu gün qüvvədə olan qiyməti (ƏDV-siz), valyutasını və başlanma tarixini göstərir. Şirkət bu gün ƏDV ödəyicisi deyilsə, ekran bunun əvəzinə qiymətin alıcının ödədiyi qiymət olduğunu yazır. **Qiymət əlavə et** (Ins) qiymət siyahısını, qiyməti (ən çox 4 onluq rəqəm) və qüvvəyə minmə tarixini soruşur. Bunun üçün `catalog.prices.post`, saxlanmış məhsul və ən azı bir qiymət siyahısı lazımdır.
+
+## Yeni məhsulun qiyməti və qalığı
+
+Yeni məhsul **Mal** və **Ədəd** seçilmiş açılır; belə deyilsə, dəyişin. **Satış üçün** hissəsində məhsulu dərhal satmaq üçün lazım olanlar yazılır. Hamısını boş saxlamaq olar.
+
+- **Satış qiyməti** əsas qiymət siyahısına yazılır və bu gündən qüvvədədir. ƏDV ödəyicisi qiymətləri ƏDV-siz yazır.
+- **Anbarda neçə var** və **Alış qiyməti** (bir vahid üçün) birlikdə yazılır. Qalıq anbarınıza yazılır; anbar bir neçədirsə, **Anbar** seçin.
+
+Miqdar yazılıbsa, **Yadda saxla** əvvəlcə məhsulu, qalığı və maya dəyərini göstərib "Qalıq uçota yazılsın?" soruşur. **Xeyr** heç nə saxlamır. **Bəli** əvvəl məhsulu, sonra qiyməti, sonra qalığı yazır; qalıq bu məhsul üçün ayrıca ilkin qalıq sənədi olur. Qalıq anbar və mühasibat uçotunda dərhal əks olunur və dəyişdirilmir. Məhsul hələ satılmayıbsa, sənədi **Anbar > İlkin qalıqlar** bölməsində ləğv edib yenidən yazmaq olar.
+
+Arada nəsə alınmasa, kart açıq qalır və nəyin saxlandığını, nəyin niyə saxlanmadığını yazır. **Yenidən yaz** yalnız çatışmayanı yazır, ona görə qalıq iki dəfə yazılmır.
+
+Qiymət üçün `catalog.prices.post` lazımdır. Qalıq üçün `inventory.opening` və `inventory.read` lazımdır və şirkət Azərbaycanda və ya Ukraynada olmalıdır. İcazə yoxdursa, həmin hissə görünmür. Xidmətdə qalıq xanaları olmur, kopyada isə növ və vahid əvvəlki məhsuldakı kimi qalır.
+
+### Ekranda necə yoxlamalı
+
+1. **Satış > Məhsullar** açıb **Yarat** basın. Gözlənilən: **Mal** və **Ədəd** seçilib.
+2. Ad yazın, ƏDV dərəcəsini seçin, **Satış qiyməti** xanasına 2,50, **Anbarda neçə var** xanasına 20, **Alış qiyməti** xanasına 1,60 yazın. **Yadda saxla** basın. Gözlənilən: sualda maya dəyəri 32,00 göstərilir.
+3. **Xeyr** basın. Gözlənilən: heç nə saxlanmır. Yenidən **Yadda saxla**, sonra **Bəli** basın. Gözlənilən: "Yadda saxlandı." yazılır, **Qiymətlər**də bu gündən 2,50 görünür.
+4. **Anbar > İlkin qalıqlar** açın. Gözlənilən: bu məhsuldan 20 olan bir sənəd var.
 
 ## Təkrarlanan artikul
 
@@ -125,7 +145,7 @@ Siyahının üstündəki **Fayldan yüklə** bir fayldan çoxlu məhsul yaradır
 ## Gözlənilən nəticə
 
 - Məhsul siyahıda görünür; kodu unikal olmalıdır.
-- **Kodu boş buraxmaq olar.** Saxlayanda şirkətin kod qaydasının (standart olaraq açıqdır) növbəti kodu verilir, sizin yazdığınız kod isə qalır. Qayda API ilə söndürülübsə (bax [API əlavəsi](api-appendix.md)), kod məcburidir. Saxlanmış məhsulun kodunu silmək olmaz. Anbar formasında kod hələ də tələb olunur. Fayldan yükləmədə hər sətrdə kod lazımdır.
+- **Kodu boş buraxmaq olar.** Saxlayanda şirkətin kod qaydasının (standart olaraq açıqdır) növbəti kodu verilir, sizin yazdığınız kod isə qalır. Qayda API ilə söndürülübsə (bax [API əlavəsi](api-appendix.md)), kod məcburidir. Saxlanmış məhsulun kodunu silmək olmaz. Yeni anbarda da kodu boş buraxmaq olar. Fayldan yükləmədə hər sətrdə kod lazımdır.
 - **İşlənmiş məhsulun ölçü vahidi dəyişmir.** Məhsulda anbar hərəkəti, inventarizasiya sətri (qaralama da), qaralama mədaxil və ya yerdəyişmə sətri, açıq satış sifarişi sətri və ya təsdiqlənmiş qaimə sətri olduqda o, işlənmiş sayılır. Eyni vahidlə saxlamaq olar. Vahidi azad etmək üçün məhsulu onu saxlayan qaralamadan və ya açıq sifarişdən çıxarın. Əks halda yeni məhsul yaradın.
 - ƏDV dərəcəsi və ölçü vahidi yoxlanılır: səhv dəyər saxlanılmır, xəta sahənin yanında göstərilir.
 - Aktiv olmayan və ya silinməyə işarəli məhsul yeni satış sifarişinə və qaiməyə əlavə edilə bilməz. Yeni məhsul həmişə aktiv yaradılır.

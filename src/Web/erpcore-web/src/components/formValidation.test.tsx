@@ -57,6 +57,9 @@ const show = (messages: Record<string, string>, locale: string, onValid = vi.fn(
   return onValid
 }
 
+/** The box's lines, each a button that leads to its field. */
+const lines = () => Array.from(screen.getByRole('alert').querySelectorAll('button')).map((line) => line.textContent)
+
 const submit = () => fireEvent.click(screen.getByRole('button', { name: 'Yadda saxla' }))
 
 describe('form validation in the app language', () => {
@@ -131,7 +134,45 @@ describe('form validation in the app language', () => {
     expect(text).toContain('ƏDV dərəcəsi: doldurulmalıdır')
     expect(text).not.toContain('hiddenName')
     expect(text).not.toContain('vatRate')
-    expect(Array.from(screen.getByRole('alert').querySelectorAll('p')).map((p) => p.textContent)).toContain(az['validation.required'])
+    expect(lines()).toContain(az['validation.required'])
+  })
+
+  it('says that nothing was saved and how many to fix, and leads from a line to its field (GH #822)', () => {
+    show(az, 'az')
+    submit()
+    expect(screen.getByRole('alert').textContent).toContain('Yadda saxlanmadı. Düzəldiləcək: 2')
+    expect(lines()).toEqual(['Kod: doldurulmalıdır', 'Ad: doldurulmalıdır'])
+    const second = screen.getByRole('button', { name: 'Ad: doldurulmalıdır' })
+    // A line never sends the form.
+    expect(second.getAttribute('type')).toBe('button')
+
+    fireEvent.click(second)
+
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: /^Ad/ }))
+  })
+
+  it('counts down as fields are fixed and gives the last one without a count (GH #822)', () => {
+    show(az, 'az')
+    submit()
+    const box = screen.getByRole('alert')
+
+    fireEvent.input(screen.getByRole('textbox', { name: /Kod/ }), { target: { value: 'A1' } })
+
+    // The same element: the box is not read out again for a fixed line.
+    expect(screen.getByRole('alert')).toBe(box)
+    expect(box.getAttribute('aria-atomic')).toBe('false')
+    expect(box.textContent).toBe('Yadda saxlanmadı. Ad: doldurulmalıdır')
+  })
+
+  it('gives back a field\'s own description, and no old message, after a second failed submit', () => {
+    show(az, 'az')
+    submit()
+    submit()
+    const ids = (name: RegExp) => (screen.getByRole('textbox', { name }).getAttribute('aria-describedby') ?? '').split(' ')
+    expect(ids(/Kod/)).toHaveLength(1)
+    expect(ids(/^Ad/)).toHaveLength(2)
+    fireEvent.input(screen.getByRole('textbox', { name: /Kod/ }), { target: { value: 'A1' } })
+    expect(screen.getByRole('textbox', { name: /Kod/ }).getAttribute('aria-describedby')).toBeNull()
   })
 
   it('announces a second failed submit again: the alert is a new element each time', () => {

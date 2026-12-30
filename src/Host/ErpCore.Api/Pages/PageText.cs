@@ -84,8 +84,8 @@ internal static class PageText
         ["The link is incomplete."] = "Keçid natamamdır.",
         ["Your email address is confirmed. You can sign in now."] = "E-poçt ünvanınız təsdiqləndi. İndi daxil ola bilərsiniz.",
         ["Enter your email address."] = "E-poçt ünvanınızı yazın.",
-        ["If that address belongs to a confirmed account, a reset link is on its way."] =
-            "Bu ünvan təsdiqlənmiş hesaba aiddirsə, bərpa keçidi göndərilir.",
+        ["If that address belongs to an account, a reset link is on its way."] =
+            "Bu ünvana aid hesab varsa, bərpa keçidi göndərilir.",
         ["The invitation is accepted. The company is available at your next sign-in."] =
             "Dəvət qəbul edildi. Şirkət növbəti girişinizdə əlçatan olacaq.",
         ["Enter your email or user name and your password."] = "E-poçt və ya istifadəçi adınızı və şifrənizi yazın.",
@@ -108,6 +108,9 @@ internal static class PageText
         ["This test copy sends no e-mail. Your link is in the log:"] = "Bu sınaq nüsxəsi e-poçt göndərmir. Keçidiniz jurnaldadır:",
         ["No email? Send it again"] = "Məktub gəlmədi? Yenidən göndər",
         ["Email confirmed"] = "E-poçt təsdiqləndi",
+        ["The password you chose at sign-up"] = "Qeydiyyat zamanı seçdiyiniz şifrə",
+        ["Confirm the address"] = "Ünvanı təsdiqlə",
+        ["I do not know that password"] = "Həmin şifrəni bilmirəm",
         ["Confirmation failed"] = "Təsdiq alınmadı",
         ["Send a new link"] = "Yeni keçid göndər",
         ["Message sent"] = "Məktub göndərildi",
@@ -159,6 +162,7 @@ internal static class PageText
         ["Sales"] = "Satış",
         ["Shop manager"] = "Satıcı-menecer",
         ["Warehouse"] = "Anbar",
+        ["Price editor"] = "Qiymət redaktoru",
     };
 
     /// <summary>The refusals a page can show, by error code: their English text comes from the module that refused.</summary>
@@ -176,11 +180,12 @@ internal static class PageText
         ["identity.email_not_confirmed"] = "Əvvəlcə e-poçt ünvanınızı təsdiqləyin: keçid aldığınız məktubdadır.",
         ["identity.invalid_credentials"] =
             "E-poçt, istifadəçi adı və ya şifrə yanlışdır, ya da həddən artıq cəhd edilib. Bir az sonra yenidən yoxlayın. "
-            + "İşçi yeni ilk şifrəni administratordan istəyir; e-poçtla daxil olan şifrəni sıfırlaya bilər.",
+            + "İşçi yeni ilk şifrəni administratordan istəyir; e-poçtla daxil olan isə şifrəsini özü sıfırlaya bilər.",
         ["identity.first_password_expired"] = "İlk şifrənin vaxtı bitib. Administratordan yeni ilk şifrə istəyin.",
         ["identity.first_password_step_expired"] = "Bu addım artıq etibarlı deyil. İlk şifrə ilə yenidən daxil olun.",
         ["identity.worker_disabled"] = "Şifrəniz yadda saxlanmadı: hesabınız deaktiv edilib. Administratora müraciət edin.",
         ["identity.invalid_token"] = "Keçid artıq etibarlı deyil. Yenisini istəyin.",
+        ["identity.not_the_sign_up_password"] = "Bu, qeydiyyat zamanı seçilən şifrə deyil. Onu bilmirsinizsə, şifrəni bərpa edin.",
         ["identity.invitation_not_found"] = "Bu dəvət artıq etibarlı deyil.",
         ["identity.invitation_expired"] = "Bu dəvətin vaxtı bitib. Şirkətdən onu yenidən göndərməsini xahiş edin.",
         ["identity.invitation_revoked"] = "Şirkət bu dəvəti geri götürüb.",

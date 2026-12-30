@@ -11,6 +11,7 @@ import type { ActionKeys } from '../sales/actionKeys'
 import { getAdvances, giveBackAdvance, takeAdvance, type OrderAdvances } from '../sales/advances'
 import type { PaymentMethod } from '../sales/payments'
 import { useCompanyToday } from '../today'
+import { cashAboveTaken } from './cashAboveTaken'
 import { DecimalInput } from './DecimalInput'
 import { DocumentDialog } from './DocumentDialog'
 import { showTyped } from './draft'
@@ -133,6 +134,12 @@ export function OrderMoneyDialog({ kind, orderId, warehouseId, number, money, to
         setTooMuch((current) => current && { most, told: true, said: { ...said, text } })
       }
       return
+    }
+    // More cash than was taken in cash: the sentence carries the most itself, at the amount.
+    if (problem?.code === 'payments.cash_above_taken') {
+      const said = reason(cause)
+      const text = number ? cashAboveTaken(intl, format, problem, number, typed, money.currency) : said.text
+      return setTooMuch({ said: { ...said, text }, most: 'held', told: true })
     }
     // The price rule refuses only the first money, and here the way on is another person, not another price.
     const low = problem?.price?.code === 'sales.price_below_minimum' ? problem.price : null

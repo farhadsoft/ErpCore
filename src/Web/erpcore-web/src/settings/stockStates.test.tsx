@@ -186,7 +186,7 @@ describe('Goods states', () => {
     fireEvent.change(name(), { target: { value: '   ' } })
     fireEvent.click(dialog().getByRole('button', { name: 'Save' }))
 
-    expect(dialog().getByRole('alert').textContent).toBe('Name: is required')
+    expect(dialog().getByRole('alert').textContent).toBe('Not saved. Name: is required')
     expect(writes()).toEqual([])
   })
 

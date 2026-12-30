@@ -25,7 +25,7 @@
 
 ## Yükləmək
 
-**CSV** və ya **XLSX** basın. Faylda (`audit-entries.csv` və ya `.xlsx`) yalnız ekrandakı sətirlər yox, tətbiq olunmuş filtrlərə və dövrə uyğun bütün qeydlər olur. Yükləmənin özü də jurnala yazılır. Uğursuz olsa "İxrac alınmadı: {reason}" görünür və ekranda qalırsınız. 100 000 və ya daha çox sətir rədd edilir: filtri daraldın.
+**CSV** və ya **XLSX** basın. Faylda (`audit-entries.csv` və ya `.xlsx`) yalnız ekrandakı sətirlər yox, tətbiq olunmuş filtrlərə və dövrə uyğun bütün qeydlər olur. Yükləmənin özü də jurnala yazılır. Uğursuz olsa "Fayla yükləmə alınmadı: {reason}" görünür və ekranda qalırsınız. 100 000 və ya daha çox sətir rədd edilir: filtri daraldın.
 
 ## Gözlənilən nəticə
 
@@ -33,6 +33,8 @@ Qeydlər filtrə uyğundur. Eyni vaxtda bir neçə sətir açıq ola bilər. Cə
 
 ## Məhdudiyyətlər
 
+- Malın maya dəyəri (qəbulda, qalıqda, transferdə, satışda və təchizatçılara ilkin borclarda) `inventory.cost.read` icazəsi olmadan ekranda və faylda `***` kimi görünür. Jurnal yazılışlarının məbləği üçün `ledger.read` lazımdır. Ödənilən pulun məbləği (təchizatçıya ödəniş, xərc, köçürmə, sahibin pulu) üçün `payments.out` lazımdır.
+- Qiymət növlərindəki, qiymət təyini sənədlərindəki və məhsul kartındakı qiymətlər (satış qiymətləri də) `inventory.cost.read` icazəsi olmadan `***` kimi görünür. Hazır Administrator və Mühasib rolları bu dəyərlərin hamısını görür.
 - Uğursuz giriş cəhdləri və hesab bloklanmaları bu ekranda görünmür: onlar şirkət jurnalından kənarda saxlanılır, ona görə **Əməliyyat** siyahısında yoxdur.
 - **Qeyd növü** sahəsində yazdıqca adlar təklif olunur (məsələn, «Giriş sessiyası»); texniki ad da qəbul edilir. **Qeyd ID-si** sərbəst mətndir.
 

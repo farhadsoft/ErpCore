@@ -25,8 +25,11 @@ const PRICE = { name: 'unitPrice', type: 'number', label: { en: 'Price' }, preci
 export function ProductPrices({
   productId,
   openItem,
+  onAdded,
 }: {
   productId: string
+  /** A price was added here: to which list, and from which date (yyyy-MM-dd). */
+  onAdded?: (listId: string, validFrom: string) => void
   openItem?: (sectionId: string, itemId: string, recordId?: string) => void
 }) {
   const intl = useIntl()
@@ -84,17 +87,20 @@ export function ProductPrices({
     event.preventDefault()
     if (busy) return
     const form = new FormData(event.currentTarget)
+    const listId = String(form.get('priceList'))
+    const validFrom = String(form.get('validFrom'))
     setBusy(true)
     setSaveError(null)
     try {
       await setPrice(
-        String(form.get('priceList')),
+        listId,
         productId,
         normalizeDecimal(String(form.get('unitPrice'))),
-        String(form.get('validFrom')),
+        validFrom,
       )
       setAdding(false)
       setAttempt((previous) => previous + 1)
+      onAdded?.(listId, validFrom)
     } catch (cause) {
       setSaveError({ cause })
     } finally {

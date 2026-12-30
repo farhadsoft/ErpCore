@@ -43,6 +43,7 @@ function withExtra(fields: FieldDefinition[], at: number, draw: (field: FieldDef
 /** One page of records as a table: the definition's fields in force, a sortable header, and keyset buttons for the neighbours. */
 export function RecordList({
   definition,
+  heading,
   onOpen,
   toolbar,
   selectedId,
@@ -56,6 +57,8 @@ export function RecordList({
   focusSearch = false,
 }: {
   definition: EntityDefinition
+  /** The menu's name for the list; the entity's own label (one record's name) otherwise. */
+  heading?: string
   onOpen: (id: string) => void
   /**
    * The journal's button row; it replaces the old New button. It gets the list's sort and search, which the export keeps.
@@ -211,7 +214,7 @@ export function RecordList({
   return (
     <section className="records journal catalog">
       <div className="journal-heading">
-        <h2>{pick(definition.label, locale)}</h2>
+        <h2>{heading ?? pick(definition.label, locale)}</h2>
       </div>
       {toolbar(sort, filterOf(search, group))}
       <div className={aside ? 'grouped' : undefined}>

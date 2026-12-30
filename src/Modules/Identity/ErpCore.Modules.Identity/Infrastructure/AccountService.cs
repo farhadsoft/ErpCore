@@ -13,6 +13,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Caching.Hybrid;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -41,6 +42,7 @@ internal sealed partial class AccountService(
     HostSessionRevoker sessions,
     AuthRateLimits limits,
     IDataProtectionProvider dataProtection,
+    IEnumerable<ICompanyCreating> companyCreating,
     IEnumerable<ICompanyCreatedHandler> companyCreated,
     ILogger<AccountService> logger) : IAccountService
 {
@@ -109,8 +111,10 @@ internal sealed partial class AccountService(
         }
 
         var tenantId = TenantId.New();
+        var company = new NewCompany(tenantId, country, request.IsVatPayer);
         var created = await CreateCompanyAsync(
             new Tenant(tenantId, companyName, country, currency, taxId, clock.UtcNow),
+            company,
             emailAddress,
             request.Password,
             personName,
@@ -126,7 +130,7 @@ internal sealed partial class AccountService(
             return Result.Failure<TenantId>(created.Error!);
         }
 
-        await NotifyCompanyCreatedAsync(new NewCompany(tenantId, country, request.IsVatPayer));
+        await NotifyCompanyCreatedAsync(company);
 
         var user = created.Value;
         var code = await userManager.GenerateEmailConfirmationTokenAsync(user);
@@ -229,8 +233,10 @@ internal sealed partial class AccountService(
         return Result.Success(new SignedIn(user.Id, companyCode, OwnPasswordTicket: null));
     }
 
-    public async Task<Result> ConfirmEmailAsync(Guid userId, string? code, CancellationToken cancellationToken)
+    public async Task<Result> ConfirmEmailAsync(Guid userId, string? code, string password, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(password);
+
         var user = await userManager.FindByIdAsync(userId.ToString());
         if (user is null)
         {
@@ -242,9 +248,24 @@ internal sealed partial class AccountService(
             return Result.Success();
         }
 
-        if (DecodeCode(code) is not { } token)
+        if (DecodeCode(code) is not { } token
+            || !await userManager.VerifyUserTokenAsync(
+                user,
+                userManager.Options.Tokens.EmailConfirmationTokenProvider,
+                UserManager<AppUser>.ConfirmEmailTokenPurpose,
+                token))
         {
             return Result.Failure(InvalidToken);
+        }
+
+        // The link proves the mailbox, not who chose the password: a sign-up made with somebody else's address must not turn into a
+        // confirmed account because the owner of the address opened the link (GH #1719). Checked on the hash alone, because
+        // CheckPasswordAsync may rehash, which changes the security stamp and spends the link. Only a holder of a good link gets here.
+        if (user.PasswordHash is not { } hash
+            || password.Length > MaxPasswordLength
+            || userManager.PasswordHasher.VerifyHashedPassword(user, hash, password) == PasswordVerificationResult.Failed)
+        {
+            return Result.Failure(NotTheSignUpPassword);
         }
 
         // The confirmation and its event commit or roll back together: a failed audit write leaves the address unconfirmed.
@@ -264,9 +285,11 @@ internal sealed partial class AccountService(
     {
         ArgumentNullException.ThrowIfNull(resetPage);
 
-        // Unknown, unconfirmed and existing addresses all get this answer, so the page cannot be used to find out which is which.
+        // Every address gets this answer, known or not, so the page cannot be used to find out which is which. An unconfirmed account
+        // with a password gets the link too: it is how the owner of the address takes over a sign-up whose password they do not know.
+        // An invited user without a password sets the first one through the invitation link instead.
         var user = await userManager.FindByEmailAsync(emailAddress.Trim());
-        if (user is { EmailConfirmed: true, Email: { } address })
+        if (user is { Email: { } address } && (user.EmailConfirmed || user.PasswordHash is not null))
         {
             var code = await userManager.GeneratePasswordResetTokenAsync(user);
             await emailSender.SendResetPasswordAsync(address, Link(resetPage, user.Id, code), language, cancellationToken);
@@ -290,8 +313,8 @@ internal sealed partial class AccountService(
             return Result.Failure(new Error("identity.invalid_password", $"The password must have at most {MaxPasswordLength} characters."));
         }
 
-        // Reset links reach confirmed addresses only (RequestPasswordResetAsync); an invited user without a password sets the first one
-        // through the invitation link instead (AcceptInvitationWithPasswordAsync).
+        // A reset link reaches the mailbox, so using it proves the address as the confirmation link does, and the password is now the
+        // mailbox owner's: an unconfirmed account is confirmed by it.
         // The new password, the end of every other session and the event commit or roll back together: a failed audit write keeps
         // the old password and the old sessions. A reset ends every session of the user: their host sessions in every company end
         // at once (GH #6), and their authorizations and tokens are revoked here, so no refresh token, authorization code or token
@@ -308,6 +331,17 @@ internal sealed partial class AccountService(
                 return Result.Failure(ToError(result));
             }
 
+            var confirmsAddress = !user.EmailConfirmed;
+            if (confirmsAddress)
+            {
+                user.EmailConfirmed = true;
+                var confirmed = await userManager.UpdateAsync(user);
+                if (!confirmed.Succeeded)
+                {
+                    return Result.Failure(ToError(confirmed));
+                }
+            }
+
             if (user.LockoutEnd is not null)
             {
                 var unlocked = await userManager.SetLockoutEndDateAsync(user, null);
@@ -322,6 +356,7 @@ internal sealed partial class AccountService(
             await sink.WriteAsync(
                 [
                     IdentityAuditEvents.Account("password_reset", user.Id, http.HttpContext, clock.UtcNow),
+                    .. confirmsAddress ? [IdentityAuditEvents.Account("email_confirmed", user.Id, http.HttpContext, clock.UtcNow)] : Array.Empty<AuditRecord>(),
                     IdentityAuditEvents.Session("revoked_all", "userId", user.Id, ended, user.Id, tenantId: null, http.HttpContext, clock.UtcNow),
                 ],
                 db,
@@ -338,8 +373,9 @@ internal sealed partial class AccountService(
     {
         ArgumentNullException.ThrowIfNull(confirmEmailPage);
 
+        // Only an account with a password: the page behind the link asks for it.
         var user = await userManager.FindByEmailAsync(emailAddress.Trim());
-        if (user is { EmailConfirmed: false, Email: { } address })
+        if (user is { EmailConfirmed: false, PasswordHash: not null, Email: { } address })
         {
             var code = await userManager.GenerateEmailConfirmationTokenAsync(user);
             await emailSender.SendConfirmEmailAsync(address, Link(confirmEmailPage, user.Id, code), language, cancellationToken);
@@ -386,6 +422,13 @@ internal sealed partial class AccountService(
 
     public async Task<Result> AcceptInvitationAsync(Guid invitationId, Guid userId, string? personName, CancellationToken cancellationToken)
     {
+        // Joining a company needs a proven mailbox. The page lets a signed-in user in, and an unconfirmed account cannot sign in; the
+        // membership does not rest on that alone.
+        if (await userManager.FindByIdAsync(userId.ToString()) is not { MaySignIn: true })
+        {
+            return Result.Failure(InvitationNotFound);
+        }
+
         tenantContext.UserId = userId;
         var id = new TenantMembershipId(invitationId);
         var membership = await db.Memberships.SingleOrDefaultAsync(m => m.Id == id && m.UserId == userId, cancellationToken);
@@ -708,9 +751,13 @@ internal sealed partial class AccountService(
 
     private static readonly Error InvalidToken = new("identity.invalid_token", "The link is not valid any more. Ask for a new one.");
 
+    private static readonly Error NotTheSignUpPassword = new(
+        "identity.not_the_sign_up_password",
+        "That is not the password chosen at sign-up. If you do not know it, reset the password.");
+
     /// <summary>The user, the company, its starter roles and the user's Admin membership: all of it or none of it.</summary>
     private async Task<Result<AppUser>> CreateCompanyAsync(
-        Tenant tenant, string emailAddress, string password, string? personName, CancellationToken cancellationToken)
+        Tenant tenant, NewCompany company, string emailAddress, string password, string? personName, CancellationToken cancellationToken)
     {
         var previousTenant = tenantContext.Current;
 
@@ -748,6 +795,11 @@ internal sealed partial class AccountService(
             }
 
             await db.SaveChangesAsync(cancellationToken);
+            foreach (var part in companyCreating)
+            {
+                await part.CreatingAsync(company, transaction.GetDbTransaction(), cancellationToken);
+            }
+
             await transaction.CommitAsync(cancellationToken);
             return Result.Success(user);
         }

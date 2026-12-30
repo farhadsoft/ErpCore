@@ -5,7 +5,18 @@ import { DocumentsContext } from '../components/documentWindows'
 import { message, type MessageKey } from '../i18n/locale'
 import { StateIcon } from '../journal/StatusMark'
 import type { NavItem } from '../navigation'
-import { keep, readKept, readSteps, stepsFor, type Answer, type Step, type StepId } from './firstDay'
+import {
+  extrasFor,
+  keep,
+  readExtras,
+  readKept,
+  readSteps,
+  stepsFor,
+  type Answer,
+  type ExtraLine,
+  type Step,
+  type StepId,
+} from './firstDay'
 
 /**
  * "Getting ready to sell" above Home's section cards (ERPCO-761). It goes when closed or when every line is done, and then stays
@@ -17,13 +28,16 @@ export function FirstDayCard({
   today,
   items,
   onOpen,
+  onStep = (open) => open(),
 }: {
   userId?: string
   tenantId?: string
   today: string
   /** The member's visible menu. */
   items: readonly NavItem[]
-  onOpen: (sectionId: string, itemId: string) => void
+  onOpen: (sectionId: string, itemId: string, recordId?: string) => void
+  /** Runs the opening of a line, so that the shell knows where the screen was opened from. */
+  onStep?: (open: () => void) => void
 }) {
   const intl = useIntl()
   const t = (key: MessageKey, values?: Record<string, string | number>) => intl.formatMessage(message(key), values)
@@ -52,6 +66,25 @@ export function FirstDayCard({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [closed, wanted, today, userId, tenantId])
 
+  // A read of their own: a failure leaves the optional lines out and the seven in place.
+  const optional = extrasFor(user, items)
+  const wantedExtras = wanted ? optional.map((extra) => extra.id).join() : ''
+  const [extras, setExtras] = useState<ExtraLine[]>([])
+
+  useEffect(() => {
+    if (closed || !wantedExtras) return
+    const abort = new AbortController()
+    readExtras(user, optional, abort.signal).then(
+      (read) => {
+        if (!abort.signal.aborted) setExtras(read)
+      },
+      () => {},
+    )
+    return () => abort.abort()
+    // `user` and `optional` are rebuilt on every render; `wantedExtras` names the lines.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [closed, wantedExtras, userId, tenantId])
+
   if (closed || !answers || steps.some((step) => !answers[step.id])) return null
   const done = steps.filter((step) => answers[step.id]?.done).length
   if (done === steps.length) return null
@@ -63,8 +96,34 @@ export function FirstDayCard({
 
   // The first sale begins in a new invoice, not in the list of sales documents.
   function open(step: Step) {
-    if (step.id === 'sale' && documents) documents.open({ type: 'invoice', id: null })
-    else onOpen(step.section, step.item)
+    const record = answers?.[step.id]?.record
+    onStep(() => {
+      if (step.id === 'sale' && documents) documents.open({ type: 'invoice', id: null })
+      else if (record) onOpen(step.section, step.item, record)
+      else onOpen(step.section, step.item)
+    })
+  }
+
+  function line(key: string, title: MessageKey, hint: MessageKey | undefined, isDone: boolean, onClick: () => void) {
+    return (
+      <li key={key} data-done={isDone || undefined}>
+        <button type="button" className="home-link" onClick={onClick}>
+          {isDone ? <StateIcon state="posted" /> : <span className="home-first-todo" aria-hidden="true" />}
+          <span className="home-first-text">
+            <span className="home-first-name">{t(title)}</span>
+            {isDone && <span className="visually-hidden">{t('home.firstDay.done')}</span>}
+            {!isDone && hint && <span className="home-first-hint">{t(hint)}</span>}
+          </span>
+        </button>
+      </li>
+    )
+  }
+
+  function openExtra({ section, item, record }: ExtraLine) {
+    onStep(() => {
+      if (record) onOpen(section, item, record)
+      else onOpen(section, item)
+    })
   }
 
   return (
@@ -79,21 +138,17 @@ export function FirstDayCard({
       <ol>
         {steps.map((step) => {
           const answer = answers[step.id]!
-          const hint = answer.hint ?? step.hint
-          return (
-            <li key={step.id} data-done={answer.done || undefined}>
-              <button type="button" className="home-link" onClick={() => open(step)}>
-                {answer.done ? <StateIcon state="posted" /> : <span className="home-first-todo" aria-hidden="true" />}
-                <span className="home-first-text">
-                  <span className="home-first-name">{t(step.title)}</span>
-                  {answer.done && <span className="visually-hidden">{t('home.firstDay.done')}</span>}
-                  {!answer.done && hint && <span className="home-first-hint">{t(hint)}</span>}
-                </span>
-              </button>
-            </li>
-          )
+          return line(step.id, step.title, answer.hint ?? step.hint, answer.done, () => open(step))
         })}
       </ol>
+      {extras.length > 0 && (
+        <div className="home-first-more">
+          <h4 id="home-first-more-title">{t('home.firstDay.more')}</h4>
+          <ol aria-labelledby="home-first-more-title">
+            {extras.map((extra) => line(extra.id, extra.title, extra.hint, extra.done, () => openExtra(extra)))}
+          </ol>
+        </div>
+      )}
     </section>
   )
 }

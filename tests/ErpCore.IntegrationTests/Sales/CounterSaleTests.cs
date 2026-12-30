@@ -120,6 +120,11 @@ public sealed class CounterSaleTests(PostgresFixture postgres, CounterSaleHost h
     {
         await Sales.MapExpensesAsync();
         await Sales.OpenForShopsAsync("utilities");
+        // A cashier sells at the list's price (GH #841).
+        var lists = await Sales.Client.GetFromJsonAsync<JsonElement>("/api/catalog/price-lists", Ct);
+        var standard = Id(lists.EnumerateArray().Single(list => list.GetProperty("isDefault").GetBoolean()));
+        await OkAsync(Sales.PutJsonAsync(
+            $"/api/catalog/price-lists/{standard}/items", new { productId = _company.Product, unitPrice = "25", validFrom = Sales.Today }));
         var cashier = await MemberAsync(host.Harness, Sales.Client, "Cashier");
         await RestrictAsync(host.Harness, cashier.Email, _company.Shop);
         var browser = cashier.Browser;

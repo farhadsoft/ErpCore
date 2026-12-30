@@ -32,10 +32,16 @@ public static class SalesPermissions
     public const string PriceOverride = "sales.price.override";
 
     /// <summary>
+    /// Changing the price or the discount of a line, or choosing another price list (decision 36). Without it, and without a selling
+    /// limit, a line is sold at its list's price. It does not lift a selling limit; <see cref="PriceOverride"/> does.
+    /// </summary>
+    public const string PriceEdit = "sales.price.edit";
+
+    /// <summary>
     /// Sending the goods of a customer order to its shop by a transfer, and reading what is left to send, without prices or customers.
     /// Admin and Warehouse have it; no selling role does.
     /// </summary>
     public const string OrderTransfer = "sales.order_transfer";
 
-    public static IReadOnlyList<string> All { get; } = [Read, Write, Post, Send, Credit, CreditPrice, PriceOverride, OrderTransfer];
+    public static IReadOnlyList<string> All { get; } = [Read, Write, Post, Send, Credit, CreditPrice, PriceOverride, PriceEdit, OrderTransfer];
 }

@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react'
+import { useBubble } from '../components/useBubble'
 import { normalizeDecimal } from '../metadata/fields'
 
 /**
@@ -11,6 +12,7 @@ export function DecimalInput({
   label,
   value,
   disabled,
+  locked,
   invalid,
   describedBy,
   autoFocus,
@@ -20,6 +22,8 @@ export function DecimalInput({
   label: string
   value: string
   disabled?: boolean
+  /** Why this member may only read the value; a press on the box says it. The box still takes the focus. */
+  locked?: string
   /** The server refused this value. */
   invalid?: boolean
   /** The id of the text that says more about the field, its unit for one. */
@@ -32,6 +36,7 @@ export function DecimalInput({
   const [focused, setFocused] = useState(false)
   const wire = normalizeDecimal(value.trim())
   const input = useRef<HTMLInputElement>(null)
+  const { bubble, show: say, hide } = useBubble(input)
   // True from a press that enters the box until the finger or the button lifts.
   const entering = useRef(false)
   // What the box held at the last draw, and what the last key left in it.
@@ -41,8 +46,8 @@ export function DecimalInput({
   // The shown "10,00" has just become "10". That swap drops what Tab selected and leaves the cursor at the end, where 25
   // typed over 10 reads 1025.
   useLayoutEffect(() => {
-    if (focused && input.current) selectAll(input.current)
-  }, [focused])
+    if (focused && !locked && input.current) selectAll(input.current)
+  }, [focused, locked])
 
   useLayoutEffect(() => {
     const arrived = before.current === '' && typed.current === '' && value !== ''
@@ -51,39 +56,49 @@ export function DecimalInput({
   }, [value])
 
   return (
-    <input
-      ref={input}
-      autoFocus={autoFocus}
-      type="text"
-      inputMode="decimal"
-      aria-label={label}
-      aria-invalid={invalid || undefined}
-      aria-describedby={describedBy}
-      value={(focused && !disabled) || wire === '' ? value : show(wire)}
-      disabled={disabled}
-      onFocus={() => {
-        if (!focused) typed.current = ''
-        setFocused(true)
-      }}
-      onBlur={(event) => {
-        // Another window took the focus and the box keeps it: on coming back the typing goes on where it stopped.
-        if (document.activeElement !== event.currentTarget) setFocused(false)
-      }}
-      onMouseDown={(event) => {
-        entering.current = document.activeElement !== event.currentTarget
-      }}
-      onMouseUp={(event) => {
-        if (!entering.current) return
-        entering.current = false
-        // The press has put the cursor where it landed: undo that.
-        event.preventDefault()
-        selectAll(event.currentTarget)
-      }}
-      onChange={(event) => {
-        typed.current = event.target.value
-        onChange(event.target.value)
-      }}
-    />
+    <>
+      <input
+        ref={input}
+        autoFocus={autoFocus}
+        type="text"
+        inputMode="decimal"
+        aria-label={label}
+        aria-invalid={invalid || undefined}
+        aria-describedby={describedBy}
+        value={(focused && !disabled && !locked) || wire === '' ? value : show(wire)}
+        disabled={disabled}
+        readOnly={locked !== undefined}
+        onClick={locked === undefined ? undefined : say}
+        onFocus={() => {
+          if (!focused) typed.current = ''
+          setFocused(true)
+        }}
+        onBlur={(event) => {
+          // Another window took the focus and the box keeps it: on coming back the typing goes on where it stopped.
+          if (document.activeElement !== event.currentTarget) setFocused(false)
+          hide()
+        }}
+        onMouseDown={(event) => {
+          entering.current = !locked && document.activeElement !== event.currentTarget
+        }}
+        onMouseUp={(event) => {
+          if (!entering.current) return
+          entering.current = false
+          // The press has put the cursor where it landed: undo that.
+          event.preventDefault()
+          selectAll(event.currentTarget)
+        }}
+        onChange={(event) => {
+          typed.current = event.target.value
+          onChange(event.target.value)
+        }}
+      />
+      {locked !== undefined && bubble && (
+        <span role="status" className="off-bubble" style={bubble}>
+          {locked}
+        </span>
+      )}
+    </>
   )
 }
 

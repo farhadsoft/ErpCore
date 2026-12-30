@@ -10,7 +10,7 @@ Register your company in ErpCore, confirm your email address and sign in for the
 
 - No role or permission is required — sign-up is open.
 - ErpCore must be running. On a Windows PC, start Docker Desktop first and follow [On Windows](../../self-hosting.md#on-windows).
-- You need a company name, the country, the base currency, the answer to "Does the company pay VAT?" (with the VÖEN or other tax ID if it does), an email address and a password of 12 to 128 characters with an upper-case and a lower-case Latin letter, a digit and a symbol.
+- You need a company name, the country, the base currency, the answer to "Does the company pay VAT?" (with the VÖEN or other tax ID if it does), your first and last name, an email address and a password of 12 to 128 characters with an upper-case and a lower-case Latin letter, a digit and a symbol.
 - The tax ID (for AZ the 10-digit VÖEN) is required if the company pays VAT and is at most 20 characters; otherwise you can leave it empty.
 - In the demo setup the only password used anywhere is the public demo password from the README: `Demo!Passw0rd#1`.
 
@@ -38,7 +38,7 @@ An operator can close sign-up (`Identity:SignUp:Enabled=false`). The sign-in pag
 
    ![](../img/en/getting-started/03-signup-done.png)
 
-4. **Open the confirmation link from the email.** The link leads to the `/Account/ConfirmEmail` page and shows the heading "Email confirmed", the message "Your email address is confirmed. You can sign in now." and a **Sign in** button. If the link does not work, the heading is "Confirmation failed" and **Send a new link** opens the resend page. Signing in is not possible without confirmation.
+4. **Open the confirmation link from the email.** The link leads to the `/Account/ConfirmEmail` page, headed "Confirm your email address". Opening it confirms nothing yet: type your password in "The password you chose at sign-up" and press **Confirm the address**. The heading becomes "Email confirmed", with the message "Your email address is confirmed. You can sign in now." and a **Sign in** button. If you do not know the password (for example, somebody else signed up with your address), press **I do not know that password** and reset it: a reset also confirms the address. If you did not sign up, do nothing. If the link no longer works, the heading is "Confirmation failed" and **Send a new link** opens the resend page. Signing in is not possible without confirmation.
 
    ![](../img/en/getting-started/04-email-confirmed.png)
 
@@ -60,7 +60,7 @@ An operator can close sign-up (`Identity:SignUp:Enabled=false`). The sign-in pag
 
 - The company is created and you are its first **Admin** user (all permissions).
 - The email is confirmed, sign-in works, and after logging out you can sign in again.
-- The company has seven ready-made roles: Admin, Accountant, Cashier, Sales, Shop manager, Shop expenses, Warehouse — more about roles on the [navigation](navigation.md) and [not-yet-on-screen](not-yet-on-screen.md) pages.
+- The company has eight ready-made roles: Admin, Accountant, Cashier, Sales, Shop manager, Shop expenses, Warehouse, Price editor — more about roles on the [navigation](navigation.md) and [not-yet-on-screen](not-yet-on-screen.md) pages.
 
 ## Common errors
 
@@ -77,10 +77,10 @@ The table gives the English texts (in Azerbaijani the account pages show transla
 | `identity.invalid_password` | "The password must have at most 128 characters." or Identity's own message (for example "Passwords must be at least 12 characters.") | The password is shorter than 12 or longer than 128 characters, or lacks an upper-case letter, a lower-case letter, a digit or a symbol. |
 | `identity.email_taken` | (not shown on the page) | The address already exists: the page returns the same "Check your email…" response as for a new account, and a separate email goes to the owner of the existing account. |
 | `identity.email_not_confirmed` | "Confirm your email address first: the link is in the message you received." (on the login page additionally: "You can ask for a new link below.") | The email is not confirmed; request a new link from the [account](account.md) page. |
-| `identity.invalid_credentials` | "The email, user name or password is not correct, or there were too many attempts. Try again in a while. A worker asks the administrator for a new first password; with an email you can reset your password." | The email, user name or password is wrong, or there were too many failed attempts. The page gives the same answer in every case. After 5 failed attempts from one device the account cannot be used from that device for 15 minutes; after 20 failed attempts from any devices the account is locked for 15 minutes. Wait, or reset the password; a worker who signs in with a user name asks the administrator for a new first password. |
+| `identity.invalid_credentials` | "The email, user name or password is not correct, or there were too many attempts. Try again in a while. A worker asks the administrator for a new first password; with an email you can reset your password." | The email, user name or password is wrong, or there were too many failed attempts. The page gives the same answer in every case. After 5 failed attempts from one network address the account cannot be used from that address for 15 minutes; after 20 failed attempts from any addresses the account is locked for 15 minutes. Computers that share one internet connection share the address. Wait, or reset the password; a worker who signs in with a user name asks the administrator for a new first password. |
 | `identity.invalid_token` | "The link is not valid any more. Ask for a new one." | The confirmation link has expired or is wrong; request a new one. |
 
-**Rate limit (429):** the sign-in page and the page where a worker chooses a password allow **30 requests per 60 seconds** per address; the other account pages allow **10**. There is also a limit of **5 requests per 300 seconds** per email (on the sign-in page: per email or user name from one address). When the limit is reached the page returns "Too many attempts. Try again later." with status 429. Wait a minute.
+**Rate limit (429):** the sign-in page and the page where a worker chooses a password allow **30 requests per 60 seconds** per address; the other account pages allow **10**. There is also a limit of **5 requests per 300 seconds** per email (on the sign-in page: per email or user name from one address). When the limit is reached the page returns "Too many attempts. Try again later." with status 429. Wait a minute for the address limit, and up to five minutes for the email limit.
 
 ## Related pages
 

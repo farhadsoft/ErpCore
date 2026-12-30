@@ -279,7 +279,8 @@ internal sealed partial class SalesService(
 
         var selling = Selling(input.Lines);
         var allowed = await priceFloor.CheckAsync(
-            new PriceFloorRequest(selling, [], input.OrderDate, tenant.UserId, "/orderDate"),
+            new PriceFloorRequest(
+                selling, [], input.OrderDate, tenant.UserId, "/orderDate", List: new ListTerms(input.PriceListId, Saved: null, Kept: [])),
             cancellationToken);
         if (allowed.IsFailure)
         {
@@ -405,6 +406,11 @@ internal sealed partial class SalesService(
 
         // What the lines were priced under, read before the header changes: only then is an old line still the same sale.
         var previousList = order.PriceListId;
+        var sameCustomer = order.CustomerId == input.CustomerId;
+        var existing = await db.OrderLines.Where(line => line.OrderId == order.Id).ToListAsync(cancellationToken);
+        var selling = Selling(input.Lines);
+        var asSaved = sameCustomer && order.OrderDate == input.OrderDate && previousList == input.PriceListId ? Selling(existing) : [];
+        input = input with { PriceListId = await priceFloor.ListOfChangeAsync(input.PriceListId, selling, asSaved, cancellationToken) };
         var sameTerms = order.CustomerId == input.CustomerId && order.OrderDate == input.OrderDate && previousList == input.PriceListId;
         var stale = await PricedEarlierAsync(input.OrderDate, order.UpdatedAt, cancellationToken);
         var changed = order.SetCustomer(input.CustomerId, input.OrderDate, input.WarehouseId, input.Comment, input.PriceListId);
@@ -417,10 +423,15 @@ internal sealed partial class SalesService(
         // would collide with the row it replaces. Both statements share the transaction opened above.
         try
         {
-            var existing = await db.OrderLines.Where(line => line.OrderId == order.Id).ToListAsync(cancellationToken);
-            var selling = Selling(input.Lines);
+            var kept = sameTerms ? Selling(existing) : [];
             var allowed = await priceFloor.CheckAsync(
-                new PriceFloorRequest(selling, sameTerms && !stale ? Selling(existing) : [], input.OrderDate, order.CreatedBy, "/orderDate"),
+                new PriceFloorRequest(
+                    selling,
+                    stale ? [] : kept,
+                    input.OrderDate,
+                    order.CreatedBy,
+                    "/orderDate",
+                    List: new ListTerms(input.PriceListId, sameCustomer ? previousList : null, kept)),
                 cancellationToken);
             if (allowed.IsFailure)
             {
@@ -589,7 +600,9 @@ internal sealed partial class SalesService(
             // The order's marks travel inside the server, never in the body: the same lines, the same prices (GH #775).
             passedMarks: [.. picked.Value.Select(sale => sale.PriceDocumentId)],
             checkedLines: ofToday || heldByDeposit ? [.. picked.Value.Select(sale => sale.AsOrdered).OfType<PricedLine>()] : [],
-            heldByDeposit: heldByDeposit);
+            heldByDeposit: heldByDeposit,
+            // A price the caller sent is held to the list; the order's own and the one the server found today are not.
+            serverPriced: [.. picked.Value.Select(sale => sale.AsOrdered ?? sale.AtToday).OfType<PricedLine>()]);
         if (invoice.IsFailure)
         {
             return invoice;
@@ -1026,7 +1039,8 @@ internal sealed partial class SalesService(
         CancellationToken cancellationToken,
         IReadOnlyList<Guid?>? passedMarks = null,
         IReadOnlyList<PricedLine>? checkedLines = null,
-        bool heldByDeposit = false)
+        bool heldByDeposit = false,
+        IReadOnlyList<PricedLine>? serverPriced = null)
     {
         input = input with { Lines = AsStored(input.Lines) };
         if (tenant.Current is not { } tenantId)
@@ -1085,7 +1099,14 @@ internal sealed partial class SalesService(
 
         var selling = Selling(input.Lines);
         var allowed = await priceFloor.CheckAsync(
-            new PriceFloorRequest(selling, checkedLines ?? [], input.IssueDate, tenant.UserId, "/issueDate", AlwaysToday: orderId is not null),
+            new PriceFloorRequest(
+                selling,
+                checkedLines ?? [],
+                input.IssueDate,
+                tenant.UserId,
+                "/issueDate",
+                AlwaysToday: orderId is not null,
+                List: new ListTerms(input.PriceListId, orderId is null ? null : input.PriceListId, serverPriced ?? [])),
             cancellationToken);
         if (allowed.IsFailure)
         {
@@ -1115,8 +1136,8 @@ internal sealed partial class SalesService(
             return Result.Failure<InvoiceView>(basisError);
         }
 
-        // CreateDraft defaults the payment term; the input applies what the client stated.
-        if (invoice.Value.SetDates(input.IssueDate, input.SaleDate, input.DueDate) is { IsFailure: true } dated)
+        // CreateDraft starts with the fixed term; here the date the client stated applies, or else the company's own term.
+        if (invoice.Value.SetDates(input.IssueDate, input.SaleDate, input.DueDate, profile.DefaultPaymentTermDays) is { IsFailure: true } dated)
         {
             return Result.Failure<InvoiceView>(dated.Error!);
         }
@@ -1255,27 +1276,42 @@ internal sealed partial class SalesService(
 
         // Compared before the header changes: only a line of the same customer, date and list is still the same sale.
         var existing = await db.InvoiceLines.Where(line => line.InvoiceId == invoice.Id).ToListAsync(cancellationToken);
-        var sameTerms = invoice.CustomerId == input.CustomerId
-            && invoice.IssueDate == input.IssueDate
-            && invoice.PriceListId == input.PriceListId;
+        var sameCustomer = invoice.CustomerId == input.CustomerId;
+        var sameHeader = sameCustomer && invoice.IssueDate == input.IssueDate;
         var stale = await PricedEarlierAsync(input.IssueDate, invoice.UpdatedAt, cancellationToken);
         var selling = Selling(input.Lines);
-        var kept = sameTerms && !stale ? Selling(existing) : [];
         // Money taken on the order keeps its prices when the draft's date or another term changes (decision 85). The date itself is still
         // asked, as it is of every line that is not simply kept.
-        var asOrdered = order is not null && (await orderMoney.GetAsync(order.Id.Value, cancellationToken)).NetReceived
-            ? await AsOrderedAsync(order.Id, invoice.Id, selling, kept, cancellationToken)
-            : [];
+        var paidOrder = order is not null && (await orderMoney.GetAsync(order.Id.Value, cancellationToken)).NetReceived ? order : null;
+        var asSaved = AsSaved();
+        var atOrder = await AtOrderAsync(asSaved);
+        var list = await priceFloor.ListOfChangeAsync(input.PriceListId, selling, [.. asSaved, .. atOrder], cancellationToken);
+        if (list != input.PriceListId)
+        {
+            input = input with { PriceListId = list };
+            asSaved = AsSaved();
+            atOrder = await AtOrderAsync(asSaved);
+        }
+
+        var kept = stale ? [] : asSaved;
+        var asOrdered = stale ? await AtOrderAsync([]) : atOrder;
         var allowed = await priceFloor.CheckAsync(
             new PriceFloorRequest(
-                selling, [.. kept, .. asOrdered], input.IssueDate, invoice.CreatedBy, "/issueDate", AlwaysToday: asOrdered.Count > 0),
+                selling,
+                [.. kept, .. asOrdered],
+                input.IssueDate,
+                invoice.CreatedBy,
+                "/issueDate",
+                AlwaysToday: asOrdered.Count > 0,
+                List: new ListTerms(input.PriceListId, sameCustomer ? invoice.PriceListId : null, [.. asSaved, .. atOrder])),
             cancellationToken);
         if (allowed.IsFailure)
         {
             return Result.Failure<InvoiceView>(allowed.Error!);
         }
 
-        var dated = invoice.SetDates(input.IssueDate, input.SaleDate, input.DueDate);
+        var profile = await profiles.GetCurrentAsync(cancellationToken);
+        var dated = invoice.SetDates(input.IssueDate, input.SaleDate, input.DueDate, profile?.DefaultPaymentTermDays);
         if (dated.IsFailure)
         {
             return Result.Failure<InvoiceView>(dated.Error!);
@@ -1371,6 +1407,11 @@ internal sealed partial class SalesService(
                 "sales.invoice_posted",
                 "A posted invoice never changes; correct it with a credit note."));
         }
+
+        List<PricedLine> AsSaved() => sameHeader && invoice.PriceListId == input.PriceListId ? Selling(existing) : [];
+
+        async Task<List<PricedLine>> AtOrderAsync(IReadOnlyList<PricedLine> besides) =>
+            paidOrder is null ? [] : await AsOrderedAsync(paidOrder.Id, invoice.Id, selling, besides, cancellationToken);
     }
 
     public async Task<Result<InvoicePreview>> PreviewCreditNoteAsync(Guid invoiceId, CreditNoteInput input, CancellationToken cancellationToken)
@@ -2671,8 +2712,17 @@ internal sealed partial class SalesService(
 
         var found = new List<ProductInfo>(requested.Count);
         var retired = new List<int>();
+        // Every wrong value of every line, so one answer names them all, as an order's does (decision 174).
+        var wrong = new Dictionary<string, IReadOnlyList<string>>();
+        string? firstWrong = null;
         foreach (var (index, line) in requested.Index())
         {
+            foreach (var (field, sentence) in OutOfRange(line.Quantity, line.UnitPrice, line.DiscountPercent))
+            {
+                firstWrong ??= sentence;
+                wrong[$"/lines/{index}/{field}"] = [sentence];
+            }
+
             var product = await products.GetAsync(line.ProductId, cancellationToken);
             if (product is null || !product.IsActive)
             {
@@ -2681,6 +2731,17 @@ internal sealed partial class SalesService(
             }
 
             found.Add(product);
+        }
+
+        if (firstWrong is not null)
+        {
+            foreach (var (field, messages) in retired.SelectMany(index => ProductInvalid(index).Fields!))
+            {
+                wrong[field] = messages;
+            }
+
+            return Result.Failure<(IReadOnlyList<LineDraft>, InvoiceTotals, bool)>(
+                new Error("sales.lines_invalid", firstWrong, wrong));
         }
 
         if (retired.Count > 0)
@@ -2839,6 +2900,9 @@ internal sealed partial class SalesService(
 
     public Task<IReadOnlyList<PriceListInfo>> ListPriceListsAsync(CancellationToken cancellationToken) =>
         priceLists.ListAsync(cancellationToken);
+
+    public async Task<SellingRule> PriceRuleAsync(CancellationToken cancellationToken) =>
+        new(await priceFloor.RuleAsync(cancellationToken), await priceFloor.StartingListAsync(cancellationToken));
 
     public async Task<Result<PriceLookup>> LookUpPricesAsync(
         Guid priceListId,
@@ -3029,7 +3093,7 @@ internal sealed partial class SalesService(
         Error? retired = null;
         foreach (var (index, line) in lines.Index())
         {
-            foreach (var field in OutOfRange(line))
+            foreach (var (field, _) in OutOfRange(line.Quantity, line.UnitPrice, line.DiscountPercent))
             {
                 fields[$"/lines/{index}/{field}"] = [Message];
                 outOfRange = true;
@@ -3054,21 +3118,22 @@ internal sealed partial class SalesService(
         return outOfRange ? new Error(Code, Message, fields) : retired! with { Fields = fields };
     }
 
-    private static IEnumerable<string> OutOfRange(OrderLineInput line)
+    /// <summary>A line's values that are out of range, each with its sentence; an order and an invoice keep the same limits.</summary>
+    private static IEnumerable<(string Field, string Sentence)> OutOfRange(decimal quantity, decimal unitPrice, decimal? discountPercent)
     {
-        if (line.Quantity <= 0m)
+        if (quantity <= 0m)
         {
-            yield return "quantity";
+            yield return ("quantity", "A quantity is greater than zero.");
         }
 
-        if (line.UnitPrice < 0m)
+        if (unitPrice < 0m)
         {
-            yield return "unitPrice";
+            yield return ("unitPrice", "A unit price is not negative.");
         }
 
-        if (line.DiscountPercent is < 0m or > 100m)
+        if (discountPercent is < 0m or > 100m)
         {
-            yield return "discountPercent";
+            yield return ("discountPercent", "A discount is between 0 and 100 percent.");
         }
     }
 
@@ -3270,9 +3335,10 @@ internal sealed partial class SalesService(
 
     /// <summary>
     /// One line a sale takes from the order, with the price document its price came from. <paramref name="AsOrdered"/> is the line as the
-    /// order priced it, for the price check, and null when the sale sends another price or discount.
+    /// order priced it, for the price check, and null when the sale sends another price or discount. <paramref name="AtToday"/> is a line at
+    /// today's price, which the server looked up itself.
     /// </summary>
-    private sealed record SaleLine(InvoiceLineInput Line, Guid? PriceDocumentId, PricedLine? AsOrdered);
+    private sealed record SaleLine(InvoiceLineInput Line, Guid? PriceDocumentId, PricedLine? AsOrdered, PricedLine? AtToday = null);
 
     /// <summary>
     /// The lines a sale takes: every order line with something left, or the ones named, each at most what is still open on it. A named
@@ -3350,7 +3416,12 @@ internal sealed partial class SalesService(
                 : Sale(ordered[asked.OrderLineId], asked.Quantity, asked.UnitPrice, asked.DiscountPercent, asked.CharacteristicId))]);
 
         SaleLine AtTodayPrice(SellLineInput asked, TodayPrice today) =>
-            Sale(ordered[asked.OrderLineId], asked.Quantity, today.UnitPrice, 0m, asked.CharacteristicId) with { PriceDocumentId = today.PriceDocumentId };
+            Sale(ordered[asked.OrderLineId], asked.Quantity, today.UnitPrice, 0m, asked.CharacteristicId) with
+            {
+                PriceDocumentId = today.PriceDocumentId,
+                AtToday = new PricedLine(
+                    ordered[asked.OrderLineId].ProductId, PriceFloor.Stored(asked.Quantity), PriceFloor.Stored(today.UnitPrice), 0m),
+            };
 
         static Result<IReadOnlyList<SaleLine>> Refused(string code, string message, string field) =>
             Result.Failure<IReadOnlyList<SaleLine>>(

@@ -1,5 +1,7 @@
 import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from 'react'
+import { I18nProvider } from 'react-aria-components'
 import { IntlProvider } from 'react-intl'
+import './libraryLabels'
 import { loadMessages, storeLocale, type Locale, type Messages } from './locale'
 
 type LocaleChoice = {
@@ -50,7 +52,8 @@ export function LocaleProvider({ initialLocale, initialMessages, storage, childr
   return (
     <LocaleContext.Provider value={value}>
       <IntlProvider locale={state.locale} messages={state.messages} defaultLocale="en">
-        {children}
+        {/* The UI library's own labels and sorting follow the app, not the browser (GH #1693). */}
+        <I18nProvider locale={state.locale}>{children}</I18nProvider>
       </IntlProvider>
     </LocaleContext.Provider>
   )

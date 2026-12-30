@@ -9,7 +9,7 @@ The append-only double-entry journal and its reports (`src/Modules/Ledger/`).
 | Feature | Status | Evidence |
 |---|---|---|
 | Trial balance on screen | DONE | **Reports > Trial balance** (`src/Web/erpcore-web/src/ledger/TrialBalance.tsx`, `ledger/trialBalance.test.tsx`, PR #276); `GET /api/ledger/trial-balance` |
-| Journal entries of one sales document | DONE | **Actions** on a posted invoice ([sales.md](sales.md)) |
+| Journal entries of one sales document | DONE | **Entries and movements** on a posted invoice ([sales.md](sales.md)) |
 | Account card screen (the journal, one account at a time) | DONE (not checked in a browser) | **Reports > Account card** (`ledger/AccountCard.tsx`, `ledger/accountCard.test.tsx`); `GET /api/ledger/accounts/{code}/entries`, `GET /api/ledger/entries/{id}` |
 | Posting failures screen, with **Retry all** | DONE (not checked in a browser) | **Reports > Posting failures** (`ledger/PostingFailures.tsx`, `ledger/postingFailures.test.tsx`); `GET /api/ledger/posting-failures`, `POST /api/ledger/posting-failures/retry` |
 | Documents without a journal entry on screen | DONE (not checked in a browser) | **Reports > Posting failures**, second list (`ledger/UnpostedDocuments.tsx`, `ledger/unpostedDocuments.test.tsx`); `GET /api/ledger/unposted` |

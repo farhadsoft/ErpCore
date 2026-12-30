@@ -37,6 +37,7 @@ import {
 } from './components/documentWindows'
 import { ScreenLinkContext, type FixScreen } from './components/screenLinks'
 import { titledDocuments } from './components/windowNames'
+import { Skeleton } from './components/states'
 import { ConfirmDialog } from './components/ConfirmDialog'
 import {
   applyTheme,
@@ -69,7 +70,9 @@ import { AccountCard, type CardChoice } from './ledger/AccountCard'
 import { ChartOfAccounts } from './ledger/ChartOfAccounts'
 import { PostingFailures } from './ledger/PostingFailures'
 import { UnpostedDocuments } from './ledger/UnpostedDocuments'
+import { mayStartOnList, startsOnList } from './home/firstDay'
 import { recordOpen } from './home/mostUsed'
+import { StartListBar } from './home/StartListBar'
 import { HomePage } from './pages/HomePage'
 import { TrialBalance } from './ledger/TrialBalance'
 import { Employees } from './employees/Employees'
@@ -157,6 +160,18 @@ const placeOf = (open: OpenWindow | undefined): Place =>
 let documentsOpened = 0
 const newDocumentKey = () => `document:${++documentsOpened}`
 
+/** True while a line of the start list is opening its screen; the opening is one synchronous call. */
+let startingStep = false
+const isStartingStep = () => startingStep
+function openStep(opening: () => void) {
+  startingStep = true
+  try {
+    opening()
+  } finally {
+    startingStep = false
+  }
+}
+
 /** What the windows of documents ask of the shell. */
 type DocumentActs = Documents & {
   close: (key: string) => void
@@ -167,15 +182,19 @@ function Shell() {
   const { user } = useAuth()
   // What the member may see; every reader of the menu takes it from here or from the same hook (AC2-15).
   const menu = useNavigation()
-  // The landing is the first visible live item (sales documents when permitted), or Home when the member sees none.
-  const [sectionId, setSectionId] = useState<string | null>(menu.landing?.sectionId ?? null)
-  const [itemId, setItemId] = useState<string | null>(menu.landing?.itemId ?? null)
+  // The landing is the first visible live item (sales documents when permitted), or Home when the member sees none. A company
+  // that has not sold yet lands on Home, where its start list is (decision 207): sign-in waits for that answer only while it can
+  // still change where the member lands.
+  const [deciding, setDeciding] = useState(() => menu.landing !== null && mayStartOnList(user, menu.items))
+  const start = deciding ? null : menu.landing
+  const [sectionId, setSectionId] = useState<string | null>(start?.sectionId ?? null)
+  const [itemId, setItemId] = useState<string | null>(start?.itemId ?? null)
   // Nothing in the app drops unsaved work without asking: whatever navigates, reloads or changes the session's company checks
   // `hasUnsavedChanges()` first (GH #76, #246, #90). The shell's clicks ask here, the company switcher asks itself.
   // What a click wanted to do to a window holding unsaved work; non-null while the question is on screen. Switching windows
   // drops nothing (GH #477), so only replacing or closing one window's screen asks, and only about that window.
   const [leaving, setLeaving] = useState<{ window: string | undefined; proceed: () => void } | null>(null)
-  const [windows, setWindows] = useState<OpenWindow[]>(() => withWindow([], menu.items, menu.landing?.sectionId ?? null, menu.landing?.itemId ?? null))
+  const [windows, setWindows] = useState<OpenWindow[]>(() => withWindow([], menu.items, start?.sectionId ?? null, start?.itemId ?? null))
   // The form can be left or saved while the question is up; then there is nothing left to ask about.
   const unsaved = useSyncExternalStore(subscribeUnsavedChanges, () => hasUnsavedChanges(leaving?.window))
   if (leaving && !unsaved) setLeaving(null)
@@ -223,10 +242,17 @@ function Shell() {
     setBulk(null)
     setAssistantAsked(askAssistant === true)
     notifyNavigation()
+    // Whoever has gone somewhere is not moved by an answer that comes later.
+    setDeciding(false)
     setFront(documentKey ?? null)
     if (documentKey === undefined) {
       if (nextItem && nextItem !== itemId) recordOpen(nextItem, user?.userId, user?.tenantId ?? undefined)
-      setWindows((list) => withWindow(list, menu.items, nextSection, nextItem, recordId))
+      const fromStart = isStartingStep()
+      const target = windowKey(menu.items, nextItem)
+      setWindows((list) => {
+        const opened = withWindow(list, menu.items, nextSection, nextItem, recordId)
+        return fromStart ? opened.map((window) => (window.key === target ? { ...window, fromStart } : window)) : opened
+      })
     }
     setSectionId(nextSection)
     setItemId(nextItem)
@@ -313,13 +339,17 @@ function Shell() {
     const place = places.find((candidate) => candidate.itemId === from?.itemId) ?? places[0]
     if (!place) return
     const opener = current ?? null
+    // What is opened from a line of the start list, or from a screen that was, has the way back to the list.
+    const fromStart = isStartingStep() || from?.fromStart
     const existing = opening.id === null ? undefined : documentWindow(windows, opening.type, opening.id)
     if (existing) {
       // Closing it goes back to where it was asked for this time.
       if (existing.key !== current)
         setWindows((list) =>
           list.map((candidate) =>
-            candidate.key === existing.key && candidate.document ? { ...candidate, document: { ...candidate.document, opener } } : candidate,
+            candidate.key === existing.key && candidate.document
+              ? { ...candidate, fromStart: candidate.fromStart || fromStart, document: { ...candidate.document, opener } }
+              : candidate,
           ),
         )
       go(placeOf(existing))
@@ -332,6 +362,7 @@ function Shell() {
         key,
         sectionId: place.sectionId,
         itemId: place.itemId,
+        fromStart,
         document: { type: opening.type, opening, id: opening.id, opener, serial: freeSerial(list, opening.type), name: {} },
       },
     ])
@@ -403,6 +434,32 @@ function Shell() {
   }
 
   const openItem = (nextSection: string, nextItem: string, recordId?: string) => open(nextSection, nextItem, recordId)
+
+  useEffect(() => {
+    if (!deciding) return
+    const abort = new AbortController()
+    // Not through `go`: a landing is nobody's choice of a screen, and is not counted as one.
+    const land = () => {
+      const landing = menu.landing!
+      setWindows((list) => withWindow(list, menu.items, landing.sectionId, landing.itemId))
+      setSectionId(landing.sectionId)
+      setItemId(landing.itemId)
+      setDeciding(false)
+    }
+    startsOnList(user, menu.items, abort.signal).then(
+      (onList) => {
+        if (abort.signal.aborted) return
+        if (onList) setDeciding(false)
+        else land()
+      },
+      () => {
+        if (!abort.signal.aborted) land()
+      },
+    )
+    return () => abort.abort()
+    // Asked once for the signed-in member; `menu` and `user` do not change while it is pending.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [deciding])
 
   // The screen of one open window. Studio is one window whatever entity it shows.
   function screenOf(open: OpenWindow) {
@@ -528,6 +585,15 @@ function Shell() {
           onCloseOthers={() => closeMany(false)}
           onCloseAll={() => closeMany(true)}
         />
+        {current !== undefined && shownWindows.find((window) => window.key === current)?.fromStart && (
+          <StartListBar
+            userId={user?.userId}
+            tenantId={user?.tenantId ?? undefined}
+            items={menu.items}
+            windowKey={current}
+            onBack={() => open(null, null)}
+          />
+        )}
         <div className={shownSectionId ? 'app-columns' : 'app-columns app-columns-single'}>
           {shownSectionId && <SideNav sectionId={shownSectionId} itemId={shownItemId} onNavigate={navigate} />}
           <main>
@@ -563,13 +629,17 @@ function Shell() {
                 {screenOf(open)}
               </WindowPane>
             ))}
-            {!item && (
-              <HomePage
-                userId={user?.userId}
-                tenantId={user?.tenantId ?? undefined}
-                onOpen={openItem}
-              />
-            )}
+            {!item &&
+              (deciding ? (
+                <Skeleton />
+              ) : (
+                <HomePage
+                  userId={user?.userId}
+                  tenantId={user?.tenantId ?? undefined}
+                  onOpen={openItem}
+                  onStep={openStep}
+                />
+              ))}
           </main>
         </div>
         <StatusBar email={user?.email} />
@@ -656,7 +726,7 @@ function content(
     case 'movements':
       return <MovementsJournal key={id} />
     case 'warehouses':
-      return <Warehouses key={id} />
+      return <Warehouses key={openedKey ?? id} startNew={record?.id === 'new'} />
     case 'goodsReceipt':
       return <StockDocuments key={id} kind="receipt" />
     case 'goodsIssue':
@@ -692,7 +762,7 @@ function content(
     case 'tills':
       return <Tills key={openedKey ?? id} initialDate={record?.id} />
     case 'openingMoney':
-      return <OpeningMoney key={id} />
+      return <OpeningMoney key={openedKey ?? id} atDebts={record?.id === 'debts'} />
     case 'payables':
       return <Payables key={id} />
     case 'supplierPayments':

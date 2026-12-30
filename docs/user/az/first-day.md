@@ -5,7 +5,7 @@ Yeni mağaza sahibi üçün bir səhifə: qeydiyyatdan ilk təsdiqlənmiş qaim�
 **Yeni mağaza ən çox dörd yerdə ilişir.** Başlamazdan əvvəl qərar verin və hazırlayın:
 
 1. ƏDV ödəyicisisinizmi? (3-cü addım)
-2. Anbar mağazadırsa, **Növ** xanasında **Mağaza** seçin. (4-cü addım)
+2. Birinci anbar **Mağaza** kimi təklif olunur. Saxlama yeri yaradırsınızsa, **Növ** xanasında **Anbar** seçin. (4-cü addım)
 3. ƏDV ödəyicisinin qiymətləri ƏDV-siz yazılır. (5-ci addım)
 4. İlkin qalıq maya dəyəri olmadan yazılmır. (6-cı addım)
 
@@ -18,7 +18,7 @@ Yeni mağaza sahibi üçün bir səhifə: qeydiyyatdan ilk təsdiqlənmiş qaim�
 ## 1. Qeydiyyat və giriş
 
 1. `/Account/SignUp` səhifəsini açın.
-2. **Şirkətin adı**nı yazın, **Ölkə** (Azərbaycan) və **Əsas valyuta**nı (`AZN`) siyahıdan seçin, **Şirkət ƏDV ödəyicisidir?** sualına cavab verin, sonra **VÖEN** (ödəyicidirsə məcburidir), e-poçt ünvanınızı və 12–128 simvolluq şifrəni daxil edin; şifrədə latın əlifbasının böyük və kiçik hərfi, rəqəm və xüsusi simvol olmalıdır.
+2. **Şirkətin adı**nı yazın, **Ölkə** (Azərbaycan) və **Əsas valyuta**nı (`AZN`) siyahıdan seçin, **Şirkət ƏDV ödəyicisidir?** sualına cavab verin, sonra **VÖEN** (ödəyicidirsə məcburidir), adınızı və soyadınızı, e-poçt ünvanınızı və 12–128 simvolluq şifrəni daxil edin; şifrədə latın əlifbasının böyük və kiçik hərfi, rəqəm və xüsusi simvol olmalıdır.
 
 3. **Hesab yarat** basın.
 
@@ -58,7 +58,7 @@ ErpCore-u özünüz quraşdırmısınızsa və məktub gəlmirsə, [self-hosting
 
 1. **Anbar > Anbarlar** açın və **Insert** düyməsi ilə yenisini yaradın.
 2. **Kod** (`MAG`) və **Ad** daxil edin.
-3. Mağazadırsa, **Növ** xanasında **Mağaza** seçin.
+3. Şirkətdə mağaza olmayanda **Növ** xanasında **Mağaza** artıq seçilmiş olur. Saxlama yeri üçün **Anbar** seçin.
 4. **Yadda saxla** basın.
 
 > Mağazanın **pərakəndə alıcısı** mağazanı yadda saxlayanda özü yaranır. Həmin alıcıya yazılan qaimədə **Təsdiqlə** ödəniş pəncərəsini açır. Həmin mağazada əl ilə yaradılmış müştəriyə yazılan qaimədə isə **Borca satış təsdiqlənsin?** soruşulur ([piştaxta satışı](counter-sale.md)).
@@ -101,7 +101,7 @@ ErpCore-u özünüz quraşdırmısınızsa və məktub gəlmirsə, [self-hosting
 
 **Yadda saxla** basıb mədaxili sonra da təsdiqləyə bilərsiniz. Təsdiqləndikdən sonra dəyişdirmək olmur.
 
-> **Mədaxil əvəzinə ilkin qalıq sənədindən istifadə edin:** mədaxil bu dəyəri təchizatçıya borc kimi yazır: burada 531 hesabında 300,00 AZN. Ödəyənə qədər o, **Kimə borcluyuq** siyahısında qalır ([təchizatçıya ödəniş](supplier-payments.md)). İlkin qalıq sənədi ([İlkin qalıqlar](opening-stock.md)) dəyəri əvəzində 000 hesabına yazır. İnventarizasiya da yol deyil: artıq qalan hissəni gəlirə yazır. Real ilkin qalığı daxil etməzdən əvvəl mühasibə deyin.
+> **Mədaxil əvəzinə ilkin qalıq sənədindən istifadə edin:** mədaxil bu dəyəri təchizatçıya borc kimi yazır: burada 531 hesabında 300,00 AZN. Şirkət ƏDV ödəyicisi deyilsə, bu borc ödənilənə qədər **Kimə borcluyuq** siyahısında görünür ([təchizatçıya ödəniş](supplier-payments.md)); ƏDV ödəyicisi bu siyahıdan hələ istifadə edə bilmir. İlkin qalıq sənədi ([İlkin qalıqlar](opening-stock.md)) dəyəri əvəzində 000 hesabına yazır. İnventarizasiya da yol deyil: artıq qalan hissəni gəlirə yazır. Real ilkin qalığı daxil etməzdən əvvəl mühasibə deyin.
 
 ## 7. Müştəri
 
@@ -132,7 +132,7 @@ ErpCore-u özünüz quraşdırmısınızsa və məktub gəlmirsə, [self-hosting
 
    ![Ödəniş](../img/first-day/13-payment.png)
 
-> **Məbləği əvvəlcə yoxlayın:** yadda saxlanmış ödənişi dəyişmək olmur. Səhv ödənişi Administrator və Mühasib **Əks yazılış et** ilə geri götürə bilər ([Səhv daxil edilmiş yazılışın əks yazılışı](sales-documents.md#səhv-daxil-edilmiş-yazılışın-əks-yazılışı)). Onu **Pulu qaytar** ilə düzəltməyin: bu, alıcıya həqiqətən verilmiş pulu yazır.
+> **Məbləği əvvəlcə yoxlayın:** yadda saxlanmış ödənişi dəyişmək olmur. Səhv ödənişi Administrator və Mühasib **Ödənişi ləğv et** ilə geri götürə bilər ([Səhv daxil edilmiş yazılışın ləğvi](sales-documents.md#səhv-daxil-edilmiş-yazılışın-ləğvi)). Onu **Pulu qaytar** ilə düzəltməyin: bu, alıcıya həqiqətən verilmiş pulu yazır.
 
 ## 10. Borcu harada görmək olar
 
@@ -141,7 +141,7 @@ ErpCore-u özünüz quraşdırmısınızsa və məktub gəlmirsə, [self-hosting
 
    ![Debitor borcları](../img/first-day/14-debt.png)
 
-> **Proqram hələ burada kömək etmir:** müştəri kartında borc göstərilmir. Bu hesabata baxın.
+> Müştəri kartında da borc görünür: ödənişlərə baxmaq icazəsi olanlar **Müştərinin borcu** məbləğini görür.
 
 ## 11. Hesabları yoxlamaq
 

@@ -78,10 +78,6 @@ internal sealed class AdvanceService(
         "payments.advance_above_open",
         "The order's goods not yet invoiced are worth less than the money held on it would then be.");
 
-    private static readonly Error CashAboveTaken = AmountError(
-        "payments.cash_above_taken",
-        "More cash was to be given back than is left of the cash taken on this order. Give the rest back the way it was paid, or ask someone who may undo payments.");
-
     private static readonly Error InUse = new(
         "payments.advance_in_use",
         "This money was given back or used on an invoice since. Undo that first.");
@@ -169,11 +165,14 @@ internal sealed class AdvanceService(
         }
 
         // Money that came by card or bank and leaves a till as cash needs whoever may undo payments (decision 159).
-        if (input.Method == PaymentMethods.Cash
-            && input.Amount > await orderMoney.CashAsync(order.Id, cancellationToken)
-            && !await AuthorizationSetup.HasPermissionAsync(access, caller, PaymentsPermissions.Reverse, cancellationToken))
+        if (input.Method == PaymentMethods.Cash)
         {
-            return Result.Failure<AdvanceView>(CashAboveTaken);
+            var left = await orderMoney.CashAsync(order.Id, cancellationToken);
+            if (input.Amount > left && !await AuthorizationSetup.HasPermissionAsync(access, caller, PaymentsPermissions.Reverse, cancellationToken))
+            {
+                var told = await AuthorizationSetup.HasPermissionAsync(access, caller, PaymentsPermissions.Read, cancellationToken);
+                return Result.Failure<AdvanceView>(InvoiceCash.AboveTaken("order", told ? left : null, write.Profile.BaseCurrency.Code));
+            }
         }
 
         var placed = await PlaceAsync(write, input.Method!, input.WarehouseId, order, today, cancellationToken);

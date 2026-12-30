@@ -79,7 +79,8 @@ export function PartnerCard({
   return (
     <section className="records journal product-card partner-card">
       <div className="journal-heading">
-        <h2>{name || t(record ? 'record.title.edit' : 'record.title.new', { name: pick(definition.label, form.locale) })}</h2>
+        {/* A new card is headed as its window's tab is: the whole phrase is translated, not built around the entity's label. */}
+        <h2>{name || (record ? t('record.title.edit', { name: pick(definition.label, form.locale) }) : t(`nav.document.new.${role}`))}</h2>
         <span className="role-badge">{t(`partner.role.${role}`)}</span>
         {(!record || typed) && <span className="tag">{t('form.unsaved')}</span>}
         <span className="muted">{t(`partner.catalog.${role}`)}</span>

@@ -11,6 +11,7 @@ import { ForbiddenError, apiFetch } from './apiFetch'
 import type { SessionUser } from './session'
 import { announceSession } from './sessionHold'
 import { forgetEmployeeChoices } from '../employees/memory'
+import { forgetWarehouses } from '../inventory/lastWarehouse'
 
 interface Tenant {
   tenantId: string
@@ -71,6 +72,7 @@ export function TenantSwitcher({ user }: { user: SessionUser }) {
     // Anything else is a failure too: without this the control stays disabled and says nothing.
     if (response.status !== 204) throw new Error(`/bff/tenant answered ${response.status}`)
     forgetEmployeeChoices()
+    forgetWarehouses()
     announceSession()
   }
 

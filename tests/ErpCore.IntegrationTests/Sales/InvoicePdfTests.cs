@@ -197,11 +197,11 @@ public sealed class InvoicePdfTests(PostgresFixture postgres) : IAsyncLifetime, 
         }
 
         Assert.DoesNotContain("Duedate", text);
-        Assert.Equal($"4-{language}", await RendererVersionAsync(company, invoice));
+        Assert.Equal($"5-{language}", await RendererVersionAsync(company, invoice));
     }
 
     [Theory]
-    [InlineData("AZ", "AZN", "1400057421", "18", "QARALAMA", "yazılışdan sonra", "Önbaxış: mühasibat sənədi deyil.")]
+    [InlineData("AZ", "AZN", "1400057421", "18", "QARALAMA", "təsdiqləndikdən sonra", "Önbaxış: mühasibat sənədi deyil.")]
     [InlineData("UA", "UAH", "14360570", "20", "ЧЕРНЕТКА", "після проведення", "Попередній перегляд: не є бухгалтерським документом.")]
     [InlineData("PL", "PLN", "1111111111", "23", "WERSJA ROBOCZA", "po zaksięgowaniu", "Podgląd: to nie jest dokument księgowy.")]
     [InlineData("DE", "EUR", "DE123456789", "19", "ENTWURF", "nach dem Buchen", "Vorschau: kein Buchhaltungsbeleg.")]
@@ -239,7 +239,7 @@ public sealed class InvoicePdfTests(PostgresFixture postgres) : IAsyncLifetime, 
         Assert.Contains("Invoice", text);
         Assert.Contains("Seller", text);
         Assert.DoesNotContain("Sprzedawca", text);
-        Assert.Equal("4-en", await RendererVersionAsync(_sales, invoice));
+        Assert.Equal("5-en", await RendererVersionAsync(_sales, invoice));
     }
 
     [Fact]
@@ -272,7 +272,7 @@ public sealed class InvoicePdfTests(PostgresFixture postgres) : IAsyncLifetime, 
         Assert.Equal(issued, again);
         Assert.Equal(stored, (await StoredAsync(invoice, company)).Single());
         Assert.Equal(stored.Sha256, Convert.ToHexStringLower(SHA256.HashData(again)));
-        Assert.Equal("4-az", await RendererVersionAsync(company, invoice));
+        Assert.Equal("5-az", await RendererVersionAsync(company, invoice));
     }
 
     [Fact]

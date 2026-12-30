@@ -9,7 +9,7 @@ Create and edit customer and supplier records and browse the list. The screensho
 ## Prerequisites
 
 - Permissions: `parties.read` to read, `parties.write` to create/edit. Admin, Accountant, Sales and Shop manager have both; the Warehouse role has read only.
-- A **Cashier** can only add a new customer (`parties.add_customer`). The new card has no **Credit limit** and no **Group**; a saved card cannot be changed or marked for deletion by a Cashier, who also adds no address, contact person or supplier. If the tax ID already belongs to another record, the message names it and says who can sort it out.
+- A **Cashier** can only add a new customer (`parties.add_customer`). The new card has no **Credit limit** and no **Group**; a saved card cannot be changed by a Cashier, who also adds no address, contact person or supplier. If the tax ID already belongs to another record, the message names it and says what to do.
 - A company must be selected (the company menu in the top bar).
 - For an AZ partner the VÖEN is **10 digits**; for PL the NIP (10 digits with a check digit) is validated, for UA the EDRPOU/РНОКПП, for DE the USt-IdNr.
 
@@ -39,7 +39,7 @@ Create and edit customer and supplier records and browse the list. The screensho
 
    ![](../img/partners/06-supplier-list.png)
 
-7. **The buttons above the list.** **Create** (Ins) opens an empty form. **Copy** (F9) opens a new form filled from the selected record (enter a tax ID of its own). **Open** (F2) opens the selected record. Partners have no other actions. Without `parties.write` the list has no **Create** or **Copy**, and the card no **Copy**.
+7. **The buttons above the list.** **Create** (Ins) opens an empty form. **Copy** (F9) opens a new form filled from the selected record (enter a tax ID of its own). **Open** (F2) opens the selected record. Partners have no other actions. Without `parties.write` the list has no **Create** or **Copy**, and the card no **Copy**; a Cashier keeps them for customers.
 8. **Archive a partner.** Open it, clear **Active** and press "Save". The row stays in the list with the **Active** column blank; it is not struck through or tagged. Tick **Active** to restore it. A new partner always starts active. A company that is both customer and supplier has one shared flag.
 
 The list shows 25 records per page with "Previous" / "Next" buttons; clicking a column header changes the sort order.
@@ -51,7 +51,7 @@ Beside the name stand the role (**Customer** or **Supplier**) and the catalog ("
 - **Save and close** (Ctrl+Enter): saves and returns to the list.
 - **Save** (Ctrl+S): saves and stays on the card.
 - **Add as supplier** or **Add as customer**: for a saved partner that has only one of the two roles.
-- **Copy** (F9, a saved partner): a new card filled from this one. The tax ID is copied too, so change it before saving. Unsaved changes are asked about first.
+- **Copy** (F9, a saved partner): a new card filled from this one. The tax ID is copied too, so change it before saving. The copy opens in its own window with the saved values; the card you copied from stays open with anything you typed.
 - **Close** (Esc): returns to the list, asking first if anything was typed.
 
 ## Addresses and contact persons
@@ -62,7 +62,7 @@ Open a saved customer or supplier: under the form are the **Addresses** and **Co
 - **Add** (Ins) above **Contact persons**: **Name** is required; **Position**, **Email** and **Phone** are optional.
 - **Edit** (F2 or Enter) and **Delete** (Del) stand above each table and act on the row you selected. **Delete** asks first. Closing a window with typed values asks too. While they are greyed, a line under the table says why: "Select a row first", or "Add an address first" / "Add a contact person first" for an empty table.
 
-Changes need `parties.write`. Without it (for example the Warehouse role) the lists are shown, and saving or deleting is refused with "You do not have permission for this; ask an administrator."
+Changes need `parties.write`. Without it (for example the Warehouse role) the card and both tables are read only: there is no **Save**, **Add**, **Edit** or **Delete**.
 
 ## A customer who is also a supplier
 

@@ -8,7 +8,10 @@ import { PaymentsJournal } from './RegisterJournals'
 
 vi.setConfig({ testTimeout: 15_000 })
 
-vi.mock('../auth/AuthProvider', () => ({ useAuth: () => ({ user: { userId: 'u-me', permissions: ['payments.read'] } }) }))
+const session = vi.hoisted(() => ({
+  user: { userId: 'u-me', permissions: ['payments.read'] } as { userId: string; permissions: string[]; restrictLocations?: boolean; warehouseIds?: string[] },
+}))
+vi.mock('../auth/AuthProvider', () => ({ useAuth: () => ({ user: session.user }) }))
 
 const TODAY = '2026-12-22'
 const json = (body: unknown, status = 200) =>
@@ -69,28 +72,66 @@ const LISTED = [
   { id: 'p-3', reversesId: 'p-2', reason: 'Səhv məbləğ' },
 ]
 
-type Options = { day?: object; status?: number; tills?: boolean; names?: boolean; marks?: boolean }
+/** What is in each till: the shop's, a second one's, and cash recorded for no shop (never any here). */
+const BALANCES = {
+  currency: 'AZN',
+  total: '1637.00',
+  bookBalance: '1637.00',
+  rows: [
+    { warehouseId: 'w-1', name: 'Gənclik', active: true, startDate: null, balance: '1637.00', hasMoney: true },
+    { warehouseId: 'w-2', name: 'Nizami', active: true, startDate: '2026-12-01', balance: '0.00', hasMoney: false },
+    { warehouseId: null, name: null, active: true, startDate: null, balance: '0.00', hasMoney: false },
+  ],
+}
 
-function api({ day = DAY, status = 200, tills = true, names = true, marks = true }: Options = {}) {
+const IN_TILL = {
+  date: TODAY,
+  start: '1345.20',
+  sales: '354.00',
+  returned: '47.20',
+  advancesIn: '0.00',
+  advancesBack: '0.00',
+  expenses: '15.00',
+  supplierPayments: '0.00',
+  transfers: '0.00',
+  ownerMoney: '0.00',
+  now: '1637.00',
+  waiting: { count: 0, amount: '0.00' },
+  currency: 'AZN',
+}
+
+type Options = { day?: object; status?: number; tills?: boolean; names?: boolean; marks?: boolean; oneWarehouse?: boolean }
+
+function api({ day = DAY, status = 200, tills = true, names = true, marks = true, oneWarehouse }: Options = {}) {
   const asked: string[] = []
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL) => {
       const url = new URL(String(input), 'http://localhost')
       asked.push(url.pathname + url.search)
-      if (url.pathname === '/api/payments/day-totals')
-        return status === 200
-          ? json({ ...day, date: url.searchParams.get('date') ?? TODAY })
-          : json({ title: 'Forbidden' }, status)
+      if (url.pathname === '/api/payments/day-totals') {
+        if (status !== 200) return json({ title: 'Forbidden' }, status)
+        const of = url.searchParams.get('warehouseId')
+        const { rows } = day as { rows?: { warehouseId: string | null }[] }
+        return json({
+          ...day,
+          ...(of && rows && { rows: rows.filter((entry) => entry.warehouseId === of) }),
+          date: url.searchParams.get('date') ?? TODAY,
+        })
+      }
       if (url.pathname === '/api/payments/day-totals/unpaid') return json({ date: TODAY, totals: [], invoices: [] })
       if (url.pathname === '/api/payments/payments') return marks ? json(url.searchParams.has('from') ? LISTED : []) : json({}, 500)
       if (url.pathname === '/api/inventory/warehouses')
         return tills
-          ? json([
-              { id: 'w-1', name: 'Gənclik', isActive: true },
-              { id: 'w-2', name: 'Nizami', isActive: false },
-            ])
+          ? json(
+              [
+                { id: 'w-1', name: 'Gənclik', isActive: true },
+                { id: 'w-2', name: 'Nizami', isActive: false },
+              ].slice(0, oneWarehouse ? 1 : 2),
+            )
           : json({ title: 'Forbidden' }, 403)
+      if (url.pathname === '/api/payments/tills') return json(BALANCES)
+      if (url.pathname === '/api/payments/day-totals/till') return json(IN_TILL)
       if (url.pathname === '/api/identity/members/names')
         return names ? json([{ userId: 'u-other', email: 'orxan@demo.example.com' }]) : json({ title: 'Forbidden' }, 403)
       if (url.pathname === '/api/sales/invoices/i-1') return json({ id: 'i-1', number: 'FV/1', buyerName: 'Alıcı MMC' })
@@ -124,7 +165,15 @@ const shown = () => screen.findByRole('table', { name: DATED })
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
+  localStorage.clear()
+  session.user = { userId: 'u-me', permissions: ['payments.read'] }
 })
+
+const closesTheTill = () => (session.user = { userId: 'u-me', permissions: ['payments.read', 'payments.out'] })
+const onAPhone = () =>
+  vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener: () => {}, removeEventListener: () => {} }))
+const inTill = () => screen.findByRole('heading', { name: az['dayTotal.inTill'] })
+const folded = () => document.querySelector<HTMLDetailsElement>('details.day-money')
 
 describe('the heading of the day total window', () => {
   // GH #1636: the heading says what is under it, whichever tab the window opened on.
@@ -336,5 +385,96 @@ describe('day total on a phone', () => {
     const path = '../styles/phone.css'
     const phone = readFileSync(fileURLToPath(new URL(path, import.meta.url)), 'utf8')
     expect(phone).toMatch(/\.journal-filters\.day-filters\s*\{\s*grid-template-columns: minmax\(0, 1fr\);/)
+  })
+})
+
+describe('the day total opens on the drawer (ERPCO-940)', () => {
+  it('is of the only warehouse, without asking which till', async () => {
+    closesTheTill()
+    const server = api({ oneWarehouse: true })
+    open()
+
+    await inTill()
+    expect(server.asked.some((path) => path.startsWith('/api/payments/day-totals/till?warehouseId=w-1'))).toBe(true)
+    expect(screen.queryByRole('combobox')).toBeNull()
+    expect(await screen.findByText(az['till.notStarted'])).toBeTruthy()
+    // A wide screen keeps the money open under its heading.
+    expect(screen.getByRole('heading', { name: az['dayTotal.money.today'] })).toBeTruthy()
+    expect(folded()).toBeNull()
+  })
+
+  // A bank payment of an old debt, or on an invoice that names no warehouse, is recorded with none.
+  it('keeps the money recorded with no warehouse in sight where there is only one', async () => {
+    const bank = row('p-bank', { method: 'bank', amount: '354.00', warehouseId: null })
+    const server = api({ oneWarehouse: true, day: { ...DAY, rows: [bank], otherDate: [] } })
+    open()
+
+    const entries = await shown()
+    expect(text(entries)).toContain('354,00 ₼')
+    expect(server.days().at(-1)).toBe('/api/payments/day-totals')
+    expect(screen.queryByText(az['dayTotal.allTills'])).toBeNull()
+  })
+
+  it('names the warehouse for a member limited to it', async () => {
+    session.user = { userId: 'u-me', permissions: ['payments.read'], restrictLocations: true, warehouseIds: ['w-1'] }
+    const server = api({ oneWarehouse: true })
+    open()
+
+    await shown()
+    await waitFor(() => expect(server.days().at(-1)).toBe('/api/payments/day-totals?warehouseId=w-1'))
+  })
+
+  it('names what each till holds under all of them, and opens next time on the till chosen', async () => {
+    closesTheTill()
+    api()
+    open()
+
+    const gənclik = await screen.findByRole('button', { name: /^Gənclik/ })
+    expect(screen.getByRole('heading', { name: az['dayTotal.inTills'] })).toBeTruthy()
+    expect(text(gənclik)).toBe('Gənclik1 637,00 ₼')
+    // Cash of no shop is named only where there is some.
+    expect(screen.queryByText(az['till.noShop'])).toBeNull()
+
+    fireEvent.click(gənclik)
+    await inTill()
+    expect(tillBox().value).toBe('w-1')
+
+    cleanup()
+    open()
+    await inTill()
+    expect(tillBox().value).toBe('w-1')
+
+    fireEvent.change(tillBox(), { target: { value: '' } })
+    cleanup()
+    open()
+    await screen.findByRole('heading', { name: az['dayTotal.inTills'] })
+    expect(tillBox().value).toBe('')
+  })
+
+  it('folds the money recorded on a phone, and puts "Print" after it', async () => {
+    onAPhone()
+    closesTheTill()
+    localStorage.setItem('erpcore.till.u-me.', 'w-1')
+    api()
+    open()
+
+    await inTill()
+    expect(screen.getByText(az['dayTotal.lastTill'])).toBeTruthy()
+    expect(text(document.querySelector('.day-till-lead')!)).toBe('1 637,00 ₼')
+    const money = await waitFor(() => folded()!)
+    expect(money.open).toBe(false)
+    expect(money.querySelector('summary')!.textContent).toBe(az['dayTotal.money.today'])
+    await waitFor(() => expect(money.querySelector('.day-figures')).toBeTruthy())
+    expect(money.compareDocumentPosition(button(az['reports.print'])) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('leaves the money open where no till figure stands above it', async () => {
+    onAPhone()
+    const server = api({ oneWarehouse: true })
+    open()
+
+    await shown()
+    expect(folded()).toBeNull()
+    expect(server.asked.filter((path) => path.startsWith('/api/payments/tills'))).toEqual([])
   })
 })

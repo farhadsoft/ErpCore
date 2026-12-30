@@ -62,6 +62,52 @@ public sealed class LineFaultTests(PostgresFixture postgres) : IAsyncLifetime, I
     }
 
     [Fact]
+    public async Task A_sale_with_several_wrong_lines_names_every_one_on_save_and_on_change()
+    {
+        var retired = await _sales.CreateProductAsync("P-3");
+        var marked = await _sales.PostJsonAsync($"/api/catalog/products/{retired}/mark-for-deletion", new { });
+        Assert.Equal(HttpStatusCode.NoContent, marked.StatusCode);
+
+        object Body(int? version, params (Guid Product, string Quantity, string Price, string Discount)[] lines) => new
+        {
+            customerId = _customer,
+            issueDate = "2026-11-28",
+            warehouseId = _warehouse,
+            version,
+            lines = lines.Select(line => new
+            {
+                productId = line.Product,
+                quantity = line.Quantity,
+                unitPrice = line.Price,
+                discountPercent = line.Discount,
+            }),
+        };
+
+        var created = await _sales.PostJsonAsync("/api/sales/invoices", Body(null, (_bread, "1", "10", "0")));
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var invoice = await created.Content.ReadFromJsonAsync<JsonElement>(Ct);
+        var path = $"/api/sales/invoices/{invoice.GetProperty("id").GetGuid()}";
+        var version = invoice.GetProperty("version").GetInt32();
+        var before = await _sales.Client.GetStringAsync(path, Ct);
+
+        (Guid, string, string, string)[] wrong = [(_bread, "0", "10", "101"), (_milk, "1", "10", "0"), (retired, "1", "-1", "0")];
+        string[] every = ["/lines/0/discountPercent", "/lines/0/quantity", "/lines/2/productId", "/lines/2/unitPrice"];
+        Assert.Equal(every, PointersOf(await ProblemAsync(
+            await _sales.PostJsonAsync("/api/sales/invoices", Body(null, wrong)), HttpStatusCode.BadRequest, "sales.lines_invalid")));
+        Assert.Equal(every, PointersOf(await ProblemAsync(
+            await _sales.PutJsonAsync(path, Body(version, wrong)), HttpStatusCode.BadRequest, "sales.lines_invalid")));
+
+        // Numbers that cannot be read are named on every line too.
+        (Guid, string, string, string)[] unread = [(_bread, "1 000", "10", "0"), (_milk, "1", "abc", "ten")];
+        Assert.Equal(
+            ["/lines/0/quantity", "/lines/1/discountPercent", "/lines/1/unitPrice"],
+            PointersOf(await ProblemAsync(
+                await _sales.PutJsonAsync(path, Body(version, unread)), HttpStatusCode.BadRequest, "sales.amount_format")));
+
+        Assert.Equal(before, await _sales.Client.GetStringAsync(path, Ct));
+    }
+
+    [Fact]
     public async Task A_stale_draft_names_each_moved_line_and_the_credit_note_that_moved_it()
     {
         var (invoice, first, second) = await PostedAsync();

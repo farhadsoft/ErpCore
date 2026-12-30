@@ -50,7 +50,9 @@ Hələ hazır olmayan ekranlar menyuda göstərilmir.
 - Təsdiqlənmiş qaimənin e-poçtla göndərilməsi.
 - Məhsullara ştrix kod əlavə edilməsi.
 - Jurnalın ləğvi və mühasibat hesab rollarının təyini.
-- Bütün jurnal yazılarının siyahısı.
+- Jurnala yazılmayan bir əməliyyatın ayrıca təkrar edilməsi (ekran hamısını birlikdə təkrar edir).
+- Üzvün açıq sessiyalarının bitirilməsi.
+- Məhsul və anbar kodlarının avtomatik verilmə qaydası.
 
 **Hələ istifadəyə yararlı deyil:**
 

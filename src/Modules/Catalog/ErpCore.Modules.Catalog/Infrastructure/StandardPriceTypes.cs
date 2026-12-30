@@ -1,4 +1,6 @@
+using System.Globalization;
 using ErpCore.Infrastructure.Tenancy;
+using ErpCore.Modules.Catalog.Application;
 using ErpCore.Modules.Catalog.Domain;
 using ErpCore.Modules.Identity.Contracts;
 using ErpCore.SharedKernel;
@@ -10,7 +12,8 @@ namespace ErpCore.Modules.Catalog.Infrastructure;
 /// <summary>
 /// Gives a company the standard price types it lacks (GH #775): cost, sale and wholesale, named in the language of its book
 /// (<see cref="StandardPriceKinds"/>). Safe to run any number of times and at once: the work runs under one lock per company, and
-/// everything is read after the lock is held. It never clears or moves a default the company chose.
+/// everything is read after the lock is held. It never clears or moves a default the company chose, and never gives a new list the name
+/// of another one (GH #1269).
 /// </summary>
 internal sealed class StandardPriceTypes(CatalogDbContext db, ITenantContext tenant, IClock clock, ITenantProfileQuery profiles)
 {
@@ -73,7 +76,9 @@ internal sealed class StandardPriceTypes(CatalogDbContext db, ITenantContext ten
             }
 
             var isDefault = kind.Code == StandardPriceKinds.Sale && !lists.Any(list => list.IsDefault);
-            db.PriceLists.Add(PriceList.CreateStandard(company, kind, countryCode, isDefault, currency, now));
+            var list = PriceList.CreateStandard(company, kind.Code, FreeName(lists, kind.NameFor(countryCode)), isDefault, currency, now);
+            db.PriceLists.Add(list);
+            lists.Add(list);
         }
 
         await db.SaveChangesAsync(cancellationToken);
@@ -92,6 +97,21 @@ internal sealed class StandardPriceTypes(CatalogDbContext db, ITenantContext ten
             .ThenBy(list => list.CreatedAt)
             .ThenBy(list => list.Id.Value)
             .FirstOrDefault();
+
+    /// <summary>
+    /// The standard name, or with the first free number after it when another list has it already (a default list named as the cost
+    /// list, or the same name in other letters): the price file finds a column by its name, so two lists never share one.
+    /// </summary>
+    private static string FreeName(List<PriceList> lists, string standard)
+    {
+        var name = standard;
+        for (var number = 2; lists.Any(list => PriceFileReader.SameColumn(list.Name, name)); number++)
+        {
+            name = $"{standard} {number.ToString(CultureInfo.InvariantCulture)}";
+        }
+
+        return name;
+    }
 
     private static bool DefaultTaken(DbUpdateException exception) =>
         exception.InnerException is PostgresException

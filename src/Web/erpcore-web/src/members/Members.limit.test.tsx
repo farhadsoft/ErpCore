@@ -55,10 +55,14 @@ describe('What a seller is left open to do (decision 194)', () => {
     return [...row.querySelectorAll('.member-open')].map((mark) => mark.textContent)
   }
 
-  it('marks a seller with no lowest price and one who works in all warehouses, and nobody else', async () => {
+  it('marks a price editor with no lowest price and a seller who works in all warehouses, and nobody else', async () => {
     membersApi(
       {},
-      { 'm-pending': { restrictLocations: true, warehouseIds: ['w-1'] }, 'm-expired': { status: 'Disabled' } },
+      {
+        'm-sales': { roles: ['Sales', 'Price editor'] },
+        'm-pending': { roles: ['Sales', 'Price editor'], restrictLocations: true, warehouseIds: ['w-1'] },
+        'm-expired': { status: 'Disabled', roles: ['Sales', 'Price editor'] },
+      },
     )
     renderMembers()
 
@@ -68,16 +72,39 @@ describe('What a seller is left open to do (decision 194)', () => {
     expect(await marks('expired@example.az')).toEqual([])
   })
 
-  it('takes the price mark away once a lowest price is set, and marks no member who cannot sell', async () => {
+  it('leaves the price mark off a seller held to the list prices, limit or not', async () => {
+    membersApi({}, {}, { 'm-pending': { priceListId: null, maxDiscountPercent: '0' } })
+    renderMembers()
+
+    expect(await marks('sales@example.az')).toEqual([DATES])
+    expect(await marks('pending@example.az')).toEqual([DATES])
+  })
+
+  it('takes the price mark off a price editor once a lowest price is set, and marks no member who cannot sell', async () => {
     membersApi(
       {},
-      { 'm-pending': { roles: ['Warehouse'] } },
+      { 'm-sales': { roles: ['Sales', 'Price editor'] }, 'm-pending': { roles: ['Warehouse', 'Price editor'] } },
       { 'm-sales': { priceListId: null, maxDiscountPercent: '0' } },
     )
     renderMembers()
 
     expect(await marks('sales@example.az')).toEqual([DATES])
     expect(await marks('pending@example.az')).toEqual([])
+  })
+
+  it('keeps the price mark on a member with the override right, whose limit is never applied', async () => {
+    membersApi(
+      {
+        roles: () =>
+          json(200, [{ id: 'r-9', name: 'Head of sales', permissions: ['sales.write', 'sales.price.override'] }]),
+      },
+      { 'm-sales': { roles: ['Head of sales'] }, 'm-pending': { roles: ['Head of sales'] } },
+      { 'm-sales': { priceListId: null, maxDiscountPercent: '0' } },
+    )
+    renderMembers()
+
+    expect(await marks('sales@example.az')).toEqual([PRICE, DATES])
+    expect(await marks('pending@example.az')).toEqual([PRICE, DATES])
   })
 })
 

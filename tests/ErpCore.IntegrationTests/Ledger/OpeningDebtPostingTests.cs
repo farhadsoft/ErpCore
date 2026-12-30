@@ -161,7 +161,9 @@ public sealed class OpeningDebtPostingTests(PostgresFixture postgres, SharedHost
         await HandleAsync(Recorded());
         await OwnerAsync($"UPDATE ledger.accounts SET is_active = false WHERE code = '{code}' AND tenant_id = '{{0}}'");
 
-        Assert.Equal("ledger.account_unknown", (await ReadinessAsync()).Error?.Code);
+        var refused = (await ReadinessAsync()).Error;
+        Assert.Equal("ledger.account_unknown", refused?.Code);
+        Assert.Equal(code, refused?.Extensions?["account"]);
     }
 
     private CustomerOpeningDebtRecorded Recorded() =>

@@ -246,6 +246,7 @@ internal static class LocationScopeTable
         "PUT /identity/company/closed-until",
         "PUT /identity/company/legal",
         "PUT /identity/company/logo",
+        "PUT /identity/company/payment-term",
         "GET PUT /identity/company/session-lifetime",
         "PUT /identity/company/time-zone",
         "GET /identity/employees",
@@ -279,6 +280,7 @@ internal static class LocationScopeTable
         "POST /parties/{id:guid}/roles",
         "GET /sales/price-lists",
         "GET /sales/price-lists/{id:guid}/prices",
+        "GET /sales/price-rule",
         "GET /sales/vat-status",
         "GET POST /sales/vat-statuses",
     ];

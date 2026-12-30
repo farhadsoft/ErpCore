@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using ErpCore.Infrastructure.Authorization;
 using ErpCore.Infrastructure.Http;
@@ -279,7 +280,7 @@ internal static class SalesEndpoints
                 var result = await documents.GetPdfAsync(id, printForm, cancellationToken);
                 if (result.IsFailure)
                 {
-                    return SalesProblems.Failure(result.Error!);
+                    return PaperRefused(http, result.Error!);
                 }
 
                 if (printForm == InvoicePrintForm.Simple)
@@ -294,7 +295,8 @@ internal static class SalesEndpoints
             .ScopeFiltered()
             .WithSummary("Downloads the PDF of a posted invoice or credit note")
             .WithDescription("The first download stores the rendered document and its SHA-256; every later download serves those bytes after verifying the hash. "
-                + "`form=simple` leaves out the tax number of the seller and of the buyer: it is rendered on each request, never stored, and only a document of a company of Azerbaijan that was not a VAT payer has it (409 sales.print_form_not_allowed). Another value: 400 sales.print_form_unknown.");
+                + "`form=simple` leaves out the tax number of the seller and of the buyer: it is rendered on each request, never stored, and only a document of a company of Azerbaijan that was not a VAT payer has it (409 sales.print_form_not_allowed). Another value: 400 sales.print_form_unknown. "
+                + "The simple form shares the limits of /pdf-preview.");
 
         group.MapGet("/invoices/{id:guid}/pdf-preview", async (
                 Guid id,
@@ -311,7 +313,7 @@ internal static class SalesEndpoints
                 var result = await documents.GetDraftPreviewAsync(id, printForm, cancellationToken);
                 if (result.IsFailure)
                 {
-                    return SalesProblems.Failure(result.Error!);
+                    return PaperRefused(http, result.Error!);
                 }
 
                 // A preview is a fresh picture of a draft that may change next second: no cache may keep it.
@@ -328,7 +330,7 @@ internal static class SalesEndpoints
             .WithSummary("Previews a draft invoice or credit note as a PDF with a draft watermark and no number")
             .WithDescription("Rendered fresh on every request and never stored or sent; a posted document answers 409 sales.invoice_posted and is downloaded from /pdf. "
                 + "An invoice draft saved under another VAT status than the one on its issue date answers 409 sales.vat_status_changed until it is saved again. "
-                + "`form` works as on /pdf.");
+                + "`form` works as on /pdf. Previews and simple forms are drawn one at a time and limited per company and minute: 429 sales.print_busy or sales.print_rate_limited, with Retry-After.");
 
         group.MapPost("/invoices", async (InvoiceBody body, ISalesService sales, CancellationToken cancellationToken) =>
             {
@@ -591,6 +593,13 @@ internal static class SalesEndpoints
             .WithSummary("Lists the price lists a sales document may use")
             .WithDescription("The default list comes first. The caller needs the right to write sales documents, not the catalog's own.");
 
+        group.MapGet("/price-rule", async (ISalesService sales, CancellationToken cancellationToken) =>
+                Results.Ok(SalesWire.Response(await sales.PriceRuleAsync(cancellationToken))))
+            .RequirePermission(SalesPermissions.Write)
+            .ScopeNotLocationData("The rule belongs to the member, not to a shop.")
+            .WithSummary("Says at which prices the caller may sell")
+            .WithDescription("`rule` is `free` (any price), `limit` (down to the caller's lowest selling price) or `list` (the prices of the document's price list only, without a discount). A form reads it to know whether its price fields can be typed in; a save is checked whatever the form allowed. `priceListId` is the list a new document of the caller starts with, null when none is theirs; a caller with `limit` and without `sales.price.edit` may name this one, the default one, or the one already on the document while its customer stays the same.");
+
         group.MapGet("/price-lists/{id:guid}/prices", async (
                 Guid id,
                 string? on,
@@ -655,6 +664,17 @@ internal static class SalesEndpoints
 
     private static IResult InvoiceOk(InvoiceView invoice) =>
         new CallerAwareResult(StatusCodes.Status200OK, sees => Results.Ok(SalesWire.Response(invoice, sees)));
+
+    /// <summary>A refused paper; one refused by its limits says in <c>Retry-After</c> when to ask again.</summary>
+    private static IResult PaperRefused(HttpContext http, Error error)
+    {
+        if (error.Extensions?.GetValueOrDefault(UnissuedPaperGate.RetryAfter) is int seconds)
+        {
+            http.Response.Headers.RetryAfter = seconds.ToString(CultureInfo.InvariantCulture);
+        }
+
+        return SalesProblems.Failure(error);
+    }
 
     /// <summary>The <c>form</c> query value of the two PDF routes; null when it is neither absent nor "simple".</summary>
     private static InvoicePrintForm? PrintForm(string? form) => form switch
@@ -757,17 +777,19 @@ internal static class SalesEndpoints
         }
 
         var lines = new List<InvoiceLineInput>();
+        // Every badly written number of every line, so one answer names them all (decision 174).
+        var wrong = new List<Error>();
         for (var index = 0; index < (body.Lines?.Count ?? 0); index++)
         {
             var line = body.Lines![index];
             if (SalesWire.Amount(line.Quantity, "quantity", $"/lines/{index}/quantity", out var quantity) is { } quantityError)
             {
-                return Result.Failure<InvoiceInput>(quantityError);
+                wrong.Add(quantityError);
             }
 
             if (SalesWire.Amount(line.UnitPrice, "unit price", $"/lines/{index}/unitPrice", out var unitPrice) is { } priceError)
             {
-                return Result.Failure<InvoiceInput>(priceError);
+                wrong.Add(priceError);
             }
 
             decimal? discount = null;
@@ -775,13 +797,18 @@ internal static class SalesEndpoints
             {
                 if (SalesWire.Amount(line.DiscountPercent, "discount", $"/lines/{index}/discountPercent", out var parsed) is { } discountError)
                 {
-                    return Result.Failure<InvoiceInput>(discountError);
+                    wrong.Add(discountError);
                 }
 
                 discount = parsed;
             }
 
             lines.Add(new InvoiceLineInput(line.ProductId, quantity, unitPrice, discount, line.CharacteristicId));
+        }
+
+        if (wrong.Count > 0)
+        {
+            return Result.Failure<InvoiceInput>(wrong[0] with { Fields = wrong.SelectMany(error => error.Fields!).ToDictionary() });
         }
 
         return Result.Success(new InvoiceInput(

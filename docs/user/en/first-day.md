@@ -7,7 +7,7 @@ The **Where people stop** notes were added on 27 December from the code.
 **A new shop mostly stops in four places.** Decide and prepare before you start:
 
 1. Do you pay VAT? (step 3)
-2. If the warehouse is a shop, choose **Kind**: **Shop**. (step 4)
+2. Your first warehouse is offered as a **Shop**. For a store room, choose **Kind**: **Warehouse**. (step 4)
 3. A VAT payer's prices are entered without VAT. (step 5)
 4. Opening stock is not accepted without a cost. (step 6)
 
@@ -20,7 +20,7 @@ The **Where people stop** notes were added on 27 December from the code.
 ## 1. Sign up and sign in
 
 1. Open `/Account/SignUp`.
-2. Fill in **Company name**, **Country** (Azerbaijan) and **Base currency** (`AZN`) from the lists, answer **Does the company pay VAT?**, then fill **Tax ID** (required if it pays), your email and a password of 12 to 128 characters with an upper-case and a lower-case Latin letter, a digit and a symbol.
+2. Fill in **Company name**, **Country** (Azerbaijan) and **Base currency** (`AZN`) from the lists, answer **Does the company pay VAT?**, then fill **Tax ID** (required if it pays), your first and last name, your email and a password of 12 to 128 characters with an upper-case and a lower-case Latin letter, a digit and a symbol.
 
 3. Press **Create account**.
 
@@ -60,7 +60,7 @@ You answered **Does the company pay VAT?** at sign-up. Check it **before** the p
 
 1. Open **Warehouse > Warehouses** and create a new one with the **Insert** key.
 2. Enter **Code** (`MAG`) and **Name** (`Shop warehouse` in the picture).
-3. If it is a shop, choose **Kind**: **Shop**.
+3. While the company has no shop, **Kind** is already **Shop**. For a store room, choose **Warehouse**.
 4. Press **Save**.
 
 > A shop gets its **retail buyer** by itself when you save it. **Post** on an invoice to that buyer opens the payment window. In that shop, **Post** on an invoice to a customer you made by hand asks **Post a sale on credit?** ([counter sale](counter-sale.md)).
@@ -106,7 +106,7 @@ The invoice in step 8 takes this price from the list **Satış** when you choose
 
 You can press **Save** and post the receipt later. After posting it cannot be changed.
 
-> **Use the opening stock document, not a receipt:** a goods receipt books the value as money you owe suppliers: here 300.00 AZN on account 531. It shows in **Whom we owe** until you pay it ([paying a supplier](supplier-payments.md)). The opening stock document ([opening stock](opening-stock.md)) books the value against account 000 instead. A stock count is no way round: it books the surplus as income. Tell your accountant before you enter real opening stock.
+> **Use the opening stock document, not a receipt:** a goods receipt books the value as money you owe suppliers: here 300.00 AZN on account 531. If your company pays no VAT, it shows in **Whom we owe** until you pay it ([paying a supplier](supplier-payments.md)); a VAT payer cannot use **Whom we owe** yet. The opening stock document ([opening stock](opening-stock.md)) books the value against account 000 instead. A stock count is no way round: it books the surplus as income. Tell your accountant before you enter real opening stock.
 
 ## 7. Customer
 
@@ -146,7 +146,7 @@ You can press **Save** and post the receipt later. After posting it cannot be ch
 
    ![Receivables](../img/en/first-day/14-debt.png)
 
-> **The app does not help yet:** the customer card does not show the debt. Use this report.
+> The customer card shows the debt too, as **The customer owes**, to a member who may see payments.
 
 ## 11. Check the accounts
 

@@ -50,7 +50,9 @@ Screens that are not built yet are not shown in the menu.
 - Sending a posted invoice by email.
 - Adding barcodes to products.
 - Journal reversal and mapping ledger account roles.
-- A list of all journal entries.
+- Retrying one posting failure (the screen retries all of them).
+- Ending a member's signed-in sessions.
+- The rule for automatic product and warehouse codes.
 
 **Not usable yet:**
 

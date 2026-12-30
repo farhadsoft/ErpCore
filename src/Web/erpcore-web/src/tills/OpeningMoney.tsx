@@ -2,6 +2,7 @@ import { useId, useState, type FormEvent } from 'react'
 import { useIntl } from 'react-intl'
 import { useAuth } from '../auth/AuthProvider'
 import { can, isLimited } from '../auth/session'
+import { OPENING_BALANCE_COUNTRIES } from '../catalog/openingBalanceCountries'
 import { ProblemText } from '../components/ProblemText'
 import { LoadError, Skeleton } from '../components/states'
 import { DecimalInput } from '../documents/DecimalInput'
@@ -44,7 +45,7 @@ const liveOf = (rows: readonly Opening[], method: Opening['method'], warehouseId
   rows.find((row) => row.method === method && row.warehouseId === warehouseId && !row.reversesId && !row.reversedById)
 
 /** The day the company starts to keep its money here, and what was in each till and in the bank when that day began. */
-export function OpeningMoney() {
+export function OpeningMoney({ atDebts }: { atDebts?: boolean }) {
   const intl = useIntl()
   const { user } = useAuth()
   const label = (key: MessageKey) => intl.formatMessage(message(key))
@@ -69,6 +70,9 @@ export function OpeningMoney() {
   if (read.data && read.data !== shown) setShown(read.data)
   const [debts, setDebts] = useState(debtsRead.data)
   if (debtsRead.data && debtsRead.data !== debts) setDebts(debtsRead.data)
+
+  // Where customers' old debts are not entered, a screen opened for the old debts goes to the suppliers'.
+  const suppliersOnly = !!debts?.country && !OPENING_BALANCE_COUNTRIES.includes(debts.country)
 
   function changed(text: MessageKey | null) {
     setSaid(text)
@@ -125,6 +129,7 @@ export function OpeningMoney() {
           keys={keys}
           onChanged={changed}
           onAsk={() => setSaid(null)}
+          arrive={atDebts}
         />
       )}
       {reversing?.live && (
@@ -133,6 +138,7 @@ export function OpeningMoney() {
           record={reversing.live}
           undated={{ closed: 'opening.reverse.closed' }}
           hint="opening.reverse.hint"
+          action="journal.action.cancelRecord"
           personalHint="journal.reverse.hintPersonal"
           send={(input, key) => reverseOpening(reversing.live!.id, input.reason, key)}
           keys={keys}
@@ -155,7 +161,7 @@ export function OpeningMoney() {
         </ReverseForm>
       )}
       {/* Debts are dated the start date, and they are cost figures: without the right to see costs they are not shown. */}
-      {shown?.openings.startDate && can(user, 'payments.out') && can(user, 'inventory.cost.read') && <OpeningSupplierDebts currency={shown.openings.currency} />}
+      {shown?.openings.startDate && can(user, 'payments.out') && can(user, 'inventory.cost.read') && <OpeningSupplierDebts currency={shown.openings.currency} arrive={atDebts && suppliersOnly} />}
     </section>
   )
 }
@@ -337,8 +343,8 @@ function Entered({ figure, opening, reverses, onReverse }: { figure: Figure; ope
       </span>
       {waiting && <span className="muted">{label(waiting)}</span>}
       {reverses && !waiting && (
-        <button type="button" className="journal-button" aria-label={`${label('journal.action.reverse')}: ${figure.name}`} onClick={onReverse}>
-          {label('journal.action.reverse')}
+        <button type="button" className="journal-button" aria-label={`${label('journal.action.cancelRecord')}: ${figure.name}`} onClick={onReverse}>
+          {label('journal.action.cancelRecord')}
         </button>
       )}
     </>

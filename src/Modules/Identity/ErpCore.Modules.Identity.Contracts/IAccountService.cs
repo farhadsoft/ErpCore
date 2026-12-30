@@ -48,12 +48,15 @@ public interface IAccountService
     /// </summary>
     Task<Result<OwnPasswordOutcome>> ChooseOwnPasswordAsync(string? ticket, string newPassword, CancellationToken cancellationToken);
 
-    /// <summary>Confirms an email address from a link. An address that is already confirmed is not an error. Errors: <c>identity.invalid_token</c>.</summary>
-    Task<Result> ConfirmEmailAsync(Guid userId, string? code, CancellationToken cancellationToken);
+    /// <summary>
+    /// Confirms an email address from a link and the password chosen at sign-up: the link alone confirms nothing. An address that is
+    /// already confirmed is not an error. Errors: <c>identity.invalid_token</c>, <c>identity.not_the_sign_up_password</c>.
+    /// </summary>
+    Task<Result> ConfirmEmailAsync(Guid userId, string? code, string password, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Emails a password reset link to a confirmed account. Always succeeds: the caller shows the same answer whether the address
-    /// exists, is unconfirmed or is unknown, so the page cannot be used to find out.
+    /// Emails a password reset link to an account that has a password or a confirmed address. Always succeeds: the caller shows the
+    /// same answer whether the address exists or is unknown, so the page cannot be used to find out.
     /// </summary>
     Task<Result> RequestPasswordResetAsync(string email, Uri resetPage, string? language, CancellationToken cancellationToken);
 

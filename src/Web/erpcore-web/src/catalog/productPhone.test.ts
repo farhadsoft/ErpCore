@@ -5,7 +5,7 @@ import { mediaBlock } from '../testingCss'
 
 /*
  * GH #967: a product is named with its code in grey; on a phone the code of a document line takes its own line, and the stock
- * table of the "Actions" window becomes blocks. jsdom applies no media query, so the rules are read from the stylesheets.
+ * table of the "Entries and movements" window becomes blocks. jsdom applies no media query, so the rules are read from the stylesheets.
  */
 
 // The path goes through a variable: Vite rewrites a literal `new URL(…, import.meta.url)` into an asset address.

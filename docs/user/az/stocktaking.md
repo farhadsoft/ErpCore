@@ -52,8 +52,11 @@ Saydıqdan sonra rəqəmləri aşağıdakı kimi daxil edin.
 1. **Anbar > İnventarizasiya** bəndini açın.
 2. **Yarat** basıb anbarı seçin. Sonra dəyişdirilmir.
 3. Hər məhsul üçün sətir əlavə edin (altında kodu, xananın yanında vahidi görünür) və **Faktiki miqdar** daxil edin (sıfır və ya çox, ən çox 4 onluq rəqəm). Mənfi ədəd həm ekranda, həm API-də rədd edilir. Məhsul və ya anbarı yazmaq da olar: siz yazarkən **Enter** siyahıda seçilmiş sətri götürür, xanadan çıxsanız isə yalnız tam ad və ya kod götürülür ([anbar sənədləri](stock-documents.md)).
+
+   **Uzun siyahıda məhsulu tapmaq.** Siyahıda iki və ya daha çox mal olanda üstündə axtarış xanası görünür. Adın və ya artikulun bir hissəsini yazın, Azərbaycan hərfləri ilə və ya onlarsız: yalnız uyğun sətirlər qalır və neçə maldan neçəsinin göstərildiyi yazılır. Qalan sətirlər yalnız gizlənir: yazdığınız rəqəmlər qalır və saxlanılır. Malı seçilməmiş sətir həmişə görünür. **Escape** xananı təmizləyir, sətirdəki səhvə görə **Yadda saxla** alınmadıqda da xana təmizlənir. Siyahıda olmayan mal üçün **+ Sətir əlavə et** basın; telefonda bu, siyahının altındakı **+ Mal əlavə et** düyməsidir.
+
 4. Qaralamanı saxlamaq üçün **Yadda saxla** basın. Əlaqə kəsildiyi üçün saxlama alınmasa, təkrar cəhddən əvvəl siyahıya baxın: qaralama artıq yarana bilər. Heç nə dəyişmədən **Yadda saxla** yenidən basılanda ikinci qaralama yaranmır.
-5. **Təsdiqlə** və ya **Təsdiqlə və bağla** basın və sualda **Bəli** seçin (Enter **Bəli** demir). Sualda sətirlər və onların sayı göstərilir.
+5. **Təsdiqlə** və ya **Təsdiqlə və bağla** basın və sualda **Bəli** seçin (Enter **Bəli** demir). Sualda sayılan, uyğun gələn və fərqli sətirlərin sayı yazılır, siyahıda isə yalnız fərqli sətirlər göstərilir.
 
 ### Hələ təsdiqlənməmiş satış və qaytarma sənədləri
 
@@ -78,7 +81,7 @@ Proqram hər məhsulun uçot üzrə qalığını məhsul qaralamada ilk dəfə s
 - Sayım gedərkən satış davam edirsə, rəf-rəf sayın və hər sənədi dərhal təsdiqləyin.
 - İnventarizasiya başqa pəncərədə dəyişdirilibsə, saxlama rədd edilir: pəncərəni bağlayıb sənədi yenidən açın.
 
-Xidmət məhsulunun anbar qalığı olmur, ona görə sayıla bilməz. İnventarizasiyanın məhsul siyahısı xidmətləri hələ də göstərir və **Yadda saxla** qaralamanı saxlayır, amma təsdiqləmə rədd edilir: "Sənəd təsdiqlənmədi: Xidmətin anbar qalığı olmur. Həmin sətri silin və ya xidmət olmayan məhsul seçin." Heç nə təsdiqlənmir və inventarizasiya qaralama qalır. Sətri silib yenidən təsdiqləyin. Cümlədən sonra mötərizədə dəstək üçün istinad kodu ola bilər. PR #446-dan əvvəl təsdiqlənmiş inventarizasiyaları bu dəyişiklik düzəltmir.
+Xidmət məhsulunun anbar qalığı olmur, ona görə sayıla bilməz. İnventarizasiyanın məhsul siyahısında yalnız mallar təklif olunur. Qaralamada artıq xidmət varsa, təsdiqləmə rədd edilir: "Sənəd təsdiqlənmədi: Xidmətin anbar qalığı olmur. Həmin sətri silin və ya xidmət olmayan məhsul seçin." Heç nə təsdiqlənmir və inventarizasiya qaralama qalır. Sətri silib yenidən təsdiqləyin. Cümlədən sonra mötərizədə dəstək üçün istinad kodu ola bilər. PR #446-dan əvvəl təsdiqlənmiş inventarizasiyaları bu dəyişiklik düzəltmir.
 
 ### Anbar aktiv deyilsə
 

@@ -22,7 +22,7 @@ docker compose -f deploy/docker-compose.yml --env-file .env logs erpcore-app
 
 ## Mesajlar (ingiliscə çıxır)
 
-Hər mesajda `ConnectionStrings:` adı iki nöqtə ilə yazılır. Sazlamada həmin ad `ConnectionStrings__` (iki alt xətt) şəklindədir.
+Mesajda `ConnectionStrings:` adı iki nöqtə ilə yazılır. Sazlamada həmin ad `ConnectionStrings__` (iki alt xətt) şəklindədir.
 
 | Mesajın içindəki sözlər | Mənası | Nə etməli |
 |---|---|---|

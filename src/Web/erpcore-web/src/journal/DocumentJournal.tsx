@@ -539,7 +539,15 @@ export function DocumentJournal({ kind, onOpen, onCreate, onCopy, onOpenOrder, h
           legend: ['posted', 'draft', 'marked'],
           iconOnly: hidden.has('status'),
         }}
-        selection={{ key: selectedId, onSelect: (row) => choose(row.id), onOpen: (row) => onOpen?.(row) }}
+        selection={{
+          key: selectedId,
+          onSelect: (row) => choose(row.id),
+          onDrop: () => {
+            setSelectedId(null)
+            setConfirmId(null)
+          },
+          onOpen: (row) => onOpen?.(row),
+        }}
         loading={journal.loading}
         error={journal.error}
         cause={journal.cause}

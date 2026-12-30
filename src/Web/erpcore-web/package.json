@@ -12,6 +12,7 @@
     "lint:css": "stylelint \"src/**/*.css\""
   },
   "dependencies": {
+    "@internationalized/string": "3.2.10",
     "pdfjs-dist": "6.5.438",
     "react": "19.3.1",
     "react-aria-components": "1.22.1",

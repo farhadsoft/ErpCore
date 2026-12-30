@@ -227,7 +227,7 @@ describe('the article on the product card', () => {
 
     press('F9')
 
-    await screen.findByRole('heading', { level: 2, name: 'Yeni Məhsul' })
+    await screen.findByRole('heading', { level: 2, name: 'Yeni məhsul' })
     expect(input('article').value).toBe('')
     expect(input('name').value).toBe('Alma')
   })

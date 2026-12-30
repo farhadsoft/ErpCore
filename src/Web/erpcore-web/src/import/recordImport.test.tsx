@@ -163,7 +163,8 @@ describe('products and customers from a file', () => {
           </InWindows>
         </IntlProvider>,
       )
-      await screen.findByRole('heading', { name: entity })
+      // The list is headed as its menu item is (GH #1692).
+      await screen.findByRole('heading', { name: az[`nav.item.${entity}s`] })
       expect(screen.queryByRole('button', { name: words['import.button'] }) !== null, `${entity} ${held.join()}`).toBe(offered)
       cleanup()
     }

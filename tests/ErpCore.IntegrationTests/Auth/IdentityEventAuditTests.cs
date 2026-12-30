@@ -335,14 +335,14 @@ public sealed class IdentityEventAuditTests(PostgresFixture postgres) : IAsyncLi
         var email = NewEmail("confirm");
         await _harness.SignUpAsync(email);
         var userId = Guid.Parse((await ScalarAsync($"SELECT id::text FROM identity.\"AspNetUsers\" WHERE email = '{email}'"))!);
-        var link = BffHarness.Link(_harness.Emails.Messages.Last(m => m.To == email && m.Subject == "Confirm your ErpCore account").Text);
+        var link = _harness.ConfirmationLinkFor(email);
 
         await using var owner = await TestDatabase.OpenOwnerConnectionAsync(_harness.OwnerConnectionString, Ct);
         await InstallEventFailureAsync(owner, "identity.account", "global_entries");
         HttpResponseMessage confirmed;
         try
         {
-            confirmed = await _harness.NewBrowser().GetAsync(link.PathAndQuery, Ct);
+            confirmed = await BffHarness.PostConfirmationLinkAsync(_harness.NewBrowser(), link);
         }
         finally
         {
@@ -354,7 +354,7 @@ public sealed class IdentityEventAuditTests(PostgresFixture postgres) : IAsyncLi
         Assert.Equal(0, await CountAsync($"SELECT count(*) FROM audit.global_entries WHERE user_id = '{userId}' AND action = 'email_confirmed'"));
 
         // The control: nothing committed, so the same link still works, and with the trail accepting writes it confirms and records.
-        Assert.Equal(HttpStatusCode.OK, (await _harness.NewBrowser().GetAsync(link.PathAndQuery, Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await BffHarness.PostConfirmationLinkAsync(_harness.NewBrowser(), link)).StatusCode);
         Assert.Equal(["true"], await TestDatabase.StringsAsync(owner, $"SELECT email_confirmed::text FROM identity.\"AspNetUsers\" WHERE id = '{userId}'", Ct));
         Assert.Equal(1, await CountAsync($"SELECT count(*) FROM audit.global_entries WHERE user_id = '{userId}' AND action = 'email_confirmed'"));
     }

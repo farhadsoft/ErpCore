@@ -33,6 +33,8 @@ The entries match the filters. More than one row can be open at a time. Under th
 
 ## Limits
 
+- What goods cost (on receipts, stock, transfers and sales, and in opening debts to suppliers) shows as `***` without the permission `inventory.cost.read`, on screen and in the file. Amounts of journal entries need `ledger.read`. Amounts of money paid out (to suppliers, expenses, transfers, the owner's money) need `payments.out`.
+- Prices in price lists, price-setting documents and product cards, sale prices too, also show as `***` without `inventory.cost.read`. The ready-made Admin and Accountant roles see all of these values.
 - Failed sign-ins and account lockouts are not shown on this screen: they are kept outside the company log, so the **Action** list does not offer them.
 - **Record type** suggests names as you type (for example "Sign-in session"); the technical name also works. **Record ID** is free text.
 

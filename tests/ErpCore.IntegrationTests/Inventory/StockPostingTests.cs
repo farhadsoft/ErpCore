@@ -246,6 +246,75 @@ public sealed class StockPostingTests(PostgresFixture postgres, SharedHost host)
         Assert.Equal(-1m, Amount((await BalanceAsync(warehouse, product)).GetProperty("quantity")));
     }
 
+    /// <summary>
+    /// GH #32 item 11: the value of a balance below zero and after it is filled again. The receipt adds its own cost to what is there and
+    /// revalues nothing, which is the behaviour the accountant has still to decide on (GH #986).
+    /// </summary>
+    [Fact]
+    public async Task A_balance_below_zero_keeps_its_value_and_a_receipt_adds_its_own_cost_to_it()
+    {
+        var warehouse = await CreateWarehouseAsync("MAIN");
+        var product = await CreateProductAsync("P-1");
+        Assert.Equal(HttpStatusCode.OK, (await PutAsync("/api/inventory/settings", new { allowNegativeStock = true })).StatusCode);
+        Assert.Equal(HttpStatusCode.Created, (await ReceiveAsync(warehouse, product, 1m, 10.00m)).StatusCode);
+
+        Assert.Equal(HttpStatusCode.Created, (await IssueAsync(warehouse, product, 3m)).StatusCode);
+
+        var below = await BalanceAsync(warehouse, product);
+        Assert.Equal(-2m, Amount(below.GetProperty("quantity")));
+        Assert.Equal(-20.00m, Amount(below.GetProperty("totalCost")));
+        Assert.Equal(10.0000m, Amount(below.GetProperty("averageCost")));
+
+        Assert.Equal(HttpStatusCode.Created, (await ReceiveAsync(warehouse, product, 5m, 12.00m)).StatusCode);
+
+        var filled = await BalanceAsync(warehouse, product);
+        Assert.Equal(3m, Amount(filled.GetProperty("quantity")));
+        Assert.Equal(40.00m, Amount(filled.GetProperty("totalCost")));
+        Assert.Equal(13.3333m, Amount(filled.GetProperty("averageCost")));
+    }
+
+    /// <summary>
+    /// GH #32 item 7: two postings that name the same two products in opposite line order lock their balances in one order, so one waits
+    /// for the other. The test holds both rows until both postings wait: taken in line order, each would then get one row and wait for
+    /// the other's.
+    /// </summary>
+    [Fact]
+    public async Task Two_issues_of_two_products_in_opposite_line_order_both_post()
+    {
+        var warehouse = await CreateWarehouseAsync("MAIN");
+        var first = await CreateProductAsync("P-1");
+        var second = await CreateProductAsync("P-2");
+        foreach (var product in new[] { first, second })
+        {
+            Assert.Equal(HttpStatusCode.Created, (await ReceiveAsync(warehouse, product, 2m, 10.00m)).StatusCode);
+        }
+
+        Task<HttpResponseMessage> IssueBothAsync(params Guid[] products) => PostAsync(
+            "/api/inventory/issues",
+            new { warehouseId = warehouse, lines = products.Select(productId => new { productId, quantity = "1" }).ToArray() });
+
+        await using var holder = await TestDatabase.OpenAppConnectionAsync(postgres.AppConnectionString, _tenant, Ct);
+        await using var transaction = await holder.BeginTransactionAsync(Ct);
+        await using (var take = new NpgsqlCommand(
+            "SELECT id FROM inventory.stock_balances WHERE warehouse_id = @warehouse FOR UPDATE", holder, transaction))
+        {
+            take.Parameters.AddWithValue("warehouse", warehouse);
+            await take.ExecuteNonQueryAsync(Ct);
+        }
+
+        var issues = new[] { IssueBothAsync(first, second), IssueBothAsync(second, first) };
+        await WaitUntilWaitingForALockAsync(Task.WhenAny(issues), waiters: 2);
+        await transaction.CommitAsync(Ct);
+
+        foreach (var response in await Task.WhenAll(issues))
+        {
+            Assert.True(response.StatusCode == HttpStatusCode.Created, $"{(int)response.StatusCode} {await response.Content.ReadAsStringAsync(Ct)}");
+        }
+
+        Assert.Equal(0m, Amount((await BalanceAsync(warehouse, first)).GetProperty("quantity")));
+        Assert.Equal(0m, Amount((await BalanceAsync(warehouse, second)).GetProperty("quantity")));
+    }
+
     [Fact]
     public async Task A_count_posts_one_adjustment_per_difference()
     {
@@ -1414,7 +1483,7 @@ public sealed class StockPostingTests(PostgresFixture postgres, SharedHost host)
     /// Returns once some backend waits on a lock. A posting that ends first is awaited, so its own fault surfaces, and otherwise the
     /// bound names the broken premise.
     /// </summary>
-    private async Task WaitUntilWaitingForALockAsync(Task posting)
+    private async Task WaitUntilWaitingForALockAsync(Task posting, int waiters = 1)
     {
         await using var owner = await TestDatabase.OpenOwnerConnectionAsync(postgres.MigrationsConnectionString, Ct);
         await Eventually.UntilAsync(
@@ -1431,8 +1500,8 @@ public sealed class StockPostingTests(PostgresFixture postgres, SharedHost host)
                     "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'",
                     ct);
             },
-            waiting => waiting > 0,
-            "a backend waiting on a lock held by the first posting",
+            waiting => waiting >= waiters,
+            "a backend waiting on a lock another one holds",
             Ct,
             TestTimeouts.Scaled(TimeSpan.FromSeconds(10)),
             describe: waiting => $"waiting backends={waiting}");

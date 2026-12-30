@@ -23,7 +23,7 @@ const rows = async (count: number) => {
   return bodyRows()
 }
 const text = (element: Element | null | undefined) => element?.textContent?.replace(/\u00a0/g, ' ') ?? ''
-const undoButton = () => screen.getByRole('button', { name: az['journal.action.reverse'] })
+const undoButton = () => screen.getByRole('button', { name: az['journal.action.cancelRecord'] })
 const why = () => document.getElementById(undoButton().getAttribute('aria-describedby') ?? '')?.textContent
 const field = (dialog: HTMLElement, name: string) => within(dialog).getByLabelText<HTMLInputElement>(name)
 const pick = (dialog: HTMLElement, name: string) => fireEvent.click(within(dialog).getByRole('radio', { name }))
@@ -331,7 +331,7 @@ describe('taking an expense back', () => {
       serve({ rows: [expense('1')] })
       show()
       await rows(1)
-      expect(screen.queryByRole('button', { name: az['journal.action.reverse'] })).toBeNull()
+      expect(screen.queryByRole('button', { name: az['journal.action.cancelRecord'] })).toBeNull()
       cleanup()
     }
   })
@@ -370,6 +370,7 @@ describe('taking an expense back', () => {
     const dialog = await screen.findByRole('dialog', { name: az['expense.reverse.title'] })
     expect(text(dialog)).toContain('XM/2026/1')
     expect(text(dialog)).toContain(az['expense.reverse.hint'])
+    expect(text(dialog)).not.toContain(az['journal.reverse.ledgerNote'])
     await waitFor(() => expect(field(dialog, az['journal.reverse.date']).value).toBe(TODAY))
     fireEvent.change(field(dialog, az['journal.reverse.reason']), { target: { value: 'Səhv məbləğ' } })
     submit(dialog)

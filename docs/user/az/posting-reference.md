@@ -30,7 +30,7 @@ Azərbaycan hesablar planı sadələşdirilmiş müvəqqəti variantdır və "dr
 | `cash` | 221 | Kassa | Cash |
 | `bank` | 223 | Bank hesablaşma hesabları | Bank settlement accounts |
 | `opening_balance` | 000 | İlkin qalıqlar (köməkçi) | Opening balances (auxiliary) (`templates/charts-of-accounts/az.json`) |
-| `owner_money` | 002 | Sahibkarın pulu (köməkçi) | Owner's money (auxiliary) (mühasib təsdiqləməlidir) |
+| `owner_money` | 002 | Sahibkarın pulu (müvəqqəti) | Owner's money (provisional) (mühasib təsdiqləməlidir) |
 | `customer_advances` | 543 | Alınmış qısamüddətli avanslar | Short-term advances received (mühasib təsdiqləməlidir) |
 
 Şirkət rolu başqa hesaba yönəldə bilər (`PUT /api/ledger/roles/{role}`, `ledger.manage` icazəsi). Artıq yaranmış yazılışlar dəyişmir.
@@ -84,7 +84,7 @@ Alıcının köhnə borcuna ödəniş də eyni hesablara yazılır; onun mətni 
 | **Qaytarılan pul, kart və ya bank** | 211 | 223 | Qaytarılan məbləğ |
 | **Ödənişin və ya qaytarmanın əks yazılışı** | İlkin yazılışın kredit hesabı | İlkin yazılışın debet hesabı | İlkin məbləğ |
 
-Ödəniş bir təsdiqlənmiş satış qaiməsinə yazılır və ödənilməli qalıqdan çox ola bilməz. Ödəniş dəyişdirilmir. Səhvən qeyd edilmiş ödənişin əks yazılışı **Satış > Ödəniş qəbzləri** siyahısında **Əks yazılış et** düyməsi ilə edilir (`payments.reverse` icazəsi; API: `POST /api/payments/payments/{id}/reverse`), verdiyiniz tarixlə: eyni hesablar və məbləğ, debet və kredit yerləri dəyişmiş. Alıcıya qaytarılmış pulun da əks yazılışı eyni qayda ilə edilir (`POST /api/payments/refunds/{id}/reverse`).
+Ödəniş bir təsdiqlənmiş satış qaiməsinə və ya alıcının bir köhnə borcuna yazılır. O, ödənilməli qalıqdan çox ola bilməz. Ödəniş dəyişdirilmir. Səhvən qeyd edilmiş ödənişin ləğvi **Satış > Ödəniş qəbzləri** siyahısında **Ödənişi ləğv et** düyməsi ilə edilir (`payments.reverse` icazəsi; API: `POST /api/payments/payments/{id}/reverse`), verdiyiniz tarixlə: eyni hesablar və məbləğ, debet və kredit yerləri dəyişmiş. Alıcıya qaytarılmış pulun da ləğvi eyni qayda ilə edilir (`POST /api/payments/refunds/{id}/reverse`).
 
 ## Müştəri sifarişi üzrə avans
 
@@ -107,7 +107,7 @@ Alıcının köhnə borcuna ödəniş də eyni hesablara yazılır; onun mətni 
 
 ## Alıcının əvvəlki borcu
 
-Şirkət ErpCore-da pulu uçota almağa başladığı gün alıcının artıq olan borcu. O, **Pul vəsaitləri > Başlanğıc pul və borclar** ekranında ([köhnə borclar](old-debts.md)) və ya API ilə (`POST /api/payments/opening-debts`) daxil edilir. Yazılışın tarixi: **pul uçotunun başlanğıc tarixi**. Təsvir: Azərbaycanda `İlkin borc {köhnə sənədin nömrəsi}`, digər ölkələrdə `Opening debt {köhnə sənədin nömrəsi}`.
+Şirkət ErpCore-da pulu uçota almağa başladığı gün alıcının artıq olan borcu. O, **Pul vəsaitləri > Başlanğıc pul və borclar** ekranında ([köhnə borclar](old-debts.md)) və ya API ilə (`POST /api/payments/opening-debts`) daxil edilir. Onu yalnız Azərbaycanda və ya Ukraynada olan, ƏDV ödəyicisi olmayan şirkət daxil edə bilər. Yazılışın tarixi: **pul uçotunun başlanğıc tarixi**. Təsvir: Azərbaycanda `İlkin borc {köhnə sənədin nömrəsi}`, digər ölkələrdə `Opening debt {köhnə sənədin nömrəsi}`.
 
 | Debet | Kredit | Məbləğ |
 |---|---|---|
@@ -128,7 +128,7 @@ Gəlir hesabına yox, ilkin qalıqlar hesabına qarşı yazılır. Səhvən daxi
 
 - Ukraynada hesablar 93 (nəqliyyat) və 92-dir (qalanları), Almaniyada 4730 və 4905, Polşada 402 və 409. Almaniya və Polşa hesablarını həmin ölkənin mühasibi hələ təsdiqləməlidir.
 - Jurnalında yazılış olan şirkət hesabı və onun rolunu ilk xərclə alır. Həmin kodlu hesab artıq varsa, heç nə əlavə olunmur: rolu özünüz təyin edin.
-- Jurnala yazılmış xərcin əks yazılışı xərclər siyahısında **Əks yazılış et** ilə edilir, həmin yazılışın öz hesabları ilə.
+- Jurnala yazılmış xərcin ləğvi xərclər siyahısında **Ləğv et** ilə edilir, həmin yazılışın öz hesabları ilə.
 
 ## Başlanğıc pul
 
@@ -212,7 +212,7 @@ Satış qaiməsi və kredit qaiməsinin yaratdığı anbar hərəkətləri ayrı
 - Maya dəyəri 0 olan sətir yazılış yaratmır.
 - İlkin qalığı daxil etmək üçün inventarizasiyadan istifadə etməyin: artıq qalan hissə gəlirə yazılır.
 - Bu imkan əlavə edilməzdən əvvəl təsdiqlənmiş inventarizasiyalar jurnala heç vaxt yazılmır.
-- Hesablar planı artıq olan şirkətə iki yeni hesab əlavə olunmur. Administrator onları yaradıb iki rolu təyin edənə qədər hər inventarizasiya sətri **Hesabatlar > Jurnala yazılmayan əməliyyatlar** siyahısında görünür ([addımlar, ingiliscə](../../user-guide/ledger.md#count-differences-for-a-company-that-already-has-a-chart)). Başqa səbəbdən rədd edilən inventarizasiya da həmin siyahıda görünür.
+- Jurnalında artıq yazılış olan şirkətə iki yeni hesab əlavə olunmur. Administrator onları yaradıb iki rolu təyin edənə qədər hər inventarizasiya sətri **Hesabatlar > Jurnala yazılmayan əməliyyatlar** siyahısında görünür ([addımlar, ingiliscə](../../user-guide/ledger.md#count-differences-for-a-company-that-already-has-a-chart)). Başqa səbəbdən rədd edilən inventarizasiya da həmin siyahıda görünür.
 - Yeniləmədən sonra təsdiqlənmiş inventarizasiya «jurnalda yoxdur» rəqəmində qalırsa və siyahıda heç nə yoxdursa, administratora deyin: səbəb server jurnalındadır (log).
 
 ## İlkin qalıq

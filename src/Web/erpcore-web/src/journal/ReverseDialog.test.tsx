@@ -84,7 +84,9 @@ const rows = async (count: number) => {
   await waitFor(() => expect(bodyRows()).toHaveLength(count))
   return bodyRows()
 }
-const undoButton = () => screen.getByRole('button', { name: az['journal.action.reverse'] })
+/** The button names what it takes back: a payment, or, for money given back, neither. */
+const UNDO = new RegExp(`^(${az['journal.action.reverse']}|${az['journal.action.cancelRecord']})$`)
+const undoButton = () => screen.getByRole('button', { name: UNDO })
 const off = (element: HTMLElement) => element.getAttribute('aria-disabled') === 'true'
 const why = () => document.getElementById(undoButton().getAttribute('aria-describedby') ?? '')?.textContent
 
@@ -96,7 +98,7 @@ async function open(index = 0, count = 1) {
 const dateOf = (dialog: HTMLElement) => within(dialog).getByLabelText<HTMLInputElement>(az['journal.reverse.date'])
 const reasonOf = (dialog: HTMLElement) => within(dialog).getByLabelText<HTMLInputElement>(az['journal.reverse.reason'])
 const submit = (dialog: HTMLElement) =>
-  fireEvent.click(within(dialog).getByRole('button', { name: az['journal.action.reverse'] }))
+  fireEvent.click(within(dialog).getByRole('button', { name: UNDO }))
 async function fill(dialog: HTMLElement, reason = 'Səhv məbləğ') {
   await waitFor(() => expect(dateOf(dialog).value).not.toBe(''))
   fireEvent.change(reasonOf(dialog), { target: { value: reason } })
@@ -211,6 +213,20 @@ describe('undo of a payment recorded by mistake (GH #95)', () => {
     expect(undo.textContent).toContain(az['journal.entry.reversal'])
   })
 
+  it.each([
+    ['a payment', { kind: 'payment' }, az['journal.action.reverse']],
+    ['money given back', { kind: 'refund', amount: '-59.00' }, az['journal.action.cancelRecord']],
+  ])('names the button of %s after what it takes back, and the way out differently', async (_, extra, name) => {
+    api([row('x-1', extra)])
+    show()
+    const dialog = await open()
+    expect(undoButton().textContent).toContain(name)
+    expect(within(dialog).getByRole('button', { name })).toBeTruthy()
+    expect(within(dialog).getByRole('button', { name: az['form.close'] })).toBeTruthy()
+    // "Ləğv et" is what a refund's button does, so no second button may read it.
+    expect(within(dialog).queryAllByRole('button', { name: az['journal.confirm.cancel'] })).toHaveLength(name === az['journal.confirm.cancel'] ? 1 : 0)
+  })
+
   it('takes money given back to the refunds route and shows the amount without its minus', async () => {
     const server = api([row('r-1', { kind: 'refund', amount: '-59.00' })])
     show()
@@ -220,6 +236,7 @@ describe('undo of a payment recorded by mistake (GH #95)', () => {
     expect(dialog.textContent).toContain(az['journal.reverse.amountReturned'])
     expect(dialog.querySelector('.dialog-summary-total dd')!.textContent).not.toMatch(/[-−]/)
     expect(dialog.textContent).not.toContain(az['journal.reverse.hintPayment'])
+    expect(dialog.textContent).toContain(az['journal.reverse.ledgerNote'])
     await fill(dialog)
     submit(dialog)
 
@@ -356,7 +373,7 @@ describe('undo of a payment recorded by mistake (GH #95)', () => {
     // Pressing again is safe (the same key), so the button stays on.
     expect(within(dialog).getByRole('button', { name: az['journal.action.reverse'] })).toHaveProperty('disabled', false)
     const before = server.reads()
-    fireEvent.click(within(dialog).getByRole('button', { name: new RegExp(`^${az['journal.confirm.cancel']}`) }))
+    fireEvent.click(within(dialog).getByRole('button', { name: az['form.close'] }))
     await waitFor(() => expect(server.reads()).toBe(before + 1))
   })
 
@@ -370,7 +387,7 @@ describe('undo of a payment recorded by mistake (GH #95)', () => {
     await within(dialog).findByText(new RegExp(az['refusal.payments.already_reversed']))
     expect(within(dialog).getByRole('button', { name: az['journal.action.reverse'] })).toHaveProperty('disabled', true)
     const before = server.reads()
-    fireEvent.click(within(dialog).getByRole('button', { name: new RegExp(`^${az['journal.confirm.cancel']}`) }))
+    fireEvent.click(within(dialog).getByRole('button', { name: az['form.close'] }))
     await waitFor(() => expect(server.reads()).toBe(before + 1))
   })
 

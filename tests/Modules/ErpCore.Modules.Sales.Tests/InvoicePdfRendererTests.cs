@@ -103,8 +103,8 @@ public sealed class InvoicePdfRendererTests
 
         Assert.Contains("10.00", text);
         Assert.Contains("Exempt from VAT: PLN 20.00", text);
-        Assert.Matches(@"0%\s+10\.00", text);
-        Assert.Matches(@"exempt\s+20\.00", text);
+        Assert.Matches(@"10\.00\s+0%", text);
+        Assert.Matches(@"20\.00\s+exempt", text);
     }
 
     [Theory]
@@ -149,13 +149,15 @@ public sealed class InvoicePdfRendererTests
 
         var text = Text(InvoicePdfRenderer.Render(model, logo: null)).ReplaceLineEndings(" ");
 
-        // The line cell may wrap, so its words are looked for one by one; the rate row is wide enough for one line.
+        // The rate column may wrap, so its words are looked for one by one.
         foreach (var word in words.Split(' '))
         {
             Assert.Contains(word, text);
         }
 
-        Assert.Contains($"{words} 60.00 0.00 60.00", text);
+        // The totals row: the net, the rate in its own column (a second word wraps under the first), the tax and the gross.
+        var parts = words.Split(' ', 2);
+        Assert.Contains(string.Join(' ', ["60.00", parts[0], "0.00", "60.00", .. parts.Skip(1)]), text);
         Assert.DoesNotContain("0%", text);
     }
 

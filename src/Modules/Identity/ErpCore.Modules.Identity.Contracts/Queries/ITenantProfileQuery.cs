@@ -16,7 +16,8 @@ public interface ITenantProfileQuery
 /// issues an e-qaimə (true unless it switched it off). The time zone is the one in effect, never empty: what the company set, or its
 /// country's default; <see cref="CompanyTime"/> gives a date in it. Closed until is the last day of the closed period, or null
 /// (<see cref="ClosedPeriod"/>). The display format is the saved JSON of how the company writes numbers, money and dates (ADR-0012), or
-/// null when it saved none and the reader's or the document's language decides.
+/// null when it saved none and the reader's or the document's language decides. The default payment term is the days from the issue
+/// date to the due date of an invoice that states none, or null when the company set none and Sales uses its own (GH #74).
 /// </summary>
 public sealed record TenantProfile(
     TenantId TenantId,
@@ -35,7 +36,8 @@ public sealed record TenantProfile(
     bool IssueEQaime,
     string TimeZone,
     DateOnly? ClosedUntil = null,
-    string? DisplayFormat = null);
+    string? DisplayFormat = null,
+    int? DefaultPaymentTermDays = null);
 
 /// <summary>A company's registered address, as a document prints it. Line 1 and the city are the minimum a postal address needs.</summary>
 public sealed record CompanyAddress(string Line1, string? Line2, string City, string? PostalCode);

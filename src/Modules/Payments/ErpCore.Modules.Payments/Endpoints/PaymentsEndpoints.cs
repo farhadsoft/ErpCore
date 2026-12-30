@@ -91,7 +91,7 @@ internal static class PaymentsEndpoints
             .ScopeFiltered()
             .Idempotent<PaymentView>("payments", Created)
             .WithSummary("Gives money back to the buyer of an invoice that owes them")
-            .WithDescription("Needs an `Idempotency-Key` header. `refundDate` (yyyy-MM-dd) is required for card and bank and refused for cash, which takes the company's today. `employeeId` names the employee; without it the signed-in user's own is taken. The answer is the row of the payment list: kind `refund`, amount negative. Cash is given back up to the cash taken on the invoice; more needs `payments.reverse` too, else `409` `payments.cash_above_taken`. A member limited to some warehouses records today only: `refundDate` is left out or is the company's today, else `409` `payments.date_not_today`.");
+            .WithDescription("Needs an `Idempotency-Key` header. `refundDate` (yyyy-MM-dd) is required for card and bank and refused for cash, which takes the company's today. `employeeId` names the employee; without it the signed-in user's own is taken. The answer is the row of the payment list: kind `refund`, amount negative. Cash is given back up to the cash taken on the invoice; more needs `payments.reverse` too, else `409` `payments.cash_above_taken`, with `most` and `currency` for who has `payments.read`. A member limited to some warehouses records today only: `refundDate` is left out or is the company's today, else `409` `payments.date_not_today`.");
 
         group.MapPost("/refunds/{id:guid}/reverse", async (
                 Guid id,

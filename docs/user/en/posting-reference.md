@@ -30,7 +30,7 @@ The Azerbaijani chart is a simplified placeholder, marked "draft – needs accou
 | `cash` | 221 | Kassa | Cash |
 | `bank` | 223 | Bank hesablaşma hesabları | Bank settlement accounts |
 | `opening_balance` | 000 | İlkin qalıqlar (köməkçi) | Opening balances (auxiliary) (Azerbaijani chart `templates/charts-of-accounts/az.json`) |
-| `owner_money` | 002 | Sahibkarın pulu (köməkçi) | Owner's money (auxiliary) (accountant to confirm) |
+| `owner_money` | 002 | Sahibkarın pulu (müvəqqəti) | Owner's money (provisional) (accountant to confirm) |
 | `customer_advances` | 543 | Alınmış qısamüddətli avanslar | Short-term advances received (accountant to confirm) |
 
 A company can point a role at another account (`PUT /api/ledger/roles/{role}`, permission `ledger.manage`). Entries already written do not change.
@@ -105,7 +105,7 @@ Recorded on the [customer order](sales-documents.md#money-on-a-customer-order) o
 
 ## Customer's old debt
 
-A debt a customer already had on the day the company started keeping money in ErpCore. It is entered on **Cash and bank > Opening money and debts** ([old debts](old-debts.md)), or through the API (`POST /api/payments/opening-debts`). Date of the entry: the **money start date**. Description: `İlkin borc {old document number}` in Azerbaijan, `Opening debt {old document number}` elsewhere.
+A debt a customer already had on the day the company started keeping money in ErpCore. It is entered on **Cash and bank > Opening money and debts** ([old debts](old-debts.md)), or through the API (`POST /api/payments/opening-debts`). Only a company in Azerbaijan or Ukraine that is not a VAT payer can enter it. Date of the entry: the **money start date**. Description: `İlkin borc {old document number}` in Azerbaijan, `Opening debt {old document number}` elsewhere.
 
 | Debit | Credit | Amount |
 |---|---|---|
@@ -210,7 +210,7 @@ The stock movements made by a sales invoice or credit note write no entry of the
 - A line that cost 0 writes no entry.
 - Do not use a count to enter opening stock: the surplus is booked as income.
 - Counts posted before this was added are never booked.
-- A company that already had a chart of accounts does not get the two new accounts. Until an administrator adds them and sets the two roles, each count line is listed under **Reports > Posting failures** ([the steps](../../user-guide/ledger.md#count-differences-for-a-company-that-already-has-a-chart)). The same list shows a count that was refused for another reason.
+- A company that already had journal entries does not get the two new accounts. Until an administrator adds them and sets the two roles, each count line is listed under **Reports > Posting failures** ([the steps](../../user-guide/ledger.md#count-differences-for-a-company-that-already-has-a-chart)). The same list shows a count that was refused for another reason.
 - A count posted after the update that stays in the "not in the journal" figure, with nothing in that list, is for the administrator: the server log has the cause.
 
 ## Opening stock
@@ -239,7 +239,7 @@ Opening stock (`opening-stock.md`) posts one entry per line, dated the `asOf` da
 
 ## Where to check
 
-- A posted invoice or credit note: press **Actions** and look under **Journal entries**. Payments are not listed there.
+- A posted invoice or credit note: press **Entries and movements** and look under **Journal entries**. Payments are not listed there.
 - **Reports > Account card** and **Reports > Trial balance** (`ledger.read`).
 
 ## For developers

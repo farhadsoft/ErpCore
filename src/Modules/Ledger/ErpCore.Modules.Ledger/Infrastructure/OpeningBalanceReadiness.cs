@@ -109,7 +109,7 @@ internal sealed class OpeningBalanceReadiness(
 
     private static Result Unmapped(string message) => Result.Failure(new Error("ledger.role_unmapped", message));
 
-    private static Result Inactive(string code) => Result.Failure(new Error(
-        "ledger.account_unknown",
+    private static Result Inactive(string code) => Result.Failure(AccountRefusals.Unknown(
+        code,
         $"A role maps to account '{code}', which is not an active account of this company."));
 }

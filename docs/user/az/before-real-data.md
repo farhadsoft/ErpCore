@@ -22,7 +22,7 @@ Bunlar sizin şirkətin öz vəzifəsidir. Bu səhifə hüquqi rəy deyil və qa
 1. Hər gün və hər yeniləmədən əvvəl `scripts/backup.sh` işlədin. İşləyərkən proqramı dayandırır, ona görə onu iş saatlarından kənara qoyun. O, nüsxəni susmaya görə eyni serverdə saxlayır: [Backup](../../self-hosting.md#backup).
 2. Nüsxəni şifrələyib başqa kompüterə köçürün. Eyni diskdəki nüsxə disklə birlikdə itir.
 3. Nüsxələri Azərbaycanda saxlayın.
-4. `secrets.tar.gz` faylını verilənlər bazasının nüsxəsindən ayrı saxlayın. İkisi birlikdə məlumatı və girişi açır.
+4. `secrets.tar.gz` faylını verilənlər bazasının nüsxəsindən ayrı saxlayın. Nüsxə təkbaşına bütün məlumatınızı açır. Sirlərlə birlikdə girişi də açır.
 5. Kimin nüsxələrə çıxışı olduğunu yazın.
 6. Real məlumatdan əvvəl bir dəfə boş serverdə bərpanı yoxlayın: [Restore](../../self-hosting.md#restore).
 

@@ -296,7 +296,7 @@ describe('sending an order to its shop', () => {
     await openOrder()
     dialog = await sendWindow()
     expect(await within(dialog).findByText(/^Mal dərhal yerdəyişdiriləcək/)).toBeTruthy()
-    expect(within(dialog).getByRole('button', { name: /^Köçür/ })).toBeTruthy()
+    expect(within(dialog).getByRole('button', { name: /^Göndər/ })).toBeTruthy()
   })
 })
 
@@ -358,9 +358,9 @@ describe('an order goods were sent for', () => {
     expect(document.querySelector('.window-pane:not([hidden]) .off-reasons')!.textContent).toContain('sifarişi dəyişdirmək olmur: Yadda saxla')
     expect(document.querySelector('.state-locked')).toBeNull()
     const lines = screen.getAllByRole('table')[0]
-    expect(within(lines).getByRole('columnheader', { name: 'Köçürülüb' })).toBeTruthy()
+    expect(within(lines).getByRole('columnheader', { name: 'Göndərilib' })).toBeTruthy()
     const figures = (label: string) => [...lines.querySelectorAll(`tbody td[data-label="${label}"]`)].map((cell) => cell.textContent)
-    expect(figures('Köçürülüb')).toEqual(['4', '0'])
+    expect(figures('Göndərilib')).toEqual(['4', '0'])
     expect(figures('Yolda')).toEqual(['2', '0'])
 
     const sent = screen.getByRole('table', { name: 'Sifarişin yerdəyişmələri' })

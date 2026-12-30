@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useRef, type ReactNode } from 'react'
 import { useIntl } from 'react-intl'
 import { ForbiddenError } from '../auth/apiFetch'
 import { EmptyState, LoadError, NoPermission, Skeleton } from '../components/states'
@@ -8,6 +8,7 @@ import { JournalToolbar, type JournalActions } from './JournalToolbar'
 import { OffLines } from '../components/OffToolbar'
 import { usePhone } from '../components/usePhone'
 import { Pager, type PagerProps } from './Pager'
+import { PhoneFilterRow } from './PhoneFilterRow'
 import { onRowKey } from './rowKeys'
 import { StatusLegend, StatusMark, type RowState } from './StatusMark'
 
@@ -19,13 +20,16 @@ export type JournalColumn<Row> = {
   cell: (row: Row) => ReactNode
   /** The cell is its own control, so the journal does not wrap the first column in the button that opens the row. */
   own?: boolean
-  /** The column's line in "Cəmi, səhifə". */
+  /** The column's line in "Səhifə üzrə cəmi". */
   total?: (rows: ReadonlyArray<Row>) => ReactNode
   /** On a phone a row is a card: `title` is its first line and `aside` sits at that line's end. The first column is the
    * title unless one says it is. `line` is a line of its own, without the column's name.
    * `skip` leaves a column off the card: what it says is on the card already. */
   card?: 'title' | 'aside' | 'line' | 'skip'
 }
+
+/** What a journal with no rows says: with nothing filtered, with a filter on, and a line under the first. */
+export type JournalEmpty = { none: MessageKey; filtered: MessageKey; hint?: MessageKey }
 
 type Props<Row> = {
   title: MessageKey
@@ -52,7 +56,8 @@ type Props<Row> = {
     iconOnly?: boolean
   }
   /** Rows can be selected (for the toolbar) and opened; without it the journal only reads. */
-  selection?: { key: string | null; onSelect: (row: Row) => void; onOpen: (row: Row) => void }
+  /** `onDrop` leaves no row chosen: on a phone a second tap on the chosen card does it (ERPCO-927). */
+  selection?: { key: string | null; onSelect: (row: Row) => void; onDrop: () => void; onOpen: (row: Row) => void }
   /** A question or a note between the filters and the table. */
   notice?: ReactNode
   /** The note stands above the filters: a total that the search only narrows the rows under. */
@@ -73,7 +78,7 @@ type Props<Row> = {
   filtered?: boolean
   onClear?: () => void
   /** What an empty table says, where the journal has better words than the general ones. */
-  empty?: { none: MessageKey; filtered: MessageKey; hint?: MessageKey }
+  empty?: JournalEmpty
   /** A line under the table. */
   hint?: MessageKey
   /** The list is one tab of a screen that draws its own section and heading. */
@@ -124,6 +129,12 @@ export function JournalView<Row>({
     column.card ?? (column.numeric ? 'amount' : index === 0 && !titled ? 'title' : undefined)
 
   const Frame = embedded ? 'div' : 'section'
+  // A tap focuses the row, which chooses it, before the click: what was chosen is read when the finger goes down.
+  const tappedChosen = useRef(false)
+  const chosen = selection?.key != null && rows.some((row) => rowKey(row) === selection.key)
+  const counted = error || loading ? undefined : intl.formatMessage(message(count), { n: seen })
+  const clear = filtered ? onClear : undefined
+  const importFile = phone && actions.importFile?.kind === 'live' ? actions.importFile : undefined
 
   return (
     <Frame className={embedded ? 'journal-panel' : 'records journal'} aria-busy={loading}>
@@ -132,15 +143,36 @@ export function JournalView<Row>({
           <h2>{intl.formatMessage(message(title))}</h2>
         </div>
       )}
-      <JournalToolbar actions={actions} selected={selected} columns={chooser} exports={exports} />
+      <JournalToolbar actions={actions} selected={selected} chosen={chosen} columns={chooser} exports={exports} />
       {why && <OffLines lines={[intl.formatMessage(message(why))]} />}
       {noticeFirst && notice}
-      <FilterRow
-        count={error || loading ? undefined : intl.formatMessage(message(count), { n: seen })}
-        onClear={filtered ? onClear : undefined}
-      >
-        {filters}
-      </FilterRow>
+      {phone ? (
+        <PhoneFilterRow
+          count={counted}
+          onClear={clear}
+          files={
+            (exports || chooser) && (
+              <>
+                {exports}
+                {chooser}
+              </>
+            )
+          }
+          action={
+            importFile && (
+              <button type="button" className="journal-button phone-filters-action" disabled={importFile.busy} onClick={importFile.onClick}>
+                {intl.formatMessage(message(importFile.label ?? 'openingFile.button'))}
+              </button>
+            )
+          }
+        >
+          {filters}
+        </PhoneFilterRow>
+      ) : (
+        <FilterRow count={counted} onClear={clear}>
+          {filters}
+        </FilterRow>
+      )}
       {!noticeFirst && notice}
       {error &&
         (cause instanceof ForbiddenError ? (
@@ -182,7 +214,16 @@ export function JournalView<Row>({
                     'aria-current': isSelected ? ('true' as const) : undefined,
                     // The focused row is the current one: a key never acts on a row other than the one it is pressed on.
                     onFocus: (event) => event.target === event.currentTarget && selection.onSelect(row),
-                    onClick: () => selection.onSelect(row),
+                    onPointerDown: () => {
+                      tappedChosen.current = isSelected
+                    },
+                    onClick: (event) => {
+                      // The second tap on the chosen card drops the choice; a control on the card does its own work.
+                      const again = phone && tappedChosen.current && !(event.target as Element).closest('button, a, input, select, label')
+                      tappedChosen.current = false
+                      if (again) selection.onDrop()
+                      else selection.onSelect(row)
+                    },
                     onDoubleClick: () => selection.onOpen(row),
                     onKeyDown: (event) => onRowKey(event, () => selection.onOpen(row), () => selection.onSelect(row)),
                   })}

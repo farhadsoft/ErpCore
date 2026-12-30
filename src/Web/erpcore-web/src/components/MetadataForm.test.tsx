@@ -117,7 +117,7 @@ describe('MetadataForm', () => {
 
     submit(container)
 
-    expect(screen.getByRole('alert').textContent).toBe(`Ad: ${az['validation.required']}`)
+    expect(screen.getByRole('alert').textContent).toBe(`${az['validation.summary.notSaved']} Ad: ${az['validation.required']}`)
     expect(document.activeElement).toBe(screen.getByLabelText(/^Ad/))
     expect(onSubmit).not.toHaveBeenCalled()
   })
@@ -134,8 +134,72 @@ describe('MetadataForm', () => {
 
     submit(container)
 
-    expect(screen.getByText('required')).toBeTruthy()
+    const box = screen.getByRole('alert')
+    expect(box.textContent).toBe(`${en['validation.summary.notSaved']} Owner: ${en['validation.required']}`)
+    // "Required" is said once, by the box: nothing under the field. The visible box is the one marked and focused.
+    expect(container.querySelector('.field-error')).toBeNull()
+    const owner = screen.getByRole('combobox', { name: 'Owner' })
+    expect(document.activeElement).toBe(owner)
+    expect(owner.getAttribute('aria-invalid')).toBe('true')
+    expect(owner.getAttribute('aria-describedby')).toBe(box.querySelector('button')!.id)
     expect(submitted).toEqual([])
+  })
+
+  it('takes a reference off the box once a record is chosen, and not when its name is only typed (GH #822)', async () => {
+    stubApi(
+      [{ name: 'supplier-form', label: { en: 'Supplier' }, fields: [{ name: 'name', type: 'string', filterable: true, label: { en: 'Name' } }] }],
+      [{ id: 's1', version: 1, data: { name: 'Alfa MMC' } } as unknown as RecordView],
+    )
+    const fields: FieldDefinition[] = [
+      { name: 'owner', type: 'reference', reference: 'supplier-form', required: true, label: { en: 'Owner' } },
+    ]
+    const { container } = render(<MetadataForm definition={definition(fields)} onSubmit={() => {}} />)
+    await screen.findByRole('combobox', { name: 'Owner' })
+    submit(container)
+
+    fireEvent.input(screen.getByRole('combobox', { name: 'Owner' }), { target: { value: 'Alfa' } })
+    expect(screen.queryByRole('alert')).not.toBeNull()
+    fireEvent.click(await screen.findByRole('option', { name: 'Alfa MMC' }))
+
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.getByRole('combobox', { name: 'Owner' }).getAttribute('aria-invalid')).toBeNull()
+  })
+
+  it('names every fault of one press at once, in page order, its own checks with the browser’s (GH #822)', () => {
+    const onSubmit = vi.fn()
+    const { container } = render(
+      <MetadataForm
+        definition={definition([
+          { name: 'name', type: 'string', required: true, label: { en: 'Name' } },
+          discount,
+          creditLimit,
+          { name: 'code', type: 'string', required: true, label: { en: 'Code' } },
+        ])}
+        onSubmit={onSubmit}
+      />,
+    )
+    fireEvent.change(screen.getByLabelText(/Discount/), { target: { value: '1.234,5' } })
+    fireEvent.change(screen.getByLabelText(/Credit limit/), { target: { value: '10' } })
+
+    submit(container)
+
+    const box = screen.getByRole('alert')
+    expect([...box.querySelectorAll('button')].map((line) => line.textContent)).toEqual([
+      `Name: ${en['validation.required']}`,
+      `Discount: ${en['record.decimal']}`,
+      `Credit limit (${en['record.currency']}): ${en['validation.required']}`,
+      `Code: ${en['validation.required']}`,
+    ])
+    expect(box.textContent).toContain('Not saved. To fix: 4')
+    // Under a field only what says more than "required".
+    expect([...container.querySelectorAll('.field-error')].map((under) => under.textContent)).toEqual([en['record.decimal']])
+    expect(screen.getByLabelText('Currency').getAttribute('aria-invalid')).toBe('true')
+    expect(screen.getByLabelText(/Discount/).getAttribute('aria-invalid')).toBe('true')
+    expect(onSubmit).not.toHaveBeenCalled()
+
+    fireEvent.input(screen.getByLabelText(/Discount/), { target: { value: '1.5' } })
+    expect(box.textContent).toContain('To fix: 3')
+    expect(container.querySelector('.field-error')).toBeNull()
   })
 
   it('loads a target definition once when two reference fields share it', async () => {
@@ -228,7 +292,17 @@ describe('MetadataForm', () => {
 
     expect(screen.getByText('required')).toBeTruthy()
     expect(screen.getByText('pattern 1.001 does not match')).toBeTruthy()
-    expect(screen.getByRole('alert').textContent).toContain('this pointer names no field')
+    // Two alerts: the box of the refused fields, and apart from it what names no field.
+    const [box, rest] = [document.querySelector('.form-errors')!, screen.getAllByRole('alert').find((one) => one.className === 'error')!]
+    expect([...box.querySelectorAll('button')].map((line) => line.textContent)).toEqual([
+      'Name: required',
+      'Credit limit: pattern 1.001 does not match',
+    ])
+    expect(rest.textContent).toBe('this pointer names no field')
+    // The field points at the text under it, which says more than the box's line.
+    const name = screen.getByLabelText(/^Name/)
+    expect(name.getAttribute('aria-invalid')).toBe('true')
+    expect(document.getElementById(name.getAttribute('aria-describedby')!)?.textContent).toBe('required')
   })
 
   it('starts a required choice blank instead of picking its first option', () => {
@@ -283,9 +357,12 @@ describe('MetadataForm', () => {
 
     fireEvent.change(screen.getByLabelText(/^Qiymət/, { selector: '#price' }), { target: { value: '1.2.3' } })
     submit(container)
-    expect(screen.getByText(az['record.required'])).toBeTruthy()
-    // A money field says both of its problems in one line: a bad amount, and no currency.
-    expect(screen.getByText(`${az['record.decimal']} ${az['record.required']}`)).toBeTruthy()
+    // A money field has a line for each of its two boxes: a bad amount, and no currency.
+    expect([...screen.getByRole('alert').querySelectorAll('button')].map((line) => line.textContent)).toEqual([
+      `Qiymət: ${az['record.decimal']}`,
+      `Qiymət (${az['record.currency']}): ${az['validation.required']}`,
+      `Təchizatçı: ${az['validation.required']}`,
+    ])
 
     fireEvent.change(screen.getByRole('combobox', { name: 'Təchizatçı' }), { target: { value: 'Alfa' } })
     fireEvent.click(await screen.findByRole('option', { name: 'Alfa MMC' }))
@@ -329,7 +406,7 @@ describe('MetadataForm, a choice of two left unmade', () => {
         </IntlProvider>,
       )
       submit(container)
-      expect(screen.getByRole('alert').textContent).toBe(expected)
+      expect(screen.getByRole('alert').querySelector('button')?.textContent).toBe(expected)
       cleanup()
     }
   })

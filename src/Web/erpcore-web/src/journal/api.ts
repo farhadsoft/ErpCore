@@ -199,6 +199,8 @@ export const getHeldMoney = (date: string, signal: AbortSignal) =>
 export type Movement = {
   id: string
   kind: 'receipt' | 'issue' | 'transfer' | 'count_adjustment' | 'opening' | 'opening_cancel' | 'receipt_cancel'
+  /** What moved the goods; left out without a numbered document, or one this user may not read. */
+  document?: { kind: 'receipt' | 'issue' | 'transfer' | 'opening' | 'count' | 'invoice' | 'credit_note'; id: string; number: string }
   warehouseId: string
   warehouseName: string | null
   productId: string

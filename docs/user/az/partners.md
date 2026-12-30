@@ -9,7 +9,7 @@ Müştəri və təchizatçı qeydlərini yaratmaq, redaktə etmək və siyahıya
 ## İlkin şərtlər
 
 - İcazələr: oxumaq üçün `parties.read`, yaratmaq/redaktə üçün `parties.write`. Administrator, Mühasib, Satış və Satıcı-menecer rollarında hər ikisi var; Anbar rolunda yalnız oxumaq var.
-- **Kassir** yalnız yeni müştəri yarada bilər (`parties.add_customer`). Yeni kartda **Kredit limiti** və **Qrup** yoxdur, saxlanılmış kartı isə Kassir dəyişə, silməyə işarələyə bilməz; ünvan, əlaqə şəxsi və təchizatçı da əlavə edə bilməz. VÖEN artıq başqa qeyddədirsə, mesaj həmin qeydin adını və bunu kimin düzəldə biləcəyini yazır.
+- **Kassir** yalnız yeni müştəri yarada bilər (`parties.add_customer`). Yeni kartda **Kredit limiti** və **Qrup** yoxdur, saxlanılmış kartı isə Kassir dəyişə bilməz; ünvan, əlaqə şəxsi və təchizatçı da əlavə edə bilməz. VÖEN artıq başqa qeyddədirsə, mesaj həmin qeydin adını və nə etməli olduğunu yazır.
 - Şirkət seçilmiş olmalıdır (yuxarı paneldəki şirkət menyusu).
 - AZ tərəfdaşı üçün VÖEN **10 rəqəmdir**; PL üçün NIP (10 rəqəm, yoxlama rəqəmi ilə), UA üçün EDRPOU/РНОКПП, DE üçün USt-IdNr. yoxlanılır.
 
@@ -39,7 +39,7 @@ Müştəri və təchizatçı qeydlərini yaratmaq, redaktə etmək və siyahıya
 
    ![](../img/partners/06-supplier-list.png)
 
-7. **Siyahının üstündəki düymələr.** **Yarat** (Ins) boş forma açır. **Kopyala** (F9) seçilmiş qeyddən doldurulmuş yeni forma açır (VÖEN-i ayrıca yazın). **Aç** (F2) seçilmiş qeydi açır. Tərəfdaşlarda başqa əməliyyat yoxdur. `parties.write` icazəsi olmadıqda siyahıda **Yarat** və **Kopyala**, kartda isə **Kopyala** yoxdur.
+7. **Siyahının üstündəki düymələr.** **Yarat** (Ins) boş forma açır. **Kopyala** (F9) seçilmiş qeyddən doldurulmuş yeni forma açır (VÖEN-i ayrıca yazın). **Aç** (F2) seçilmiş qeydi açır. Tərəfdaşlarda başqa əməliyyat yoxdur. `parties.write` icazəsi olmadıqda siyahıda **Yarat** və **Kopyala**, kartda isə **Kopyala** yoxdur; Kassirdə müştərilər üçün onlar qalır.
 8. **Tərəfdaşı arxivləmək.** Onu açın, **Aktiv** işarəsini götürün və "Yadda saxla" basın. Sətir siyahıda qalır və **Aktiv** sütunu boş olur; üstündən xətt çəkilmir və etiket almır. Bərpa etmək üçün **Aktiv**-i yenidən işarələyin. Yeni tərəfdaş həmişə aktiv yaranır. Həm müştəri, həm təchizatçı olan şirkətin bir ümumi işarəsi var.
 
 Siyahıda hər səhifədə 25 qeyd göstərilir, səhifələmə "Əvvəlki" / "Növbəti" düymələri ilədir; başlıqlara klikləməklə sıralama dəyişir.
@@ -51,7 +51,7 @@ Adın yanında rol (**Müştəri** və ya **Təchizatçı**) və kataloq ("Katal
 - **Yadda saxla və bağla** (Ctrl+Enter): saxlayır və siyahıya qayıdır.
 - **Yadda saxla** (Ctrl+S): saxlayır və kartda qalır.
 - **Təchizatçı kimi əlavə et** və ya **Müştəri kimi əlavə et**: iki roldan yalnız biri olan saxlanmış tərəfdaşda.
-- **Kopyala** (F9, saxlanmış tərəfdaşda): bu qeyddən doldurulmuş yeni kart. VÖEN də köçürülür, saxlamazdan əvvəl onu dəyişin. Yadda saxlanmamış dəyişiklik varsa, əvvəlcə soruşulur.
+- **Kopyala** (F9, saxlanmış tərəfdaşda): bu qeyddən doldurulmuş yeni kart. VÖEN də köçürülür, saxlamazdan əvvəl onu dəyişin. Surət ayrı pəncərədə açılır və yadda saxlanmış qiymətləri götürür; köçürdüyünüz kart yazdıqlarınızla birlikdə açıq qalır.
 - **Bağla** (Esc): siyahıya qayıdır; nəsə yazılıbsa, əvvəlcə soruşur.
 
 ## Ünvanlar və əlaqə şəxsləri
@@ -62,7 +62,7 @@ Yadda saxlanmış müştərini və ya təchizatçını açın: formanın altınd
 - **Əlaqə şəxsləri** üzərində **Əlavə et** (Ins): **Ad** məcburidir; **Vəzifə**, **E-poçt** və **Telefon** məcburi deyil.
 - Hər cədvəlin üzərindəki **Dəyiş** (F2 və ya Enter) və **Sil** (Del) seçdiyiniz sətrə aiddir. **Sil** əvvəlcə soruşur. Yazılmış dəyərləri olan pəncərə bağlananda da soruşulur. Onlar boz olanda cədvəlin altındakı sətir səbəbi yazır: "Əvvəlcə sətri seçin", boş cədvəldə isə "Əvvəlcə ünvan əlavə edin" / "Əvvəlcə əlaqə şəxsi əlavə edin".
 
-Dəyişiklik üçün `parties.write` icazəsi lazımdır. İcazə olmadıqda (məsələn, Anbar rolu) siyahılar görünür, yadda saxlama və silmə isə icazə olmadığı barədə mesajla rədd edilir.
+Dəyişiklik üçün `parties.write` icazəsi lazımdır. İcazə olmadıqda (məsələn, Anbar rolu) kart və hər iki cədvəl yalnız oxunur: **Yadda saxla**, **Əlavə et**, **Dəyiş** və **Sil** yoxdur.
 
 ## Həm müştəri, həm təchizatçı
 
@@ -117,8 +117,8 @@ Başlamazdan əvvəl müştərinin və əlaqə şəxslərinin adını, VÖEN-ini
 1. **Açıq sənədləri bağlayın, sonra pulu yoxlayın.** Bu ardıcıllığı saxlayın:
    - Müştərinin qaralama qaimələrini təsdiqləyin və ya silinməyə işarələyin. 3-cü addımdan sonra saxlanmış qaralama qaiməni yalnız kart yenidən aktiv edildikdə və ya qaralamada başqa müştəri seçildikdə təsdiqləmək olar.
    - **Satış > Müştəri sifarişləri** səhifəsini açın və müştərini seçin. Hər açıq sifarişdə qalan miqdara qaimə yazıb onu təsdiqləyin, ya da sifarişi silinməyə işarələyin. İşarələməzdən əvvəl sifarişdəki pulu qaytarın və yolda olan malı qəbul edin. 3-cü addımdan sonra açıq sifarişi redaktə etmək və ondan qaimə yazmaq olmur, malı isə rezervdə qalır.
-   - **Hesabatlar > Debitor borcları** açın (administrator və ya mühasib) və müştərini seçin. Müştərinin borcu və **Kredit qalığı** olmamalıdır.
-   - **Satış > Ödəniş qəbzləri** səhifəsində **Sifarişlərdəki pul** tabını açın: bu müştərinin heç bir sifarişində pul qalmamalıdır.
+   - **Hesabatlar > Debitor borcları** açın (administrator və ya mühasib) və müştərini seçin. Müştərinin borcu və **Artıq ödəniş** olmamalıdır.
+   - **Satış > Ödəniş qəbzləri** səhifəsində **Sifarişlər üzrə alınmış pul** tabını açın: bu müştərinin heç bir sifarişində pul qalmamalıdır.
    - Tərəfdaş həm də təchizatçıdırsa, **Alış > Kimə borcluyuq** bölməsini yoxlayın.
 
    Bunların hamısını 2-ci addımdan əvvəl edin: ondan sonra bu ekranlar yeni adı göstərir.

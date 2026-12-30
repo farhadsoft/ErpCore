@@ -68,7 +68,7 @@ Qeyd: şifrəsi olan istifadəçi dəvət linkindən istifadə edə bilməz — 
 1. Yuxarıdakı **İstifadəçi dəvət et** qutusunda e-poçt ünvanı, rollar və **Dəvət et** (Ctrl+Enter) var. Qutu yalnız üzvləri idarə edə və rolları oxuya bilən istifadəçiyə göstərilir.
 2. Siyahının sütunları: **İstifadəçi**, **Rollar**, **Anbarlar** ([üzvü anbarlarla məhdudlaşdırmaq](several-shops.md)), **Satış limiti** ([aşağıda](#üzvün-satış-limiti)), **Vəziyyət**, **Dəvətin bitmə vaxtı** və **Əməliyyatlar**. Üzvləri idarə edə bilmirsinizsə, **Əməliyyatlar** sütunu yoxdur. Siyahıda son giriş vaxtı yoxdur. E-poçtla daxil olanın ünvanı, işçinin isə istifadəçi adı və adı göstərilir.
 3. Status **Aktiv**, **Dəvət gözləyir**, **Dəvətin vaxtı bitib**, **Deaktiv edilib** və ya **Dəvət ləğv edilib** olur, hərəsinin öz işarəsi var. Siyahının altındakı izah gözləyən və deaktiv statusların mənasını verir.
-4. **Vəziyyət** və **E-poçt və ya ad üzrə axtar** yüklənmiş siyahını seçdikcə və ya yazdıqca süzür. Yanındakı say göstərilən sətirlərin və bütün aktiv üzvlərin sayıdır ("5 yazı · 3 aktiv"). Uyğun sətir yoxdursa, "Bu filtrlərə uyğun istifadəçi yoxdur." yazılır.
+4. **Vəziyyət** və **E-poçt və ya ad üzrə axtar** yüklənmiş siyahını seçdikcə və ya yazdıqca süzür. Yanındakı say göstərilən sətirlərin və bütün aktiv üzvlərin sayıdır ("5 qeyd · 3 aktiv"). Uyğun sətir yoxdursa, "Bu filtrlərə uyğun istifadəçi yoxdur." yazılır.
 5. Yuxarı və aşağı ox düymələri sətirlər arasında keçir. **F2** seçilmiş sətirdə **Rolları dəyiş** pəncərəsini açır (başqa aktiv üzv üçün).
 6. Öz aktiv sətrinizdə "Öz girişiniz burada dəyişdirilmir" yazılır.
 
@@ -79,9 +79,9 @@ Deaktiv edilmiş üzvü yenidən aktiv etmək üçün düymə yoxdur.
 E-poçtu olmayan satıcı və ya anbardar istifadəçi adı ilə daxil olur. Ad `kassir1@482915` kimidir: `@`-dan sonrakı 6 rəqəm şirkətinizin daxil olma kodudur və başlığın altında yazılır (ilk işçi yaradılandan sonra).
 
 1. **Yeni işçi** düyməsini sıxın. Düymə üzvləri idarə edə və rolları oxuya bilən istifadəçiyə göstərilir.
-2. **Ad və soyad**, **İstifadəçi adı** (3–32 simvol: a–z, rəqəm, nöqtə, alt xətt, tire), rollar və anbarları yazın. Əvvəlcədən **Kassir** işarələnir; yalnız Kassir rolu varsa, **Yalnız seçilmiş anbarlar** seçilmiş olur, şirkətdə cəmi bir aktiv anbar varsa, o da əvvəlcədən işarələnir. İstifadəçiləri və ya şirkəti idarə edən rollar e-poçtsuz işçiyə verilmir. İşarələnən rol sata bilirsə, ən aşağı qiyməti seçin: qiymət növü və ən böyük endirimlə **Qiymət həddi**, ya da **Həddi yoxdur**. Heç biri əvvəlcədən seçilmir.
+2. **Ad və soyad**, **İstifadəçi adı** (3–32 simvol: a–z, rəqəm, nöqtə, alt xətt, tire), rollar və anbarları yazın. Əvvəlcədən **Kassir** işarələnir. İşarələnən rol kassada pul alırsa və ya mağaza xərci yazırsa və heç bir rol şirkətin pulunu ödəmirsə, **Yalnız seçilmiş anbarlar** seçilmiş olur; bu halda şirkətin yeganə aktiv anbarı da işarələnmiş olur. İstifadəçiləri və ya şirkəti idarə edən rollar e-poçtsuz işçiyə verilmir. İşarələnən rol sata bilirsə, ən aşağı qiyməti seçin: qiymət növü və ən böyük endirimlə **Qiymət həddi**, ya da **Həddi yoxdur**. Heç biri əvvəlcədən seçilmir.
 3. **İşçini yarat** sıxın. İlk şifrə **yalnız bu pəncərədə** göstərilir. **Vərəqi çap et** sıxın və vərəqi işçiyə verin. Pəncərəni **Bağla** ilə bağlayandan sonra şifrəni bir daha görmək olmur.
-4. İşçi vərəqdəki ünvanı açır, istifadəçi adı ilə ilk şifrəni yazır və dərhal öz şifrəsini seçir (ən azı 10 simvol; içində adı olmasın, hamının bildiyi sadə şifrə olmasın). İlk şifrə bir dəfə işləyir və verildiyi gündən sonra 7 gün etibarlıdır.
+4. İşçi vərəqdəki ünvanı açır, istifadəçi adı ilə ilk şifrəni yazır və dərhal öz şifrəsini seçir (ən azı 10 simvol; içində istifadəçi adı olmasın, hamının bildiyi sadə şifrə olmasın). İlk şifrə bir dəfə işləyir və verildiyi gündən sonra 7 gün etibarlıdır.
 
 Daxil olma səhifəsi kompüterdə şirkət kodunu xatırlayır, ona görə növbəti dəfə `kassir1` yazmaq kifayətdir. Səhifədəki **Kodu unut** bunu ləğv edir.
 

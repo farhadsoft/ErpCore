@@ -234,25 +234,29 @@ describe('a sale refused for several lines names each of them (decision 174)', (
     inEnglish()
     fireEvent.click(await screen.findByRole('button', { name: 'Post' }))
     fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: /^Yes/ }))
-    await waitFor(() => expect(sentence()).toBe(`The document was not posted: ${en['refusalFacts.sales.line_unit_stale.lead']}`))
+    const box = await screen.findByRole('alert')
 
-    const said = text(screen.getByRole('alertdialog'))
+    // What to do is said under the lines of the box.
+    expect(next()).toContain(en['refusalFacts.sales.line_unit_stale.lead'])
+    const said = text(box)
+    expect(said).toContain(`${en['validation.summary.notPosted']} `)
     expect(said).toContain('Süd 1 L: the unit changed from “Litre” to “Kilogram” after this draft was saved.')
     expect(said).toContain('Çörək: the unit changed from “Piece” to “Kilogram” after this draft was saved.')
     expect(screen.getByLabelText('Quantity 1').getAttribute('aria-invalid')).toBe('true')
     expect(screen.getByLabelText('Quantity 2').getAttribute('aria-invalid')).toBe('true')
   })
 
-  it('says one changed unit in the sentence itself, with its line', async () => {
-    await refusedPost(
-      () => problem({ code: 'sales.line_unit_stale', errors: { '/lines/0/quantity': ['.'] }, unitLines: [unitLines[0]] }),
-      () => void inEnglish(),
-      'Post',
-      'Yes',
-    )
+  it('says one changed unit in the box itself, with its line', async () => {
+    stubApi({
+      [`GET ${INVOICE}`]: () => json(200, stored({ lines: [milk] })),
+      [`POST ${INVOICE}/post`]: () => problem({ code: 'sales.line_unit_stale', errors: { '/lines/0/quantity': ['.'] }, unitLines: [unitLines[0]] }),
+    })
+    inEnglish()
+    fireEvent.click(await screen.findByRole('button', { name: 'Post' }))
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: /^Yes/ }))
 
-    expect(sentence()).toBe(
-      'The document was not posted (line 1): Süd 1 L: the unit changed from “Litre” to “Kilogram” after this draft was saved. Check the quantity and save the draft again.',
+    expect(text((await screen.findByRole('alert')).querySelector('.problem-link')!)).toBe(
+      'Quantity (line 1): Süd 1 L: the unit changed from “Litre” to “Kilogram” after this draft was saved. Check the quantity and save the draft again.',
     )
   })
 
@@ -265,8 +269,8 @@ describe('a sale refused for several lines names each of them (decision 174)', (
     fireEvent.change(await screen.findByLabelText('Quantity 1'), { target: { value: '3' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
 
-    await waitFor(() => expect(document.body.textContent).toContain(en['lineRefusal.several']))
-    const said = text(document.body)
+    await screen.findByRole('alert')
+    const said = text(screen.getByRole('alert'))
     expect(said).toContain('Süd 1 L')
     expect(said?.split(en['refusal.sales.product_invalid'])).toHaveLength(3)
   })
@@ -310,6 +314,17 @@ describe('a refused credit note names the lines and the other credit note (GH #1
     )
 
     expect(sentence()).toContain('the latest posted credit note KOR/2026/0004 (2026-12-03).')
+  })
+
+  it('says that a draft of an earlier day cannot be re-dated, not to change its date', async () => {
+    const note = stored({ kind: 'credit_note', creditKind: 'return', correctsInvoiceId: 'i-0', lines: [milk] })
+    stubApi({ [`GET ${INVOICE}`]: () => json(200, note), [`POST ${INVOICE}/post`]: () => problem({ code: 'sales.date_not_today', traceId: PARENT }) })
+    inEnglish()
+    fireEvent.click(await screen.findByRole('button', { name: 'Post' }))
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: /^Yes/ }))
+
+    await waitFor(() => expect(document.body.textContent).toContain(`The document was not posted: ${en['credit.dateNotToday']}`))
+    expect(document.body.textContent).not.toContain('Change the date to today')
   })
 })
 

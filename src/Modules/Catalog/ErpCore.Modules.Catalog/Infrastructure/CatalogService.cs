@@ -21,7 +21,6 @@ internal sealed class CatalogService(
 {
     private const string BarcodeUniqueIndex = "ux_product_barcodes_tenant_code";
 
-
     private const string PriceItemIndex = "ux_price_list_items_list_product_date";
 
     private static readonly Error NotFound = new("catalog.not_found", "No product or price list has that id.");

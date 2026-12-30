@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using ErpCore.Infrastructure.Authorization;
@@ -120,6 +121,16 @@ public sealed class IdentityModule : IModule
             // The sign-in page redirects on its own, through PageUrls.Local. Only this one event is set: the events object stays the
             // one AddIdentityCookies made, with its security-stamp check.
             options.Events.OnRedirectToReturnUrl = _ => Task.CompletedTask;
+
+            // When the password was entered. Every sign-in with this cookie follows a password just typed, and a renewal keeps the
+            // cookie's properties and raises no signing-in event, so the time never moves. /connect/authorize measures the company's
+            // session lifetime from it (GH #727).
+            options.Events.OnSigningIn = context =>
+            {
+                var now = context.HttpContext.RequestServices.GetRequiredService<IClock>().UtcNow;
+                context.Properties.Items.TryAdd(ConnectEndpoints.PasswordTimeItem, now.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture));
+                return Task.CompletedTask;
+            };
         });
 
         // The login cookie is checked against the user's security stamp on every request, not every 30 minutes (the framework's

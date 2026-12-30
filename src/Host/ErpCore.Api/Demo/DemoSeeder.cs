@@ -129,6 +129,7 @@ internal sealed partial class DemoSeeder(
         var result = await accounts.ConfirmEmailAsync(
             Guid.Parse(query["userId"].ToString(), CultureInfo.InvariantCulture),
             query["code"].ToString(),
+            DemoSeed.Password,
             cancellationToken);
 
         if (result.IsFailure)

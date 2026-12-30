@@ -50,6 +50,11 @@ public sealed class SalesPermissionTests(PostgresFixture postgres) : IAsyncLifet
         var customer = await _sales.CreateCustomerAsync();
         var product = await _sales.CreateProductAsync();
         await _sales.ReceiveAsync(warehouse, product, 10m, 10.00m);
+        var lists = await _sales.Client.GetFromJsonAsync<JsonElement>("/api/catalog/price-lists", Ct);
+        var standard = lists.EnumerateArray().Single(list => list.GetProperty("isDefault").GetBoolean()).GetProperty("id").GetGuid();
+        var priced = await _sales.PutJsonAsync(
+            $"/api/catalog/price-lists/{standard}/items", new { productId = product, unitPrice = "20", validFrom = _sales.Today });
+        Assert.Equal(HttpStatusCode.OK, priced.StatusCode);
 
         var email = $"sales-{Guid.NewGuid():N}@example.com";
         Assert.Equal(HttpStatusCode.Created, (await _sales.Handler.InviteAsync(email, ["Sales"])).StatusCode);
@@ -64,7 +69,7 @@ public sealed class SalesPermissionTests(PostgresFixture postgres) : IAsyncLifet
             new
             {
                 customerId = customer,
-                issueDate = "2026-11-28",
+                issueDate = _sales.Today,
                 warehouseId = warehouse,
                 lines = new[] { new { productId = product, quantity = "1", unitPrice = "20.00", discountPercent = "0" } },
             });
@@ -90,7 +95,7 @@ public sealed class SalesPermissionTests(PostgresFixture postgres) : IAsyncLifet
         var invoiceLine = postedInvoice.GetProperty("lines").EnumerateArray().Single().GetProperty("id").GetGuid();
         var drafted = await _sales.Handler.PostJsonAsync(
             $"/api/sales/invoices/{invoice}/credit-notes",
-            new { kind = "price", issueDate = "2026-11-28", lines = new[] { new { invoiceLineId = invoiceLine, newUnitPrice = "18.00" } } });
+            new { kind = "price", issueDate = _sales.Today, lines = new[] { new { invoiceLineId = invoiceLine, newUnitPrice = "18.00" } } });
         Assert.Equal(HttpStatusCode.Created, drafted.StatusCode);
         var priceNote = (await drafted.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetGuid();
 
@@ -98,7 +103,7 @@ public sealed class SalesPermissionTests(PostgresFixture postgres) : IAsyncLifet
         var refusedCreate = await BffHarness.PostJsonAsync(
             sales,
             $"/api/sales/invoices/{invoice}/credit-notes",
-            new { kind = "price", issueDate = "2026-11-28", lines = new[] { new { invoiceLineId = invoiceLine, newUnitPrice = "18.00" } } });
+            new { kind = "price", issueDate = _sales.Today, lines = new[] { new { invoiceLineId = invoiceLine, newUnitPrice = "18.00" } } });
         Assert.Equal(HttpStatusCode.Forbidden, refusedCreate.StatusCode);
         Assert.Equal("sales.credit_price_required", await SalesHarness.CodeOf(refusedCreate));
 
@@ -109,7 +114,7 @@ public sealed class SalesPermissionTests(PostgresFixture postgres) : IAsyncLifet
         var returned = await BffHarness.PostJsonAsync(
             sales,
             $"/api/sales/invoices/{invoice}/credit-notes",
-            new { issueDate = "2026-11-28", lines = new[] { new { invoiceLineId = invoiceLine, quantity = "1" } } });
+            new { issueDate = _sales.Today, lines = new[] { new { invoiceLineId = invoiceLine, quantity = "1" } } });
         Assert.Equal(HttpStatusCode.Created, returned.StatusCode);
         var returnNote = (await returned.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetGuid();
         var posted = await BffHarness.PostJsonAsync(sales, $"/api/sales/invoices/{returnNote}/post", new { });

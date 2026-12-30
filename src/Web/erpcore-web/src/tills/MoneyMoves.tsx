@@ -146,10 +146,10 @@ export function MoneyMoves({ till, today, whole, currency, version, onReverse, i
                     <button
                       type="button"
                       className="journal-button"
-                      aria-label={`${label('journal.action.reverse')}: ${move.number}`}
+                      aria-label={`${label('journal.action.cancelRecord')}: ${move.number}`}
                       onClick={() => onReverse(move)}
                     >
-                      {label('journal.action.reverse')}
+                      {label('journal.action.cancelRecord')}
                     </button>
                   ) : (
                     <ExpenseState expense={move} />
@@ -198,6 +198,7 @@ export function ReverseMove({ move, keys, onReversed, onClose }: ReverseProps) {
       title="move.reverse.title"
       record={move}
       hint="move.reverse.hint"
+      action="journal.action.cancelRecord"
       personalHint="journal.reverse.hintPersonal"
       send={(input, key) => undo(move.id, input, key)}
       keys={keys}

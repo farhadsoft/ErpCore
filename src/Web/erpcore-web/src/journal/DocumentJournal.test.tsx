@@ -1133,7 +1133,7 @@ describe('the journal pattern (ERPCO-301)', () => {
     renderPage()
     await loaded(5)
 
-    expect(within(document.querySelector('tfoot')!).getByRole('rowheader').textContent).toBe(az['journal.total.page'])
+    expect(within(document.querySelector('tfoot')!).getByRole('rowheader').textContent).toBe('Səhifə üzrə cəmi')
     // 0.10 + 0.20 is 0.30, not 0.30000000000000004; the euros are past what a float holds.
     const money = (amount: string, currency: string) => formatMoney(amount, currency, PRESETS.az).replace(/\s/g, ' ')
     expect(totals()).toEqual([money('0.30', 'AZN'), money('9007199254740993.03', 'EUR')])

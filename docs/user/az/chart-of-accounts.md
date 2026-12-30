@@ -11,7 +11,7 @@
 
 ## Hesab əlavə etmək
 
-Şirkətinizin ölkəsinin standart planı ilk təsdiqləmə ilə gəlir. Ondan əvvəl öz hesablarınızı əlavə edə bilərsiniz: şirkətdə jurnal yazılışı olana qədər təsdiqləmə sizdə olmayan standart hesabları əlavə edir, sizinkilərə toxunmur. Sizin hesab yazılış rolu üçün yalnız standart kodu, standart növü və standart adı (ingiliscə və ya planın öz dilində) olduqda istifadə edilir. Əks halda təsdiqləmə rədd edilir və rolun adı göstərilir; rolu öz hesabınıza yönəldin (`PUT /api/ledger/roles/{role}`) və təkrar cəhd edin.
+Şirkətinizin ölkəsinin standart planı ilk təsdiqləmə ilə gəlir. Ondan əvvəl öz hesablarınızı əlavə edə bilərsiniz: şirkətdə jurnal yazılışı olana qədər təsdiqləmə sizdə olmayan standart hesabları əlavə edir, sizinkilərə toxunmur. Sizin hesab yazılış rolu üçün yalnız standart kodu, standart növü və standart adı (ingiliscə və ya planın öz dilində) olduqda istifadə edilir. Əks halda sənəd təsdiqlənmiş qalır, amma jurnal yazılışı yaranmır. O, rolun adı ilə **Hesabatlar > Jurnala yazılmayan əməliyyatlar** siyahısında görünür. Rolu öz hesabınıza yönəldin (`PUT /api/ledger/roles/{role}`) və **Hamısını təkrar et** basın.
 
 Azərbaycandakı şirkətdə standart hesabların adları azərbaycancadır, ekran ingiliscə olanda da. Hesabları ingiliscə yaradılmış şirkət növbəti təsdiqləmədə azərbaycanca adları alır, bir dəfə: yalnız hələ də standart ingiliscə adı daşıyan hesab. Özünüz seçdiyiniz ad saxlanılır, sonradan yazdığınız ingiliscə ad da.
 

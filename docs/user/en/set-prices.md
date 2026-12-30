@@ -8,7 +8,7 @@ Where a product's price is entered, and which price a sale takes.
 
 - One price for one product: enter it on the **product card**, in the **Prices** block.
 - Many products or price lists at once: use a [Price setting](#price-setting) document.
-- A sales order or invoice takes the price from the chosen price list when you choose a product ([price list on an order or invoice](sales-documents.md#price-list-on-an-order-or-invoice)). You can type over it.
+- A sales order or invoice takes the price from the chosen price list when you choose a product ([price list on an order or invoice](sales-documents.md#price-list-on-an-order-or-invoice)). Only an Admin, a member with the **Price editor** role or a member with a selling limit can type over it.
 
 ## Prerequisites
 
@@ -34,7 +34,7 @@ Every company has three standard lists. Their names do not change with the langu
 
 **Add price** selects the default list first. That is **Satış**, unless your company already had a default list of its own.
 
-If your company had a default list named **Maya** before this version, it stays an ordinary list that everyone sees, and a second **Maya** for cost is added. Ask your Admin to move cost prices to the new one.
+If your company is in Azerbaijan and had a default list named **Maya** before this version, it stays an ordinary list that everyone sees, and a separate list for cost is added as **Maya 2** (one added by an earlier version may also be named **Maya**). Ask your Admin to move cost prices to the new one.
 
 ### Create a price list
 
@@ -150,12 +150,12 @@ It works on the typed price, or on the current price where the cell is empty. If
 
 The prices it wrote are removed and the earlier prices return. Prices on posted sales documents do not change. The document cannot be posted again. The list shows it as **Cancelled**.
 
-**Next document** on a posted document leads to the first document posted after it with a price for one of the same products in the same price list.
+A posted document shows **Next price for** the product, with a number: it is the first document posted after it with a price for one of the same products in the same price list. Press the number to open it.
 
 Unposting is refused, and nothing changes, when:
 
 - one of its prices was written over later for the same product, list and date, by another document or on the product card. The screen names the prices;
-- a posted sales invoice took a price from this document. The screen names up to ten of the invoices that you are allowed to see.
+- a posted sales invoice took a price from this document. The screen names the invoices that you are allowed to see (up to 200) and how many more there are.
 
 ### Past dates
 
@@ -217,8 +217,8 @@ The same works through the API ([API appendix](api-appendix.md#price-file)).
 
 | Document | Where its price comes from |
 |---|---|
-| Customer order | The chosen price list, when you choose a product; you can type over it |
-| Sales invoice entered by hand | The chosen price list, when you choose a product; you can type over it |
+| Customer order | The chosen price list, when you choose a product; Admin, **Price editor** or a member with a selling limit can type over it |
+| Sales invoice entered by hand | The chosen price list, when you choose a product; Admin, **Price editor** or a member with a selling limit can type over it |
 | Invoice created from an order | The order's prices |
 | Credit note | The invoiced price, or the new price you type for a price reduction |
 

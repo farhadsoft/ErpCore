@@ -139,12 +139,8 @@ internal static class BffAuthentication
                 // A sign-in is always a new session id (T78-05, session fixation): left to itself the cookie handler renews the id the
                 // request's cookie already names, so a copy of a pre-login cookie would become the signed-in session.
                 // A browser without the cookie takes the handler's own path, which stores a new session anyway.
-                // Every sign-in stamps its own time, which the session store measures the absolute lifetime from (GH #6, T78-08); a
-                // company switch carries the session's properties, and with them this time, so switching never restarts it.
                 options.Events.OnTicketReceived = async context =>
                 {
-                    context.Properties!.Items[AuthSchemes.BffSignedInAtItem] = context.HttpContext.RequestServices
-                        .GetRequiredService<ErpCore.SharedKernel.IClock>().UtcNow.ToString("O", System.Globalization.CultureInfo.InvariantCulture);
                     if (!context.Request.Cookies.ContainsKey(secureCookies ? SecureSessionCookie : DevelopmentSessionCookie))
                     {
                         return;
@@ -153,6 +149,25 @@ internal static class BffAuthentication
                     await BffEndpoints.NewSessionAsync(context.HttpContext, context.Principal!, context.Properties!);
                     context.Response.Redirect(context.ReturnUri ?? "/");
                     context.HandleResponse();
+                };
+                // The session store measures the company's absolute lifetime from the password (GH #6, T78-08, GH #727), not from this
+                // sign-in, which may have needed none: the token server says when in the identity token. A company switch carries the
+                // session's properties, and with them this time. The handler drops auth_time from the principal after this event.
+                options.Events.OnTokenValidated = context =>
+                {
+                    if (!long.TryParse(
+                        context.Principal?.FindFirst("auth_time")?.Value,
+                        System.Globalization.NumberStyles.None,
+                        System.Globalization.CultureInfo.InvariantCulture,
+                        out var seconds))
+                    {
+                        context.Fail("The identity token does not say when the password was entered.");
+                        return Task.CompletedTask;
+                    }
+
+                    context.Properties!.Items[AuthSchemes.BffSignedInAtItem] =
+                        DateTimeOffset.FromUnixTimeSeconds(seconds).ToString("O", System.Globalization.CultureInfo.InvariantCulture);
+                    return Task.CompletedTask;
                 };
                 options.Events.OnRedirectToIdentityProviderForSignOut = context =>
                 {

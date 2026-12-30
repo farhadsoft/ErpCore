@@ -125,7 +125,7 @@ export function MoveMoneyDialog({ tillId, tills, currency, keys, onChanged, onCl
     // The money is on its way: a second Enter must not record it again.
     if (busy || !from || !to) return
     if (!wire || !date) {
-      setError({ text: label('move.incomplete') })
+      setError({ text: label(date ? 'move.incomplete.amount' : wire ? 'move.incomplete.date' : 'move.incomplete') })
       return
     }
     if (from.value === to.value) {

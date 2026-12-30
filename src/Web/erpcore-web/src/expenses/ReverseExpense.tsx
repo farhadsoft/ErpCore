@@ -24,6 +24,8 @@ export function ReverseExpense({ expense, keys, onReversed, onClose }: Props) {
       title="expense.reverse.title"
       record={expense}
       hint="expense.reverse.hint"
+      ledgerNote={false}
+      action="journal.action.cancelRecord"
       personalHint="journal.reverse.hintPersonal"
       send={(input, key) => reverseExpense(expense.id, input, key)}
       keys={keys}

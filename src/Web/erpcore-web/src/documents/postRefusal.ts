@@ -4,7 +4,7 @@ import { inSentence, type Said } from '../i18n/useProblemTitle'
 import { oneShort, oneUnit, ProblemError, type StockShortage, type UnitLine } from '../metadata/api'
 import type { InvoiceDetail } from '../sales/api'
 import { isBlankLine, unitOfLine, type Draft } from './draft'
-import { lineSaid, priceItems } from './lineSaid'
+import { fieldFaults, lineSaid, priceItems } from './lineSaid'
 import { refusedAt, refusedLine, type Refused, type RefusedCell } from './refusedAt'
 
 /**
@@ -37,15 +37,16 @@ function shortItems(
   cause: ProblemError,
   all: StockShortage[],
   sent: Draft,
-): { item: string; cell?: RefusedCell }[] {
+): { item: string; reason: string; cell?: RefusedCell }[] {
   const lines = sent.lines.filter((row) => !isBlankLine(row))
   return all.map((short) => {
     const row = short.line === undefined ? undefined : lines[short.line]
     const said = reason(oneShort(cause, short), row && unitOfLine(row)).text
-    if (!row) return { item: said }
+    if (!row) return { item: said, reason: said }
     const number = sent.lines.indexOf(row) + 1
     return {
       item: intl.formatMessage(message('lineRefusal.item'), { line: number, reason: said }),
+      reason: said,
       cell: { field: 'quantity', key: row.key, line: number },
     }
   })
@@ -58,13 +59,15 @@ function unitItems(
   cause: ProblemError,
   all: UnitLine[],
   sent: Draft,
-): { item: string; cell?: RefusedCell }[] {
+): { item: string; reason: string; cell?: RefusedCell }[] {
   const lines = sent.lines.filter((row) => !isBlankLine(row))
   return all.map((changed) => {
     const row = lines[changed.line]
     const number = row ? sent.lines.indexOf(row) + 1 : changed.line + 1
+    const said = reason(oneUnit(cause, changed)).text
     return {
-      item: intl.formatMessage(message('lineRefusal.item'), { line: number, reason: reason(oneUnit(cause, changed)).text }),
+      item: intl.formatMessage(message('lineRefusal.item'), { line: number, reason: said }),
+      reason: said,
       cell: row && { field: 'quantity', key: row.key, line: number },
     }
   })
@@ -95,7 +98,7 @@ export function postRefusal(
   cause: unknown,
   sent: Draft,
   mayReceive: boolean,
-): { said: Said; refused: Refused | null; itemCells?: (RefusedCell | undefined)[] } {
+): { said: Said; refused: Refused | null; itemCells?: (RefusedCell | undefined)[]; faults: Refused[]; lead?: string } {
   // Overtaken lines are listed, each with its row: none of them may stand in front of the list's heading.
   const refused = cause instanceof ProblemError && cause.staleLines ? null : (refusedAt(cause, sent) ?? shortRow(cause, sent))
   const line = refusedLine(refused)
@@ -115,9 +118,18 @@ export function postRefusal(
   const lacking = cause instanceof ProblemError && cause.code === 'inventory.insufficient_stock'
   // Another series of the same goods may have enough, so the advice for a short series is another line, not a receipt.
   const advice = cause instanceof ProblemError && cause.shortage?.characteristicId ? 'series.shortAdvice' : shortStockAdvice(mayReceive)
+  // A field the refusal points at goes to the box at the top of the form, with what is said of it. A list of short lines or of
+  // changed units already has a sentence and a field for each; fieldFaults words the rest.
+  const faults =
+    !lacking && units
+      ? units.flatMap(({ cell, reason: own }) => (cell ? [{ ...cell, said: own }] : []))
+      : fieldFaults(intl, reason, cause, sent)
   return {
     said: lacking ? { ...failed, next: intl.formatMessage(message(advice)) } : failed,
     refused,
     itemCells: listed?.map(({ cell }) => cell),
+    faults,
+    // What to do about several changed units is said once above their list: the box says it under its lines.
+    lead: units ? reason(cause).text : undefined,
   }
 }

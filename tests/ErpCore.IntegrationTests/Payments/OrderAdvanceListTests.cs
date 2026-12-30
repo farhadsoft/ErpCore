@@ -222,7 +222,9 @@ public sealed class OrderAdvanceListTests(PostgresFixture postgres, RefundHost h
         var problem = await refused.Content.ReadFromJsonAsync<JsonElement>(Ct);
         Assert.Equal((HttpStatusCode.Conflict, CashAboveTaken), (refused.StatusCode, Text(problem, "code")));
         Assert.Equal("/amount", Assert.Single(problem.GetProperty("errors").EnumerateObject()).Name);
-        Assert.DoesNotMatch("[0-9]", Text(problem, "detail")!);
+        // Nothing is left, and the seller may read payments: the sentence says so and the facts carry it.
+        Assert.StartsWith("None of the cash taken on this order is left", Text(problem, "title"));
+        Assert.Equal(("0.00", "AZN"), (Text(problem, "most"), Text(problem, "currency")));
 
         var accountant = (await MemberAsync(host.Harness, _sales.Client, "Accountant")).Browser;
         await CreatedAsync(AdvanceCalls.GiveBackAsync(accountant, order, "5.00", "cash"));

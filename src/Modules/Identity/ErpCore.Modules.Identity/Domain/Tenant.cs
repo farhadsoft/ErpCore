@@ -109,6 +109,16 @@ internal sealed class Tenant
     [NotPersonalData("the last closed day of a company's books")]
     public DateOnly? ClosedUntil { get; private set; }
 
+    /// <summary>The longest payment term a company may set, in days; the shortest is 0, due on the issue date.</summary>
+    public const int MaxDefaultPaymentTermDays = 365;
+
+    /// <summary>
+    /// The days from the issue date to the due date of an invoice that states none (GH #74), 0 to
+    /// <see cref="MaxDefaultPaymentTermDays"/>, or null for the 14 days Sales starts with.
+    /// </summary>
+    [NotPersonalData("a company-wide payment term in days")]
+    public int? DefaultPaymentTermDays { get; private set; }
+
     /// <summary>
     /// The company's bank account as an IBAN, normalised (no spaces, upper case) and checksum-checked by the caller.
     /// Personal data: a sole trader's account identifies a person.
@@ -216,6 +226,17 @@ internal sealed class Tenant
 
     /// <summary>Closes the books up to a day, or reopens them with null; the caller checks that the day is over.</summary>
     public void SetClosedUntil(DateOnly? closedUntil) => ClosedUntil = closedUntil;
+
+    /// <summary>Sets the payment term of new invoices, or clears it with null; the caller answers a value outside the bounds.</summary>
+    public void SetDefaultPaymentTerm(int? days)
+    {
+        if (days is < 0 or > MaxDefaultPaymentTermDays)
+        {
+            throw new ArgumentOutOfRangeException(nameof(days));
+        }
+
+        DefaultPaymentTermDays = days;
+    }
 
     /// <summary>Saves a validated display-format snapshot, or clears it with null.</summary>
     public void SetDisplayFormat(string? canonicalJson) => DisplayFormat = canonicalJson;

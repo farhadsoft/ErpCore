@@ -383,7 +383,7 @@ describe('a return leads to the money (ERPCO-804)', () => {
 
     await waitFor(() => expect(band()).not.toBeNull())
     expect(onClose).not.toHaveBeenCalled()
-    expect(words()).toContain('Demo Müştəri MMC üçün 2,24 ₼ qaytarılmalıdır.')
+    expect(words()).toContain('Demo Müştəri MMC: 2,24 ₼ qaytarılmalıdır.')
     const give = within(band()!).getByRole('button', { name: az['refund.title'] })
     expect(document.activeElement).toBe(give)
     expect(give.querySelector('kbd')?.textContent).toBe('Enter')

@@ -34,8 +34,8 @@ internal sealed class Chart(IReadOnlyDictionary<string, string> roles, IReadOnly
     private Result<AccountCode> Accept(string code) =>
         activeAccounts.Contains(code)
             ? Result.Success(new AccountCode(code))
-            : Result.Failure<AccountCode>(new Error(
-                "ledger.account_unknown",
+            : Result.Failure<AccountCode>(AccountRefusals.Unknown(
+                code,
                 $"The role maps to account '{code}', which is not an active account of this company."));
 }
 

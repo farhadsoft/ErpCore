@@ -21,6 +21,8 @@ import { showTyped } from './draft'
 import { above } from './useOrderMoney'
 
 const ZERO = /^-?0*(\.0*)?$/
+/** What the server reads as money: digits, at most two decimals that count. */
+const PAYABLE = /^-?\d+(\.\d{1,2}0*)?$/
 
 /** A refusal that is about the money, so the window keeps it; `toPay` is the figure the server holds now. */
 export type PayRefusal = { said: Said; toPay?: string }
@@ -95,6 +97,11 @@ export function RetailPayDialog({
     if (busy || mismatch) return
     if (!date || !typed) {
       setError({ text: label('payment.incomplete') })
+      return
+    }
+    // "1 000" is not a number to the server, which would answer in English (decision 174).
+    if (!PAYABLE.test(typed)) {
+      setError({ text: intl.formatMessage(message('retail.pay.amountFormat'), { typed: amount.trim() }) })
       return
     }
     setError(null)

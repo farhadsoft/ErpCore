@@ -1,5 +1,6 @@
 using ErpCore.Infrastructure.Authorization;
 using ErpCore.Infrastructure.Tenancy;
+using ErpCore.Modules.Inventory.Application;
 using ErpCore.Modules.Inventory.Contracts;
 using ErpCore.Modules.Inventory.Domain;
 using ErpCore.Modules.Sales.Contracts;
@@ -10,22 +11,21 @@ namespace ErpCore.Modules.Inventory.Infrastructure;
 /// <summary>One movement's origin as a refusal collects it: the product, what the movement carries, and when.</summary>
 internal sealed record StockMove(Guid Product, Guid DocumentId, string? SourceKey, DateTimeOffset At);
 
-/// <summary>A document a refusal names. <see cref="Kind"/> is a stock document's kind, <c>count</c>, <c>invoice</c> or <c>credit_note</c>.</summary>
-internal sealed record MoveDocument(string Kind, Guid Id, string Number);
-
 /// <summary>The documents of one product the caller may see, newest first, and how many documents moved it in all.</summary>
 internal sealed record ProductMoves(IReadOnlyList<MoveDocument> Documents, int Count);
 
 /// <summary>
-/// Names the documents that moved a product's stock, for a refusal (GH #1443). A number goes only to who may read that kind of
-/// document: <c>inventory.read</c> for stock documents and counts, <c>sales.read</c> for invoices and credit notes. A movement no
-/// document stands behind, such as one posted by a source key alone, is only counted. The caller has refused a member limited to
-/// shops already: the opening routes do.
+/// Names the documents behind stock movements, for a refusal (GH #1443) and for the movements list (decision 210). A number goes only
+/// to who may read that kind of document: <c>inventory.read</c> for stock documents and counts, <c>sales.read</c> for invoices and
+/// credit notes. A refusal only counts a movement no document stands behind, such as one posted by a source key alone, and its caller
+/// has refused a member limited to shops already: the opening routes do. The list asks only about movements its caller sees.
 /// </summary>
-internal sealed class StockMoveDocuments(ISalesInvoiceQuery invoices, ITenantAccessResolver access, TenantContext tenant)
+internal sealed class StockMoveDocuments(ISalesDocumentNumbers salesNumbers, ITenantAccessResolver access, TenantContext tenant)
 {
     /// <summary>How many documents of one product are named; the rest are counted.</summary>
     public const int Named = 5;
+
+    private sealed record Header(StockDocumentId Id, string Kind, string? Number, Guid? ReversalDocumentId);
 
     private const string Stock = "stock";
 
@@ -48,11 +48,10 @@ internal sealed class StockMoveDocuments(ISalesInvoiceQuery invoices, ITenantAcc
         var ids = moves.Select(move => new StockDocumentId(move.DocumentId)).Distinct().ToList();
         var headers = (await db.Documents.AsNoTracking()
                 .Where(document => ids.Contains(document.Id))
-                .Select(document => new { document.Id, document.Kind, document.Number })
+                .Select(document => new Header(document.Id, document.Kind, document.Number, document.ReversalDocumentId))
                 .ToListAsync(cancellationToken))
             .ToDictionary(document => document.Id.Value);
-        var seesStock = await AuthorizationSetup.HasPermissionAsync(access, tenant, InventoryPermissions.Read, cancellationToken);
-        var seesSales = await AuthorizationSetup.HasPermissionAsync(access, tenant, SalesPermissions.Read, cancellationToken);
+        var sees = await SeesAsync(cancellationToken);
 
         var picked = moves
             .GroupBy(move => move.Product)
@@ -66,12 +65,7 @@ internal sealed class StockMoveDocuments(ISalesInvoiceQuery invoices, ITenantAcc
                     .ThenByDescending(document => document.Id)
                     .ToList();
                 var seen = documents
-                    .Where(document => document.Source switch
-                    {
-                        Stock or Count => seesStock,
-                        Invoice or CreditNote => seesSales,
-                        _ => false,
-                    })
+                    .Where(document => sees(document.Source))
                     .Take(Named)
                     .Select(document => (document.Source, document.Id))
                     .ToList();
@@ -80,6 +74,70 @@ internal sealed class StockMoveDocuments(ISalesInvoiceQuery invoices, ITenantAcc
             .ToList();
 
         var named = picked.SelectMany(product => product.Seen).Distinct().ToList();
+        var numbers = await NumbersAsync(db, named, headers, cancellationToken);
+
+        return picked.ToDictionary(
+            product => product.Product,
+            product => new ProductMoves(
+                [.. product.Seen.Where(numbers.ContainsKey).Select(document => numbers[document])],
+                product.Count));
+    }
+
+    /// <summary>
+    /// The document of each movement that has one with a number the caller may see, by movement id. A cancellation's movements are
+    /// filed under an id of their own, and name the document that was cancelled.
+    /// </summary>
+    public async Task<IReadOnlyDictionary<Guid, MoveDocument>> OfMovementsAsync(
+        InventoryDbContext db,
+        IReadOnlyCollection<(Guid Movement, StockMove Move)> movements,
+        CancellationToken cancellationToken)
+    {
+        var ids = movements.Select(movement => movement.Move.DocumentId).Distinct().ToList();
+        var documentIds = ids.Select(id => new StockDocumentId(id)).ToList();
+        var reversalIds = ids.Select(id => (Guid?)id).ToList();
+        var found = await db.Documents.AsNoTracking()
+            .Where(document => documentIds.Contains(document.Id) || reversalIds.Contains(document.ReversalDocumentId))
+            .Select(document => new Header(document.Id, document.Kind, document.Number, document.ReversalDocumentId))
+            .ToListAsync(cancellationToken);
+        var headers = found.ToDictionary(document => document.Id.Value);
+        var cancelled = found.Where(document => document.ReversalDocumentId != null)
+            .ToDictionary(document => document.ReversalDocumentId!.Value, document => document.Id.Value);
+        var sees = await SeesAsync(cancellationToken);
+
+        var origins = movements
+            .Select(movement => (
+                movement.Movement,
+                Document: cancelled.TryGetValue(movement.Move.DocumentId, out var original)
+                    ? (Source: Stock, Id: original)
+                    : OriginOf(movement.Move, headers.ContainsKey(movement.Move.DocumentId))))
+            .Where(origin => sees(origin.Document.Source))
+            .ToList();
+        var numbers = await NumbersAsync(db, origins.Select(origin => origin.Document).Distinct().ToList(), headers, cancellationToken);
+
+        return origins
+            .Where(origin => numbers.ContainsKey(origin.Document))
+            .ToDictionary(origin => origin.Movement, origin => numbers[origin.Document]);
+    }
+
+    private async Task<Func<string, bool>> SeesAsync(CancellationToken cancellationToken)
+    {
+        var seesStock = await AuthorizationSetup.HasPermissionAsync(access, tenant, InventoryPermissions.Read, cancellationToken);
+        var seesSales = await AuthorizationSetup.HasPermissionAsync(access, tenant, SalesPermissions.Read, cancellationToken);
+        return source => source switch
+        {
+            Stock or Count => seesStock,
+            Invoice or CreditNote => seesSales,
+            _ => false,
+        };
+    }
+
+    /// <summary>The numbers of the documents asked about; one without a number is left out.</summary>
+    private async Task<Dictionary<(string Source, Guid Id), MoveDocument>> NumbersAsync(
+        InventoryDbContext db,
+        IReadOnlyCollection<(string Source, Guid Id)> named,
+        IReadOnlyDictionary<Guid, Header> headers,
+        CancellationToken cancellationToken)
+    {
         var numbers = new Dictionary<(string Source, Guid Id), MoveDocument>();
         foreach (var (source, id) in named.Where(document => document.Source == Stock))
         {
@@ -102,33 +160,20 @@ internal sealed class StockMoveDocuments(ISalesInvoiceQuery invoices, ITenantAcc
             }
         }
 
-        var invoiceIds = named.Where(document => document.Source == Invoice).Select(document => document.Id).ToList();
-        if (invoiceIds.Count > 0)
+        var sales = named.Where(document => document.Source is Invoice or CreditNote).ToList();
+        if (sales.Count > 0)
         {
-            foreach (var invoice in await invoices.GetManyAsync(invoiceIds, cancellationToken))
+            var found = await salesNumbers.FindAsync(sales.Select(document => document.Id).ToList(), cancellationToken);
+            foreach (var (source, id) in sales)
             {
-                numbers[(Invoice, invoice.InvoiceId)] = new MoveDocument(Invoice, invoice.InvoiceId, invoice.Number);
-            }
-        }
-
-        var noteIds = named.Where(document => document.Source == CreditNote).Select(document => document.Id).ToHashSet();
-        if (noteIds.Count > 0)
-        {
-            // The query has no read of credit notes by id: the posted documents are read once, on this refusal only.
-            foreach (var note in await invoices.PostedAsync(from: null, until: null, cancellationToken))
-            {
-                if (noteIds.Contains(note.Id) && note.Number is { } number)
+                if (found.TryGetValue(id, out var number))
                 {
-                    numbers[(CreditNote, note.Id)] = new MoveDocument(CreditNote, note.Id, number);
+                    numbers[(source, id)] = new MoveDocument(source, id, number);
                 }
             }
         }
 
-        return picked.ToDictionary(
-            product => product.Product,
-            product => new ProductMoves(
-                [.. product.Seen.Where(numbers.ContainsKey).Select(document => numbers[document])],
-                product.Count));
+        return numbers;
     }
 
     private static (string Source, Guid Id) OriginOf(StockMove move, bool hasHeader)

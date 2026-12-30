@@ -201,8 +201,21 @@ public sealed class StandardPriceTypesTests(PostgresFixture postgres, SharedHost
 
         await Runner.RunAsync(company, Ct);
 
-        Assert.Equal(["Cost|cost|False", "Cost||True", "Sales|sale|False", "Wholesale|wholesale|False"], await ListsAsync(company));
+        Assert.Equal(["Cost||True", "Cost 2|cost|False", "Sales|sale|False", "Wholesale|wholesale|False"], await ListsAsync(company));
         Assert.DoesNotContain(own.Id, await KindIdsAsync(company, "cost"));
+    }
+
+    [Fact]
+    public async Task A_new_standard_list_takes_the_first_free_number_when_another_list_has_its_name_in_any_letters()
+    {
+        var company = await SignUpAsync();
+        await ReplaceListsAsync(company, new Row("cost"), new Row("Cost 2"), new Row("SALES", IsDefault: true));
+
+        await Runner.RunAsync(company, Ct);
+
+        Assert.Equal(
+            ["Cost 2||False", "Cost 3|cost|False", "SALES||True", "Sales 2|sale|False", "Wholesale|wholesale|False", "cost||False"],
+            await ListsAsync(company));
     }
 
     [Fact]

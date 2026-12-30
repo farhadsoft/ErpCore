@@ -6,28 +6,75 @@ using Microsoft.AspNetCore.RateLimiting;
 
 namespace ErpCore.Api.Pages;
 
-/// <summary>Follows the link of the confirmation email. An address that is already confirmed is not an error.</summary>
+/// <summary>
+/// The page behind the link of the confirmation email. Opening it confirms nothing: the address is confirmed when the password
+/// chosen at sign-up is posted with the link. An address that is already confirmed is not an error.
+/// </summary>
 [EnableRateLimiting(HostRateLimiting.ConfirmPolicy)]
-internal sealed class ConfirmEmailModel(IAccountService accounts) : PageModel
+internal sealed class ConfirmEmailModel(IAccountService accounts, AuthRateLimitChecks limits) : PageModel
 {
-    public string Message { get; private set; } = string.Empty;
+    [BindProperty]
+    public Guid? UserId { get; set; }
+
+    [BindProperty]
+    public string? Code { get; set; }
+
+    [BindProperty]
+    public string Password { get; set; } = string.Empty;
+
+    public string? Message { get; private set; }
 
     public bool IsError { get; private set; }
 
-    public async Task<IActionResult> OnGetAsync(Guid? userId, string? code)
+    public bool Done { get; private set; }
+
+    /// <summary>Whether the page shows the password form: the link is complete and may still confirm.</summary>
+    public bool AsksPassword { get; private set; }
+
+    public void OnGet(Guid? userId, string? code)
     {
-        if (userId is not { } id)
+        UserId = userId;
+        Code = code;
+        if (userId is null || string.IsNullOrEmpty(code))
         {
-            IsError = true;
-            Message = HttpContext.T("The link is incomplete.");
+            Incomplete();
+            return;
+        }
+
+        AsksPassword = true;
+    }
+
+    public async Task<IActionResult> OnPostAsync()
+    {
+        if (UserId is not { } userId || string.IsNullOrEmpty(Code))
+        {
+            Incomplete();
             return Page();
         }
 
-        var result = await accounts.ConfirmEmailAsync(id, code, HttpContext.RequestAborted);
+        // A bucket of its own, so wrong passwords here leave the password reset of the same account open.
+        if (!limits.AllowsEmail("confirm:" + userId))
+        {
+            AuthRateLimitChecks.MarkLimited(Response);
+            IsError = true;
+            AsksPassword = true;
+            Message = HttpContext.T(AuthRateLimitChecks.TooMany);
+            return Page();
+        }
+
+        var result = await accounts.ConfirmEmailAsync(userId, Code, Password ?? string.Empty, HttpContext.RequestAborted);
         IsError = result.IsFailure;
+        Done = result.IsSuccess;
+        AsksPassword = result.IsFailure && result.Error!.Code != "identity.invalid_token";
         Message = result.IsFailure
             ? HttpContext.T(result.Error!)
             : HttpContext.T("Your email address is confirmed. You can sign in now.");
         return Page();
+    }
+
+    private void Incomplete()
+    {
+        IsError = true;
+        Message = HttpContext.T("The link is incomplete.");
     }
 }

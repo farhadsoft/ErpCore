@@ -86,7 +86,7 @@ internal sealed record InvoiceLabels(
         "Phone:", "Handed over by:", "Received by:", "(name, signature)", "line|lines|lines");
 
     public static InvoiceLabels Azerbaijani { get; } = new(
-        "az", "Hesab-faktura", "Malın qaytarılması üzrə hesab", "Hesab-fakturaya dəqiqləşdirmə",
+        "az", "Hesab-faktura", "Malın qaytarılması üzrə qaimə", "Hesab-fakturaya düzəliş",
         "№", "Tarix", "Satış tarixi", "Son ödəniş tarixi", "{0} nömrəli hesab-fakturaya",
         "Satıcı", "Alıcı", "VÖEN",
         "Sıra №-si", "Malın (işin, xidmətin) adı", "Miqdarı", "Ölçü vahidi", "Vahidinin satış qiyməti",
@@ -94,7 +94,7 @@ internal sealed record InvoiceLabels(
         "ƏDV-siz məbləğ", "ƏDV dərəcəsi", "ƏDV məbləği", "Yekun məbləğ",
         "azad", "cəlb olunmur", "ƏDV-siz cəmi", "ƏDV", "Yekun məbləğ",
         "ƏDV-dən azad olunan", "ƏDV-dən azad olmanın əsası",
-        "QARALAMA", "yazılışdan sonra", "Önbaxış: mühasibat sənədi deyil.",
+        "QARALAMA", "təsdiqləndikdən sonra", "Önbaxış: mühasibat sənədi deyil.",
         "ədəd|kq|q|l|m|m²|saat|gün|dəst|km",
         "Vahidinin satış qiyməti", "Yekun məbləğ", "VÖEN", "Seriya: {0}",
         "Tel.:", "Təhvil verdi:", "Təhvil aldı:", "(ad, soyad, imza)", "sətir|sətir|sətir");

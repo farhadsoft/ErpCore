@@ -10,7 +10,7 @@ ErpCore-da şirkətinizi qeydiyyatdan keçirmək, e-poçtunuzu təsdiqləmək v�
 
 - Heç bir rol və ya icazə tələb olunmur — qeydiyyat açıqdır.
 - ErpCore işləməlidir. Windows kompüterində əvvəlcə Docker Desktop-u işə salın və [On Windows](../../self-hosting.md#on-windows) bölməsini izləyin (səhifə ingiliscədir).
-- Bir şirkət adı, ölkə, əsas valyuta, "Şirkət ƏDV ödəyicisidir?" sualının cavabı (ödəyicidirsə, VÖEN), e-poçt ünvanı və 12–128 simvolluq şifrə lazımdır; şifrədə latın əlifbasının böyük və kiçik hərfi, rəqəm və xüsusi simvol olmalıdır.
+- Bir şirkət adı, ölkə, əsas valyuta, "Şirkət ƏDV ödəyicisidir?" sualının cavabı (ödəyicidirsə, VÖEN), adınız və soyadınız, e-poçt ünvanı və 12–128 simvolluq şifrə lazımdır; şifrədə latın əlifbasının böyük və kiçik hərfi, rəqəm və xüsusi simvol olmalıdır.
 - VÖEN (AZ üçün 10 rəqəmli) şirkət ƏDV ödəyicisidirsə məcburidir, ən çox 20 simvoldur; əks halda boş saxlaya bilərsiniz.
 - Demo quraşdırmada yeganə şifrə README-dəki ictimai demo şifrəsidir: `Demo!Passw0rd#1`.
 
@@ -38,7 +38,7 @@ Serverin operatoru qeydiyyatı bağlaya bilər (`Identity:SignUp:Enabled=false`)
 
    ![](../img/getting-started/03-signup-done.png)
 
-4. **E-poçtdakı təsdiq linkini açın.** Link `/Account/ConfirmEmail` səhifəsinə aparır: "Email confirmed" ("E-poçt təsdiqləndi") başlığı, "Your email address is confirmed. You can sign in now." — "E-poçt ünvanınız təsdiqləndi. İndi daxil ola bilərsiniz." mesajı və **Sign in** ("Daxil ol") düyməsi görünür. Link işləməsə, başlıq "Confirmation failed" ("Təsdiq alınmadı") olur və **Send a new link** ("Yeni keçid göndər") təkrar göndərmə səhifəsini açır. Təsdiq olmadan giriş mümkün deyil.
+4. **E-poçtdakı təsdiq linkini açın.** Link `/Account/ConfirmEmail` səhifəsinə aparır (başlıq "Confirm your email address" — "E-poçt ünvanınızı təsdiqləyin"). Linki açmaq hələ heç nəyi təsdiqləmir: "The password you chose at sign-up" ("Qeydiyyat zamanı seçdiyiniz şifrə") sahəsinə şifrənizi yazın və **Confirm the address** ("Ünvanı təsdiqlə") düyməsini basın. "Email confirmed" ("E-poçt təsdiqləndi") başlığı, "Your email address is confirmed. You can sign in now." — "E-poçt ünvanınız təsdiqləndi. İndi daxil ola bilərsiniz." mesajı və **Sign in** ("Daxil ol") düyməsi görünür. Şifrəni bilmirsinizsə (məsələn, ünvanınızla başqası qeydiyyatdan keçib), **I do not know that password** ("Həmin şifrəni bilmirəm") keçidi ilə şifrəni bərpa edin: bərpa ünvanı da təsdiqləyir. Qeydiyyatdan siz keçməmisinizsə, heç nə etməyin. Link artıq işləmirsə, başlıq "Confirmation failed" ("Təsdiq alınmadı") olur və **Send a new link** ("Yeni keçid göndər") təkrar göndərmə səhifəsini açır. Təsdiq olmadan giriş mümkün deyil.
 
    ![](../img/getting-started/04-email-confirmed.png)
 
@@ -60,7 +60,7 @@ Serverin operatoru qeydiyyatı bağlaya bilər (`Identity:SignUp:Enabled=false`)
 
 - Şirkət yaradıldı, siz onun ilk **Administrator** istifadəçisisiniz (bütün icazələr).
 - E-poçt təsdiqləndi, giriş işləyir, çıxışdan sonra yenidən daxil ola bilərsiniz.
-- Şirkətdə yeddi hazır rol var: Administrator, Mühasib, Kassir, Satış, Satıcı-menecer, Mağaza xərci, Anbar — rollar haqqında ətraflı [navigation](navigation.md) və [not-yet-on-screen](not-yet-on-screen.md) səhifələrində.
+- Şirkətdə səkkiz hazır rol var: Administrator, Mühasib, Kassir, Satış, Satıcı-menecer, Mağaza xərci, Anbar, Qiymət redaktoru — rollar haqqında ətraflı [navigation](navigation.md) və [not-yet-on-screen](not-yet-on-screen.md) səhifələrində.
 
 ## Tez-tez rast gəlinən xətalar
 
@@ -77,10 +77,10 @@ Mesajlar cədvəldə ingiliscə verilib (Azərbaycan dilli brauzerdə tərcümə
 | `identity.invalid_password` | "The password must have at most 128 characters." və ya Identity-nin öz mesajı (məsələn "Passwords must be at least 12 characters.") | Şifrə 12 simvoldan qısa və ya 128-dən uzundur, yaxud onda böyük hərf, kiçik hərf, rəqəm və ya xüsusi simvol çatışmır. |
 | `identity.email_taken` | (səhifədə görünmür) | Ünvan artıq mövcuddur: səhifə yeni hesabla eyni "Check your email…" cavabını verir, mövcud hesabın sahibinə isə ayrıca məktub gedir. |
 | `identity.email_not_confirmed` | "Confirm your email address first: the link is in the message you received." (giriş səhifəsində əlavə: "You can ask for a new link below.") | E-poçt təsdiqlənməyib; [account](account.md) səhifəsindən yeni link istəyin. |
-| `identity.invalid_credentials` | "The email, user name or password is not correct, or there were too many attempts. Try again in a while. A worker asks the administrator for a new first password; with an email you can reset your password." | E-poçt, istifadəçi adı və ya şifrə səhvdir, ya da çox uğursuz cəhd olub. Səhifə hər halda eyni cavabı verir. Bir cihazdan 5 uğursuz cəhddən sonra hesaba həmin cihazdan 15 dəqiqə girmək olmur; istənilən cihazlardan cəmi 20 uğursuz cəhddən sonra hesab 15 dəqiqə kilidlənir. Gözləyin və ya şifrəni sıfırlayın; istifadəçi adı ilə daxil olan işçi administratordan yeni ilk şifrə istəyir. |
+| `identity.invalid_credentials` | "The email, user name or password is not correct, or there were too many attempts. Try again in a while. A worker asks the administrator for a new first password; with an email you can reset your password." | E-poçt, istifadəçi adı və ya şifrə səhvdir, ya da çox uğursuz cəhd olub. Səhifə hər halda eyni cavabı verir. Bir şəbəkə ünvanından 5 uğursuz cəhddən sonra hesaba həmin ünvandan 15 dəqiqə girmək olmur; istənilən ünvanlardan cəmi 20 uğursuz cəhddən sonra hesab 15 dəqiqə kilidlənir. Bir internet bağlantısından istifadə edən kompüterlərin ünvanı birdir. Gözləyin və ya şifrəni sıfırlayın; istifadəçi adı ilə daxil olan işçi administratordan yeni ilk şifrə istəyir. |
 | `identity.invalid_token` | "The link is not valid any more. Ask for a new one." | Təsdiq linki köhnəlib və ya səhvdir; yeni link istəyin. |
 
-**Sürət limiti (429):** giriş səhifəsi və işçinin şifrə seçdiyi səhifə bir ünvan üçün **60 saniyədə 30 sorğu**, qalan hesab səhifələri **10 sorğu** buraxır. Bir e-poçt üçün də **300 saniyədə 5 sorğu** limiti var (giriş səhifəsində: bir ünvandan bir e-poçt və ya istifadəçi adı üçün). Limit dolanda səhifə "Too many attempts. Try again later." ("Həddən artıq cəhd edildi. Sonra yenidən yoxlayın.") mesajını və 429 statusunu qaytarır. Bir dəqiqə gözləyin.
+**Sürət limiti (429):** giriş səhifəsi və işçinin şifrə seçdiyi səhifə bir ünvan üçün **60 saniyədə 30 sorğu**, qalan hesab səhifələri **10 sorğu** buraxır. Bir e-poçt üçün də **300 saniyədə 5 sorğu** limiti var (giriş səhifəsində: bir ünvandan bir e-poçt və ya istifadəçi adı üçün). Limit dolanda səhifə "Too many attempts. Try again later." ("Həddən artıq cəhd edildi. Sonra yenidən yoxlayın.") mesajını və 429 statusunu qaytarır. Ünvan limiti üçün bir dəqiqə, e-poçt limiti üçün beş dəqiqəyədək gözləyin.
 
 ## Əlaqəli səhifələr
 

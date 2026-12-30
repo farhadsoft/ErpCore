@@ -39,6 +39,7 @@ const ROLES = [
   { id: 'r-2', name: 'Sales', permissions: ['sales.read', 'sales.write'] },
   { id: 'r-4', name: 'Shop manager', permissions: ['sales.read', 'sales.write', 'payments.shop_expense'] },
   { id: 'r-3', name: 'Warehouse', permissions: ['inventory.write'] },
+  { id: 'r-5', name: 'Price editor', permissions: ['sales.price.edit'] },
 ]
 
 const member = (id: string, email: string, status: Member['status'], expiresAt: string | null, roles: string[] = []): Member => ({

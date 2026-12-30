@@ -167,9 +167,10 @@ function Entries({ userId, members, canReverse, today, period, onPeriod }: Entri
           },
           ...(canReverse && {
             reverse: offReason
-              ? { kind: 'off' as const, reason: label(offReason) }
+              ? { kind: 'off' as const, reason: label(offReason), label: 'journal.action.cancelRecord' }
               : {
                   kind: 'live' as const,
+                  label: 'journal.action.cancelRecord',
                   onClick: () => {
                     setDone(false)
                     setReversing(selected!)
@@ -185,6 +186,10 @@ function Entries({ userId, members, canReverse, today, period, onPeriod }: Entri
                 onSelect: (expense) => {
                   if (expense.id === selectedId) return
                   setSelectedId(expense.id)
+                  setDone(false)
+                },
+                onDrop: () => {
+                  setSelectedId(null)
                   setDone(false)
                 },
                 // An expense has no screen of its own to open.

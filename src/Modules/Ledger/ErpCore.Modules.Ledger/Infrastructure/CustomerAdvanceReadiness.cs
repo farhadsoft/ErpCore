@@ -66,8 +66,8 @@ internal sealed class CustomerAdvanceReadiness(
 
         return await db.Accounts.AnyAsync(account => account.Code == mapped && account.IsActive, cancellationToken)
             ? Result.Success()
-            : Result.Failure(new Error(
-                "ledger.account_unknown",
+            : Result.Failure(AccountRefusals.Unknown(
+                mapped,
                 $"The role '{Role}' maps to account '{mapped}', which is not an active account of this company."));
     }
 }

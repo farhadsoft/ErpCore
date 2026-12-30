@@ -202,17 +202,28 @@ internal sealed record MovementFilter(
     DateOnly? From = null,
     DateOnly? To = null,
     string? SourceKey = null,
-    int MaxLimit = MovementFilter.PageMax)
+    int MaxLimit = MovementFilter.PageMax,
+    bool Named = false)
 {
     /// <summary>The largest page the list serves; an export raises it to the export cap.</summary>
     public const int PageMax = 200;
 }
 
-/// <summary>One page of movements, newest first, with the names of the warehouses the page names.</summary>
+/// <summary>
+/// One page of movements, newest first, with the names of the warehouses the page names and, when the filter asks for them, the
+/// document of each movement by movement id.
+/// </summary>
 internal sealed record MovementList(
     IReadOnlyList<StockMovementDto> Items,
     Guid? NextCursor,
-    IReadOnlyDictionary<Guid, string>? WarehouseNames = null);
+    IReadOnlyDictionary<Guid, string>? WarehouseNames = null,
+    IReadOnlyDictionary<Guid, MoveDocument>? Documents = null);
+
+/// <summary>
+/// A document behind a movement, as a refusal or the movements list names it. <see cref="Kind"/> is a stock document's kind,
+/// <c>count</c>, <c>invoice</c> or <c>credit_note</c>.
+/// </summary>
+internal sealed record MoveDocument(string Kind, Guid Id, string Number);
 
 /// <summary>
 /// The sales documents whose stock movements can be listed by document, and the source key Sales stamps on them when it posts

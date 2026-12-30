@@ -1,5 +1,6 @@
-import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { useIntl } from 'react-intl'
+import { OPENING_BALANCE_COUNTRIES } from '../catalog/openingBalanceCountries'
 import { ProblemText } from '../components/ProblemText'
 import { DecimalInput } from '../documents/DecimalInput'
 import { PaidNotice } from '../documents/PaidNotice'
@@ -29,9 +30,6 @@ import { recordOpeningDebts, reverseOpeningDebt, type OpeningDebt, type OpeningD
 
 /** The most lines one save takes. */
 const MOST_LINES = 100
-/** The countries whose companies may enter old debts; elsewhere the screen has no block for them.
- *  A copy of the server's OpeningBalanceCountries.All (Ledger contracts): a country added there goes here too. */
-const COUNTRIES = ['AZ', 'UA']
 const AMOUNT = /^\d+(\.\d{1,2})?$/
 /** The earliest date the server takes for an old document. */
 const EARLIEST = '2000-01-01'
@@ -71,10 +69,12 @@ type Props = {
   onChanged: (said: MessageKey | null) => void
   /** A question is about to be asked: the last "saved" note goes. */
   onAsk: () => void
+  /** The screen was opened for this part of it (ERPCO-962): it is brought into view. */
+  arrive?: boolean
 }
 
 /** What customers already owed when the company started to keep its money here: the debts entered, and the lines to enter more. */
-export function OpeningDebts({ rows, country, startDate, currency, enters, pays, keys, onChanged, onAsk }: Props) {
+export function OpeningDebts({ rows, country, startDate, currency, enters, pays, keys, onChanged, onAsk, arrive }: Props) {
   const intl = useIntl()
   const format = useDisplayFormat()
   const today = useCompanyToday()
@@ -89,13 +89,17 @@ export function OpeningDebts({ rows, country, startDate, currency, enters, pays,
   // With nothing saved the lines are open; otherwise the button opens them, and they stay after a save.
   const [opened, setOpened] = useState(rows.length === 0)
   const [asked, setAsked] = useState(false)
+  const section = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (arrive) section.current?.scrollIntoView?.({ block: 'start' })
+  }, [arrive])
 
-  if (country !== '' && !COUNTRIES.includes(country)) return null
+  if (country !== '' && !OPENING_BALANCE_COUNTRIES.includes(country)) return null
   // A VAT payer with nothing saved has nothing to read or write here: the heading and the reason only.
   const nothingToDo = enters && payer === true && rows.length === 0
 
   return (
-    <section className="opening-debts" aria-labelledby="opening-debts-title">
+    <section ref={section} className="opening-debts" aria-labelledby="opening-debts-title">
       <div className="opening-heading">
         <h3 id="opening-debts-title">{label('opening.debt.title')}</h3>
         {!nothingToDo && (
@@ -179,13 +183,13 @@ export function OpeningDebts({ rows, country, startDate, currency, enters, pays,
                               type="button"
                               className="journal-button"
                               disabled={paid}
-                              aria-label={`${label('journal.action.reverse')}: ${row.customerName}, ${row.number}`}
+                              aria-label={`${label('journal.action.cancelRecord')}: ${row.customerName}, ${row.number}`}
                               onClick={() => {
                                 onAsk()
                                 setReversing(row)
                               }}
                             >
-                              {label('journal.action.reverse')}
+                              {label('journal.action.cancelRecord')}
                             </button>
                           )}
                         </>
@@ -247,6 +251,8 @@ export function OpeningDebts({ rows, country, startDate, currency, enters, pays,
           record={{ id: reversing.id, date: reversing.entryDate }}
           undated={{ closed: 'opening.debt.closed' }}
           hint="opening.debt.reverse.hint"
+          ledgerNote={false}
+          action="journal.action.cancelRecord"
           personalHint="journal.reverse.hintPersonal"
           send={(input, key) => reverseOpeningDebt(reversing.id, input.reason, key)}
           keys={keys}

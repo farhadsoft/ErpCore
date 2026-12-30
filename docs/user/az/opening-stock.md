@@ -36,7 +36,7 @@ Aşağıdakı adlar və mətnlər ekranın kodundan və Azərbaycan mətnlərind
 2. **+ Yarat** basın.
 3. **Tarix** yazın: mağazanın ilk günü. Sahə boş açılır və tarix yazılmadan heç nə təsdiqlənmir. Bu gündən sonra və 2000-ci ildən əvvəl ola bilməz. Nömrə təsdiqləmə zamanı verilir.
 4. **Anbar** seçin. Hər sənəd bir anbar üçündür.
-5. Hər sətirdə **Məhsul** seçin, **Miqdar** və **Vahidin maya dəyəri (ƏDV-siz)** daxil edin (şirkətin əsas valyutasında). Hər ikisi sıfırdan böyük olmalı, ən çox 4 onluq rəqəm ola bilər. Hər məhsul bir dəfə yazılır. Sənəddə ən çox 500 sətir olur. Forma hər sətrin **Ümumi maya dəyərini** və aşağıda sənədin **Ümumi maya dəyərini** göstərir; onu köhnə uçotunuzla tutuşdurun. ƏDV ödəyicisi olmayan şirkətdə bu xana **Vahidin qiyməti (ödədiyiniz)** adlanır: ödədiyiniz qiyməti olduğu kimi yazın.
+5. Hər sətirdə **Məhsul** seçin, **Miqdar** və **Vahidin maya dəyəri (ƏDV-siz)** daxil edin (şirkətin əsas valyutasında). Hər ikisi sıfırdan böyük olmalı, ən çox 4 onluq rəqəm ola bilər. Hər məhsul bir dəfə yazılır; seriya üzrə uçota alınan məhsul isə hər seriyası üçün bir dəfə. Sənəddə ən çox 500 sətir olur. Forma hər sətrin **Ümumi maya dəyərini** və aşağıda sənədin **Ümumi maya dəyərini** göstərir; onu köhnə uçotunuzla tutuşdurun. ƏDV ödəyicisi olmayan şirkətdə bu xana **Vahidin qiyməti (ödədiyiniz)** adlanır: ödədiyiniz qiyməti olduğu kimi yazın.
 6. **Təsdiqlə və bağla** (əsas düymə) və ya **Təsdiqlə** basın. Pəncərə sual verir: "Sənəd anbar və mühasibat uçotunda dərhal əks etdiriləcək. Onu dəyişmək olmur. Səhv olarsa, məhsullar sonradan hərəkət etməyibsə və inventarizasiya edilməyibsə, sənədi ləğv edib yenidən daxil etmək olar." **Bəli** seçin. **Təsdiqlə və bağla** sonra siyahıya qayıdır.
 7. Təsdiqlənmiş sənəd dəyişdirilmir ("Təsdiqlənmiş sənəd dəyişdirilə bilməz. Səhv varsa, məhsullar sonradan hərəkət etməyibsə və inventarizasiya edilməyibsə, sənədi ləğv edib yenidən daxil edin."). **Hərəkətlər** onun anbar hərəkətlərini açır.
 
@@ -108,7 +108,7 @@ Mənbə: `OpeningFile.tsx`, `OpeningFileTables.tsx`, `locales/az.json` (`opening
 
 ## API ilə
 
-Bu bugün işləyir (1-ci və 2-ci hissə birləşdirildikdən sonra). `inventory.opening` icazəsi lazımdır.
+`inventory.opening` icazəsi lazımdır.
 
 1. `POST /api/inventory/opening-stock` çağırın, gövdə belədir:
 
@@ -135,7 +135,7 @@ Mənbə: `InventoryEndpoints.cs` (`/opening-stock`), `InventoryWire.cs` (`Openin
 
 ## Mühasibat uçotunda
 
-Hər sətir üçün arxa planda seçdiyiniz tarixlə bir yazılış yaranır:
+Hər sətir üçün arxa planda onun anbar hərəkətinin tarixi ilə bir yazılış yaranır (seçdiyiniz tarix; fayldan yükləmədə həmin tarixdən sonra hərəkət etmiş məhsul üçün daha sonrakı tarix):
 
 | Ölkə | Debet | Kredit |
 |---|---|---|
@@ -178,7 +178,7 @@ Düymə təsdiqlənmiş sənəddədir (ekranda). O, API ilə də işləyir. `inv
 
 Ləğv edilmiş sənəddə ekran qeyd göstərir: "Sənəd … tarixində ləğv edilib. Anbar qalıqları və mühasibat uçotu əks hərəkətlərlə qaytarılıb, sənəd və nömrəsi qalır. Səhvi düzəltmək üçün yeni İlkin qalıqlar sənədi daxil edin." Düymə "Sənəd artıq ləğv edilib." səbəbi ilə söndürülür. Məhsul sonradan hərəkət edibsə və ya inventarizasiya edilibsə, heç nə yazılmır və ekran hər belə məhsul sətrini göstərir. Server aydın cavab verməzsə, ekran sənədin ləğv edilib-edilmədiyini bilmədiyini yazır; **Sənədi ləğv et** düyməsini yenidən basın (sənəd iki dəfə ləğv olunmur).
 
-- Anbar qalıqları eyni miqdar və maya dəyəri ilə əks hərəkətlərlə, sənədin tarixi ilə qaytarılır. Jurnal yazılışı ilkin qalığın yazdığı yazılışın güzgüsüdür, hesablar sonradan dəyişsə belə eynidir. Sənəd və nömrəsi qalır, kimin və nə vaxt ləğv etdiyi göstərilir.
+- Anbar qalıqları eyni miqdar və maya dəyəri ilə əks hərəkətlərlə qaytarılır; hər biri geri götürdüyü hərəkətin tarixini daşıyır. Jurnal yazılışı ilkin qalığın yazdığı yazılışın güzgüsüdür, hesablar sonradan dəyişsə belə eynidir. Sənəd və nömrəsi qalır, kimin və nə vaxt ləğv etdiyi göstərilir.
 - İlkin qalıq hələ jurnala yazılmayıbsa, ləğv jurnala yazılmayan əməliyyatlar siyahısında gözləyir (`ledger.original_entry_missing`) və yenidən cəhd edilə bilər.
 - Sənəd artıq ləğv edilibsə (`inventory.cancel_already_cancelled`), ilkin qalıq sənədi deyilsə (`inventory.cancel_not_opening`), bağlı dövrə tarixlənibsə (`400 identity.period_closed`) və ya sənəddəki **hər hansı** məhsul sənəd təsdiqləndikdən sonra həmin anbarda hərəkət edibsə və ya inventarizasiya edilibsə (`inventory.opening_cancel_moved`, belə məhsulların hamısı göstərilir), ləğv rədd edilir (`409`). Fərq tapmayan inventarizasiya da sayılır. Sənəddən əvvəl yazılmış hərəkətlər, ləğv edilmiş ilkin qalıq sənədlərinin və ləğv edilmiş mədaxillərin hərəkətləri mane olmur. Ləğv düz sənədin miqdarını və maya dəyərini geri götürür, ondan əvvəl ödənilmiş son maya dəyəri qalır. Ona görə ilk satışdan əvvəl məbləğləri yoxlayın.
 - Ləğvdən sonra eyni məhsulları yenidən daxil etmək olar.

@@ -91,6 +91,7 @@ function stubApi(answers: Record<string, () => Response | Promise<Response>>) {
     const url = new URL(String(input), 'http://localhost')
     const method = init?.method ?? 'GET'
     calls.push({ method, path: url.pathname, init })
+    if (url.pathname === '/api/sales/price-rule') return json(200, { rule: 'free' })
     if (url.pathname === '/api/inventory/warehouses') return json(200, [{ id: 'w-1', name: 'Əsas anbar' }])
     const answer = answers[`${method} ${url.pathname}`]
     return answer ? answer() : json(404, { title: 'Not found' })
@@ -482,9 +483,8 @@ describe('InvoiceForm safeguards', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Təsdiqlə' }))
 
-    const box = screen.getByRole('alertdialog', { name: 'Xəta' })
+    const box = screen.getByRole('alert')
     for (const name of ['Müştəri', 'Anbar', 'Məhsul (sətir 1)', 'Qiymət (sətir 1)']) expect(box.textContent).toContain(name)
-    fireEvent.click(within(box).getByRole('button', { name: 'Tamam' }))
     expect(screen.queryByRole('alertdialog')).toBeNull()
     expect(wrote(calls)).toBe(false)
   })
@@ -553,6 +553,8 @@ describe('InvoiceForm safeguards', () => {
     await screen.findByRole('heading', { name: 'Qaimə (qaralama)' })
     const price = () => screen.getByRole('textbox', { name: 'Qiymət 1' }) as HTMLInputElement
     expect(price().value).toBe('10,50')
+    // Closed until it is known that this member may type prices (GH #841).
+    await waitFor(() => expect(price().readOnly).toBe(false))
     fireEvent.focus(price())
     expect(price().value).toBe('10.5000')
   })

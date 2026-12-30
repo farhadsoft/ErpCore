@@ -124,7 +124,7 @@ export function GoodsOnTheWay() {
       rows={rows}
       rowKey={(row) => row.id}
       empty={{ none: 'transit.empty', filtered: 'transit.empty', hint: 'transit.empty.hint' }}
-      selection={{ key: selected, onSelect: (row) => setSelected(row.id), onOpen: (row) => open(row.id) }}
+      selection={{ key: selected, onSelect: (row) => setSelected(row.id), onDrop: () => setSelected(null), onOpen: (row) => open(row.id) }}
       loading={loading}
       error={loading ? null : (answer?.error?.text ?? null)}
       cause={answer?.error?.cause}

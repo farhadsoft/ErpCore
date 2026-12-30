@@ -59,7 +59,8 @@ export function StockDocumentsJournal({
 }: {
   kind: DocumentKind
   onOpen: (id: string, draft: boolean) => void
-  onCreate: () => void
+  /** Left out for a member who only reads: the list then has no way to make a document. */
+  onCreate?: () => void
   /** Opening stock only: the documents made from a file. */
   onImport?: () => void
 }) {
@@ -93,7 +94,7 @@ export function StockDocumentsJournal({
   const warehouseName = (id: string | null) => warehouses.find((warehouse) => warehouse.id === id)?.name ?? missing
   const current = journal.rows.find((row) => row.id === selected)
   const actions: JournalActions = {
-    create: { kind: 'live', onClick: onCreate },
+    ...(onCreate && { create: { kind: 'live' as const, onClick: onCreate } }),
     ...(onImport && { importFile: { kind: 'live' as const, onClick: onImport } }),
     open: current
       ? { kind: 'live', onClick: () => open(current) }
@@ -222,7 +223,7 @@ export function StockDocumentsJournal({
             }
       }
       empty={kind === 'opening' ? { none: 'openingStock.empty', filtered: 'journal.empty.rowsFiltered' } : undefined}
-      selection={{ key: selected, onSelect: (row) => setSelected(row.id), onOpen: open }}
+      selection={{ key: selected, onSelect: (row) => setSelected(row.id), onDrop: () => setSelected(null), onOpen: open }}
       loading={journal.loading}
       error={journal.error}
       cause={journal.cause}

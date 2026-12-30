@@ -65,6 +65,8 @@ describe('a refusal in the app language, by its code (GH #591)', () => {
     'sales.due_date_invalid',
     'sales.document_integrity',
     'sales.print_form_not_allowed',
+    'sales.print_busy',
+    'sales.print_rate_limited',
     'payments.advance_date_today',
   ])('says %s in Azerbaijani, not in the server\'s English (decision 174)', (code) => {
     const { result } = renderHook(() => useFailureText(), { wrapper: inLocale('az') })

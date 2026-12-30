@@ -33,6 +33,7 @@ internal static class CompanyEndpoints
         group.MapGet("/company/calendar", GetCalendarAsync).RequireAuthorization().ScopeNotLocationData("the settings of the company as a whole");
         group.MapPut("/company/time-zone", SetTimeZoneAsync).RequirePermission(IdentityPermissions.CompanyManage).ScopeNotLocationData("the settings of the company as a whole");
         group.MapPut("/company/closed-until", SetClosedUntilAsync).RequirePermission(IdentityPermissions.CompanyManage).ScopeNotLocationData("the settings of the company as a whole");
+        group.MapPut("/company/payment-term", SetPaymentTermAsync).RequirePermission(IdentityPermissions.CompanyManage).ScopeNotLocationData("the settings of the company as a whole");
         group.MapGet("/company/display-format", GetDisplayFormatAsync).RequireAuthorization().ScopeNotLocationData("the settings of the company as a whole");
         group.MapPut("/company/display-format", SetDisplayFormatAsync).RequirePermission(IdentityPermissions.FormatsManage).ScopeNotLocationData("the settings of the company as a whole");
 
@@ -74,6 +75,7 @@ internal static class CompanyEndpoints
             issueEQaime = profile.IssueEQaime,
             baseCurrency = profile.BaseCurrency.Code,
             countryCode = profile.CountryCode,
+            paymentTermDays = profile.DefaultPaymentTermDays,
         });
     }
 
@@ -206,6 +208,33 @@ internal static class CompanyEndpoints
         }
 
         return ToResult(await company.SetClosedUntilAsync(closedUntil, cancellationToken));
+    }
+
+    /// <summary>
+    /// <c>days</c> is a whole number or null, and null puts the 14 days back, so a body without the property is refused rather than
+    /// read as null. The service checks the bounds.
+    /// </summary>
+    private static async Task<IResult> SetPaymentTermAsync(
+        [FromBody] JsonElement body,
+        [FromServices] ICompanyProfile company,
+        CancellationToken cancellationToken)
+    {
+        int? days = null;
+        if (body.ValueKind != JsonValueKind.Object
+            || !body.TryGetProperty("days", out var value)
+            || (value.ValueKind != JsonValueKind.Null && !TryDays(value, out days)))
+        {
+            return Failure(new Error("identity.payment_term_invalid", "Send days as a whole number from 0 to 365, or null for 14 days."));
+        }
+
+        return ToResult(await company.SetPaymentTermAsync(days, cancellationToken));
+
+        static bool TryDays(JsonElement value, out int? days)
+        {
+            var read = value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var whole) ? whole : (int?) null;
+            days = read;
+            return read is not null;
+        }
     }
 
     /// <summary>Any member: the screens of every member print with it. <c>format</c> is null when the company saved none.</summary>

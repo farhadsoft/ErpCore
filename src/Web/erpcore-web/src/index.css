@@ -104,16 +104,55 @@ textarea {
   background: var(--surface);
   color: var(--ink);
 }
-/* A field the form's own check refused (GH #771): red border, the message is in the alert above. */
+/* A field the form's own check refused (GH #771): a red border of two pixels, so the mark does not rest on colour alone (GH #822);
+   the message is in the box above. The focus outline stays. */
 input[aria-invalid='true'],
 select[aria-invalid='true'],
 textarea[aria-invalid='true'] {
   border-color: var(--error);
+  box-shadow: 0 0 0 1px var(--error);
 }
-/* A radio button draws no border: the buttons of a refused choice get a red ring, which leaves the focus outline (GH #818). */
-.field-radios:is([aria-invalid='true'], :has([aria-invalid='true'])) input[type='radio'] {
-  border-radius: 50%;
-  box-shadow: 0 0 0 2px var(--error);
+/* A radio button draws no border: a refused choice gets an outline around its choices (GH #818). */
+.field-radios:has([aria-invalid='true']) .field-choices {
+  outline: 2px solid var(--error);
+  outline-offset: 4px;
+  border-radius: var(--radius-1);
+}
+/* The box of what to fix (GH #822): the whole width of the form, each line a button that leads to its field. */
+.form-errors {
+  grid-column: 1 / -1;
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0 0 var(--space-3);
+  padding: 10px 14px;
+  background: var(--red-tint);
+  border-left: 4px solid var(--error);
+  border-radius: var(--radius-1);
+  text-align: left;
+}
+.form-errors p {
+  margin: 0;
+}
+.form-errors strong {
+  color: var(--error);
+}
+.form-errors ul {
+  display: grid;
+  justify-items: start;
+  gap: 2px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.form-errors button.problem-link {
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--error);
+  font-weight: 400;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 /* A field that cannot be typed into is grey. By attribute, not `:disabled`: a form greyed while it saves would flash. */
 :is(input, select, textarea)[disabled],

@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type ReactNode } from 'react'
+import { Fragment, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useIntl } from 'react-intl'
 import { message, type MessageKey } from '../i18n/locale'
 import {
@@ -9,7 +9,7 @@ import {
 } from '../metadata/fields'
 import type { EntityDefinition, FieldDefinition, FieldErrors, Money } from '../metadata/types'
 import { useUnsavedChanges } from '../unsaved'
-import { useFormValidation } from './formValidation'
+import { useFormValidation, type Problem } from './formValidation'
 import { ReferencePicker } from './ReferencePicker'
 import { useWindowState } from './windowContext'
 
@@ -17,6 +17,8 @@ import { useWindowState } from './windowContext'
 function decimal(field: FieldDefinition): RegExp {
   return new RegExp(`^(?:${decimalPattern(field)})$`)
 }
+
+const NONE: FieldErrors = {}
 
 function text(value: FormDataEntryValue | null): string {
   return typeof value === 'string' ? value : ''
@@ -30,7 +32,7 @@ function text(value: FormDataEntryValue | null): string {
 export function MetadataForm({
   definition,
   initial,
-  fieldErrors = {},
+  fieldErrors = NONE,
   onSubmit,
   busy = false,
   locale = navigator.language.split('-')[0],
@@ -41,6 +43,8 @@ export function MetadataForm({
   onChanged,
   readOnly = false,
   extra,
+  after,
+  checks,
   notes,
 }: {
   definition: EntityDefinition
@@ -58,11 +62,15 @@ export function MetadataForm({
   radios?: string[]
   className?: string
   /** Told of everything typed, chosen or toggled. */
-  onChanged?: () => void
+  onChanged?: (event: FormEvent<HTMLFormElement>) => void
   /** Every field is shown but none can be changed, and there is no Save button. */
   readOnly?: boolean
   /** Something that is not a field of the record, drawn at the end of the group that holds the field `beside`. */
   extra?: { beside: string; node: ReactNode }
+  /** Something that is not a field of the record, drawn right under the field `field`. */
+  after?: { field: string; node: ReactNode }
+  /** What is wrong in it, said in the same box as the form's own faults. */
+  checks?: () => Problem[]
   /** Something to say under a field that does not stop the save, by the field's name. */
   notes?: Record<string, ReactNode>
 }) {
@@ -71,8 +79,8 @@ export function MetadataForm({
   const { key: windowKey } = useWindowState()
   const ids = windowKey === null ? '' : `${windowKey}-`
   const t = (key: MessageKey) => intl.formatMessage(message(key))
-  const [local, setLocal] = useState<FieldErrors>({})
-  const validation = useFormValidation({ ownPatterns: true })
+  const validation = useFormValidation({ ownPatterns: true, also: ownChecks })
+  const formRef = useRef<HTMLFormElement>(null)
   // A form a reload would throw away: anything typed, chosen or toggled here counts until the parent unmounts it after a save.
   const [changed, setChanged] = useState(false)
   useUnsavedChanges(changed)
@@ -82,16 +90,75 @@ export function MetadataForm({
     field.autoCode && initialText(initial, field.name) ? { ...field, required: true } : field,
   )
   const byName = new Map(fields.map((field) => [field.name, field]))
-  const shown: FieldErrors = { ...fieldErrors, ...local }
+  // A message whose pointer names no field on screen still has to be read; it belongs to the form, not to one input.
+  const unmatched = Object.entries(fieldErrors).filter(([pointer]) => !byName.has(pointer.replace(/^\//, '').split('/')[0]))
 
-  function messages(name: string): string[] {
-    return Object.entries(shown).flatMap(([pointer, messages]) =>
-      pointer === `/${name}` || pointer.startsWith(`/${name}/`) ? messages : [],
-    )
+  const below = (name: string) => `${ids}${name}-error`
+
+  /** The box of a field (a money field has two), and the label its line starts with. */
+  function problemAt(form: HTMLFormElement, field: FieldDefinition, part: 'amount' | 'currency' | undefined, problem: string): Problem[] {
+    const named = form.elements.namedItem(field.type === 'money' ? `${field.name}.${part ?? 'amount'}` : field.name)
+    let element = named instanceof RadioNodeList ? (named[0] as HTMLElement) : (named as HTMLElement | null)
+    // A reference keeps its id in a hidden input: the box a person types into stands beside it.
+    if (field.type === 'reference') element = element?.parentElement?.querySelector<HTMLElement>('input:not([type="hidden"])') ?? null
+    if (element === null) return []
+    const label = pick(field.label, locale)
+    return [{ element, label: part === 'currency' ? `${label} (${t('record.currency')})` : label, problem, field: field.name }]
   }
 
-  // A message whose pointer names no field on screen still has to be read; it belongs to the form, not to one input.
-  const unmatched = Object.entries(shown).filter(([pointer]) => !byName.has(pointer.replace(/^\//, '').split('/')[0]))
+  /** What the browser cannot check by itself. */
+  function ownChecks(formElement: HTMLFormElement): Problem[] {
+    const form = new FormData(formElement)
+    const own = fields.flatMap((field) => {
+      // A wrong format says more than "required", so it is said under the field too.
+      const wrongFormat = (part?: 'amount') =>
+        problemAt(formElement, field, part, t('record.decimal')).map((problem) => ({ ...problem, saidBelow: below(field.name) }))
+      if (field.type === 'money') {
+        const amount = text(form.get(`${field.name}.amount`))
+        if (amount === '') return []
+        return [
+          ...(decimal(field).test(amount) ? [] : wrongFormat('amount')),
+          ...(text(form.get(`${field.name}.currency`)) === '' ? problemAt(formElement, field, 'currency', t('validation.required')) : []),
+        ]
+      }
+      if (field.type === 'number') {
+        const value = text(form.get(field.name))
+        return value === '' || decimal(field).test(value) ? [] : wrongFormat()
+      }
+      // A hidden input is not validated by the browser.
+      if (field.type === 'reference' && field.required === true && text(form.get(field.name)) === '') {
+        return problemAt(formElement, field, undefined, t('validation.required')).map((problem) => ({ ...problem, chosenOnly: true }))
+      }
+      return []
+    })
+    return [...own, ...(checks?.() ?? [])]
+  }
+
+  // A refusal of the server arrives after the save: it joins the same box, each field's words under the field as well.
+  useEffect(() => {
+    const form = formRef.current
+    if (!form) return
+    validation.refuse(
+      fields.flatMap((field) => {
+        const parts = field.type === 'money' ? (['amount', 'currency'] as const) : ([undefined] as const)
+        return parts.flatMap((part) => {
+          const said = Object.entries(fieldErrors).flatMap(([pointer, messages]) => {
+            const [name, inner] = pointer.replace(/^\//, '').split('/')
+            const here = name === field.name && (part !== 'currency' ? inner !== 'currency' : inner === 'currency')
+            return here ? messages : []
+          })
+          if (said.length === 0) return []
+          return problemAt(form, field, part, said.join(' ')).map((problem) => ({
+            ...problem,
+            saidBelow: below(field.name),
+            chosenOnly: field.type === 'reference',
+          }))
+        })
+      }),
+    )
+    // Only a new refusal: the fields and the words are those of the render it came with.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fieldErrors])
 
   function collect(form: FormData): Record<string, unknown> {
     const data: Record<string, unknown> = {}
@@ -128,53 +195,16 @@ export function MetadataForm({
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
-    const found: FieldErrors = {}
-
-    const add = (pointer: string, problem: string) => {
-      found[pointer] = [...(found[pointer] ?? []), problem]
-    }
-
-    for (const field of fields) {
-      if (field.type === 'money') {
-        const amount = text(form.get(`${field.name}.amount`))
-        const currency = text(form.get(`${field.name}.currency`))
-        if (amount !== '' && !decimal(field).test(amount)) {
-          add(`/${field.name}/amount`, t('record.decimal'))
-        }
-
-        if (amount !== '' && currency === '') {
-          add(`/${field.name}/currency`, t('record.required'))
-        }
-      }
-
-      if (field.type === 'number') {
-        const value = text(form.get(field.name))
-        if (value !== '' && !decimal(field).test(value)) {
-          add(`/${field.name}`, t('record.decimal'))
-        }
-      }
-
-      // A hidden input is not validated by the browser: a required reference is the form's own check.
-      if (field.type === 'reference' && field.required === true && text(form.get(field.name)) === '') {
-        add(`/${field.name}`, t('record.required'))
-      }
-    }
-
-    setLocal(found)
-    if (Object.keys(found).length > 0) return
-
     const value = (event.nativeEvent as SubmitEvent).submitter?.getAttribute('value')
     if (value) onSubmit(collect(form), value)
     else onSubmit(collect(form))
   }
 
-  function renderControl(field: FieldDefinition, invalid: boolean, describedBy?: string) {
+  function renderControl(field: FieldDefinition) {
     const shared = {
       id: `${ids}${field.name}`,
       name: field.name,
       required: field.required,
-      'aria-invalid': invalid || undefined,
-      'aria-describedby': describedBy,
     }
 
     switch (field.type) {
@@ -220,8 +250,6 @@ export function MetadataForm({
               autoCapitalize="characters"
               aria-label={t('record.currency')}
               required={field.required}
-              aria-invalid={invalid || undefined}
-              aria-describedby={describedBy}
               defaultValue={money.currency}
             />
           </span>
@@ -251,8 +279,7 @@ export function MetadataForm({
             field={field}
             value={initialText(initial, field.name) || undefined}
             locale={locale}
-            invalid={invalid}
-            describedBy={describedBy}
+            onChosen={() => validation.drop(field.name)}
           />
         )
       case 'string':
@@ -270,12 +297,11 @@ export function MetadataForm({
   }
 
   function renderField(field: FieldDefinition) {
-    const found = messages(field.name)
-    const invalid = found.length > 0
-    const describedBy = invalid ? `${ids}${field.name}-error` : undefined
-    const error = invalid && (
-      <p className="field-error" id={`${ids}${field.name}-error`}>
-        {found.join(' ')}
+    // Under a field only what says more than "required": a refusal of the server, a wrong format.
+    const said = validation.shown.filter((one) => one.field === field.name && one.saidBelow !== undefined)
+    const error = said.length > 0 && (
+      <p className="field-error" id={below(field.name)}>
+        {said.map((one) => one.problem).join(' ')}
       </p>
     )
     if (field.type === 'enum' && radios.includes(field.name)) {
@@ -285,8 +311,6 @@ export function MetadataForm({
           className="field field-radios"
           role="radiogroup"
           aria-labelledby={`${ids}${field.name}-label`}
-          aria-invalid={invalid || undefined}
-          aria-describedby={describedBy}
         >
           <span id={`${ids}${field.name}-label`}>
             {pick(field.label, locale)}
@@ -316,7 +340,7 @@ export function MetadataForm({
           {pick(field.label, locale)}
           {field.required && ' *'}
         </label>
-        {renderControl(field, invalid, describedBy)}
+        {renderControl(field)}
         {error}
         {notes?.[field.name]}
       </div>
@@ -345,11 +369,12 @@ export function MetadataForm({
 
   return (
     <form
+      ref={formRef}
       className={className}
       {...validation.form(submit)}
-      onChange={() => {
+      onChange={(event) => {
         setChanged(true)
-        onChanged?.()
+        onChanged?.(event)
       }}
     >
       {actions}
@@ -363,7 +388,12 @@ export function MetadataForm({
       {sections.map((section) => (
         <fieldset key={section.key} disabled={readOnly}>
           {section.title && <legend>{section.title}</legend>}
-          {section.fields.map(renderField)}
+          {section.fields.map((field) => (
+            <Fragment key={field.name}>
+              {renderField(field)}
+              {field.name === after?.field && after.node}
+            </Fragment>
+          ))}
           {section.fields.some((field) => field.name === extra?.beside) && extra?.node}
         </fieldset>
       ))}

@@ -280,6 +280,19 @@ describe('posting a retail invoice', () => {
     expect(within(window_).getByRole('alert').textContent).toMatch(/^30,00\s₼ ödənilməli 23,60.* məbləğindən çoxdur\. Düz 23,60.* alın\.$/)
   })
 
+  it('names an amount it cannot read, and sends nothing', async () => {
+    const { posts } = stubApi({ 'GET /api/sales/invoices/i-1': () => json(200, retail()) })
+    await pressPost()
+    const { window_, take, amount } = await paymentWindow()
+
+    fireEvent.change(amount, { target: { value: '1 000' } })
+    fireEvent.click(take)
+
+    const said = az['retail.pay.amountFormat'].replace('{typed}', '1 000')
+    expect(within(window_).getByRole('alert').textContent).toContain(said)
+    expect(posts()).toHaveLength(0)
+  })
+
   // ERPCO-762, point 16: the change is for the person at the till; the sale is sent as before.
   it('says the change for the money received in cash, and sends neither', async () => {
     const api = stubApi({

@@ -11,10 +11,10 @@ Təchizatçıya ödəniş [Kimə borcluyuq](supplier-payments.md) səhifəsində
 | Rol | Nə edə bilər |
 |---|---|
 | Administrator | Bu səhifədəki hər şeyi |
-| Mühasib | Kassaları və başlanğıc pulu görür, pulu köçürür, sahibkarın pulunu yazır və bu yazılışların əks yazılışını edir, əgər şirkət xərclər ekranından sonra yaradılıbsa. Köhnə şirkətdə bunu yalnız Administrator görür: yenilənmə rola yeni icazə vermir |
+| Mühasib | Kassaları və başlanğıc pulu görür, pulu köçürür, sahibkarın pulunu yazır və bu yazılışları ləğv edir, əgər şirkət xərclər ekranından sonra yaradılıbsa. Köhnə şirkətdə bunu yalnız Administrator görür: yenilənmə rola yeni icazə vermir |
 | Satıcı-menecer, Satış, Kassir, Anbar | Bu səhifəni görmür |
 
-Bəzi mağazalarla məhdudlaşdırılmış istifadəçi yalnız həmin mağazaların kassalarını görür, şirkətin cəmini isə görmür. Belə istifadəçi öz kassasından istənilən kassaya pul köçürür və sahibkarın pulunu öz kassasında yazır: hər ikisi bu günün tarixi ilə olur, banka və ya bankdan isə olmur. Köçürmənin yanında **Əks yazılış et** yalnız onun hər iki tərəfi öz kassası olanda görünür.
+Bəzi mağazalarla məhdudlaşdırılmış istifadəçi yalnız həmin mağazaların kassalarını görür, şirkətin cəmini isə görmür. Belə istifadəçi öz kassasından istənilən kassaya pul köçürür və sahibkarın pulunu öz kassasında yazır: hər ikisi bu günün tarixi ilə olur, banka və ya bankdan isə olmur. Köçürmənin yanında **Ləğv et** yalnız onun hər iki tərəfi öz kassası olanda görünür.
 
 ## Başlanğıc pulu yazmaq
 
@@ -32,15 +32,15 @@ Bundan sonra:
 
 - Başlanğıc tarixindən əvvəlki tarixlə mal mədaxili, bank və kart pulu, kassanın başladığı gündən əvvəlki tarixlə isə həmin kassanın nağd pulu qəbul edilmir.
 - Daha əvvəlki tarixlə artıq yazılış varsa, başlanğıc tarixi qəbul edilmir və mesaj həmin günü göstərir. O günü və ya daha əvvəlki günü seçin.
-- Kassada şirkətin başlanğıc tarixindən əvvəl nağd pul yazılıbsa, kassanın başlanğıc pulu qəbul edilmir və mesaj həmin günü göstərir. Əvvəlcə o nağd pulun əks yazılışını kassanın başladığı gündən əvvəlki tarixlə edin: daha sonrakı tarix kömək etmir.
+- Kassada şirkətin başlanğıc tarixindən əvvəl nağd pul yazılıbsa, kassanın başlanğıc pulu qəbul edilmir və mesaj həmin günü göstərir. Əvvəlcə o nağd pul yazılışını kassanın başladığı gündən əvvəlki tarixlə ləğv edin: daha sonrakı tarix kömək etmir.
 - Başlanğıc tarixini yalnız ona bağlı rəqəm yazılmayanda dəyişmək olar.
 
 ### Səhv rəqəmi düzəltmək
 
-1. Rəqəmin yanında **Əks yazılış et** basın və səbəbi yazın.
-2. Əks yazılış rəqəmin öz tarixi ilə yazılır. Düzgün rəqəmi yenidən yazın.
+1. Rəqəmin yanında **Ləğv et** basın və səbəbi yazın.
+2. Ləğv rəqəmin öz tarixi ilə yazılır. Düzgün rəqəmi yenidən yazın.
 
-**Əks yazılış et** rəqəm jurnala yazılandan sonra görünür. Rəqəmin tarixi bağlı aya düşürsə, əvvəlcə dövrün bağlanma tarixini geri çəkin ([ayın sonu](month-end.md)).
+**Ləğv et** rəqəm jurnala yazılandan sonra görünür. Rəqəmin tarixi bağlı aya düşürsə, əvvəlcə dövrün bağlanma tarixini geri çəkin ([ayın sonu](month-end.md)).
 
 ## Kassaya baxmaq
 
@@ -51,7 +51,7 @@ Bundan sonra:
 
 **Bu gün kassada** günü sətir-sətir göstərir: günün əvvəli, satışdan gələn, müştərilərdən alınan avans, müştərilərə qaytarılan, qaytarılan avans, xərclər, təchizatçılara ödənilən, köçürmələr, sahibkarın pulu və indi olan pul. Kassaya köçürülən və sahibkarın qoyduğu pul artırır, kassadan köçürülən və sahibkarın götürdüyü pul azaldır. **Bütün mağazalar** seçiləndə iki kassa arasındakı köçürmə sıfır göstərilir. Geri alınmış qeyd öz sətrini geri alındığı gün azaldır.
 
-Aşağıda bu ay həmin kassadan ödənilmiş nağd xərclər durur. **Xərc yaz** və **Əks yazılış et** [xərclər](expenses.md) səhifəsindəki kimi işləyir.
+Aşağıda bu ay həmin kassadan ödənilmiş nağd xərclər durur. **Xərc yaz** və **Ləğv et** [xərclər](expenses.md) səhifəsindəki kimi işləyir.
 
 ## Pulu köçürmək
 
@@ -80,13 +80,13 @@ Sahibkar biznesə öz pulunu qoyanda və ya pul götürəndə istifadə edin. Bu
 
 Kassanın altındakı **Köçürmələr və sahibkarın pulu** siyahısı **Bu ay** və ya **Keçən ay** yazılışlarını göstərir. Bir mağaza seçiləndə həmin kassaya daxil olanı və ya ondan çıxanı göstərir. **Bütün mağazalar** seçiləndə **Kassalarda dəyişiklik** və **Bankda dəyişiklik** bu yazılışların ay ərzində etdiyini toplayır. Daha köhnə yazılışlar bu ekranda yoxdur.
 
-Səhv yazılışı düzəltmək üçün yanında **Əks yazılış et** basın, tarixi seçin və səbəbi yazın. Əks yazılış eyni nömrəni alır. Pul həqiqətən geri qayıdıbsa, yeni köçürmə yazın. Banka və ya bankdan köçürmənin və sahibkarın pulunun əks yazılışı yazılış jurnala düşəndən sonra edilə bilər.
+Səhv yazılışı düzəltmək üçün yanında **Ləğv et** basın, tarixi seçin və səbəbi yazın. Yeni **Ləğv** sətri eyni nömrəni alır. Pul həqiqətən geri qayıdıbsa, yeni köçürmə yazın. Banka və ya bankdan köçürmənin və sahibkarın pulu yazılışı jurnala düşəndən sonra ləğv edilə bilər.
 
 ## Mesajlar
 
 | Mesaj | Nə etməli |
 |---|---|
-| **Kassa sıfırdan aşağıdır** | Daxil olan nağd pulun bir hissəsi yazılmayıb, ya da xərc, köçürmə və ya başlanğıc pul səhvdir. Heç nə bloklanmır |
+| **Kassa sıfırdan aşağıdır** | Daxil olan nağd pulun bir hissəsi yazılmayıb, ya da xərc, köçürmə və ya başlanğıc pul səhvdir. Administrator və Mühasib üçün heç nə bloklanmır. Bəzi mağazalarla məhdudlaşdırılmış istifadəçi kassadan proqrama görə orada olandan artıq nağd pul çıxara bilmir |
 | **…: kassa sıfırdan aşağı düşəcək. Yenə də qeydə ala bilərsiniz.** | Məbləği və pulun çıxdığı kassanı yoxlayın |
 | **İki fərqli yer seçin: pul elə yerində qalardı.** | **Haradan** və ya **Hara** sahəsini dəyişin |
 | **Bu kassanın başlanğıc pulu yazılmayıb** | Yalnız qeydə alınmış pul sayılır. Başlanğıc pulu yazın |

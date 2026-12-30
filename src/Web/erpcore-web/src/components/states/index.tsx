@@ -140,14 +140,16 @@ export function EmptyState({ title, hint, children }: { title: string; hint?: st
 export function Banner({
   role = 'status',
   ref,
+  className,
   children,
 }: {
   role?: 'status' | 'alert'
+  className?: string
   ref?: Ref<HTMLDivElement>
   children: ReactNode
 }) {
   return (
-    <div ref={ref} role={role} className="state-banner">
+    <div ref={ref} role={role} className={className ? `state-banner ${className}` : 'state-banner'}>
       {children}
     </div>
   )

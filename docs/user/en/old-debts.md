@@ -29,7 +29,7 @@ Write only debts for documents from before ErpCore. Do not write again a debt en
 4. Press **+ Add debt** or press Enter in the last amount to add a line. **×** removes a line. You can save up to 100 lines at once.
 5. Press **Save**. The button shows the sum, for example **Save: 1,250.00**. Ctrl+Enter does the same.
 
-**Expected:** all lines are saved, or none. A line that is wrong is named: "Nothing was saved. Line 2: ...", and its field is marked red. Fix it and press **Save** again. After a save the list shows the debts and the lines are empty again.
+**Expected:** all lines are saved, or none. A box says "Nothing was saved. Correct the lines listed below." and lists every wrong field under its line, with the customer and the old number. Press an entry to go to its field. Fix them and press **Save** again. After a save the list shows the debts and the lines are empty again.
 
 If the answer is lost, a repeat uses the same key and does not write the debts twice, and the list is read again.
 
@@ -76,7 +76,7 @@ Beside "Payment recorded." there is **Print receipt** ([print a payment receipt]
 
 Limits:
 
-- An amount above what is left is refused: "The payment is more than what is left of the debt."
+- An amount above what is left is refused. The window says how much is still to be paid and the most you can take.
 - A date before the start date is refused.
 - To take a payment back, open **Sales > Payment receipts**, select the payment and press **Reverse** in the toolbar (right `payments.reverse`: Admin and Accountant; Sales can take a payment but not take it back). Then the debt can be reversed too.
 

@@ -1,8 +1,11 @@
 import { Fragment, useRef, type ReactNode } from 'react'
 import { useIntl } from 'react-intl'
 import { OffToolbar } from '../components/OffToolbar'
+import { pinnedBar } from '../components/pinnedBar'
 import { SoonButton } from '../components/Soon'
 import { useShellKey } from '../components/shellKeys'
+import { usePhone } from '../components/usePhone'
+import { MoreMenu, type MoreItem } from '../documents/MoreMenu'
 import { message, type MessageKey } from '../i18n/locale'
 
 /**
@@ -63,12 +66,15 @@ const isListShortcut = ({ target, key }: KeyboardEvent) =>
 export function JournalToolbar({
   actions,
   selected,
+  chosen,
   columns,
   exports,
 }: {
   actions: JournalActions
   /** How the selected row is named, where the journal can say it. */
   selected?: string | null
+  /** A row of the list is chosen. Only a journal says so, and only its row turns into the phone's bar: a record list keeps this one. */
+  chosen?: boolean
   /** The column chooser, where the journal has one. */
   columns?: ReactNode
   /** The list's download links, where it has an export route. */
@@ -76,6 +82,7 @@ export function JournalToolbar({
 }) {
   const intl = useIntl()
   const bar = useRef<HTMLDivElement>(null)
+  const phone = usePhone()
 
   useShellKey((event) => {
     if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || (isTyping(event.target) && !isListShortcut(event))) return false
@@ -87,6 +94,9 @@ export function JournalToolbar({
     if (action.kind === 'off' && !event.repeat) bar.current?.querySelector<HTMLElement>(`[aria-keyshortcuts="${event.key}"]`)?.click()
     return true
   })
+
+  // A phone's filter row holds the columns and the downloads (ERPCO-927).
+  if (phone && chosen !== undefined) return <PhoneBar actions={actions} selected={selected} chosen={chosen} />
 
   // A list with no action, column choice or export has no bar at all (GH #820).
   if (!ORDER.some(([name]) => actions[name]) && !selected && !columns && !exports) return null
@@ -143,5 +153,68 @@ export function JournalToolbar({
         {exports}
       </span>
     </OffToolbar>
+  )
+}
+
+/**
+ * The bar at the foot of a journal on a phone (ERPCO-927): "Yarat" alone while no card is chosen; with one, also the one of
+ * "Təsdiqlə" and "Çap" that works, and "Daha çox" with the rest. No button stands greyed: the menu says why one does not work.
+ */
+function PhoneBar({ actions, selected, chosen }: { actions: JournalActions; selected?: string | null; chosen: boolean }) {
+  const intl = useIntl()
+  const create = actions.create?.kind === 'live' ? actions.create : null
+  const main = chosen ? (['post', 'print'] as const).find((name) => actions[name]?.kind === 'live') : undefined
+  // Loading from a file needs no row: it stands with the other file actions, on the filter screen.
+  const rest: MoreItem[] = !chosen
+    ? []
+    : ORDER.flatMap(([name, key]) => {
+        const action = actions[name]
+        if (!action || name === 'importFile' || name === main || (name === 'create' && create)) return []
+        return [
+          {
+            id: name,
+            label: action.label ?? key,
+            offReason: action.kind === 'off' ? action.reason : null,
+            onChoose: () => {
+              if (action.kind === 'live' && !action.busy) action.onClick()
+            },
+          },
+        ]
+      })
+  if (!create && !main && rest.length === 0) return null
+
+  const button = (name: ActionName, className: string) => {
+    const action = actions[name]
+    if (action?.kind !== 'live') return null
+    const key = action.label ?? ORDER.find(([candidate]) => candidate === name)![1]
+    return (
+      <button
+        type="button"
+        className={className}
+        disabled={action.busy}
+        aria-keyshortcuts={KEYS[name]?.key}
+        onClick={action.onClick}
+      >
+        {intl.formatMessage(message(key))}
+      </button>
+    )
+  }
+
+  return (
+    <div
+      ref={pinnedBar}
+      className="journal-toolbar list-toolbar phone-list-bar"
+      role="toolbar"
+      aria-label={intl.formatMessage(message('journal.toolbar'))}
+    >
+      {chosen && selected && (
+        <span className="muted phone-list-bar-selected">{intl.formatMessage(message('journal.selected'), { name: selected })}</span>
+      )}
+      {button('create', 'journal-button primary')}
+      {main && button(main, 'journal-button')}
+      {rest.length > 0 && <MoreMenu items={rest} busy={false} />}
+      {actions.markDeleted?.deletesDraft && <span hidden data-deletes-draft />}
+      {actions.create?.pays && <span hidden data-insert-pays />}
+    </div>
   )
 }

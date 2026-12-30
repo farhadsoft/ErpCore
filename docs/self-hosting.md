@@ -416,7 +416,7 @@ If you prefer files, set `DataProtection:KeysPath` (for example `/data/keys` wit
 
 ### Signed-in sessions
 
-The browser's session cookie is small: it names a random session id and holds no token. The session itself, with the refresh token, is a row in `identity.bff_sessions`, encrypted with the key ring above under a key that also needs the session id, which only the browser has. The row is keyed by the SHA-256 of the id, never the id. Signing out deletes the row, so a copied cookie stops working on its next request; a session is refused 8 hours after its last renewal, or once its company's session lifetime from the sign-in has passed (24 hours by default, 1 to 720 set by a company administrator; activity does not extend it), and its row deleted, and an hourly sweep removes the rest. After the lifetime the host session ends and the user signs in again; the sign-in page asks for the password unless its own login cookie, which a visit to an account page can renew, is still younger than the lifetime, which holds for as long as the browser keeps visiting those pages (GH #727). Signing in and switching company each start a new session id, and a user keeps at most 20 sessions: a new one ends the oldest. A row that cannot be decrypted (for example after the key ring was replaced by mistake) signs nobody in but is kept until it expires, so restoring the right key ring brings the sessions back; the log then says so at most once a minute. The same holds for a row whose `user_id` or `tenant_id` no longer matches its ticket (edited in the database): no session, row kept, one warning a minute. A session's user and company are written once, when it starts; a renewal never changes them. Disabling a member, or ending their sessions from the member API, deletes their rows in that company at once; a password reset deletes all of the user's rows and revokes their tokens.
+The browser's session cookie is small: it names a random session id and holds no token. The session itself, with the refresh token, is a row in `identity.bff_sessions`, encrypted with the key ring above under a key that also needs the session id, which only the browser has. The row is keyed by the SHA-256 of the id, never the id. Signing out deletes the row, so a copied cookie stops working on its next request; a session is refused 8 hours after its last renewal, or once its company's session lifetime from the password has passed (24 hours by default, 1 to 720 set by a company administrator; activity does not extend it), and its row deleted, and an hourly sweep removes the rest. After the lifetime the host session ends and the sign-in page asks for the password again: the lifetime counts from the moment the password was typed, and neither a visit to an account page nor a sign-in that needed no password moves it (GH #727). Signing in and switching company each start a new session id, and a user keeps at most 20 sessions: a new one ends the oldest. A row that cannot be decrypted (for example after the key ring was replaced by mistake) signs nobody in but is kept until it expires, so restoring the right key ring brings the sessions back; the log then says so at most once a minute. The same holds for a row whose `user_id` or `tenant_id` no longer matches its ticket (edited in the database): no session, row kept, one warning a minute. A session's user and company are written once, when it starts; a renewal never changes them. Disabling a member, or ending their sessions from the member API, deletes their rows in that company at once; a password reset deletes all of the user's rows and revokes their tokens.
 
 Every request that carries the cookie reads one row, static files included; with the database down, signed-in browsers get 500 (a generic problem, no detail) and signed-out ones are not affected. The log categories `OpenIddict.Server` and `Microsoft.AspNetCore.DataProtection` stay at `Information` or above whatever `Logging` says, because below it they write tokens, email addresses and the raw session id; a stricter level (`Warning`, `Error`) still applies.
 
@@ -601,6 +601,19 @@ To change the limits, add to the `erpcore-app` service's `environment` in `deplo
 | `HeavyReads__Waiting` | `8` | requests that may wait for their turn |
 | `HeavyReads__WaitingPerCompany` | `3` | how many of those one company may hold |
 | `HeavyReads__WaitSeconds` | `30` | how long a request waits before it is refused |
+
+## Invoice previews and copies without tax numbers
+
+The issued PDF of an invoice is drawn once and stored. The preview of a draft and the copy without tax numbers are drawn on every request, so the app draws **one of them at a time for the whole installation** and limits how many a company may ask for. An issued invoice does not wait in this line: at most one of these papers is drawn in front of it. A request over a limit is answered `429` with `Retry-After`: `sales.print_rate_limited` (the company's minute is used up) or `sales.print_busy` (no place to wait, or no turn in time). The counters live in the memory of each app instance.
+
+To change the limits, add to the `erpcore-app` service's `environment` in `deploy/docker-compose.yml`:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `Sales__Print__PerCompanyPerMinute` | `60` | previews and copies without tax numbers one company may ask for in a minute |
+| `Sales__Print__Waiting` | `16` | requests that may wait for their turn |
+| `Sales__Print__WaitingPerCompany` | `6` | how many of those one company may hold |
+| `Sales__Print__WaitSeconds` | `10` | how long a request waits before it is refused |
 
 ## AI assistant
 
@@ -1058,6 +1071,10 @@ The update moves the signed-in session from the cookie to the database (migratio
 ### Session lifetime and ending sessions (GH #6, part 2)
 
 Migration `AddSessionLifetime` adds `identity.tenants.session_lifetime_hours` (default 24, held between 1 and 720 by a check) and, on `identity.bff_sessions`, the sign-in time and the absolute end. Existing sessions count from when they were stored, so one already older than a day ends at its next request. Nothing to configure.
+
+### Sign-in: the session limit counts from the password (GH #727)
+
+After the update a browser types the password once at its next sign-in at the sign-in page. Sessions already signed in end when they would have. Nothing to configure.
 
 ### Data Protection certificate (GH #7)
 

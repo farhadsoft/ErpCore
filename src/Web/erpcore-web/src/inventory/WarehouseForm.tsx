@@ -13,6 +13,7 @@ import { useRetailBuyers } from '../documents/useRetailBuyers'
 import { offerRetailBuyer } from '../sales/retail'
 import { useUnsavedChanges } from '../unsaved'
 import { saveWarehouse, type WarehouseInput } from './api'
+import { useWarehouseList } from './useWarehouses'
 import { useInventoryFailure } from './useInventoryFailure'
 import { useWarehouseCodeOff } from './useWarehouseCodeOff'
 import { inlineRefusal } from '../i18n/useProblemTitle'
@@ -23,6 +24,9 @@ const inputOf = (warehouse: Warehouse | null): WarehouseInput => ({
   isActive: warehouse?.isActive ?? true,
   kind: warehouse?.kind ?? 'warehouse',
 })
+
+/** What the form holds; a kind nobody has chosen is left out. */
+type Draft = Omit<WarehouseInput, 'kind'> & { kind?: WarehouseKind }
 
 /** One warehouse: code, name, kind and whether it is in use. The journal's row is the whole record, so opening loads nothing. */
 export function WarehouseForm({
@@ -40,7 +44,10 @@ export function WarehouseForm({
   const id = useId()
   const validation = useFormValidation()
   const [warehouse, setWarehouse] = useState(initial)
-  const [draft, setDraft] = useState(() => inputOf(initial))
+  const [draft, setDraft] = useState<Draft>(() => {
+    const input = inputOf(initial)
+    return initial ? input : { ...input, kind: undefined }
+  })
   const [confirmLeave, setConfirmLeave] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -54,11 +61,20 @@ export function WarehouseForm({
   const offered = told ?? ownBuyer?.offered === true
   // Null while untouched: the tick then says what the company already has.
   const [ticked, setTicked] = useState<boolean | null>(null)
+  // While the company has no active shop, a new warehouse starts as one (ERPCO-937): without a shop nothing is sold.
+  const list = useWarehouseList()
+  const startKind: WarehouseKind = list && !list.some((other) => other.kind === 'shop' && other.isActive) ? 'shop' : 'warehouse'
+  // What the form shows with nothing typed.
+  const untouched = warehouse ? inputOf(warehouse) : { ...inputOf(null), kind: startKind }
+  const kind = draft.kind ?? untouched.kind
+  const input: WarehouseInput = { ...draft, kind }
   // Choosing the kind "shop" is enough (decision 182): the buyer comes with it, without a tick of its own.
-  const choosing = draft.kind === 'shop' && warehouse?.kind !== 'shop' && !ownBuyer
+  const choosing = kind === 'shop' && warehouse?.kind !== 'shop' && !ownBuyer
   const shop = choosing || (ticked ?? offered)
 
-  const changed = JSON.stringify(draft) !== JSON.stringify(inputOf(warehouse)) || shop !== offered
+  // The buyer of a shop that the form itself proposed is no change of the user's.
+  const proposed = !warehouse && kind === 'shop' && startKind === 'shop'
+  const changed = JSON.stringify(input) !== JSON.stringify(untouched) || (!proposed && shop !== offered)
   useUnsavedChanges(changed)
 
   // A new warehouse may leave the code to the program; one that exists keeps its own.
@@ -77,7 +93,7 @@ export function WarehouseForm({
     const stay = (event.nativeEvent as SubmitEvent).submitter?.getAttribute('value') === 'stay'
     setBusy(true)
     try {
-      const next = await saveWarehouse(warehouse?.id ?? null, draft)
+      const next = await saveWarehouse(warehouse?.id ?? null, input)
       setWarehouse(next)
       setDraft(inputOf(next))
       // The buyer is a second call: a refusal of it leaves a saved warehouse, and the list still offers to make it.
@@ -211,7 +227,7 @@ export function WarehouseForm({
           {field('code', 32, codeNeeded)}
           <div className="field">
             <label htmlFor={`${id}-kind`}>{intl.formatMessage(message('journal.column.kind'))}</label>
-            <select id={`${id}-kind`} value={draft.kind} onChange={(event) => edit({ kind: event.target.value as WarehouseKind })}>
+            <select id={`${id}-kind`} value={kind} onChange={(event) => edit({ kind: event.target.value as WarehouseKind })}>
               {WAREHOUSE_KINDS.map((kind) => (
                 <option key={kind} value={kind}>
                   {intl.formatMessage(message(WAREHOUSE_KIND_LABELS[kind]))}

@@ -133,7 +133,7 @@ Open **Warehouse > Transfer differences and losses**. It has one row for each se
 
 Choose the period, the warehouses, a product or a reason. The period is the day the difference was first recorded. **CSV** and **XLSX** need the right to export reports. A member limited to some warehouses sees the transfers from or to them.
 
-While two-step transfers are not on, there are no differences and the report says **No transfer differences in this period**.
+If no transfer had a difference in the period (for example, two-step transfers were never on), the report says **No transfer differences in this period**.
 
 ## Counting a warehouse with open transfers
 

@@ -133,6 +133,19 @@ describe('account card (ERPCO-253)', () => {
     expect(screen.queryByText(az['accountCard.pick'])).toBeNull()
   })
 
+  it('says on the printed paper that the period is all, when none is chosen (ERPCO-879)', async () => {
+    stubApi(() => undefined)
+    show()
+    await chooseAccount()
+    await screen.findByRole('table')
+
+    fireEvent.click(screen.getByRole('button', { name: /^Dövr:/ }))
+    const dialog = screen.getByRole('dialog', { name: az['journal.period.dialog'] })
+    fireEvent.click(within(dialog).getByRole('button', { name: az['journal.period.all'] }))
+
+    await waitFor(() => expect(document.querySelector('.report-paper .report-summary li')?.textContent).toBe('Dövr: Hamısı'))
+  })
+
   it('opens the whole entry behind a line, read only', async () => {
     const asked = stubApi(() => undefined)
     show()

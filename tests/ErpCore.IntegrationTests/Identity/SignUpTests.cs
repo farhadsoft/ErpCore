@@ -6,6 +6,7 @@ using ErpCore.IntegrationTests.Api;
 using ErpCore.Modules.Identity.Application;
 using ErpCore.Modules.Identity.Contracts;
 using ErpCore.SharedKernel;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
@@ -93,7 +94,7 @@ public sealed class SignUpTests(PostgresFixture postgres) : IAsyncLifetime, ICla
 
         // Read back the way the application reads it: as the runtime role, with the new tenant set.
         await using var app = await TestDatabase.OpenAppConnectionAsync(postgres.AppConnectionString, tenant, cancellationToken);
-        Assert.Equal(["Accountant", "Admin", "Cashier", "Sales", "Shop expenses", "Shop manager", "Warehouse"], await TestDatabase.StringsAsync(app, "SELECT name FROM identity.tenant_roles ORDER BY name", cancellationToken));
+        Assert.Equal(["Accountant", "Admin", "Cashier", "Price editor", "Sales", "Shop expenses", "Shop manager", "Warehouse"], await TestDatabase.StringsAsync(app, "SELECT name FROM identity.tenant_roles ORDER BY name", cancellationToken));
         Assert.Equal(["Active"], await TestDatabase.StringsAsync(app, "SELECT status FROM identity.tenant_memberships", cancellationToken));
         Assert.Equal(
             ["Admin"],
@@ -147,6 +148,7 @@ public sealed class SignUpTests(PostgresFixture postgres) : IAsyncLifetime, ICla
                 "Cashier:sales.post",
                 "Cashier:sales.read",
                 "Cashier:sales.write",
+                "Price editor:sales.price.edit",
                 "Sales:catalog.read",
                 "Sales:identity.employees.read",
                 "Sales:inventory.read",
@@ -413,6 +415,37 @@ public sealed class SignUpTests(PostgresFixture postgres) : IAsyncLifetime, ICla
 
         Assert.Equal(["false 2000-01-01"], await CompanyRowsAsync(result.Value, "SELECT is_vat_payer::text || ' ' || effective_from::text FROM sales.vat_statuses"));
         Assert.Empty(await CompanyRowsAsync(result.Value, "SELECT rate_code FROM catalog.vat_rate_settings"));
+        Assert.Single(await CompanyRowsAsync(result.Value, "SELECT action FROM audit.entries WHERE entity_type = 'VatStatus'"));
+    }
+
+    [Fact]
+    public async Task No_company_is_left_when_its_not_a_vat_payer_answer_cannot_be_written()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        _ = _factory.Services;
+        await using var owner = await TestDatabase.OpenOwnerConnectionAsync(postgres.MigrationsConnectionString, cancellationToken);
+        var (tenants, users) = (await CountAsync(owner, "identity.tenants"), await CountAsync(owner, "identity.\"AspNetUsers\""));
+        var request = new SignUpRequest("Acme", "AZ", "AZN", null, NewEmail(), Password, IsVatPayer: false);
+
+        await TestDatabase.ExecuteAsync(owner, """
+            CREATE FUNCTION sales.refuse_vat_status() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'refused by the test'; END $$;
+            CREATE TRIGGER refuse_vat_status BEFORE INSERT ON sales.vat_statuses FOR EACH ROW EXECUTE FUNCTION sales.refuse_vat_status();
+            """, cancellationToken);
+        try
+        {
+            await Assert.ThrowsAsync<DbUpdateException>(() => SignUpAsync(request));
+        }
+        finally
+        {
+            await TestDatabase.ExecuteAsync(owner, "DROP TRIGGER refuse_vat_status ON sales.vat_statuses; DROP FUNCTION sales.refuse_vat_status();", cancellationToken);
+        }
+
+        Assert.Equal((tenants, users), (await CountAsync(owner, "identity.tenants"), await CountAsync(owner, "identity.\"AspNetUsers\"")));
+
+        // Nothing kept the address, so the person can sign up again, and the answer is written this time.
+        var again = await SignUpAsync(request);
+        Assert.True(again.IsSuccess, again.Error?.Message);
+        Assert.Equal(["false"], await CompanyRowsAsync(again.Value, "SELECT is_vat_payer::text FROM sales.vat_statuses"));
     }
 
     [Fact]

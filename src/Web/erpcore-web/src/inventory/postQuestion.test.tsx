@@ -37,15 +37,17 @@ vi.mock('../documents/ReferenceSelect', () => ({
     ariaLabel,
     value,
     forLine,
+    opener,
     onChange,
   }: {
     ariaLabel: string
     value: string
     forLine?: boolean
+    opener?: { text: string }
     onChange: (id: string, label: string, row?: { unitCode?: string; code?: string }) => void
   }) => (
     <select
-      aria-label={ariaLabel}
+      aria-label={opener?.text ?? ariaLabel}
       value={value}
       onChange={(event) => {
         const id = event.target.value as keyof typeof products
@@ -150,9 +152,11 @@ async function ask(kind: PostingKind, ...lines: Typed[]) {
   if (kind === 'transfer') type(az['posting.to'], 'w-2')
   if (kind === 'receipt') type(az['form.field.supplier'], 's-1')
   lines.forEach(([product, quantity, unitCost], index) => {
-    if (index > 0) fireEvent.click(screen.getByRole('button', { name: az['form.line.add'] }))
+    // A phone makes the line by the choice of its product; the desk has it, or adds it, first.
+    const onPhone = screen.queryByLabelText(az['count.find.add'])
+    if (!onPhone && index > 0) fireEvent.click(screen.getByRole('button', { name: az['form.line.add'] }))
     const at = `(sətir ${index + 1})`
-    type(`${az['form.line.product']} ${at}`, product)
+    type(onPhone ? az['count.find.add'] : `${az['form.line.product']} ${at}`, product)
     type(`${az['posting.quantity']} ${at}`, quantity)
     if (unitCost !== undefined) type(`${az['posting.unitCost']} ${at}`, unitCost)
   })

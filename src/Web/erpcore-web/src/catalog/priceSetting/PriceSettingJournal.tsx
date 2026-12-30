@@ -153,7 +153,7 @@ export function PriceSettingJournal({
         rows={rows}
         rowKey={(row) => row.id}
         state={{ of: (row) => STATE_OF[row.status], legend: ['draft', 'posted', 'cancelled'] }}
-        selection={{ key: selected, onSelect: (row) => setSelected(row.id), onOpen: (row) => onOpen(row.id) }}
+        selection={{ key: selected, onSelect: (row) => setSelected(row.id), onDrop: () => setSelected(null), onOpen: (row) => onOpen(row.id) }}
         actionError={deleteError?.text}
         loading={journal.loading}
         error={journal.error}

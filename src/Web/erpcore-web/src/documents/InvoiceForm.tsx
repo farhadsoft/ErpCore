@@ -62,8 +62,8 @@ import { RetailFix, RetailHint, RetailUnpaid } from './RetailNotes'
 import { useRetailAdmin } from './useRetailAdmin'
 import { useRetailBuyers, useShopChoice } from './useRetailBuyers'
 import { above } from './useOrderMoney'
-import { lineItems, lineSaid, priceItems } from './lineSaid'
-import { refusedAt, refusedCells, refusedLine, stillRefused, type Refused, type RefusedCell } from './refusedAt'
+import { fieldFaults } from './lineSaid'
+import { refusedCells, stillRefused, type Refused, type RefusedCell } from './refusedAt'
 import {
   blankDraft,
   draftOf,
@@ -81,15 +81,17 @@ import { EmployeeBar, EmployeeDialogs, EmployeeSelect } from '../employees/Emplo
 import { BarSum } from './BarSum'
 import { useEmployeeChoice } from '../employees/useEmployeeChoice'
 import { useCorrectedInvoice } from './useCorrectedInvoice'
-import { FIELD_LABELS } from './fieldLabels'
 import { PdfScreen } from './PdfScreen'
 import { PendingField } from './PendingField'
 import { priceListOf, withPriceList } from './priceList'
+import { HeldPriceNotes } from './HeldPriceNotes'
 import { PriceListField } from './PriceListField'
 import { usePriceList } from './usePriceList'
 import { useFailureText } from './useFailureText'
 import { useUnmarkRefusal } from './useUnmarkRefusal'
 import { ProblemText } from '../components/ProblemText'
+import { documentProblems, gapId, missingCells, useDocumentProblems, type HeaderPlace } from './useDocumentProblems'
+import { useAsked } from './useAsked'
 import { useGoToField } from './useGoToField'
 import { inSentence, type Said } from '../i18n/useProblemTitle'
 import { useHeldForDraft, useUsedFromOrder } from './useInvoiceMoney'
@@ -185,6 +187,9 @@ export function InvoiceForm({ id, copyOf = null, startPanel, onClose, onOpenOrde
     />
   )
 }
+
+/** The header's fields as the page has them, for the order of the box's lines. */
+const HEADER_ORDER: HeaderPlace[] = ['customer', 'date', 'warehouse', 'saleDate', 'priceList']
 
 function InvoiceEditor({
   initial,
@@ -289,6 +294,10 @@ function InvoiceEditor({
   const readOnly = closed || !mayWrite
   const { book } = useSeries(readOnly ? [] : draft.lines.map((line) => line.productId))
   const changed = snapshot(draft) !== saved
+  // One box at the top says what a press found empty and what the server refused in a field (GH #822).
+  const gaps = useAsked(missingFields(draft, book).map((gap) => ({ ...gap, id: gapId(gap, draft) })))
+  const [pressed, setPressed] = useState<'save' | 'post'>('save')
+  const [footnote, setFootnote] = useState<Said>()
   useUnsavedChanges(changed && !readOnly)
   // In a window of its own nothing this form opens takes its place, so what was typed stays where it is.
   const documentWindow = useDocumentWindow()
@@ -301,6 +310,18 @@ function InvoiceEditor({
     editable: !readOnly,
     isNew: initial === null && copyOf === null && detail === null,
     savedName: (detail ?? copyOf)?.priceListName,
+    isCopy: copyOf !== null && detail === null,
+    storedCustomer: detail?.customerId ?? null,
+    storedList: detail?.priceListId,
+    today: companyToday,
+  })
+  const priced = prices.explained(gaps.left)
+  const problems = useDocumentProblems(form, documentProblems(intl, draft, priced.fields, refused, HEADER_ORDER, priced.said), {
+    busy,
+    heading: intl.formatMessage(message(pressed === 'post' ? 'validation.summary.notPosted' : 'validation.summary.notSaved')),
+    note: footnote,
+    tab,
+    onTab: setTab,
   })
   const posted = detail?.status === 'posted'
   // Counts the payments recorded here, so the line under the totals asks again.
@@ -504,15 +525,25 @@ function InvoiceEditor({
 
   /** Names what is missing before anything is sent; true when the draft can be saved. */
   function complete(): boolean {
-    const gaps = missingFields(draft, book)
-    if (gaps.length === 0) return true
-    const fields = gaps.map((gap) => {
-      const field = intl.formatMessage(message(FIELD_LABELS[gap.field]))
-      return gap.line === undefined ? field : intl.formatMessage(message('form.required.line'), { field, line: gap.line })
-    })
+    if (gaps.ask()) return true
     setNotice(null)
-    setError({ text: intl.formatMessage(message('form.required'), { fields: fields.join(', ') }) })
+    problems.raise()
     return false
+  }
+
+  /** A new press: what the last one said is over. */
+  function pressedFor(action: 'save' | 'post') {
+    setPressed(action)
+    setFootnote(undefined)
+    setRefused([])
+    gaps.ask([])
+  }
+
+  /** What the server refused in one field or several goes to the box at the top, and the cursor to the first. */
+  function boxed(faults: Refused[], said: Said) {
+    setRefused(faults)
+    setFootnote(said)
+    problems.raise()
   }
 
   /** Asks before posting; an incomplete draft is told what it lacks instead. */
@@ -520,6 +551,7 @@ function InvoiceEditor({
     setError(null)
     setFix(null)
     setOwing(null)
+    pressedFor('post')
     if ((!detail || changed) && !complete()) return
     const close = action === 'postClose'
     const invoice = detail?.kind !== 'credit_note'
@@ -532,7 +564,6 @@ function InvoiceEditor({
     }
     // The goods are asked for before any money is counted, in posting's own words (ERPCO-801).
     if (invoice) {
-      setRefused([])
       setLackedStock(false)
       // Nothing is typed or pressed again while the server is asked.
       setBusy(true)
@@ -591,38 +622,18 @@ function InvoiceEditor({
     return { next, shown: show(next) }
   }
 
-  /** A refused save: the message, and the mark on what it points at. */
+  /** A refused save: what points at a field goes to the box, the rest to the message. */
   function saveRefused(cause: unknown) {
-    const listed = priceItems(intl, reason, cause, draft)
-    if (listed) {
-      const cells = listed.map(({ cell }) => cell)
-      setRefused(cells)
-      setError({ ...inSentence(reason(cause), (said) => saveFailure(intl, said)), items: listed.map(({ item }) => item), cells })
-      return
-    }
-    const cells = refusedCells(cause, draft)
-    if (cells.length > 1) {
-      const said = reason(cause)
-      setRefused(cells)
-      setError({
-        ...said,
-        text: saveFailure(intl, intl.formatMessage(message('lineRefusal.several'))),
-        items: lineItems(intl, said, cause, cells, draft),
-        cells,
-      })
-      return
-    }
-    const at = refusedAt(cause, draft)
-    setRefused(at ? [at] : [])
-    // The exemption basis stands on the other tab: the mark must be in view.
-    if (at?.field === 'exemptionBasis') setTab('extra')
-    setError(inSentence(lineSaid(intl, reason(cause), cause, at, draft), (said) => saveFailure(intl, said, refusedLine(at))))
+    const said = reason(cause)
+    const faults = fieldFaults(intl, reason, cause, draft, said)
+    if (faults.length > 0 && detail?.kind !== 'credit_note') boxed(faults, said)
+    else setError(inSentence(said, (words) => saveFailure(intl, words)))
   }
 
   async function onSave() {
     setError(null)
     setLackedStock(false)
-    setRefused([])
+    pressedFor('save')
     if (!complete()) return
     setBusy(true)
     try {
@@ -642,9 +653,9 @@ function InvoiceEditor({
   async function onPost(close: boolean, payment?: PostPayment, take = false, change?: Change): Promise<PayRefusal | null> {
     setConfirm(null)
     setError(null)
-    setRefused([])
     setFix(null)
     setLackedStock(false)
+    pressedFor('post')
     if ((!detail || changed) && !complete()) {
       setPay(null)
       return null
@@ -750,11 +761,19 @@ function InvoiceEditor({
 
   /** Marks every line a refusal names (decision 174) and says it; `posting` is the kind of the draft a post was refused for. */
   function markRefused(cause: unknown, sent: Draft, posting?: InvoiceDetail['kind']) {
-    const { said, refused, itemCells } = postRefusal(intl, reason, cause, sent, can(user, 'inventory.write'))
+    // A credit note's draft is fixed, so the sale's "change the date to today" is no way out of it.
+    const inForm =
+      posting === 'credit_note' && cause instanceof ProblemError && cause.code === 'sales.date_not_today'
+        ? (failed: unknown) => ({ ...reason(failed), text: intl.formatMessage(message('credit.dateNotToday')) })
+        : reason
+    const { said, refused, itemCells, faults, lead } = postRefusal(intl, inForm, cause, sent, can(user, 'inventory.write'))
     setLackedStock(cause instanceof ProblemError && cause.code === 'inventory.insufficient_stock')
     const cells = refusedCells(cause, sent)
     setRefused(cells.length > 1 || !refused ? cells : [refused])
-    setError({ ...(posting ? keptAsDraft(intl, said, cause, posting) : said), cells: itemCells })
+    const words = posting ? keptAsDraft(intl, said, cause, posting) : said
+    // A credit note's refusals keep the window (the drawing of GH #822).
+    if (faults.length > 0 && posting !== 'credit_note') boxed(faults, lead ? { ...words, next: [lead, words.next].filter(Boolean).join(' ') } : words)
+    else setError({ ...words, cells: itemCells })
   }
 
   /** A click on a listed short line closes the message and goes to that line's field. */
@@ -1203,6 +1222,9 @@ function InvoiceEditor({
         />
       )}
 
+      {problems.alert}
+      <HeldPriceNotes prices={prices} date={draft.issueDate} />
+
       {/* What is on its way replaces the draft when it is answered, so nothing is edited meanwhile. The tabs stay usable. */}
       <fieldset className="form-body" disabled={busy}>
         <div className="document-fields invoice-header">
@@ -1215,7 +1237,7 @@ function InvoiceEditor({
             </label>
           )}
           <div className={`field-wide retail-customer${retail.buyers.length > 0 ? ' retail-wide' : ''}`}>
-            <label>
+            <label data-field="customer">
               {intl.formatMessage(message('form.field.customer'))}
               <ReferenceSelect
                 entity="customer"
@@ -1249,10 +1271,11 @@ function InvoiceEditor({
               </button>
             )}
           </div>
-          <label>
+          <label data-field="date">
             {intl.formatMessage(message('form.field.issueDate'))}
             <input
               type="date"
+              aria-label={intl.formatMessage(message('form.field.issueDate'))}
               {...ownDay}
               value={draft.issueDate}
               disabled={readOnly}
@@ -1261,8 +1284,9 @@ function InvoiceEditor({
                 prices.dateChanged()
                 edit({ issueDate: event.target.value })
               }} />
+            {problems.under('date')}
           </label>
-          <label className="field-warehouse">
+          <label className="field-warehouse" data-field="warehouse">
             {intl.formatMessage(message('form.field.warehouse'))}
             <WarehouseSelect
               ariaLabel={intl.formatMessage(message('form.field.warehouse'))}
@@ -1278,18 +1302,24 @@ function InvoiceEditor({
               }}
             />
           </label>
-          <label>
+          <label data-field="saleDate">
             {intl.formatMessage(message('form.field.saleDate'))}
             <input
               type="date"
+              aria-label={intl.formatMessage(message('form.field.saleDate'))}
               {...ownDay}
               value={draft.saleDate}
               disabled={readOnly}
               aria-invalid={refused.some((one) => one.field === 'saleDate') || undefined}
               onChange={(event) => edit({ saleDate: event.target.value })}
             />
+            {problems.under('saleDate')}
           </label>
-          {!creditNote && <PriceListField prices={prices} invalid={refused.some((one) => one.field === 'priceList')} />}
+          {!creditNote && (
+            <PriceListField prices={prices} invalid={refused.some((one) => one.field === 'priceList')}>
+              {problems.under('priceList')}
+            </PriceListField>
+          )}
           {postable && !phone && <EmployeeSelect choice={employee} warehouseId={draft.warehouseId} />}
           {posted && detail.employeeName && (
             <label>
@@ -1373,11 +1403,12 @@ function InvoiceEditor({
               totals={totals}
               currency={currency}
               readOnly={readOnly}
-              refused={refused}
+              refused={[...refused, ...missingCells(gaps.left, draft)]}
               vatFree={vatFree}
               onChange={(lines) => edit({ lines })}
               onProduct={prices.productChosen}
               priceHint={prices.hint}
+              priceLock={prices.lock}
               series={{ book, warehouseId: draft.warehouseId }}
               stockWarehouseId={priceChange ? undefined : draft.warehouseId}
               priceAt={creditNote ? undefined : { listId: draft.priceListId, on: draft.issueDate }}
@@ -1391,15 +1422,17 @@ function InvoiceEditor({
               {intl.formatMessage(message('form.field.dueDate'))}
               <input type="date" value={draft.dueDate} disabled={readOnly} onChange={(event) => edit({ dueDate: event.target.value })} />
             </label>
-            <label>
+            <label data-field="exemptionBasis">
               {intl.formatMessage(message('form.field.exemptionBasis'))}
               <input
                 type="text"
+                aria-label={intl.formatMessage(message('form.field.exemptionBasis'))}
                 value={draft.exemptionBasis}
                 disabled={readOnly}
                 aria-invalid={refused.some((one) => one.field === 'exemptionBasis') || undefined}
                 onChange={(event) => edit({ exemptionBasis: event.target.value })}
               />
+              {problems.under('exemptionBasis')}
             </label>
           </div>
         )}

@@ -131,9 +131,9 @@ Açılmış yerdəyişmədə **Göndərilib** sütunu görünür. **Qəbul edili
 | Zərər (maya), Açıq (maya) | Zərər yazılanın və hələ açıq qalanın maya dəyəri, cəmləri ilə. Yalnız maya dəyərini görə bilən üzvə göstərilir |
 | Kim və nə vaxt | Fərqi ilk kim qeyd edib və son addımı kim atıb |
 
-Dövrü, anbarları, məhsulu və ya səbəbi seçin. Dövr fərqin ilk qeyd olunduğu gündür. **CSV** və **XLSX** üçün hesabat ixracı hüququ lazımdır. Bəzi anbarlarla məhdudlaşdırılmış üzv yalnız o anbarlardan və ya o anbarlara olan yerdəyişmələri görür.
+Dövrü, anbarları, məhsulu və ya səbəbi seçin. Dövr fərqin ilk qeyd olunduğu gündür. **CSV** və **XLSX** üçün hesabatın fayla yüklənməsi hüququ lazımdır. Bəzi anbarlarla məhdudlaşdırılmış üzv yalnız o anbarlardan və ya o anbarlara olan yerdəyişmələri görür.
 
-İki addımlı yerdəyişmə qoşulmayıbsa, fərq olmur və hesabat **Bu dövrdə yerdəyişmə fərqi yoxdur** yazır.
+Dövrdə fərqli yerdəyişmə yoxdursa (məsələn, iki addımlı yerdəyişmə heç qoşulmayıbsa), hesabat **Bu dövrdə yerdəyişmə fərqi yoxdur** yazır.
 
 ## Açıq yerdəyişməsi olan anbarı saymaq
 
@@ -147,7 +147,7 @@ Dövrü, anbarları, məhsulu və ya səbəbi seçin. Dövr fərqin ilk qeyd olu
 
 Sınaq şirkətində yoxlayın. Bu əməliyyatları ləğv etmək olmur. İki anbar və birincisində bir məhsulun iki vahidi lazımdır.
 
-1. Admin kimi daxil olun. **Tənzimləmələr > Şirkət** açın, sonra **Anbar tənzimləmələri** tabını seçin. **Qəbulu təsdiqləmək tələb olunsun** seçimini yandırıb **Yadda saxla** basın.
+1. Administrator kimi daxil olun. **Tənzimləmələr > Şirkət** açın, sonra **Anbar tənzimləmələri** tabını seçin. **Qəbulu təsdiqləmək tələb olunsun** seçimini yandırıb **Yadda saxla** basın.
 2. **Anbar > Anbarlar arası yerdəyişmə** açın, **Yarat** basın və iki vahidlik yerdəyişmə təsdiqləyin. **Anbar > Yolda olan mallar** açın. Gözlənilən nəticə: yerdəyişmə siyahıda **Yolda** nişanı ilə görünür, menyu bəndinin yanında rəqəm var.
 3. Sənədi açıb **Çap** basın. Gözlənilən nəticə: boş **Gələn** sütunu, iki imza yeri, maya dəyəri yoxdur.
 4. **Qəbul et** basın. **Gəldi** xanasını 1 edin, **Əskik** səbəbini seçin və **Fərqlə qəbul et** basın. Gözlənilən nəticə: **Fərq var** nişanı.

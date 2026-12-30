@@ -353,10 +353,10 @@ function MoneyOut({ till, today, version, onReverse }: { till: Till; today: stri
                     <button
                       type="button"
                       className="journal-button"
-                      aria-label={`${label('journal.action.reverse')}: ${expense.number}`}
+                      aria-label={`${label('journal.action.cancelRecord')}: ${expense.number}`}
                       onClick={() => onReverse(expense)}
                     >
-                      {label('journal.action.reverse')}
+                      {label('journal.action.cancelRecord')}
                     </button>
                   ) : (
                     <ExpenseState expense={expense} />

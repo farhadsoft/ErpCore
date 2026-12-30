@@ -41,7 +41,7 @@ internal sealed class ForgotPasswordModel(IAccountService accounts, AuthRateLimi
 
         await accounts.RequestPasswordResetAsync(Email, links.For("/Account/ResetPassword"), HttpContext.Language(), HttpContext.RequestAborted);
         Sent = true;
-        Message = HttpContext.T("If that address belongs to a confirmed account, a reset link is on its way.");
+        Message = HttpContext.T("If that address belongs to an account, a reset link is on its way.");
         return Page();
     }
 }

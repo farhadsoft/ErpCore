@@ -9,6 +9,7 @@ import { useWindowState } from '../components/windowContext'
 import { useShownRefusal } from '../components/useShownRefusal'
 import { DecimalInput } from '../documents/DecimalInput'
 import { DocumentHeading, FormButton, useDocumentKeys } from '../documents/DocumentChrome'
+import { foldSearch } from '../documents/foldSearch'
 import { newLineKey } from '../documents/draft'
 import { LineToolbar, useLineTable } from '../documents/LineTable'
 import { ReferenceSelect } from '../documents/ReferenceSelect'
@@ -128,6 +129,8 @@ const inputOf = (lines: LineDraft[], book?: SeriesBook): CountLineInput[] =>
 /** A line left empty is not counted (ERPCO-805): it is not sent, and its stock does not change. 0 is a count of none. */
 const isCounted = (line: LineDraft) => line.countedQuantity.trim() !== ''
 
+const STOCKED = { field: 'kind', value: 'goods' }
+
 /** The most lines the server takes on one count. */
 const MAX_LINES = 500
 
@@ -214,7 +217,11 @@ export function CountForm({ id, onClose, viewOnly = false, openItem }: Props) {
   return <CountEditor initial={loaded} onClose={onClose} viewOnly={viewOnly} openItem={openItem} />
 }
 
-type Fault = { id: string; name: string } | { id: string; key: string; typed: string } | { id: string; said: string; note: string }
+type Fault =
+  | { id: string; name: string }
+  | { id: string; key: string; typed: string }
+  | { id: string; key: string; first: number }
+  | { id: string; said: string; note: string }
 
 type EditorProps = { initial: Count | null; onClose: () => void; viewOnly: boolean; openItem: Props['openItem'] }
 
@@ -243,6 +250,10 @@ function CountEditor({ initial, onClose, viewOnly, openItem }: EditorProps) {
   const working = busy || reading
   // "Show only the uncounted": the lines that were counted when it was ticked. A line does not go while it is being typed.
   const [hidden, setHidden] = useState<ReadonlySet<string> | null>(null)
+  // What is typed to find goods in the list (ERPCO-947). It only hides rows.
+  const [find, setFind] = useState('')
+  // The lines given their product while the list was searched: they stay, whatever they are called.
+  const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set())
   // `cells`: the lines a refusal speaks of, in the order of its list.
   const [error, setError] = useState<(Said & { cells?: StockCell[]; warehouse?: boolean }) | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
@@ -325,7 +336,13 @@ function CountEditor({ initial, onClose, viewOnly, openItem }: EditorProps) {
     !readOnly && lineCount > 0
       ? intl.formatMessage(message('count.progress'), { done: countedLines.length, total: lineCount })
       : null
-  const visible = hidden ? draft.lines.filter((line) => !hidden.has(line.key)) : draft.lines
+  // A count that cannot be changed has no search box, so nothing typed before posting hides its lines.
+  const wanted = readOnly ? '' : foldSearch(find.trim())
+  const found = (line: LineDraft) =>
+    !wanted || !line.productId || chosen.has(line.key) || foldSearch(`${nameOf(line)} ${codeOf(line) ?? ''}`).includes(wanted)
+  const visible = draft.lines.filter((line) => !hidden?.has(line.key) && found(line))
+  const goodsCount = draft.lines.filter((line) => line.productId).length
+  const searchable = !readOnly && (goodsCount > 1 || find !== '')
   /** The series a line's product has in text, and "No series" for the rest of a product that has some. */
   const seriesSaid = (line: LineDraft) => {
     if (!line.series.id && !line.series.name.trim() && (line.unsplit || (book.get(line.productId) && line.series.none))) {
@@ -412,6 +429,12 @@ function CountEditor({ initial, onClose, viewOnly, openItem }: EditorProps) {
       }
 
       const series = book.get(line.productId)
+      // A product without series is counted on one line (decision 174: the screen names the row, the server does not). Null is
+      // "not kept by series"; undefined is not read yet, and then the server's answer stands.
+      if (series === null) {
+        const first = draft.lines.findIndex((other) => isCounted(other) && other.productId === line.productId)
+        if (first < index) found.push({ id: `twice:${line.key}`, key: line.key, first: first + 1 })
+      }
       if (!series) return
       const wrongSeries = (id: string, text: string) =>
         found.push({ id: `${id}:${line.key}`, said: `${atLine('series.label', index + 1)}: ${text}`, note: text })
@@ -432,6 +455,7 @@ function CountEditor({ initial, onClose, viewOnly, openItem }: EditorProps) {
   const wrong = useAsked(faults())
   const gaps = wrong.left.flatMap((fault) => ('name' in fault ? [fault.name] : []))
   const invalid = wrong.left.flatMap((fault) => ('typed' in fault ? [fault] : []))
+  const twice = wrong.left.flatMap((fault) => ('first' in fault ? [fault] : []))
   const refused = wrong.left.flatMap((fault) => ('said' in fault ? [fault.said] : []))
   /** "Line 2, Sugar, P-1": how a list names a row, with what the row holds where a product is chosen. */
   const rowOf = (key: string) => {
@@ -447,15 +471,23 @@ function CountEditor({ initial, onClose, viewOnly, openItem }: EditorProps) {
     .filter(Boolean)
     .map((said) => String(said).replace(/\.$/, ''))
     .join('. ')
-  // A wrong number is listed line by line, with the product and what was typed (decision 174).
+  // A wrong number and a product on two lines are listed line by line, with the product (decision 174).
+  const rowFaults: { text: string; cell: StockCell }[] = [
+    ...invalid.map((fault) => ({
+      text: intl.formatMessage(message('stockRefusal.counted'), { ...rowOf(fault.key), typed: fault.typed }),
+      cell: { key: fault.key, field: 'quantity' as const },
+    })),
+    ...twice.map((fault) => ({
+      text: intl.formatMessage(message('stockRefusal.countedTwice'), { ...rowOf(fault.key), first: fault.first }),
+      cell: { key: fault.key, field: 'productId' as const },
+    })),
+  ]
   const listed: (Said & { cells?: StockCell[] }) | null =
-    invalid.length > 0
+    rowFaults.length > 0
       ? {
           text: [lacking, intl.formatMessage(message('stockRefusal.fix'))].filter(Boolean).join('. '),
-          items: invalid.map((fault) =>
-            intl.formatMessage(message('stockRefusal.counted'), { ...rowOf(fault.key), typed: fault.typed }),
-          ),
-          cells: invalid.map((fault) => ({ key: fault.key, field: 'quantity' })),
+          items: rowFaults.map((fault) => fault.text),
+          cells: rowFaults.map((fault) => fault.cell),
         }
       : lacking
         ? { text: lacking }
@@ -473,9 +505,14 @@ function CountEditor({ initial, onClose, viewOnly, openItem }: EditorProps) {
     : listed
   /** Puts the cursor in a line's field, showing the line first where "only the uncounted" keeps it off the screen. */
   function toCell(cell: StockCell) {
-    if (!hidden?.has(cell.key)) return focusCell(form.current, cell)
-    setHidden(null)
+    if (visible.some((line) => line.key === cell.key)) return focusCell(form.current, cell)
+    showAll()
     setTimeout(() => focusCell(form.current, cell), 0)
+  }
+  /** Every line is on screen again: the search is emptied and "only the uncounted" unticked. */
+  function showAll() {
+    setHidden(null)
+    setFind('')
   }
   function goToRow(index: number) {
     const cell = alert?.cells?.[index]
@@ -489,7 +526,7 @@ function CountEditor({ initial, onClose, viewOnly, openItem }: EditorProps) {
     const told = faults().flatMap((fault) => (fault.id.startsWith('series') ? [fault.id.slice(fault.id.indexOf(':') + 1)] : []))
     setBoxed((current) => new Set([...current, ...told]))
     // What is wrong may stand on a line that is not shown.
-    setHidden(null)
+    showAll()
     showRefusal()
     setNotice(null)
     return false
@@ -565,6 +602,7 @@ function CountEditor({ initial, onClose, viewOnly, openItem }: EditorProps) {
   async function fill() {
     setError(null)
     setNotice(null)
+    setFind('')
     setReading(true)
     try {
       const goods = await loadCountGoods(draft.warehouseId, new AbortController().signal)
@@ -598,6 +636,8 @@ function CountEditor({ initial, onClose, viewOnly, openItem }: EditorProps) {
       setNotice(intl.formatMessage(message('form.saved')))
     } catch (cause) {
       const cells = refusedRows(cause, countedLines)
+      // The lines it speaks of may stand hidden behind the search or the filter.
+      if (cells.length > 0) showAll()
       setError({
         ...inSentence(reason(cause), (said) => saveFailure(intl, said)),
         ...(cells.length > 0 ? { cells } : {}),
@@ -631,6 +671,7 @@ function CountEditor({ initial, onClose, viewOnly, openItem }: EditorProps) {
       ;({ count: target, lines, counted } = await save())
     } catch (cause) {
       const cells = refusedRows(cause, countedLines)
+      if (cells.length > 0) showAll()
       const said = withTrace(inSentence(reason(cause), (text) => saveFailure(intl, text)), cause)
       setError({ ...said, ...(cells.length > 0 ? { cells } : {}), warehouse: refusesWarehouse(cause) })
       setBusy(false)
@@ -654,6 +695,8 @@ function CountEditor({ initial, onClose, viewOnly, openItem }: EditorProps) {
       if (cause instanceof ProblemError && cause.moved) {
         const products = cause.moved
         setMoved(lines.filter((line) => products.includes(line.productId)).map((line) => line.key))
+        // "Recounted" stands on the line itself.
+        showAll()
         // What is without a series moved too.
         products.forEach((productId) => void reload(productId))
       }
@@ -684,6 +727,7 @@ function CountEditor({ initial, onClose, viewOnly, openItem }: EditorProps) {
       )
       // The post sends no lines: its field pointers count the stored count's order, not the one on screen.
       const cells = refusedRows(cause, lines, counted)
+      if (cells.length > 0) showAll()
       setError({ ...withTrace(failed, cause), ...(cells.length > 0 ? { cells } : {}), warehouse: off })
     }
     setBusy(false)
@@ -748,6 +792,46 @@ function CountEditor({ initial, onClose, viewOnly, openItem }: EditorProps) {
     onRemove: (key) => edit({ lines: draft.lines.filter((line) => line.key !== key) }),
   })
   const current = draft.lines.find((line) => line.key === table.current)
+  const removeName = intl.formatMessage(message('form.line.remove'), {
+    product: (current && nameOf(current)) || intl.formatMessage(message('form.line.noProduct')),
+  })
+  // A phone adds and deletes under the list (ERPCO-947), so the search box is the first thing over it.
+  const under = phone && !readOnly
+  // Under a long list the current line may be off the screen, so the phone's button says which one it removes.
+  const currentNumber = draft.lines.findIndex((line) => line.key === table.current) + 1
+  const deleteText = intl.formatMessage(message('form.line.delete'))
+  const which = currentNumber > 0 ? ` (${intl.formatMessage(message('form.line.no'))} ${currentNumber})` : ''
+  const deleteLabel = `${deleteText}${which}`
+  const deleteName = `${removeName}${which}`
+  const fillControls = (
+    <>
+      <button
+        type="button"
+        className="journal-button"
+        disabled={!draft.warehouseId}
+        aria-describedby={draft.warehouseId ? undefined : 'count-fill-first'}
+        onClick={() => void fill()}
+      >
+        {intl.formatMessage(message('count.fill'))}
+      </button>
+      {!draft.warehouseId && (
+        <span className="muted count-reason" id="count-fill-first">
+          {intl.formatMessage(message('count.fill.first'))}
+        </span>
+      )}
+    </>
+  )
+  const uncountedOnly = (
+    <label>
+      <input
+        type="checkbox"
+        checked={hidden !== null}
+        onChange={(event) => setHidden(event.target.checked ? new Set(countedLines.map((line) => line.key)) : null)}
+      />
+      {intl.formatMessage(message('count.uncountedOnly'))}
+    </label>
+  )
+  const findText = intl.formatMessage(message('count.find'))
 
   return (
     <section className="records document count-document" aria-busy={working} ref={form}>
@@ -819,7 +903,7 @@ function CountEditor({ initial, onClose, viewOnly, openItem }: EditorProps) {
                   uncounted={draft.lines.filter((line) => line.productId && !isCounted(line)).map(nameIn)}
                   onLine={(key) => {
                     setConfirm(null)
-                    setHidden(null)
+                    showAll()
                     // After the question has gone, so the cursor is not taken back by it.
                     setTimeout(() => focusCell(form.current, { key, field: 'quantity' }), 0)
                   }}
@@ -940,46 +1024,51 @@ function CountEditor({ initial, onClose, viewOnly, openItem }: EditorProps) {
         />
 
         <div className="line-panel">
-          <LineToolbar
-            table={table}
-            removeName={intl.formatMessage(message('form.line.remove'), {
-              product: (current && nameOf(current)) || intl.formatMessage(message('form.line.noProduct')),
-            })}
-            lead={
-              <>
-                <button
-                  type="button"
-                  className="journal-button"
-                  disabled={!draft.warehouseId}
-                  aria-describedby={draft.warehouseId ? undefined : 'count-fill-first'}
-                  onClick={() => void fill()}
-                >
-                  {intl.formatMessage(message('count.fill'))}
-                </button>
-                {!draft.warehouseId && (
-                  <span className="muted count-reason" id="count-fill-first">
-                    {intl.formatMessage(message('count.fill.first'))}
-                  </span>
-                )}
-              </>
-            }
-          >
-            {progress && (
-              <span className="count-progress">
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={hidden !== null}
-                    onChange={(event) =>
-                      setHidden(event.target.checked ? new Set(countedLines.map((line) => line.key)) : null)
-                    }
-                  />
-                  {intl.formatMessage(message('count.uncountedOnly'))}
-                </label>
-                {!phone && <strong>{progress}</strong>}
-              </span>
-            )}
-          </LineToolbar>
+          {!under && (
+            <LineToolbar table={table} removeName={removeName} lead={fillControls}>
+              {progress && (
+                <span className="count-progress">
+                  {uncountedOnly}
+                  <strong>{progress}</strong>
+                </span>
+              )}
+            </LineToolbar>
+          )}
+          {/* With no goods yet there is nothing to search: the way to start a count is on top. */}
+          {under && goodsCount === 0 && <div className="line-toolbar">{fillControls}</div>}
+          {(searchable || (under && progress)) && (
+            <div className="count-find">
+              {searchable && (
+                <input
+                  type="search"
+                  aria-label={findText}
+                  placeholder={findText}
+                  autoComplete="off"
+                  enterKeyHint="search"
+                  value={find}
+                  onChange={(event) => {
+                    setFind(event.target.value)
+                    setChosen(new Set())
+                  }}
+                  onKeyDown={(event) => {
+                    // Escape empties the box; only an empty one lets it close the count.
+                    if (event.key !== 'Escape' || !find) return
+                    event.preventDefault()
+                    setFind('')
+                  }}
+                />
+              )}
+              {under && progress && <span className="count-progress">{uncountedOnly}</span>}
+              {wanted && (
+                <p className="muted" role="status">
+                  {intl.formatMessage(message('count.find.shown'), {
+                    shown: visible.filter((line) => line.productId).length,
+                    total: goodsCount,
+                  })}
+                </p>
+              )}
+            </div>
+          )}
           {progress && <p className="muted count-hint">{intl.formatMessage(message('count.blankHint'))}</p>}
         <table className="document-lines count-lines" data-cards {...table.tableProps}>
           <thead>
@@ -1036,12 +1125,15 @@ function CountEditor({ initial, onClose, viewOnly, openItem }: EditorProps) {
                         <ReferenceSelect
                           entity="product"
                           forLine
+                          // Only goods are kept in stock: a service would be refused when the count is posted.
+                          only={STOCKED}
                           // A phone's row has no column heading to say what the box is for.
                           inputProps={phone ? { placeholder: intl.formatMessage(message('form.line.product')) } : undefined}
                           ariaLabel={atLine('form.line.product', n)}
                           value={line.productId}
                           label={nameOf(line)}
-                          onChange={(productId, productLabel, row) =>
+                          onChange={(productId, productLabel, row) => {
+                            if (wanted) setChosen((keys) => new Set([...keys, line.key]))
                             editLine(line.key, {
                               productId,
                               productLabel,
@@ -1049,7 +1141,7 @@ function CountEditor({ initial, onClose, viewOnly, openItem }: EditorProps) {
                               code: row?.code,
                               series: NO_SERIES,
                             })
-                          }
+                          }}
                         />
                         <LineCode code={codeOf(line)} />
                         {series && (
@@ -1111,6 +1203,24 @@ function CountEditor({ initial, onClose, viewOnly, openItem }: EditorProps) {
             })}
           </tbody>
         </table>
+        {under && (
+          <div className="line-toolbar count-add">
+            {goodsCount > 0 && <p className="muted">{intl.formatMessage(message('count.find.missing'))}</p>}
+            <button type="button" className="journal-button count-add-goods" aria-keyshortcuts="Insert" onClick={table.add}>
+              {intl.formatMessage(message('count.find.add'))}
+            </button>
+            {goodsCount > 0 && fillControls}
+            <button
+              type="button"
+              className="journal-button"
+              aria-label={deleteName}
+              disabled={table.current === null}
+              onClick={table.remove}
+            >
+              {deleteLabel}
+            </button>
+          </div>
+        )}
         </div>
       </fieldset>
     </section>

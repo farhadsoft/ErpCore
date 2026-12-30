@@ -37,6 +37,12 @@ type Data = {
   receipt: { status: string; cancelledAt?: string }[][]
   members: string[]
   invoices: number
+  country: string
+  retailBuyers: string[]
+  customers: string[][]
+  debts: number
+  supplierDebts: number
+  money: { reversesId: string | null; reversedById: string | null }[]
   failing?: string
 }
 
@@ -55,6 +61,13 @@ const nothing = (): Data => ({
   receipt: [[]],
   members: ['Active'],
   invoices: 0,
+  country: 'AZ',
+  // The buyer the server made for the shop is nobody the company added.
+  retailBuyers: ['retail'],
+  customers: [['retail']],
+  debts: 0,
+  supplierDebts: 0,
+  money: [],
 })
 
 const everything = (): Data => ({
@@ -74,7 +87,15 @@ let asked: string[] = []
 function answer(url: URL): unknown {
   const path = url.pathname
   if (path === '/api/identity/company/calendar') return { today: '2026-12-27' }
-  if (path === '/api/identity/company') return data.company
+  if (path === '/api/identity/company') return { countryCode: data.country, ...data.company }
+  if (path === '/api/parties/retail-buyers') return data.retailBuyers.map((id) => ({ id }))
+  if (path === '/api/metadata/records/customer') {
+    const page = Number(url.searchParams.get('cursor') ?? 0)
+    return { items: data.customers[page].map((id) => ({ id })), nextCursor: page + 1 < data.customers.length ? String(page + 1) : null }
+  }
+  if (path === '/api/payments/opening-debts') return { rows: Array.from({ length: data.debts }, () => ({})) }
+  if (path === '/api/payments/supplier-opening-debts') return { rows: Array.from({ length: data.supplierDebts }, () => ({})) }
+  if (path === '/api/payments/openings') return { startDate: null, currency: 'AZN', rows: data.money }
   if (path === '/api/sales/vat-status') return { today: '2026-12-27', isVatPayer: data.vatPayer }
   if (path === '/api/inventory/warehouses') return data.warehouses
   if (path === '/api/metadata/records/product') return { items: Array.from({ length: data.products }, () => ({})), nextCursor: null }
@@ -113,7 +134,8 @@ function renderHome(onOpen = vi.fn()) {
 const TITLE = 'Satışa hazırlıq'
 const card = () => screen.findByRole('region', { name: TITLE })
 const queryCard = () => screen.queryByRole('region', { name: TITLE })
-const lines = async () => within(await card()).getAllByRole('listitem')
+/** The seven that are counted: the first list of the card. */
+const lines = async () => within(within(await card()).getAllByRole('list')[0]).getAllByRole('listitem')
 const names = async () => (await lines()).map((line) => line.querySelector('.home-first-name')?.textContent)
 const ticked = async () => (await lines()).map((line) => line.hasAttribute('data-done'))
 const line = async (title: string) => (await lines()).find((one) => one.querySelector('.home-first-name')?.textContent === title)!
@@ -132,6 +154,16 @@ const ALL = [
   'Kassiri dəvət edin',
   'İlk satışı edin',
 ]
+
+const MORE = ['Müştəriləri əlavə edin', 'Köhnə borcları yazın', 'Başlanğıc pulu yazın']
+const moreTitle = 'İstəyə görə: köhnə proqramdan və ya dəftərdən keçid edirsinizsə'
+const moreList = async () => within(await card()).findByRole('list', { name: moreTitle })
+const queryMore = () => screen.queryByRole('list', { name: moreTitle })
+const moreLines = async () => within(await moreList()).getAllByRole('listitem')
+const moreNames = async () => (await moreLines()).map((one) => one.querySelector('.home-first-name')?.textContent)
+const moreTicked = async () => (await moreLines()).map((one) => one.hasAttribute('data-done'))
+/** Every read is answered at once: one turn of the event loop draws all there is to draw. */
+const settled = () => act(() => new Promise((resolve) => setTimeout(resolve)))
 
 beforeEach(() => {
   data = nothing()
@@ -184,6 +216,15 @@ describe('the first-day list on Home (ERPCO-761)', () => {
     }
     fireEvent.click(within((await lines())[6]).getByRole('button'))
     expect(documents.open).toHaveBeenCalledWith({ type: 'invoice', id: null })
+  })
+
+  it('opens the new warehouse form from the shop line while there is no warehouse at all', async () => {
+    data = { ...nothing(), warehouses: [] }
+    const onOpen = renderHome()
+
+    fireEvent.click(within((await lines())[1]).getByRole('button'))
+
+    expect(onOpen).toHaveBeenLastCalledWith('warehouse', 'warehouse.warehouses', 'new')
   })
 
   it('ticks a line from the company’s data, and drops its short line', async () => {
@@ -335,5 +376,147 @@ describe('the first-day list on Home (ERPCO-761)', () => {
     renderHome()
 
     expect(await names()).toEqual(ALL)
+  })
+})
+
+describe('the optional lines under the first-day list (ERPCO-962)', () => {
+  it('shows three lines that are not counted, each with its short line', async () => {
+    renderHome()
+
+    expect(await moreNames()).toEqual(MORE)
+    expect(await moreTicked()).toEqual([false, false, false])
+    expect(within(await moreList()).getByText('müştərilər və təchizatçılar')).toBeTruthy()
+    expect(within(await card()).getByText('Hazır: 0 / 7')).toBeTruthy()
+  })
+
+  it('opens Customers, the money screen at its debts, and the money screen', async () => {
+    const onOpen = renderHome()
+
+    for (const [index, target] of [
+      ['sales', 'sales.customers'],
+      ['cash', 'cash.openingMoney', 'debts'],
+      ['cash', 'cash.openingMoney'],
+    ].entries()) {
+      fireEvent.click(within((await moreLines())[index]).getByRole('button'))
+      expect(onOpen).toHaveBeenLastCalledWith(...target)
+    }
+  })
+
+  it('ticks them by what the company has, reading on past the retail buyers', async () => {
+    data = {
+      ...nothing(),
+      customers: [['retail'], ['c-1']],
+      debts: 1,
+      money: [{ reversesId: null, reversedById: null }],
+    }
+    renderHome()
+
+    expect(await moreTicked()).toEqual([true, true, true])
+    expect(within(await card()).getByText('Hazır: 0 / 7')).toBeTruthy()
+  })
+
+  it('takes a supplier’s old debt for an old debt', async () => {
+    data.supplierDebts = 1
+    renderHome()
+
+    expect(await moreTicked()).toEqual([false, true, false])
+  })
+
+  it('takes opening money that was taken back for none', async () => {
+    data.money = [
+      { reversesId: null, reversedById: 'm-2' },
+      { reversesId: 'm-1', reversedById: null },
+    ]
+    renderHome()
+
+    expect(await moreTicked()).toEqual([false, false, false])
+  })
+
+  it('leaves the old debts out for a VAT payer, until there is one', async () => {
+    data.vatPayer = true
+    renderHome()
+
+    expect(await moreNames()).toEqual([MORE[0], MORE[2]])
+
+    cleanup()
+    data.debts = 1
+    renderHome()
+
+    expect(await moreNames()).toEqual(MORE)
+  })
+
+  it('speaks of suppliers alone where customers bring no old debts', async () => {
+    data.country = 'PL'
+    renderHome()
+
+    expect(await moreNames()).toEqual(MORE)
+    expect((await moreLines())[1].querySelector('.home-first-hint')?.textContent).toBe('təchizatçılar')
+
+    cleanup()
+    data.supplierDebts = 1
+    renderHome()
+
+    expect(await moreTicked()).toEqual([false, true, false])
+  })
+
+  it('has no old debts line there for a member who does not see costs', async () => {
+    data.country = 'PL'
+    session.permissions = ['catalog.read', 'catalog.write', 'parties.read', 'parties.write', 'payments.read', 'payments.out', 'payments.opening']
+    renderHome()
+
+    expect(await moreNames()).toEqual([MORE[0], MORE[2]])
+    expect(asked).not.toContain('/api/payments/supplier-opening-debts')
+  })
+
+  it.each([
+    '/api/metadata/records/customer',
+    '/api/payments/opening-debts',
+    '/api/payments/openings',
+  ])('leaves the group out, and the seven in place, when %s cannot be read', async (path) => {
+    data.failing = path
+    renderHome()
+    await waitFor(() => expect(asked).toContain(path))
+    await settled()
+
+    expect(await names()).toEqual(ALL)
+    expect(queryMore()).toBeNull()
+  })
+
+  it('shows a member only the lines they may do', async () => {
+    session.permissions = ['catalog.read', 'catalog.write', 'parties.read', 'parties.write']
+    renderHome()
+
+    expect(await moreNames()).toEqual([MORE[0]])
+    expect(asked).not.toContain('/api/payments/opening-debts')
+    expect(asked).not.toContain('/api/payments/openings')
+  })
+
+  it('asks nothing of a member who sees the screens and may only read them', async () => {
+    session.permissions = ['catalog.read', 'catalog.write', 'parties.read', 'payments.read', 'payments.out']
+    renderHome()
+    await card()
+    await settled()
+
+    expect(queryMore()).toBeNull()
+    expect(asked).not.toContain('/api/parties/retail-buyers')
+    expect(asked).not.toContain('/api/payments/openings')
+  })
+
+  it('has no second group for a member who may do none of the three', async () => {
+    session.permissions = ['catalog.read', 'catalog.write']
+    renderHome()
+    await card()
+    await settled()
+
+    expect(queryMore()).toBeNull()
+    expect(asked).not.toContain('/api/parties/retail-buyers')
+  })
+
+  it('goes with the card when the seven are done, whatever the three say', async () => {
+    data = everything()
+    renderHome()
+    await waitFor(() => expect(readKept('u-1', 't-a').closed).toBe(true))
+
+    expect(queryCard()).toBeNull()
   })
 })

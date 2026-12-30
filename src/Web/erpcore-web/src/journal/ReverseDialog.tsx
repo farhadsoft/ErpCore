@@ -33,6 +33,7 @@ export function ReverseDialog({ payment, document, retailSale, keys, onReversed,
       title={refund ? 'journal.reverse.titleRefund' : 'journal.reverse.titlePayment'}
       record={{ id: payment.id, date: payment.paymentDate }}
       fixedDate={ofOrder}
+      action={refund ? 'journal.action.cancelRecord' : 'journal.action.reverse'}
       // Money on an old debt has no invoice, so there is nothing to give back through.
       hint={refund || payment.openingDebtId ? 'journal.reverse.hintRefund' : ofOrder ? 'order.money.reverseHint' : 'journal.reverse.hintPayment'}
       personalHint="journal.reverse.hintPersonal"

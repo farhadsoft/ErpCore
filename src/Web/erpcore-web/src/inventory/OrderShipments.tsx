@@ -72,6 +72,7 @@ export function OrderShipments() {
       onShop={setShop}
       onSearch={setSearch}
       onSelect={setSelected}
+      onDrop={() => setSelected(null)}
       onOpen={(order) => {
         setSelected(order.id)
         setOpened(order)
@@ -92,11 +93,12 @@ type ListProps = {
   onShop: (shop: string) => void
   onSearch: (search: string) => void
   onSelect: (id: string) => void
+  onDrop: () => void
   onOpen: (order: TransferableOrder) => void
   onRetry: () => void
 }
 
-function ShipmentList({ orders, loading, error, shop, search, selected, onShop, onSearch, onSelect, onOpen, onRetry }: ListProps) {
+function ShipmentList({ orders, loading, error, shop, search, selected, onShop, onSearch, onSelect, onDrop, onOpen, onRetry }: ListProps) {
   const intl = useIntl()
   const format = useDisplayFormat()
   const warehouses = useWarehouses()
@@ -183,7 +185,7 @@ function ShipmentList({ orders, loading, error, shop, search, selected, onShop, 
       rows={rows}
       rowKey={(row) => row.id}
       empty={{ none: 'order.send.empty', filtered: 'journal.empty.rowsFiltered', hint: 'order.send.emptyHint' }}
-      selection={{ key: selected, onSelect: (row) => onSelect(row.id), onOpen: (row) => open(row.id) }}
+      selection={{ key: selected, onSelect: (row) => onSelect(row.id), onDrop, onOpen: (row) => open(row.id) }}
       loading={loading}
       error={loading ? null : (error?.text ?? null)}
       cause={error?.cause}

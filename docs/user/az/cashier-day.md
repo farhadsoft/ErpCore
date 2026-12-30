@@ -8,7 +8,7 @@ Proqramın ünvanı: ....................................... Administratorun tel
 
 Ünvanı brauzerdə açın, **E-poçt və ya istifadəçi adı** və **Şifrə** yazıb **Daxil ol** basın. E-poçtunuz yoxdursa, administratorun verdiyi vərəqdəki istifadəçi adını və ilk şifrəni yazın, sonra öz şifrənizi seçin ([ətraflı](invitations.md#e-poçtu-olmayan-işçilər)). Şifrəni dalbadal səhv yazmayın: 5 səhvdən sonra giriş 15 dəqiqə bağlanır.
 
-Daxil olandan sonra **Əsas** ekranı açılır: **Sat**, **Ödəniş al** və **Günün yekunu** düymələri ([ətraflı](navigation.md#kassirin-əsas-ekranı)).
+Daxil olandan sonra **Kassir** üçün **Əsas** ekranı açılır: **Sat**, **Ödəniş al** və **Günün yekunu** düymələri ([ətraflı](navigation.md#kassirin-əsas-ekranı)). **Satıcı-menecer** rolunda bu ekran yoxdur, **Satış sənədləri** açılır: satış üçün **Yarat** basın, axşam **Satış > Günün yekunu** açın.
 
 ## 2. Pulla satış
 
@@ -31,7 +31,7 @@ Daxil olandan sonra **Əsas** ekranı açılır: **Sat**, **Ödəniş al** və *
 
 1. Alıcının qaiməsini siyahıdan tapıb açın.
 2. **Əsasında yarat > Qaytarma (kredit qaiməsi)** seçin. **Qaytarılan miqdar** xanasına sayı yazın, **Yadda saxla**, sonra **Təsdiqlə** basın.
-3. Qaiməyə qayıdın. **Alıcıya qaytarılmalı** yazılırsa: **Pulu qaytar** basın, **Üsul** seçin (alıcı necə ödəyibsə), **Məbləğ** yazın, yenə **Pulu qaytar** basın.\
+3. Qaiməyə qayıdın. **Alıcıya qaytarılmalı** yazılırsa: **Pulu qaytar** basın, **Üsul** seçin (alıcı necə ödəyibsə), **Məbləğ** xanasını yoxlayın (məbləğ artıq yazılıb), yenə **Pulu qaytar** basın.\
    **Bu yazı yoxdursa, pul verməyin:** qaytarma alıcının borcunu azaldır.
 
 ## 5. Kassadan xərc
@@ -47,7 +47,7 @@ Sahibkara, banka və ya təchizatçıya verilən pulu siz yazmırsınız: admini
 
 1. Nağd pulu sayın.
 2. **Əsas** ekranında **Günün yekunu** basın (və ya menyuda **Satış > Günün yekunu**). Bu gün göstərilir. Yuxarıda **Kassa:** və mağazanızın adı yazılır. Bir neçə mağazanız varsa, **Kassa** siyahısından seçin.
-3. **Kassada olmalıdır** hissəsində **İndi** rəqəmini saydığınız pulla tutuşdurun. Orada **Günün əvvəli** və kassanın bugünkü hərəkətləri (satışdan gələn, xərclər və s.) ayrıca yazılır. Ofisin bu kassadan yazdığı xərc (məsələn, əməkhaqqı) da daxildir. Kart və bank pulu daxil deyil.
+3. **Kassada olmalıdır (nağd)** hissəsində **İndi** rəqəmini saydığınız pulla tutuşdurun. Orada **Günün əvvəli** və kassanın bugünkü hərəkətləri (satışdan və borcdan gələn, xərclər və s.) ayrıca yazılır. Ofisin bu kassadan yazdığı xərc (məsələn, əməkhaqqı) da daxildir. Kart və bank pulu daxil deyil.
 4. **Bu gün satılıb, ödənilməyib** siyahısına baxın. Alıcı pulu indi verirsə, sətirdə **Ödəniş qəbul et** basın.
 5. Düz gəlmirsə, heç nəyi ikinci dəfə yazmayın, administratora deyin. Kassadan başqa yerə verilən və ya kassaya əlavə qoyulan pul yazılmayıbsa, fərq onun qədər olur. Kassanın başlanğıc pulu yazılmayıbsa, yalnız qeydə alınmış pul sayılır.
 6. Kassanı kağızla təhvil verirsinizsə, **Çap** basın. Vərəqdə **Sayıldı** yerinə saydığınız pulu, **Fərq** yerinə fərqi əl ilə yazın. Siz **Təhvil verdi**, pulu alan isə **Qəbul etdi** yerində imza atır ([vərəqdə nə var](sales-documents.md#günün-yekunu)).
@@ -59,7 +59,7 @@ Sahibkara, banka və ya təchizatçıya verilən pulu siz yazmırsınız: admini
 2. O mağazada nağd satış edin. **İndi** rəqəmi satışın məbləği qədər artır.
 3. Adlı müştəriyə yeni qaimə yazın, **Təsdiqlə**, sonra **Borca təsdiqlə** basın. O, **Bu gün satılıb, ödənilməyib** siyahısında görünür.
 4. **Ödəniş qəbul et** basıb ödənişi qeyd edin. Sətir siyahıdan çıxır.
-5. **Çap** basın. A4 vərəqdə mağazanız, **Kassada olmalıdır**, **Sayıldı** və **Fərq** üçün boş yer və iki imza yeri olur.
+5. **Çap** basın. A4 vərəqdə mağazanız, **Kassada olmalıdır (nağd)**, **Sayıldı** və **Fərq** üçün boş yer və iki imza yeri olur.
 
 ## 7. İnternet və ya proqram yoxdursa
 

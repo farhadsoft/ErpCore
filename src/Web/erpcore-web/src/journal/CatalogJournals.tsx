@@ -16,7 +16,7 @@ import { unitName } from '../catalog/unitName'
 import { LIST_EXPORTS, type ListExport } from '../reporting/api'
 import { VAT_CATEGORY_LABELS, WAREHOUSE_KIND_LABELS, listAll, type PriceList, type Unit, type VatRate, type Warehouse } from './api'
 import type { JournalActions } from './JournalToolbar'
-import { JournalView, type JournalColumn } from './JournalView'
+import { JournalView, type JournalColumn, type JournalEmpty } from './JournalView'
 import { seenCount, useJournal } from './useJournal'
 
 /*
@@ -37,6 +37,8 @@ type Props<Row> = {
   /** The list's export route; the units have none. */
   exportList?: ListExport
   why?: MessageKey
+  /** What an empty list says, in place of the common words; the note above the list then goes. */
+  empty?: JournalEmpty
   notice?: ReactNode
   actionError?: string | null
 }
@@ -51,6 +53,7 @@ function CatalogJournal<Row>({
   onOpen,
   exportList,
   why,
+  empty,
   notice,
   actionError,
 }: Props<Row>) {
@@ -65,20 +68,27 @@ function CatalogJournal<Row>({
       seen={seenCount(journal)}
       actions={actions}
       exports={exportList && <ListExportLinks list={exportList} />}
-      why={why}
+      why={empty && journal.rows.length === 0 ? undefined : why}
+      empty={empty}
       notice={notice}
       actionError={actionError}
       columns={columns}
       rows={journal.rows}
       rowKey={rowKey}
       inactive={inactive}
-      selection={onOpen && { key: selected, onSelect: (row) => setSelected(rowKey(row)), onOpen }}
+      selection={onOpen && { key: selected, onSelect: (row) => setSelected(rowKey(row)), onDrop: () => setSelected(null), onOpen }}
       loading={journal.loading}
       error={journal.error}
       cause={journal.cause}
       onRetry={journal.reload}
     />
   )
+}
+
+const NO_SHOP: JournalEmpty = {
+  none: 'warehouse.noShop',
+  filtered: 'journal.empty.rowsFiltered',
+  hint: 'warehouse.noShop.hint',
 }
 
 export function WarehousesJournal({
@@ -162,6 +172,8 @@ export function WarehousesJournal({
         ...(admin ? [buyerColumn] : []),
       ]}
       why={admin ? 'retail.admin.shopsOnly' : undefined}
+      // A company with no warehouse has no shop either; who cannot create one is not told to (ERPCO-937).
+      empty={onCreate && NO_SHOP}
       notice={
         made && (
           <p role="status" className="muted">

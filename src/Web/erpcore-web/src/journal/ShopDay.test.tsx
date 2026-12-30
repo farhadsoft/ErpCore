@@ -103,7 +103,7 @@ describe('the end of a shop day (decision 183)', () => {
 
     await screen.findByText('Kassa: Gənclik')
     await screen.findByRole('button', { name: 'FV/7' })
-    await waitFor(() => expect(tillLines()).toEqual(['Günün əvvəli0,00 ₼', 'Satışdan gələn140,00 ₼', 'Xərclər-15,00 ₼', 'İndi125,00 ₼']))
+    await waitFor(() => expect(tillLines()).toEqual(['Günün əvvəli0,00 ₼', 'Satışdan və borcdan gələn140,00 ₼', 'Xərclər-15,00 ₼', 'İndi125,00 ₼']))
     expect(screen.getByRole('heading', { name: az['dayTotal.inTill'] })).toBeTruthy()
     expect(screen.getByRole('heading', { name: /^Bu gün satılıb, ödənilməyib: 1 qaimə, 13,60/ })).toBeTruthy()
     expect(screen.getByRole('heading', { name: az['dayTotal.money.today'] })).toBeTruthy()

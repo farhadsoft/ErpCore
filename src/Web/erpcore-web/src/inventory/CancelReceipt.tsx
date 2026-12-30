@@ -232,7 +232,7 @@ function CancelReceiptDialog({
                 {text('openingStock.cancel')}
               </button>
               <button type="button" className="journal-button" onClick={close}>
-                {text('journal.confirm.cancel')}
+                {text('form.close')}
                 <kbd aria-hidden="true">Esc</kbd>
               </button>
             </div>

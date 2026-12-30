@@ -99,6 +99,7 @@ export function LookupField({
   price,
   coversPhone,
   titleName,
+  opener,
 }: {
   ariaLabel: string
   value: string
@@ -129,6 +130,8 @@ export function LookupField({
   coversPhone?: boolean
   /** What the selection window's title calls the field, where its own name says which line it is on. */
   titleName?: string
+  /** The field is one button that opens the selection window, such as "+ Add goods" under the lines. */
+  opener?: { text: string; className: string }
 }) {
   const intl = useIntl()
   const phone = usePhone()
@@ -321,6 +324,32 @@ export function LookupField({
     </ul>
   )
 
+  /* Outside `.picker`: React bubbles a portal's events to its ancestors, and the window's keys are its own. */
+  const selection = dialog && !disabled && (
+    <SelectionDialog
+      title={intl.formatMessage(message('select.title'), { field: titleName ?? ariaLabel })}
+      columns={columns}
+      search={search}
+      initialQuery={value ? '' : query}
+      createForm={createForm}
+      loadGroups={loadGroups}
+      stock={stock}
+      price={price}
+      onChoose={(row) => choose(row)}
+      onClose={() => setDialog(false)}
+    />
+  )
+  if (opener) {
+    return (
+      <>
+        <button type="button" className={opener.className} disabled={disabled} onClick={openDialog}>
+          {opener.text}
+        </button>
+        {selection}
+      </>
+    )
+  }
+
   const missed = unchosen && !value && !disabled && query.trim() !== ''
   const noteId = `${listId}-unchosen`
   const describedBy = [inputProps?.['aria-describedby'], missed ? noteId : undefined].filter(Boolean).join(' ')
@@ -421,21 +450,7 @@ export function LookupField({
           </span>
         )}
       </div>
-      {/* Outside `.picker`: React bubbles a portal's events to its ancestors, and the window's keys are its own. */}
-      {dialog && !disabled && (
-        <SelectionDialog
-          title={intl.formatMessage(message('select.title'), { field: titleName ?? ariaLabel })}
-          columns={columns}
-          search={search}
-          initialQuery={value ? '' : query}
-          createForm={createForm}
-          loadGroups={loadGroups}
-          stock={stock}
-          price={price}
-          onChoose={(row) => choose(row)}
-          onClose={() => setDialog(false)}
-        />
-      )}
+      {selection}
     </>
   )
 }

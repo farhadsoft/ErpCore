@@ -72,6 +72,7 @@ beforeEach(() => {
         return new Response(null, { status: 204 })
       }
 
+      if (input === WAREHOUSES && (init?.method ?? 'GET') === 'GET') return json(200, [])
       if ((init?.method ?? 'GET') !== 'GET') written.push({ path: input, company: cookie.tenantId })
       return json(201, { id: 'w-9', code: 'W-9', name: 'Anbar 9', isActive: true })
     }),

@@ -114,6 +114,21 @@ describe('moving money', () => {
     expect(sent).toHaveLength(0)
   })
 
+  it('names the one field left empty, the amount or the date, and sends nothing', async () => {
+    const { sent } = serveTills()
+    open()
+    const dialog = await openWindow(az['move.title'])
+    await dated(dialog)
+    submit(dialog)
+    expect(within(dialog).getByRole('alert').textContent).toContain(az['move.incomplete.amount'])
+
+    type(dialog, '5')
+    fireEvent.change(within(dialog).getByLabelText(az['payment.date']), { target: { value: '' } })
+    submit(dialog)
+    expect(within(dialog).getByRole('alert').textContent).toContain(az['move.incomplete.date'])
+    expect(sent).toHaveLength(0)
+  })
+
   it('takes money out of a closed shop and of the cash without a shop, and puts none into them', async () => {
     const { sent } = serveTills({
       tills: () => ({ ...TILLS, rows: [...TILLS.rows, till('w-9', 'Köhnə', { active: false }), till(null, null)] }),
@@ -306,7 +321,7 @@ describe('the month of moves', () => {
     open('payments.reverse')
     await screen.findByText('PK/2026/1')
 
-    const offered = () => screen.queryAllByRole('button', { name: new RegExp(`^${az['journal.action.reverse']}: `) })
+    const offered = () => screen.queryAllByRole('button', { name: new RegExp(`^${az['journal.action.cancelRecord']}: `) })
     expect(offered().map((button) => button.getAttribute('aria-label')!.split(': ')[1]).sort()).toEqual(['PK/2026/1', 'PK/2026/2'])
     cleanup()
 
@@ -329,7 +344,7 @@ describe('the month of moves', () => {
     open('payments.reverse')
     await screen.findByText('PK/2026/6')
 
-    const offered = screen.getAllByRole('button', { name: new RegExp(`^${az['journal.action.reverse']}: `) })
+    const offered = screen.getAllByRole('button', { name: new RegExp(`^${az['journal.action.cancelRecord']}: `) })
     expect(offered.map((button) => button.getAttribute('aria-label')!.split(': ')[1]).sort()).toEqual(['PK/2026/2', 'SP/2026/4'])
   })
 
@@ -386,7 +401,7 @@ describe('the month of moves', () => {
     const { sent } = serveTills({ transfers: moved, owner: owners, answer: () => json(transfer('9', { reversesId: '1' }), 201) })
     open('payments.reverse')
     await screen.findByText(number)
-    press(`${az['journal.action.reverse']}: ${number}`)
+    press(`${az['journal.action.cancelRecord']}: ${number}`)
     const dialog = await screen.findByRole('dialog')
     await waitFor(() => expect(within(dialog).getByLabelText<HTMLInputElement>(az['journal.reverse.date']).value).toBe(TODAY))
     fireEvent.change(within(dialog).getByLabelText(az['journal.reverse.reason']), { target: { value: 'səhv' } })

@@ -12,7 +12,10 @@ export type RefusedCell = Extract<Refused, { key: string }>
 export type HeaderField = 'date' | 'saleDate' | 'exemptionBasis' | 'priceList'
 
 /** What a refusal points at on screen: a field of the document, or one field of a line with the number the table shows for it. */
-export type Refused = { field: HeaderField } | { field: RefusedField; key: string; line: number }
+export type Refused = ({ field: HeaderField } | { field: RefusedField; key: string; line: number }) & {
+  /** What the server said of this field, for the box at the top of the form (GH #822). */
+  said?: string
+}
 
 const HEADER_POINTERS: Record<string, HeaderField> = {
   '/orderDate': 'date',

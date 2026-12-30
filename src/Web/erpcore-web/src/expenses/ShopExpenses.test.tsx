@@ -42,7 +42,7 @@ async function open() {
 describe('the expenses of the own shop', () => {
   it('shows today\'s list, and no way to take one back', async () => {
     const { reads } = serve({ rows: [expense('1')], shops: [SHOPS[0]] })
-    await open()
+    const dialog = await open()
 
     await waitFor(() => expect(document.querySelectorAll('tbody tr')).toHaveLength(1))
     expect(new Set(reads.map((url) => url.pathname))).toEqual(new Set(['/api/payments/shop-expenses']))
@@ -52,7 +52,9 @@ describe('the expenses of the own shop', () => {
       expect(headings).not.toContain(az[hidden])
     }
     expect(screen.getByText(az['expense.atShop.why'])).toBeTruthy()
-    expect(screen.queryByRole('button', { name: az['journal.action.reverse'] })).toBeNull()
+    // The new-expense window's own "Ləğv et" is not a way to take a row back.
+    const onList = screen.queryAllByRole('button', { name: az['journal.action.cancelRecord'] }).filter((button) => !dialog.contains(button))
+    expect(onList).toEqual([])
   })
 
   it('opens on the first article, and a pick by mouse goes on to the amount (ERPCO-882)', async () => {

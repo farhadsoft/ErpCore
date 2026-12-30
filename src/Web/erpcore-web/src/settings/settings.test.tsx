@@ -39,7 +39,7 @@ type Rate = {
   isDefault: boolean
 }
 
-type Company = Record<string, string | boolean | null>
+type Company = Record<string, string | boolean | number | null>
 
 const rate = (code: string, percent: number, over: Partial<Rate> = {}): Rate => ({
   code,
@@ -154,6 +154,10 @@ function answer(method: string, path: string, body: unknown): Response {
   }
   if (path === '/api/identity/company/calendar') {
     return json({ timeZone: 'Asia/Baku', today: '2026-12-23', closedUntil: server.closedUntil })
+  }
+  if (path === '/api/identity/company/payment-term') {
+    server.companies[tenant] = { ...server.companies[tenant], paymentTermDays: (body as { days: number | null }).days }
+    return noContent()
   }
   if (path === '/api/identity/company/closed-until') {
     server.closedUntil = (body as { closedUntil: string | null }).closedUntil
@@ -288,6 +292,47 @@ describe('Company tab', () => {
     expect(sent.body).not.toHaveProperty('baseCurrency')
   })
 
+  const termBox = () => screen.findByLabelText<HTMLInputElement>('Payment term, days', { selector: 'input' })
+  const saveTerm = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Save payment term' })
+
+  it('saves the payment term with its own button, and an empty box puts the 14 days back (GH #74)', async () => {
+    server.companies['t-a'] = { ...server.companies['t-a'], paymentTermDays: 45 }
+    await openSettings('Company')
+    const days = await termBox()
+    await waitFor(() => expect(days.value).toBe('45'))
+    expect(saveTerm().disabled).toBe(true)
+
+    expect(screen.queryByText('Saved.')).toBeNull()
+
+    change(days, '0')
+    fireEvent.click(saveTerm())
+    expect(await screen.findByText('Saved.')).toBeTruthy()
+    await waitFor(() => expect(saveTerm().disabled).toBe(true))
+    await waitFor(() => expect(days.disabled).toBe(false))
+    change(days, '')
+    // The message is about what was stored, so it goes as soon as the box is changed.
+    expect(screen.queryByText('Saved.')).toBeNull()
+    fireEvent.click(saveTerm())
+    await waitFor(() => expect(saveTerm().disabled).toBe(true))
+    await waitFor(() => expect(days.disabled).toBe(false))
+    expect(days.value).toBe('')
+    expect(server.calls.map((call) => [call.path, call.body])).toEqual([
+      ['/api/identity/company/payment-term', { days: 0 }],
+      ['/api/identity/company/payment-term', { days: null }],
+    ])
+  })
+
+  it.each(['366', '-1', '7.5', '30 days'])('keeps a payment term of %s in the box and says what to enter (GH #74)', async (typed) => {
+    await openSettings('Company')
+    const days = await termBox()
+    change(days, typed)
+    fireEvent.click(saveTerm())
+
+    expect((await screen.findByRole('alert')).textContent).toContain(`“${typed}” is not accepted. Enter whole days from 0 to 365`)
+    expect(days.value).toBe(typed)
+    expect(server.calls).toEqual([])
+  })
+
   const closingBox = () => screen.findByLabelText<HTMLInputElement>('Books closed until', { selector: 'input' })
   const unresolvedWarning = /Some ledger postings have failed/
 
@@ -303,6 +348,10 @@ describe('Company tab', () => {
     fireEvent.click(button)
     await waitFor(() => expect(server.closedUntil).toBe('2026-11-30'))
     await waitFor(() => expect(button.disabled).toBe(true))
+    expect(await screen.findByText('Saved.')).toBeTruthy()
+    change(day, '2026-11-29')
+    expect(screen.queryByText('Saved.')).toBeNull()
+    change(day, '2026-11-30')
 
     // Reopen appears with the stored date, which is shown after the save is over.
     await screen.findByRole('button', { name: 'Reopen all days' })
@@ -478,7 +527,7 @@ describe('Company tab', () => {
     change(input('Name'), '')
     fireEvent.submit(input('Name').closest('form')!)
 
-    expect(screen.getByRole('alert').textContent).toBe(`Name: ${en['validation.required']}`)
+    expect(screen.getByRole('alert').textContent).toBe(`${en['validation.summary.notSaved']} Name: ${en['validation.required']}`)
     expect(document.activeElement).toBe(input('Name'))
     expect(server.calls).toEqual([])
   })

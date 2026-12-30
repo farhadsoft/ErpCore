@@ -626,16 +626,21 @@ describe('warehouse create and edit (ERPCO-249)', () => {
   }
 
   it('creates a warehouse from + Yarat', async () => {
-    const api = stubApi({ [`POST ${PATH}`]: () => json(201, { id: 'w-3', code: 'B', name: 'Yeni', isActive: true, version: 1 }) })
+    const api = stubApi({
+      [`POST ${PATH}`]: () => json(201, { id: 'w-3', code: 'B', name: 'Yeni', isActive: true, kind: 'shop', version: 1 }),
+      'PUT /api/parties/retail-buyers/w-3': () => new Response(null, { status: 204 }),
+    })
     await openList()
     fireEvent.click(button(az['journal.action.create']))
+    // The company has no shop, so the new warehouse starts as one (ERPCO-937).
+    await waitFor(() => expect(screen.getByRole<HTMLSelectElement>('combobox', { name: az['journal.column.kind'] }).value).toBe('shop'))
     type(az['journal.column.code'], 'B')
     type(`${az['journal.column.name']} *`, 'Yeni')
 
     fireEvent.click(button(az['record.save']))
 
     await screen.findByText(az['form.saved'])
-    expect(api.sent('POST', PATH)[0].body).toEqual({ code: 'B', name: 'Yeni', isActive: true, kind: 'warehouse' })
+    expect(api.sent('POST', PATH)[0].body).toEqual({ code: 'B', name: 'Yeni', isActive: true, kind: 'shop' })
     expect(screen.getByRole('heading', { name: 'Yeni' })).toBeTruthy()
     expect(hasUnsavedChanges()).toBe(false)
   })
@@ -759,11 +764,11 @@ describe('warehouse create and edit (ERPCO-249)', () => {
 
     fireEvent.click(button(az['record.save']))
     // A new warehouse may leave the code to the program, so only the name is asked for.
-    expect(screen.getByRole('alert').textContent).toBe(`${az['journal.column.name']}: ${az['validation.required']}`)
+    expect(screen.getByRole('alert').textContent).toBe(`${az['validation.summary.notSaved']} ${az['journal.column.name']}: ${az['validation.required']}`)
     expect(api.sent('POST', PATH)).toHaveLength(0)
 
     type(az['journal.column.code'], 'B')
-    expect(screen.getByRole('alert').textContent).toBe(`${az['journal.column.name']}: ${az['validation.required']}`)
+    expect(screen.getByRole('alert').textContent).toBe(`${az['validation.summary.notSaved']} ${az['journal.column.name']}: ${az['validation.required']}`)
     expect(await violations()).toEqual([])
     fireEvent.click(button(az['product.close']))
     expect(screen.getByRole('alertdialog', { name: az['form.leave.confirm'] })).toBeTruthy()

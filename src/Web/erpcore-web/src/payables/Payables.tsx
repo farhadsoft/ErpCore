@@ -8,6 +8,7 @@ import { MoneyText, useDisplayFormat } from '../i18n/displayFormat'
 import { formatDate } from '../i18n/format'
 import { message, type MessageKey } from '../i18n/locale'
 import { JournalView, type JournalColumn } from '../journal/JournalView'
+import { InSearchRow } from '../journal/searchRow'
 import { useReason } from '../i18n/useProblemTitle'
 import { useRead } from '../ledger/useRead'
 import { ProblemError } from '../metadata/api'
@@ -93,14 +94,16 @@ export function Payables() {
         }
         selected={selected && nameOf(selected)}
         filters={
-          <input
-            type="search"
-            className="payables-search"
-            aria-label={label('payables.search')}
-            placeholder={label('payables.search')}
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-          />
+          <InSearchRow>
+            <input
+              type="search"
+              className="payables-search"
+              aria-label={label('payables.search')}
+              placeholder={label('payables.search')}
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+            />
+          </InSearchRow>
         }
         notice={
           shown &&
@@ -123,6 +126,7 @@ export function Payables() {
         selection={{
           key: selected ? keyOf(selected) : null,
           onSelect: (row) => setSelectedId(keyOf(row)),
+          onDrop: () => setSelectedId(null),
           // Goods from nobody named have no account to open.
           onOpen: (row) => row.supplierId && documents.open({ type: 'supplierAccount', id: row.supplierId }),
         }}

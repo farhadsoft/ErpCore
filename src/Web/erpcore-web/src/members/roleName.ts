@@ -10,6 +10,7 @@ const STARTER_ROLES: Record<string, MessageKey> = {
   Sales: 'members.role.sales',
   'Shop manager': 'members.role.shopManager',
   Warehouse: 'members.role.warehouse',
+  'Price editor': 'members.role.priceEditor',
 }
 
 /** A role as the screen names it: a starter role in the user's language, a role the company made under its own name. */

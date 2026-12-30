@@ -7,6 +7,7 @@ import { LocaleProvider } from './i18n/LocaleProvider'
 import az from './locales/az.json'
 import en from './locales/en.json'
 import { resetUnsavedChanges } from './unsaved'
+import { sellingCompany } from './testingSold'
 
 // This file renders the whole shell, which takes 0.3 to 1.7 s a test alone and several times that on a machine busy with other work;
 // the default 5 s limit then cut off tests that were only slow, not stuck. Only the files that do this say so.
@@ -80,6 +81,7 @@ beforeEach(() => {
   Element.prototype.scrollIntoView = function (this: Element) {
     scrolled.push(this)
   }
+  sellingCompany()
   vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockImplementation(() => widths.scroll)
   vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(() => widths.client)
   vi.stubGlobal(

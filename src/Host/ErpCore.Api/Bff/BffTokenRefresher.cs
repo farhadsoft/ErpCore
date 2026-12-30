@@ -99,12 +99,25 @@ internal sealed partial class BffTokenRefresher(
 
     /// <summary>
     /// Revokes a refresh token at the token server, so a copy of it (or the one in a stolen cookie) stops working the moment the
-    /// user logs out. Best effort: the local session ends even if the token server cannot be reached.
+    /// user logs out. Best effort: the local session ends even if the token server cannot be reached, so a failed call is logged
+    /// and not thrown (GH #1731).
     /// </summary>
     public async Task RevokeAsync(string refreshToken, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(refreshToken);
 
+        try
+        {
+            await SendRevocationAsync(refreshToken, cancellationToken);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            LogRevocationUnreachable(logger, exception);
+        }
+    }
+
+    private async Task SendRevocationAsync(string refreshToken, CancellationToken cancellationToken)
+    {
         var options = oidcOptions.Get(AuthSchemes.BffOidc);
         var configuration = await options.ConfigurationManager!.GetConfigurationAsync(cancellationToken);
         if (configuration.RevocationEndpoint is not { } revocationEndpoint)
@@ -251,6 +264,9 @@ internal sealed partial class BffTokenRefresher(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Revoking the session's refresh token failed with {StatusCode}")]
     private static partial void LogRevocationFailed(ILogger logger, int statusCode);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The revocation of the session's refresh token did not reach the token server; the session ends here all the same")]
+    private static partial void LogRevocationUnreachable(ILogger logger, Exception exception);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Cookie refresh refused ({Code})")]
     private static partial void LogRefreshRefused(ILogger logger, string code);

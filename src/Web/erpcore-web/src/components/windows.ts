@@ -71,6 +71,8 @@ export type OpenWindow = {
   record?: { id: string; n: number }
   /** Set for a document's own window. */
   document?: DocumentWindow
+  /** Opened from a line of the start list, or from a window that was: it has the way back to the list. */
+  fromStart?: boolean
 }
 
 /**
@@ -102,7 +104,7 @@ export function withWindow(
   if (key === undefined || itemId === null) return windows
   const existing = windows.find((open) => open.key === key)
   const record = recordId === undefined ? existing?.record : { id: recordId, n: (existing?.record?.n ?? 0) + 1 }
-  const next = { key, sectionId, itemId, record }
+  const next = { key, sectionId, itemId, record, fromStart: existing?.fromStart }
   return existing ? windows.map((open) => (open === existing ? next : open)) : [...windows, next]
 }
 

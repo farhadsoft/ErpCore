@@ -55,6 +55,7 @@ public sealed class AccountPageLanguageTests(PostgresFixture postgres) : IAsyncL
     [InlineData("/Account/ResetPassword", new[] { "Yeni şifrə seçin", "Yeni şifrə (ən azı 12 simvol)", "Şifrəni yadda saxla", "Daxil olma səhifəsinə keç" })]
     [InlineData("/Account/AcceptInvitation", new[] { "ErpCore-da şirkətinizə qoşulun", "Adınız və soyadınız", "Sənədlərinizə bu ad yazılır.", "Şifrə seçin (ən azı 12 simvol)", "Şifrəni yadda saxla və qəbul et" })]
     [InlineData("/Account/ConfirmEmail", new[] { "E-poçt ünvanınızı təsdiqləyin", "Keçid natamamdır.", "Daxil ol" })]
+    [InlineData("/Account/ConfirmEmail?userId=00000000-0000-0000-0000-000000000001&code=abc", new[] { "Qeydiyyat zamanı seçdiyiniz şifrə", "Ünvanı təsdiqlə", "Həmin şifrəni bilmirəm" })]
     public async Task Every_account_page_is_in_Azerbaijani_for_an_Azerbaijani_browser(string path, string[] expected)
     {
         SpeakAzerbaijani();
@@ -87,7 +88,7 @@ public sealed class AccountPageLanguageTests(PostgresFixture postgres) : IAsyncL
             await PostAsync("/Account/Login", Credentials(email, BffHarness.Password)),
             StringComparison.Ordinal);
         Assert.Contains(
-            "E-poçt, istifadəçi adı və ya şifrə yanlışdır, ya da həddən artıq cəhd edilib. Bir az sonra yenidən yoxlayın. İşçi yeni ilk şifrəni administratordan istəyir; e-poçtla daxil olan şifrəni sıfırlaya bilər.",
+            "E-poçt, istifadəçi adı və ya şifrə yanlışdır, ya da həddən artıq cəhd edilib. Bir az sonra yenidən yoxlayın. İşçi yeni ilk şifrəni administratordan istəyir; e-poçtla daxil olan isə şifrəsini özü sıfırlaya bilər.",
             await PostAsync("/Account/Login", Credentials(email, "Wr0ng!Passw0rd#")),
             StringComparison.Ordinal);
         Assert.Contains(
@@ -102,9 +103,10 @@ public sealed class AccountPageLanguageTests(PostgresFixture postgres) : IAsyncL
             "yeni keçid göndərilir",
             await PostAsync("/Account/ResendConfirmation", new() { ["Email"] = email }),
             StringComparison.Ordinal);
+        var unknown = Guid.NewGuid().ToString();
         Assert.Contains(
             "Keçid artıq etibarlı deyil. Yenisini istəyin.",
-            await TextAsync(await _harness.Client.GetAsync($"/Account/ConfirmEmail?userId={Guid.NewGuid()}&code=abc", Ct)),
+            await PostAsync($"/Account/ConfirmEmail?userId={unknown}&code=abc", new() { ["UserId"] = unknown, ["Code"] = "abc", ["Password"] = BffHarness.Password }),
             StringComparison.Ordinal);
         Assert.Contains(
             "Bu keçid artıq etibarlı deyil. Yeni dəvət istəyin.",

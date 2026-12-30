@@ -11,7 +11,7 @@ See your company's accounts, add one, rename one, or switch one off (GH #308).
 
 ## Add an account
 
-The standard chart of your company's country arrives with its first posting. You may add your own accounts before that: until the company has a journal entry, a posting adds the standard accounts you do not have and leaves yours as they are. It uses your account for a posting role only when the account has the standard code, the standard type and a standard name (the English one or the chart's own language). Otherwise the posting is refused and names the role; point the role at your account (`PUT /api/ledger/roles/{role}`) and retry.
+The standard chart of your company's country arrives with its first posting. You may add your own accounts before that: until the company has a journal entry, a posting adds the standard accounts you do not have and leaves yours as they are. It uses your account for a posting role only when the account has the standard code, the standard type and a standard name (the English one or the chart's own language). Otherwise the document stays posted, but its journal entry is not written. It is listed under **Reports > Posting failures** with the role's name. Point the role at your account (`PUT /api/ledger/roles/{role}`) and press **Retry all**.
 
 For a company in Azerbaijan the standard accounts have Azerbaijani names, also when the screen is in English. A company whose accounts were created in English gets the Azerbaijani names at its next posting, once: only an account that still has the English standard name. A name you chose is kept, and so is an English name you set afterwards.
 

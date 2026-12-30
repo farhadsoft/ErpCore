@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useId, useState, type ReactNode } from 'react'
 import { useIntl } from 'react-intl'
 import { unitName } from '../catalog/unitName'
 import { MoneyText, useDisplayFormat } from '../i18n/displayFormat'
@@ -10,10 +10,12 @@ import { NO_SERIES } from '../series/series'
 import { SeriesField } from '../series/SeriesField'
 import { SeriesText } from '../series/SeriesText'
 import type { SeriesBook } from '../series/useSeries'
+import { LockMark } from '../components/LockMark'
 import { DecimalInput } from './DecimalInput'
 import { blankLine, showTyped, unitOfLine, type LineDraft } from './draft'
 import { LineToolbar, useLineTable } from './LineTable'
 import type { PriceAt } from './priceColumn'
+import type { PriceLock } from './usePriceList'
 import { ReferenceSelect } from './ReferenceSelect'
 import type { Refused, RefusedField } from './refusedAt'
 
@@ -38,6 +40,8 @@ type Props = {
   onProduct?: (line: LineDraft, productId: string) => Partial<LineDraft>
   /** A note under a line's price. */
   priceHint?: (line: LineDraft) => string | null
+  /** The member may only read prices and discounts: what to say above the table, and on a press on one of them. */
+  priceLock?: PriceLock | null
   /** How much of the line at this index is sold and still open: two more columns, for an order something is sold from. */
   progress?: (index: number) => { sold: string; open: string } | null
   /** How much of the line at this index has gone to the order's shop: two more columns, for an order with a transfer. */
@@ -52,8 +56,9 @@ type Props = {
 
 /** The product lines of a document, the same for an invoice and an order. */
 export function DocumentLines(props: Props) {
-  const { lines, amounts, totals, currency, readOnly, refused, vatFree, onChange, onProduct, priceHint, progress, moved, series, stockWarehouseId, priceAt } = props
+  const { lines, amounts, totals, currency, readOnly, refused, vatFree, onChange, onProduct, priceHint, priceLock, progress, moved, series, stockWarehouseId, priceAt } = props
   const intl = useIntl()
+  const lockId = useId()
   const format = useDisplayFormat()
   const missing = intl.formatMessage(message('sales.missing'))
   // What the server keeps with four decimals is read without its idle zeros: "1" and "22,00", not "1,0000" (GH #813).
@@ -109,6 +114,8 @@ export function DocumentLines(props: Props) {
         requestAnimationFrame(() => input?.select())
       }),
     )
+  const lock = readOnly ? null : priceLock
+  const locked = lock ? lock.why : undefined
   const nameOf = (line: LineDraft | undefined) => line?.productLabel || intl.formatMessage(message('form.line.noProduct'))
 
   return (
@@ -117,6 +124,11 @@ export function DocumentLines(props: Props) {
         table={table}
         removeName={intl.formatMessage(message('form.line.remove'), { product: nameOf(lines.find((line) => line.key === table.current)) })}
       />
+      {lock?.line && (
+        <p className="state-locked price-lock" id={lockId}>
+          <LockMark /> {lock.line}
+        </p>
+      )}
       <table className="document-lines" data-cards {...table.tableProps}>
         <thead>
           <tr>
@@ -128,8 +140,12 @@ export function DocumentLines(props: Props) {
             {progress && <th className="amount">{intl.formatMessage(message('order.line.sold'))}</th>}
             {progress && <th className="amount">{intl.formatMessage(message('order.line.open'))}</th>}
             <th>{intl.formatMessage(message('form.line.unit'))}</th>
-            <th className="amount">{intl.formatMessage(message('form.line.price'))}</th>
-            <th className="amount">{intl.formatMessage(message('form.line.discount'))}</th>
+            <th className="amount">
+              {lock && <LockMark />} {intl.formatMessage(message('form.line.price'))}
+            </th>
+            <th className="amount">
+              {lock && <LockMark />} {intl.formatMessage(message('form.line.discount'))}
+            </th>
             {!vatFree && <th className="amount">{intl.formatMessage(message('form.line.net'))}</th>}
             {!vatFree && <th className="amount">{vatHeader}</th>}
             <th className="amount">{totalHeader}</th>
@@ -226,11 +242,14 @@ export function DocumentLines(props: Props) {
                   </td>
                 )}
                 <td data-label={intl.formatMessage(message('form.line.unit'))}>{unit ? unitName(intl, unit) : missing}</td>
-                <td className="amount" data-field="unitPrice" data-label={intl.formatMessage(message('form.line.price'))}>
+                <td className="amount" data-field="unitPrice" data-locked={lock ? '' : undefined} data-label={intl.formatMessage(message('form.line.price'))}>
+                  {lock && <LockMark />}
                   <DecimalInput
                     label={`${intl.formatMessage(message('form.line.price'))} ${index + 1}`}
                     value={line.unitPrice}
                     disabled={readOnly}
+                    locked={locked}
+                    describedBy={lock?.line ? lockId : undefined}
                     invalid={invalid('unitPrice')}
                     show={price}
                     onChange={(unitPrice) => editLine(line.key, { unitPrice, unlisted: undefined })}
@@ -239,11 +258,14 @@ export function DocumentLines(props: Props) {
                   {note && <div className="muted">{note}</div>}
                   {line.server?.newUnitPrice && <div className="muted">{intl.formatMessage(message('form.line.newPrice'), { price: price(line.server.newUnitPrice) })}</div>}
                 </td>
-                <td className="amount" data-field="discountPercent" data-label={intl.formatMessage(message('form.line.discount'))}>
+                <td className="amount" data-field="discountPercent" data-locked={lock ? '' : undefined} data-label={intl.formatMessage(message('form.line.discount'))}>
+                  {lock && <LockMark />}
                   <DecimalInput
                     label={`${intl.formatMessage(message('form.line.discount'))} ${index + 1}`}
                     value={line.discountPercent}
                     disabled={readOnly}
+                    locked={locked}
+                    describedBy={lock?.line ? lockId : undefined}
                     invalid={invalid('discountPercent')}
                     show={figure}
                     onChange={(discountPercent) => editLine(line.key, { discountPercent })}

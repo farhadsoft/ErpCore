@@ -92,11 +92,33 @@ internal interface ISalesService
     /// <summary>The company's price lists, for the list a document names.</summary>
     Task<IReadOnlyList<PriceListInfo>> ListPriceListsAsync(CancellationToken cancellationToken);
 
+    /// <summary>At which prices the signed-in member may sell.</summary>
+    Task<SellingRule> PriceRuleAsync(CancellationToken cancellationToken);
+
     /// <summary>
     /// The prices of 1 to <see cref="PriceLookup.MaxProducts"/> products in one list on a date. A product the list has no price for on
     /// that date is absent from the answer.
     /// </summary>
     Task<Result<PriceLookup>> LookUpPricesAsync(Guid priceListId, IReadOnlyList<Guid> productIds, DateOnly on, CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// At which prices a member may sell, and the price list a new document of theirs starts with: a limited member's own, the default one for
+/// a member held to the list, null when they have none.
+/// </summary>
+internal sealed record SellingRule(PriceRule Rule, Guid? PriceListId);
+
+/// <summary>At which prices a member may sell.</summary>
+internal enum PriceRule
+{
+    /// <summary>At any price: the right to change prices or to go below the lowest one, and no limit that binds.</summary>
+    Free,
+
+    /// <summary>Down to the lowest price their selling limit gives.</summary>
+    Limit,
+
+    /// <summary>At the price of the document's list only, without a discount.</summary>
+    List,
 }
 
 /// <summary>

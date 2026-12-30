@@ -18,6 +18,26 @@ The Audit module (`src/Modules/Audit/`) and kernel auditing helpers (`src/Kernel
 | Export audit entries as CSV or XLSX (`GET /api/audit/entries/export`) | DONE | **CSV** / **XLSX** on the audit log screen; `AuditEndpoints.cs`, `AuditListTests.cs`; needs `audit.entries.read` |
 | Audit retention (`purge`), legal holds (`hold`, `release`), and GDPR art. 17 erasure (`erase`, `erase-user`) | DONE | `20261207090000_AddAuditMaintenance.cs`, `scripts/audit-maintenance.sh`, `docs/self-hosting.md`; `AuditMaintenanceTests.cs` (GH #3) |
 | 90-day network-data retention (`ip` and `userAgent` → `[erased]`), on a documented daily schedule | DONE | `20261208120000_AddAuditNetworkRetention.cs` (`audit.erase_network_before`) and `scripts/audit-maintenance.sh erase-network` (`Audit:NetworkDataRetentionDays` = `90`) (`AuditNetworkRetentionTests.cs`, PR #158, GH #115); the daily schedule is one operator-installed cron line in `docs/self-hosting.md` → "Scheduling the erasure", pinned by `NetworkRetentionScheduleTests.cs` (PR #173, GH #163 closed). The application runs no scheduler of its own |
+| Values a reader may not see show as `***` in the list and the download | DONE (server; an Accountant of a company created before 0.1.8 does not see amounts of money paid out) | `AuditFieldMask.cs`, `AuditMasking.cs`, `AuditQuery.cs`; `AuditCostMaskTests.cs`, `CostPriceVisibilityTests.cs` (PRs #1720, #1724) |
+
+## Values hidden by the reader's permissions
+
+The log stores the real values. It hides them when they are read, from a reader without the permission (`AuditMasking.cs`).
+
+| Shows as `***` | Permission needed | Registered in |
+|---|---|---|
+| Prices in every price list, sale prices too; old and new prices of price-setting documents; product card prices | `inventory.cost.read` | `CatalogModule.cs` |
+| Stock costs: movements, balances, receipt and transfer drafts, transfer receipts | `inventory.cost.read` | `InventoryModule.cs` |
+| Cost of a sales invoice and of its lines | `inventory.cost.read` | `SalesModule.cs` |
+| Opening debt to a supplier | `inventory.cost.read` | `PaymentsModule.cs` |
+| Debit and credit of journal lines; content and error text of posting failures | `ledger.read` | `LedgerModule.cs` |
+| Amount of an expense, a money transfer, the owner's money or a supplier payment | `payments.out` | `PaymentsModule.cs`, `MoneyOut.cs` |
+
+Who sees `***`:
+
+1. Only `Admin` and `Accountant` of the ready-made roles can open the audit log. In a company created before 0.1.8 the Accountant has no `payments.out`, so they see `***` on amounts of money paid out. Everyone else of the two sees all values (`StarterRoles.cs`; `CHANGELOG.md`, 0.1.8; no migration grants `payments.out`).
+2. No screen or API creates another role. `MemberEndpoints.cs` only lists roles.
+3. So `***` is met by that older Accountant, or by a role made outside the program, directly in the database.
 
 ## Security events recorded (PR #158, GH #115)
 
@@ -119,6 +139,15 @@ Role needed: host operator via `scripts/audit-maintenance.sh` (`docs/self-hostin
 2. Open **Settings > Audit log**. Expected: the newest entry is that change, with the old and new name under **Before** and **After**.
 3. Choose **Action** = **Changed** and press **Apply**. Expected: only changes.
 4. Press **CSV**. Expected: `audit-entries.csv` downloads and the screen stays.
+
+## How to test it in the UI (hidden values, PRs #1720 and #1724)
+
+Not tried in a browser. This checks that the ready-made roles still see stock costs. These steps show no `***`. An Accountant of a company created before 0.1.8 does not see amounts of money paid out; the server test `AuditCostMaskTests.cs` covers the hiding.
+
+1. Sign in as `Admin`. Open **Warehouse > Goods receipt**, press **Create**, enter a product with a cost, and post.
+2. Open **Settings > Audit log**. In **Record type**, type `StockMovement` and press **Apply**.
+3. Open the newest entry. **Expected:** the unit cost and the total cost show as numbers.
+4. Sign in as a member with the `Accountant` role and repeat steps 2 and 3. **Expected:** the same numbers.
 
 ## How to test it in the UI (PR #158)
 

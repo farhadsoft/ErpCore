@@ -1,13 +1,18 @@
-import { Fragment, useEffect, useState } from 'react'
+import { Fragment, useEffect, useState, type ReactNode } from 'react'
 import { useIntl } from 'react-intl'
 import { ForbiddenError } from '../auth/apiFetch'
 import { useAuth } from '../auth/AuthProvider'
-import { isLimited, ownWarehouses } from '../auth/session'
+import { can, isLimited, ownWarehouses } from '../auth/session'
 import { EmptyState, LoadError, NoPermission, Skeleton } from '../components/states'
+import { usePhone } from '../components/usePhone'
 import { MoneyText, useDisplayFormat } from '../i18n/displayFormat'
 import { formatDate, formatTime } from '../i18n/format'
 import { message, type MessageKey } from '../i18n/locale'
+import { useReason } from '../i18n/useProblemTitle'
+import { useRead } from '../ledger/useRead'
 import { listWarehouses, type WarehouseName } from '../sales/api'
+import { listTills } from '../tills/api'
+import { lastTill, rememberTill } from '../tills/lastTill'
 import { useCompanyToday } from '../today'
 import {
   PAGE_SIZE,
@@ -18,6 +23,7 @@ import {
   type MoneyFigures,
   type Payment,
 } from './api'
+import { AllTills } from './AllTills'
 import { DayPicker } from './DayPicker'
 import { amountsOf, COLUMNS, isZero, METHODS, sumOf, type Amounts } from './dayFigures'
 import { DayPrint } from './DayPrint'
@@ -67,10 +73,17 @@ export function DayTotal({ userId, recorders, choice, onChoose, onOpenOrder }: P
   // A member limited to shops reads one of their own, never all of them together (decision 183).
   const limited = isLimited(user)
   const mine = user?.warehouseIds ?? []
-  const warehouseId = !limited || mine.includes(choice.warehouseId) ? choice.warehouseId : (mine[0] ?? '')
+  const asked = !limited || mine.includes(choice.warehouseId) ? choice.warehouseId : (mine[0] ?? '')
 
   const [listed, setTills] = useState<readonly WarehouseName[]>([])
   const tills = ownWarehouses(user, listed)
+  // With one warehouse there is nothing to choose: the day total is that warehouse's (ERPCO-940). A till remembered on this
+  // device that is no longer listed gives way to all of them.
+  const warehouseId = tills.length === 1 ? tills[0].id : tills.length === 0 || tills.some((till) => till.id === asked) ? asked : ''
+  const choose = (next: string) => {
+    rememberTill(user, next)
+    onChoose({ ...choice, warehouseId: next })
+  }
   useEffect(() => {
     const abort = new AbortController()
     listWarehouses(abort.signal).then(
@@ -81,13 +94,16 @@ export function DayTotal({ userId, recorders, choice, onChoose, onOpenOrder }: P
     return () => abort.abort()
   }, [])
   const tillName = (id: string | null) => tills.find((till) => till.id === id)?.name ?? missing
+  // With one warehouse the money recorded is still read without naming it: a row that names none (a bank payment of an old
+  // debt, or on an invoice without a warehouse) would drop out. A limited member must name one, or the server refuses.
+  const moneyOf = !limited && tills.length === 1 ? '' : warehouseId
   const who = (createdBy: string | null) =>
     !createdBy ? missing : createdBy === userId ? t('journal.recordedByYou') : (recorders.get(createdBy) ?? missing)
 
   const journal = useJournal<Loaded>(
-    JSON.stringify([choice.date, warehouseId]),
+    JSON.stringify([choice.date, moneyOf]),
     async (_cursor, signal) => {
-      const totals = await getDayTotals(choice.date, warehouseId, signal)
+      const totals = await getDayTotals(choice.date, moneyOf, signal)
       // The reason of an undo and the mark on an undone row. Without them the rows still say what they are.
       const listed = totals.rows.length
         ? await listPayments({ from: totals.date, to: totals.date }, signal).then(
@@ -106,12 +122,41 @@ export function DayTotal({ userId, recorders, choice, onChoose, onOpenOrder }: P
   const today = useCompanyToday()
   const isToday = !choice.date || choice.date === today
   // The sheet is of one till; a company with one shop has no till to choose.
-  const shop = tills.find((till) => till.id === warehouseId) ?? (tills.length === 1 ? tills[0] : null)
+  const shop = tills.find((till) => till.id === warehouseId) ?? null
+
+  const phone = usePhone()
+  const reason = useReason('journal.forbidden')
+  const paysOut = can(user, 'payments.out')
+  // The balances: every till's when all are shown, and whether the chosen one has its opening cash entered.
+  const balances = useRead(paysOut && isToday && tills.length > 0 ? `day-tills:${warehouseId}` : null, listTills)
+  const own = balances.data?.rows?.find((row) => row.warehouseId === warehouseId)
+  const allTills = !warehouseId && !limited && paysOut && isToday && tills.length > 1
+  // On a phone the money recorded folds away once the screen opens on what should be in a till.
+  const folded = phone && (allTills || (!!warehouseId && isToday && (limited || paysOut)))
   /** Counts the presses, so each one reads the day anew; the sheet asked for goes when another day or till is chosen. */
   const [print, setPrint] = useState<{ of: string; press: number } | null>(null)
   const paper = JSON.stringify([choice.date, warehouseId])
   // In the drawing's words: nothing "failed to load" for a member who may not read it.
   if (journal.cause instanceof ForbiddenError) return <NoPermission text={t('journal.forbidden')} onRetry={journal.reload} />
+
+  const printButton = user && tills.length > 0 && (
+    <button
+      type="button"
+      className="journal-button day-print-button"
+      onClick={() => setPrint((last) => ({ of: paper, press: (last?.press ?? 0) + 1 }))}
+    >
+      {t('reports.print')}
+    </button>
+  )
+  const printing =
+    user &&
+    print?.of === paper &&
+    (shop ? (
+      <DayPrint key={print.press} user={user} shop={shop} date={choice.date} today={today} onDone={() => setPrint(null)} />
+    ) : (
+      <p role="status">{t('dayTotal.print.chooseTill')}</p>
+    ))
+  const moneyHeading = isToday ? t('dayTotal.money.today') : t('dayTotal.money.date', { date: formatDate(choice.date, format) })
 
   return (
     <div className="journal-panel day-total" aria-busy={journal.loading}>
@@ -121,7 +166,7 @@ export function DayTotal({ userId, recorders, choice, onChoose, onOpenOrder }: P
         {tills.length > 1 && (
           <label className="day-till">
             {t('payment.till')}
-            <select value={warehouseId} onChange={(event) => onChoose({ ...choice, warehouseId: event.target.value })}>
+            <select value={warehouseId} onChange={(event) => choose(event.target.value)}>
               {!limited && <option value="">{t('journal.filter.warehouseAll')}</option>}
               {tills.map((till) => (
                 <option key={till.id} value={till.id}>
@@ -131,73 +176,95 @@ export function DayTotal({ userId, recorders, choice, onChoose, onOpenOrder }: P
             </select>
           </label>
         )}
-        {user && tills.length > 0 && (
-          <button
-            type="button"
-            className="journal-button day-print-button"
-            onClick={() => setPrint((last) => ({ of: paper, press: (last?.press ?? 0) + 1 }))}
-          >
-            {t('reports.print')}
-          </button>
-        )}
+        {!phone && printButton}
       </div>
-      {user && print?.of === paper &&
-        (shop ? (
-          <DayPrint key={print.press} user={user} shop={shop} date={choice.date} today={today} onDone={() => setPrint(null)} />
-        ) : (
-          <p role="status">{t('dayTotal.print.chooseTill')}</p>
-        ))}
+      {!phone && printing}
+      {phone && tills.length > 1 && warehouseId && lastTill(user) === warehouseId && (
+        <p className="day-note day-aside">{t('dayTotal.lastTill')}</p>
+      )}
+      {allTills && balances.data?.rows && <AllTills list={balances.data} phone={phone} onChoose={choose} />}
+      {allTills && balances.failure !== null && (
+        <LoadError
+          text={t('journal.error', { reason: reason(balances.failure) })}
+          cause={balances.failure}
+          onRetry={balances.retry}
+        />
+      )}
       {unpaid && <UnpaidRetailSummary state={unpaid} anyDate />}
-      {warehouseId && <ShopDay warehouseId={warehouseId} date={choice.date} onPaid={journal.reload} />}
-      <h3 className="day-heading">
-        {isToday ? t('dayTotal.money.today') : t('dayTotal.money.date', { date: formatDate(choice.date, format) })}
-      </h3>
-      <p className="day-note">
-        {!warehouseId && <strong>{t('dayTotal.allTills')} </strong>}
-        {t('dayTotal.note')}
-      </p>
+      {warehouseId && (
+        <ShopDay
+          warehouseId={warehouseId}
+          date={choice.date}
+          lead={phone}
+          notStarted={!!own?.active && own.startDate === null}
+          onPaid={journal.reload}
+        />
+      )}
       {journal.error && <LoadError text={journal.error} cause={journal.cause} onRetry={journal.reload} />}
-      {journal.loading && <Skeleton />}
-      {loaded && <Figures loaded={loaded} who={who} tillName={tillName} allTills={!warehouseId} />}
-      {loaded && loaded.totals.paidFromAdvances.orders.length > 0 && (
-        <>
-          <h3 className="day-heading">{t('dayTotal.advances.title')}</h3>
-          <p className="day-note day-aside">{t('dayTotal.advances.note')}</p>
-          <OrderAmounts
-            name={t('dayTotal.advances.title')}
-            amountLabel="journal.column.amount"
-            orders={loaded.totals.paidFromAdvances.orders}
-            total={loaded.totals.paidFromAdvances.total}
+      <Money heading={moneyHeading} folded={folded}>
+        <p className="day-note">
+          {!warehouseId && <strong>{t('dayTotal.allTills')} </strong>}
+          {t('dayTotal.note')}
+        </p>
+        {journal.loading && <Skeleton />}
+        {loaded && <Figures loaded={loaded} who={who} tillName={tillName} allTills={!warehouseId} />}
+        {loaded && loaded.totals.paidFromAdvances.orders.length > 0 && (
+          <>
+            <h3 className="day-heading">{t('dayTotal.advances.title')}</h3>
+            <p className="day-note day-aside">{t('dayTotal.advances.note')}</p>
+            <OrderAmounts
+              name={t('dayTotal.advances.title')}
+              amountLabel="journal.column.amount"
+              orders={loaded.totals.paidFromAdvances.orders}
+              total={loaded.totals.paidFromAdvances.total}
+              currency={loaded.totals.currency}
+              onOpenOrder={onOpenOrder}
+            />
+          </>
+        )}
+        {loaded && loaded.totals.rows.length === 0 && <EmptyState title={t('dayTotal.empty')} />}
+        {loaded && loaded.totals.rows.length > 0 && (
+          <Entries
+            key={`rows:${choice.date}:${warehouseId}`}
+            heading={t('dayTotal.entriesDated', { date: formatDate(loaded.totals.date, format) })}
+            rows={loaded.totals.rows}
             currency={loaded.totals.currency}
-            onOpenOrder={onOpenOrder}
+            marks={loaded.marks}
+            who={who}
+            tillName={warehouseId ? undefined : tillName}
           />
-        </>
-      )}
-      {loaded && loaded.totals.rows.length === 0 && <EmptyState title={t('dayTotal.empty')} />}
-      {loaded && loaded.totals.rows.length > 0 && (
-        <Entries
-          key={`rows:${choice.date}:${warehouseId}`}
-          heading={t('dayTotal.entriesDated', { date: formatDate(loaded.totals.date, format) })}
-          rows={loaded.totals.rows}
-          currency={loaded.totals.currency}
-          marks={loaded.marks}
-          who={who}
-          tillName={warehouseId ? undefined : tillName}
-        />
-      )}
-      {loaded && loaded.totals.otherDate.length > 0 && (
-        <Entries
-          key={`other:${choice.date}:${warehouseId}`}
-          heading={t('dayTotal.otherDateTitle', { date: formatDate(loaded.totals.date, format) })}
-          rows={loaded.totals.otherDate}
-          currency={loaded.totals.currency}
-          marks={loaded.marks}
-          who={who}
-          tillName={warehouseId ? undefined : tillName}
-          dated
-        />
-      )}
+        )}
+        {loaded && loaded.totals.otherDate.length > 0 && (
+          <Entries
+            key={`other:${choice.date}:${warehouseId}`}
+            heading={t('dayTotal.otherDateTitle', { date: formatDate(loaded.totals.date, format) })}
+            rows={loaded.totals.otherDate}
+            currency={loaded.totals.currency}
+            marks={loaded.marks}
+            who={who}
+            tillName={warehouseId ? undefined : tillName}
+            dated
+          />
+        )}
+      </Money>
+      {phone && printButton}
+      {phone && printing}
     </div>
+  )
+}
+
+/** The money recorded for the date: under its heading, or folded behind it. */
+function Money({ heading, folded, children }: { heading: string; folded: boolean; children: ReactNode }) {
+  return folded ? (
+    <details className="day-money">
+      <summary>{heading}</summary>
+      {children}
+    </details>
+  ) : (
+    <>
+      <h3 className="day-heading">{heading}</h3>
+      {children}
+    </>
   )
 }
 

@@ -2,7 +2,7 @@
 
 ## Məqsəd
 
-Kassadan və ya bankdan xərclənən pulu qeyd etmək: icarə, nəqliyyat, kommunal xərclər və s. Hər kateqoriyanın cəmini görmək və səhv yazılmış xərcin əks yazılışını etmək.
+Kassadan və ya bankdan xərclənən pulu qeyd etmək: icarə, nəqliyyat, kommunal xərclər və s. Hər kateqoriyanın cəmini görmək və səhv yazılmış xərci ləğv etmək.
 
 Kassanı saymaq hələ burada yoxdur. Təchizatçıya ödəniş [Kimə borcluyuq](supplier-payments.md) səhifəsindədir. Kassalar və bank arasında pul köçürmək [Kassa](tills.md#pulu-köçürmək) səhifəsindədir. Hər kassada nə qədər pul olduğu [Kassa](tills.md) səhifəsindədir.
 
@@ -11,7 +11,7 @@ Kassanı saymaq hələ burada yoxdur. Təchizatçıya ödəniş [Kimə borcluyuq
 | Rol | Nə edə bilər |
 |---|---|
 | Administrator | Bu səhifədəki hər şeyi |
-| Mühasib | bu ekrandan sonra yaradılmış şirkətdə xərc yazır və əks yazılış edir. Köhnə şirkətdə bunu yalnız Administrator edir: yenilənmə rola yeni icazə vermir |
+| Mühasib | bu ekrandan sonra yaradılmış şirkətdə xərc yazır və ləğv edir. Köhnə şirkətdə bunu yalnız Administrator edir: yenilənmə rola yeni icazə vermir |
 | Satıcı-menecer, Mağaza xərci (0.1.14 versiyasından əvvəl yaradılmış şirkətdə Kassir də) | Öz mağazasının bu gün nağd xərclədiyini yazır. Həmin mağazanın bugünkü nağd xərclərini görür, [amma hamısını yox](#mağazanın-xərcləri) |
 | Satış, Anbar | Xərcləri görmür |
 
@@ -32,17 +32,17 @@ Jurnal yazılışı bir az sonra yaranır. O vaxta qədər sətirdə **Hələ ju
 
 ## Siyahını oxumaq
 
-Dövrü, mağazanı, kateqoriyanı, kassanı və ya bankı seçin. Cədvəlin üstündə hər kateqoriyanın və seçdiyiniz bütün sətirlərin cəmi var, yalnız səhifənin yox. Bu xərclərdən jurnalda olmayanı varsa, cəmlərin altındakı sətir neçə olduğunu və məbləğini deyir. Əks yazılışı edilmiş xərc siyahıda qalır, əks məbləğli sətir cəmi düzəldir.
+Dövrü, mağazanı, kateqoriyanı, kassanı və ya bankı seçin. Cədvəlin üstündə hər kateqoriyanın və seçdiyiniz bütün sətirlərin cəmi var, yalnız səhifənin yox. Bu xərclərdən jurnalda olmayanı varsa, cəmlərin altındakı sətir neçə olduğunu və məbləğini deyir. Ləğv edilmiş xərc siyahıda qalır, əks məbləğli sətir cəmi düzəldir.
 
-## Səhv xərcin əks yazılışı
+## Səhv xərcin ləğvi
 
 Xərc dəyişdirilmir və silinmir.
 
-1. Sətri klikləyin və **Əks yazılış et** basın.
+1. Sətri klikləyin və **Ləğv et** basın.
 2. Tarixi yoxlayın və səbəbi yazın.
-3. **Əks yazılış et** basın. Əks məbləğli ikinci sətir əlavə olunur.
+3. **Ləğv et** basın. Əks məbləğli ikinci sətir əlavə olunur.
 
-Əks yazılışı artıq edilmiş sətirdə, əks yazılışın özündə və hələ jurnalda olmayan xərcdə düymə işləmir və səbəbini deyir. Mağazada səhv olsa, Administratora və ya Mühasibə deyin: bunu onlar edir.
+Artıq ləğv edilmiş sətirdə, ləğv sətrinin özündə və hələ jurnalda olmayan xərcdə düymə işləmir və səbəbini deyir. Mağazada səhv olsa, Administratora və ya Mühasibə deyin: bunu onlar edir.
 
 ## Mağazanın xərcləri
 

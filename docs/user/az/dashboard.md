@@ -15,11 +15,11 @@
 ## Addımlar
 
 1. **Hesabatlar > Əsas göstəricilər** açın (**Ümumi baxış** qrupu). **Əsas** bölmə və funksiyaların siyahısıdır, rəqəmlərdən yalnız bu günü mağazalar üzrə göstərir ([naviqasiya](navigation.md)). Başlıq "Əsas göstəricilər"-dir. Yanında **Dövr** (bu ay və ondan əvvəlki 11 ay; keçmiş ay onun son gününə görə göstərilir), **Yenilə** və "<tarix> tarixinə · AZN" sətri ilə son yenilənmə vaxtı var. Administrator sessiyasında bütün hissələr görünür:
-   - dörd kart: seçilmiş ayın və ondan əvvəlki ayın satışları (ƏDV-siz), gecikmiş hissəsi ilə "Açıq debitor borcları" və bitmiş məhsulların sayı ilə "Anbarın dəyəri" (hərəkət görmüş, indi qalığı olmayan məhsullar; şirkətdə mal vəziyyətləri işlədilirsə, satıla bilən qalığı olmayan məhsullar);
+   - dörd kart: seçilmiş ayın və ondan əvvəlki ayın satışları (ƏDV-siz), gecikmiş hissəsi ilə "Açıq debitor borcları" və tükənmiş məhsulların sayı ilə "Anbarın dəyəri" (hərəkət görmüş, indi qalığı olmayan məhsullar; şirkətdə mal vəziyyətləri işlədilirsə, satıla bilən qalığı olmayan məhsullar);
    - "Satış, son 12 ay": təsdiqlənmiş sənədlərin ƏDV-siz sütunlu qrafiki, mənfi aylar fərqli rəngdə. "Cədvəl kimi göstər" eyni rəqəmləri cədvəldə verir. Telefonda qrafikin əvəzinə on iki sətir göstərilir: hər ay üçün zolaq və rəqəm;
    - "Diqqət tələb edir": təsdiqlənməmiş qaralama qaimələr və jurnala yazılmamış əməliyyatlar, hər biri öz ekranına aparır;
    - "Ən böyük müştərilər": seçilmiş ayda satışı ən çox olan beş müştəri, payı ilə, və qalanları üçün bir sətir;
-   - "Bu gün mağazalar üzrə": bu gün satışı və ya pulu olan hər mağaza üçün "ƏDV ilə satış" (bu günün tarixi ilə təsdiqlənmiş qaimələr, kredit qaimələri çıxılmaqla) və "Alınan pul" (bu gün alınan ödənişlər və sifariş pulları, qaytarılan və ləğv edilən çıxılmaqla). Pul həmin mağazanın kassasının [gün yekunu](sales-documents.md#günün-yekunu) ilə eynidir: pul alındığı mağazaya, satış satan mağazaya aiddir. "Mağazasız" mağaza göstərilmədən yazılandır. ƏDV ödəməyən şirkət "ƏDV ilə satış" əvəzinə "Satış" görür. Cədvəlin altında bir sətir nəyin sayıldığını deyir. Mağazanın adı onun gün yekununu açır (`payments.read` icazəsi ilə). Hələ nə satış, nə də pul varsa, kartda "Bu gün hələ satış yoxdur." yazılır. Cədvəl yalnız cari ay seçiləndə görünür.
+   - "Bu gün mağazalar üzrə": bu gün satışı və ya pulu olan hər mağaza üçün "ƏDV ilə satış" (bu günün tarixi ilə təsdiqlənmiş qaimələr, kredit qaimələri çıxılmaqla) və "Daxil olan pul" (bu gün alınan ödənişlər və sifariş pulları, qaytarılan və ləğv edilən çıxılmaqla). Pul həmin mağazanın kassasının [gün yekunu](sales-documents.md#günün-yekunu) ilə eynidir: pul alındığı mağazaya, satış satan mağazaya aiddir. "Mağazasız" mağaza göstərilmədən yazılandır. ƏDV ödəməyən şirkət "ƏDV ilə satış" əvəzinə "Satış" görür. Cədvəlin altında bir sətir nəyin sayıldığını deyir. Mağazanın adı onun gün yekununu açır (`payments.read` icazəsi ilə). Hələ nə satış, nə də pul varsa, kartda "Bu gün hələ satış yoxdur." yazılır. Cədvəl yalnız cari ay seçiləndə görünür.
 
    ![](../img/dashboard/01-admin.png)
 
@@ -31,7 +31,7 @@
 
 - Administrator hər şeyi görür; Satış debitor və anbar kartlarını görmür.
 - **Açıq debitor borcları** yalnız hələ borcu qalan qaimələri toplayır, [Debitor borcları hesabatının](reports.md) **Cəmi** isə artıq ödənilmiş qaimələri də çıxır, ona görə artıq ödənilmiş qaimə olanda kart hesabatdan çox göstərir.
-- Anbarın dəyəri kartı maya dəyəridir. Ona `reporting.stock` ilə yanaşı `inventory.cost.read` da lazımdır. Maya hüququ olmasa server anbar dəyərini göndərmir (`GET /api/reporting/dashboard`-da `stock.value` null olur), sorğu uğurla bitir və ana səhifədə **Anbarın dəyəri** kartı və həmin kartdakı "Bitmiş məhsullar" sayı görünmür (`DashboardPage.tsx`, `DashboardPage.test.tsx`, `StockValueVisibilityTests.cs`, PR #1042). Azərbaycan mətnini ana dilində oxuyan yoxlamayıb.
+- Anbarın dəyəri kartı maya dəyəridir. Ona `reporting.stock` ilə yanaşı `inventory.cost.read` da lazımdır. Maya hüququ olmasa server anbar dəyərini göndərmir (`GET /api/reporting/dashboard`-da `stock.value` null olur), sorğu uğurla bitir və **Əsas göstəricilər** səhifəsində **Anbarın dəyəri** kartı və həmin kartdakı "Tükənmiş məhsullar" sayı görünmür (`DashboardPage.tsx`, `DashboardPage.test.tsx`, `StockValueVisibilityTests.cs`, PR #1042). Azərbaycan mətnini ana dilində oxuyan yoxlamayıb.
 - Məbləğlər şirkətin valyutasında (demo: AZN) və iki ondalıqla göstərilir.
 - Kartlar və qrafik `/api/reporting/dashboard` sorğusundan gəlir; məlumat real vaxtda hesablanır. Eyni şirkətdə eyni hüquqları olan əməkdaşlar səhifəni eyni anda açanda bir hesablamanın cavabını alırlar.
 
@@ -40,7 +40,7 @@
 | Kod / mesaj | Məna | Həll |
 |---|---|---|
 | Menyuda "Əsas göstəricilər" bəndi yoxdur | `reporting.dashboard` icazəsi yoxdur. | Administratordan icazə istəyin. |
-| "Əsas göstəricilər yüklənir…" | Məlumat hələ yüklənir. | Gözləyin; davam edərsə, səhifəni yeniləyin. |
+| "Göstəricilər hesablanır…" | Məlumat hələ yüklənir. | Gözləyin; davam edərsə, səhifəni yeniləyin. |
 | `app.report_busy` (503): "Başqa böyük hesabat hazırlanır. Bir az sonra yenidən cəhd edin." | Şirkətin bu səhifə üçün 8 fərqli hesablaması (başqa tarix və ya hüquqlarla) artıq gedir və ya növbədədir. | Bir az gözləyib **Yenidən cəhd et** basın. |
 | Kartların bir qismi yoxdur | Bu, xəta deyil: rolun həmin kartın icazəsi yoxdur. | Rolun icazələrini yoxlayın. |
 

@@ -27,7 +27,7 @@ public sealed class MoneyMoveLedgerTests(PostgresFixture postgres, RefundHost ho
     {
         await using var company = await AzerbaijaniAsync();
         var till = Place.Till(await company.CreateWarehouseAsync());
-        text = text.Replace("{0}", $"{Today.Year}", StringComparison.Ordinal);
+        text = text.Replace("{0}", company.Today[..4], StringComparison.Ordinal);
 
         var row = await company.MovedAsync(toBank ? till : Place.Bank, toBank ? Place.Bank : till, "12.30");
         Assert.Equal([$"{debit} 12.30 {text}", $"{credit} -12.30 {text}"], await BookedAsync(company, "payments.transfer", row));
@@ -44,7 +44,7 @@ public sealed class MoneyMoveLedgerTests(PostgresFixture postgres, RefundHost ho
     public async Task The_owners_money_is_booked_against_an_account_of_its_own(string direction, string method, string debit, string credit, string text)
     {
         await using var company = await AzerbaijaniAsync();
-        text = $"{text} SP/{Today.Year}/0001";
+        text = $"{text} SP/{company.Today[..4]}/0001";
 
         var row = await company.OwnerMovedAsync(direction, "12.30", method);
         Assert.Equal([$"{debit} 12.30 {text}", $"{credit} -12.30 {text}"], await BookedAsync(company, "payments.owner_money", row));

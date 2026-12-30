@@ -1,11 +1,11 @@
-import { useId } from 'react'
+import { useId, type ReactNode } from 'react'
 import { useIntl } from 'react-intl'
 import { ProblemText } from '../components/ProblemText'
 import { message } from '../i18n/locale'
 import type { PriceListState } from './usePriceList'
 
 /** The header's "Price list" field: the choice, the update button and what the last change did to the lines. */
-export function PriceListField({ prices, invalid }: { prices: PriceListState; invalid?: boolean }) {
+export function PriceListField({ prices, invalid, children }: { prices: PriceListState; invalid?: boolean; children?: ReactNode }) {
   const intl = useIntl()
   const id = useId()
   if (!prices.shown) return null
@@ -14,7 +14,7 @@ export function PriceListField({ prices, invalid }: { prices: PriceListState; in
   const unlisted = prices.listId && !prices.lists.some((list) => list.id === prices.listId)
 
   return (
-    <div className="price-list-field">
+    <div className="price-list-field" data-field="priceList">
       <label htmlFor={id}>{label}</label>
       {prices.selectable ? (
         <select
@@ -34,6 +34,7 @@ export function PriceListField({ prices, invalid }: { prices: PriceListState; in
       ) : (
         <input id={id} type="text" readOnly value={prices.name} />
       )}
+      {children}
       {prices.canUpdate && (
         <button type="button" className="journal-button" disabled={prices.updating} onClick={() => void prices.update()}>
           {intl.formatMessage(message('priceList.update'))}

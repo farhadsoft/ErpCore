@@ -192,6 +192,49 @@ internal sealed class CompanyProfileService(
         return Result.Success();
     }
 
+    public async Task<Result> SetPaymentTermAsync(int? days, CancellationToken cancellationToken)
+    {
+        if (days is < 0 or > Domain.Tenant.MaxDefaultPaymentTermDays)
+        {
+            return Result.Failure(new Error(
+                "identity.payment_term_invalid",
+                $"The payment term (days) is whole days from 0 to {Domain.Tenant.MaxDefaultPaymentTermDays}, or null for 14 days."));
+        }
+
+        if (tenant.Current is not { } tenantId)
+        {
+            return Result.Failure(NoCompany());
+        }
+
+        // The row is locked before it is read, so the audit row's old value is the one this change replaced.
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        await db.LockCompanyRowAsync(tenantId, cancellationToken);
+        var company = await CurrentAsync(cancellationToken);
+        if (company is null)
+        {
+            return Result.Failure(NoCompany());
+        }
+
+        var old = company.DefaultPaymentTermDays;
+        company.SetDefaultPaymentTerm(days);
+        await db.SaveChangesAsync(cancellationToken);
+        var record = IdentityAuditEvents.Company("term_updated", company, tenant.UserId, http.HttpContext, clock.UtcNow);
+        record = record with
+        {
+            Changes =
+            [
+                .. record.Changes,
+                new AuditFieldChange(
+                    "defaultPaymentTermDays",
+                    old?.ToString(CultureInfo.InvariantCulture),
+                    days?.ToString(CultureInfo.InvariantCulture)),
+            ],
+        };
+        await audit.WriteAsync([record], db, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return Result.Success();
+    }
+
     public async Task<Result> SetSessionLifetimeAsync(int hours, CancellationToken cancellationToken)
     {
         if (hours is < Domain.Tenant.MinSessionLifetimeHours or > Domain.Tenant.MaxSessionLifetimeHours)

@@ -14,7 +14,7 @@ Heç nə silinmir və dəyişdirilmir. Mədaxil siyahıda qalır; kimin, nə vax
 |---|---|
 | Serverdə ləğv (`POST /api/inventory/receipts/{id}/cancel`) | HAZIRDIR (`StockDocumentService.cs`, testlər `ReceiptCancelTests.cs`, `CancelReceiptCostingTests.cs`) |
 | Keçirilmiş mədaxildə **Sənədi ləğv et** düyməsi və pəncərə (`inventory/CancelReceipt.tsx`, test `cancelReceipt.test.tsx`) | Kodda və testlərdə HAZIRDIR; brauzerdə yoxlanmayıb |
-| Əvvəlcə təchizatçı ödənişinin əks yazılışı | HAZIRDIR: **Pul vəsaitləri > Təchizatçılara ödənişlər**, bax [supplier-payments.md](supplier-payments.md) |
+| Əvvəlcə təchizatçı ödənişinin ləğvi | HAZIRDIR: **Pul vəsaitləri > Təchizatçılara ödənişlər**, bax [supplier-payments.md](supplier-payments.md) |
 
 ## Kim edə bilər
 
@@ -35,7 +35,7 @@ Heç nə silinmir və dəyişdirilmir. Mədaxil siyahıda qalır; kimin, nə vax
 5. Pəncərədə **Sənədi ləğv et** basın. İki dəfə basmaq da bir sorğu göndərir.
 6. Mədaxildə bildiriş görünür: nə vaxt, kim (e-poçt) və səbəb. Jurnalda statusu **Ləğv edilib** olur.
 7. Server rədd edərsə, pəncərə səbəbi sadə sözlərlə yazır və yalnız **Bağla** qalır. Heç nə dəyişməyib. Doqquz səbəb aşağıdakı cədvəllərdədir.
-8. Aydın cavab gəlməsə (əlaqə kəsilib), pəncərə mədaxilin ləğv edilmiş də, edilməmiş də ola biləcəyini yazır. **Sənədi ləğv et** düyməsini yenidən basın: mədaxil iki dəfə ləğv edilmir. **Ləğv et** (Esc) pəncərəni bağlayır və mədaxili yenidən oxuyur.
+8. Aydın cavab gəlməsə (əlaqə kəsilib), pəncərə mədaxilin ləğv edilmiş də, edilməmiş də ola biləcəyini yazır. **Sənədi ləğv et** düyməsini yenidən basın: mədaxil iki dəfə ləğv edilmir. **Bağla** (Esc) pəncərəni bağlayır və mədaxili yenidən oxuyur.
 
 Mənbə: `inventory/CancelReceipt.tsx`, `locales/en.json`, `locales/az.json`.
 
@@ -74,11 +74,11 @@ Hər rədd HTTP 409-dur. Heç nə dəyişmir. Mesaj sütunu serverin ingilis mə
 |---|---|---|---|
 | `inventory.cancel_not_receipt` | "Only a posted goods receipt is cancelled here." | Sənəd keçirilmiş mədaxil deyil. | Həmin növ sənədin öz ləğvi varsa, ondan istifadə edin (ilkin qalıq sənədlərinin öz ləğvi var). |
 | `inventory.cancel_already_cancelled` | "The document is already cancelled." | Sənədi artıq ləğv ediblər. | Mədaxili yenidən oxuyun. Kimin ləğv etdiyi görünür. |
-| `inventory.cancel_not_enough_stock` | "Not cancelled: there is not enough of these products in stock: {products}." Cavabda hər məhsul üçün `received` və `available` də var. | Malın bir hissəsi satılıb, məxaric edilib və ya köçürülüb. Mənfi qalığa icazə verilsə də belədir. | Mədaxil qalır. |
+| `inventory.cancel_not_enough_stock` | "Not cancelled: there is not enough of these products in stock: {products}." Cavabda hər məhsul üçün `received` və `available` də var. | Malın bir hissəsi satılıb, məxaric edilib və ya köçürülüb. Mənfi qalığa icazə verilsə də belədir. | Malı bu anbara qaytarın (yerdəyişmə və ya satışın geri qaytarılması), sonra yenidən ləğv edin. |
 | `inventory.cancel_counted_after` | "Not cancelled: stock was counted after this receipt: {products}." | Bu anbarda mədaxilin məhsullarından biri ilə inventarizasiya mədaxildən sonra və ya həmin anda keçirilib. Fərqsiz inventarizasiya da sayılır. | Yalnız miqdar səhvdirsə, yeni inventarizasiya keçirin. Əks halda mühasibə müraciət edin. |
 | `inventory.cancel_entry_reversed` | "Not cancelled: the journal entry of this receipt is already reversed. Ask your accountant." | Mühasibatda artıq əl ilə düzəliş edilib. | Mühasibə müraciət edin. |
 | `inventory.cancel_debt_unknown` | "Not cancelled: the supplier's debt for this receipt could not be found." | Mədaxildə təchizatçı var, amma mədaxil həmin təchizatçının borc siyahısında yoxdur. Server təxmin etmir. | Mühasibə müraciət edin. API ilə: təchizatçının borclarına baxın (`GET /api/payments/payables/{supplierId}`); mədaxil yoxdursa, dəstəyə bildirin. |
-| `inventory.cancel_paid` | "Not cancelled: this debt is paid, at least in part. Reverse the payment first." | Ödənişin bir hissəsi bu mədaxilə düşür. Ödənişlər mədaxil göstərmir, borclar aşağıdakı ardıcıllıqla bağlanır. | Ödənilmiş cəm bu mədaxilə çatmayana qədər təchizatçı ödənişlərinin əks yazılışını edin (`POST /api/payments/supplier-payments/{id}/reverse`), sonra ləğv edin. |
+| `inventory.cancel_paid` | "Not cancelled: this debt is paid, at least in part. Reverse the payment first." | Ödənişin bir hissəsi bu mədaxilə düşür. Ödənişlər mədaxil göstərmir, borclar aşağıdakı ardıcıllıqla bağlanır. | Ödənilmiş cəm bu mədaxilə çatmayana qədər təchizatçı ödənişlərini ləğv edin (`POST /api/payments/supplier-payments/{id}/reverse`), sonra ləğv edin. |
 | `inventory.cancel_no_value` | "Not cancelled: the stock on hand has no value, so the receipt's cost cannot be taken out: {products}." | Anbardakı qalığın dəyəri yoxdur, maya dəyərini ondan çıxmaq olmur. | Mühasibə müraciət edin. |
 | `inventory.cancel_period_closed` | "Not cancelled: the books are closed up to {date}." Cavabda `closedUntil` də var. | Bu gün "bağlıdır" tarixinə və ya ondan əvvələ düşür. | Mühasibə müraciət edin. |
 
@@ -91,7 +91,7 @@ Hər rədd HTTP 409-dur. Heç nə dəyişmir. Mesaj sütunu serverin ingilis mə
 | `inventory.cancel_not_enough_stock` | "Sənəd ləğv edilmədi. {product}: {received} alınıb, anbarda {available} qalıb." |
 | `inventory.cancel_counted_after` | "Sənəd ləğv edilmədi: bu mədaxildən sonra inventarizasiya keçirilib ({products}). Yalnız miqdar səhvdirsə, yeni inventarizasiya ilə düzəldin, əks halda mühasibə müraciət edin." |
 | `inventory.cancel_entry_reversed` | "Sənəd ləğv edilmədi: bu mədaxilin mühasibat yazılışı artıq əks yazılışla ləğv edilib. Mühasibə müraciət edin." |
-| `inventory.cancel_paid` | "Sənəd ləğv edilmədi: bu borc artıq ödənilib (ən azı qismən). Əvvəlcə ödənişin əks yazılışını edin." |
+| `inventory.cancel_paid` | "Sənəd ləğv edilmədi: bu borc artıq ödənilib (ən azı qismən). Əvvəlcə ödənişi ləğv edin." |
 | `inventory.cancel_no_value` | "Sənəd ləğv edilmədi: anbardakı qalığın dəyəri yoxdur ({products}), ona görə mədaxilin dəyərini çıxmaq olmur. Mühasibə müraciət edin." |
 | `inventory.cancel_debt_unknown` | "Sənəd ləğv edilmədi: bu mədaxil üzrə təchizatçıya borc tapılmadı. Mühasibə müraciət edin." |
 | `inventory.cancel_period_closed` | "Sənəd ləğv edilmədi: kitablar {date} tarixinədək bağlıdır." |

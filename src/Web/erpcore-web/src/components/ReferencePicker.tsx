@@ -18,14 +18,13 @@ export function ReferencePicker({
   field,
   value,
   locale,
-  invalid,
-  describedBy,
+  onChosen,
 }: {
   field: FieldDefinition
   value?: string
   locale: string
-  invalid?: boolean
-  describedBy?: string
+  /** Told when a record is chosen or cleared: the hidden input changes with no event the form could hear. */
+  onChosen?: () => void
 }) {
   const intl = useIntl()
   const { user } = useAuth()
@@ -79,6 +78,7 @@ export function ReferencePicker({
   const choose = (id: string, text: string) => {
     setSelected(id)
     setLabel(text)
+    onChosen?.()
   }
 
   return (
@@ -94,8 +94,6 @@ export function ReferencePicker({
           inputProps={{
             id: field.name,
             placeholder: target ? pick(target.label, locale) : '',
-            'aria-invalid': invalid,
-            'aria-describedby': describedBy,
           }}
         />
       )}

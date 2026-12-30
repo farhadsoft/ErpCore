@@ -33,6 +33,7 @@ export function ClosedUntilSetting() {
   const [reopening, setReopening] = useState(false)
   const [movingBack, setMovingBack] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [justSaved, setJustSaved] = useState(false)
   const seesLedger = can(user, 'ledger.read')
 
   useEffect(() => {
@@ -68,6 +69,7 @@ export function ClosedUntilSetting() {
   /** Back or forward is decided by the date stored now: somebody else may have moved it since this page read it. */
   async function askOrSave() {
     setBusy(true)
+    setJustSaved(false)
     setError(null)
     try {
       const stored = (await getCalendar()).closedUntil ?? ''
@@ -83,11 +85,13 @@ export function ClosedUntilSetting() {
 
   async function save(day: string) {
     setBusy(true)
+    setJustSaved(false)
     setError(null)
     try {
       await saveClosedUntil(day || null)
       setCalendar((now) => now && { ...now, closedUntil: day })
       setDraft(day)
+      setJustSaved(true)
     } catch (cause) {
       fail(cause)
     } finally {
@@ -107,28 +111,36 @@ export function ClosedUntilSetting() {
         </p>
       )}
       {unresolved && <p role="status">{t('settings.company.closedUntil.unresolved')}</p>}
-      <input
-        type="date"
-        aria-labelledby={heading}
-        aria-describedby={hint}
-        value={draft}
-        max={calendar.today ? dayBefore(calendar.today) : undefined}
-        disabled={busy || !manages}
-        onChange={(event) => setDraft(event.target.value)}
-      />
-      <button
-        type="button"
-        className="journal-button"
-        disabled={busy || !manages || !draft || draft === calendar.closedUntil}
-        onClick={() => void askOrSave()}
-      >
-        {t('settings.company.closedUntil.save')}
-      </button>
-      {calendar.closedUntil && (
-        <button type="button" className="journal-button" disabled={busy || !manages} onClick={() => setReopening(true)}>
-          {t('settings.company.closedUntil.reopen')}
+      <div className="settings-row">
+        <input
+          type="date"
+          aria-labelledby={heading}
+          aria-describedby={hint}
+          value={draft}
+          max={calendar.today ? dayBefore(calendar.today) : undefined}
+          disabled={busy || !manages}
+          onChange={(event) => {
+            setJustSaved(false)
+            setDraft(event.target.value)
+          }}
+        />
+        <button
+          type="button"
+          className="journal-button"
+          disabled={busy || !manages || !draft || draft === calendar.closedUntil}
+          onClick={() => void askOrSave()}
+        >
+          {t('settings.company.closedUntil.save')}
         </button>
-      )}
+        {calendar.closedUntil && (
+          <button type="button" className="journal-button" disabled={busy || !manages} onClick={() => setReopening(true)}>
+            {t('settings.company.closedUntil.reopen')}
+          </button>
+        )}
+        <span role="status">
+          {justSaved ? t('settings.saved') : ''}
+        </span>
+      </div>
       <p id={hint} className="muted settings-hint">
         {t('settings.company.closedUntil.hint')}
       </p>

@@ -655,7 +655,7 @@ describe('an opened draft', () => {
     rememberChoice('u-1.t-a', 'e-1', 'Aysel')
     await openDraft('receipt', { employeeId: 'e-2', employeeName: 'Orxan' })
     await screen.findByRole('option', { name: 'Orxan' })
-    expect(field(az['employee.label']).value).toBe('e-2')
+    await waitFor(() => expect(field(az['employee.label']).value).toBe('e-2'))
     expect(hasUnsavedChanges()).toBe(false)
 
     type(at('posting.quantity', 1), '11')
@@ -672,6 +672,7 @@ describe('an opened draft', () => {
     auth.permissions = [...ALL, 'identity.employees.read']
     await openDraft('transfer', { employeeId: 'e-2', employeeName: 'Orxan' })
     await screen.findByRole('option', { name: 'Orxan' })
+    await waitFor(() => expect(field(az['employee.label']).value).toBe('e-2'))
     type(az['employee.label'], 'e-1')
     expect(hasUnsavedChanges()).toBe(true)
     save()

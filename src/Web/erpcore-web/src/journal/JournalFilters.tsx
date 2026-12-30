@@ -1,10 +1,11 @@
-import type { ReactNode } from 'react'
+import { useContext, type ReactNode } from 'react'
 import { useIntl } from 'react-intl'
 import { ReferenceSelect } from '../documents/ReferenceSelect'
 import { useDisplayFormat } from '../i18n/displayFormat'
 import { formatDate } from '../i18n/format'
 import { message, type MessageKey } from '../i18n/locale'
 import { Popover } from './Popover'
+import { FilterScreen, InSearchRow } from './searchRow'
 import { ALL_TIME, type PeriodChoice, type PeriodPreset } from './period'
 import { usePeriodRange } from '../today'
 import { useAuth } from '../auth/AuthProvider'
@@ -28,12 +29,11 @@ export function PeriodPopover({ value, onChange }: { value: PeriodChoice; onChan
       : `${range.from ? formatDate(range.from, format) : ''} – ${range.to ? formatDate(range.to, format) : ''}`
   const from = value.kind === 'range' ? value.from : (range.from ?? '')
   const to = value.kind === 'range' ? value.to : (range.to ?? '')
+  // The phone's filter screen has room for the choices themselves (ERPCO-927).
+  const inScreen = useContext(FilterScreen) !== null
 
-  return (
-    <Popover
-      label={intl.formatMessage(message('journal.period'), { value: shown })}
-      dialogLabel={intl.formatMessage(message('journal.period.dialog'))}
-    >
+  const choices = (
+    <>
       <div className="popover-presets">
         <button
           type="button"
@@ -61,7 +61,30 @@ export function PeriodPopover({ value, onChange }: { value: PeriodChoice; onChan
         {intl.formatMessage(message('journal.period.to'))}
         <input type="date" value={to} onChange={(event) => onChange({ kind: 'range', from, to: event.target.value })} />
       </label>
-    </Popover>
+    </>
+  )
+
+  if (!inScreen)
+    return (
+      <Popover
+        label={intl.formatMessage(message('journal.period'), { value: shown })}
+        dialogLabel={intl.formatMessage(message('journal.period.dialog'))}
+      >
+        {choices}
+      </Popover>
+    )
+
+  const preset = value.kind === 'preset' ? PRESETS.find(([name]) => name === value.preset) : undefined
+  return (
+    <div
+      className="phone-period"
+      role="group"
+      aria-label={intl.formatMessage(message('journal.period.name'))}
+      data-filter-value={value.kind === 'all' ? undefined : preset ? intl.formatMessage(message(preset[1])) : shown}
+    >
+      <span aria-hidden="true">{intl.formatMessage(message('journal.period.name'))}</span>
+      {choices}
+    </div>
   )
 }
 
@@ -112,11 +135,16 @@ export function FilterRow({ children, count, onClear }: { children?: ReactNode; 
 
 export function SearchField({ value, onChange }: { value: string; onChange: (value: string) => void }) {
   const intl = useIntl()
+  const inScreen = useContext(FilterScreen) !== null
+  const name = intl.formatMessage(message('journal.filter.text'))
   return (
-    <label>
-      {intl.formatMessage(message('journal.filter.text'))}
-      <input type="search" value={value} onChange={(event) => onChange(event.target.value)} />
-    </label>
+    <InSearchRow>
+      <label>
+        {/* Above a phone's list the box says it inside itself. */}
+        <span className={inScreen ? 'visually-hidden' : undefined}>{name}</span>
+        <input type="search" placeholder={inScreen ? name : undefined} value={value} onChange={(event) => onChange(event.target.value)} />
+      </label>
+    </InSearchRow>
   )
 }
 
@@ -184,7 +212,7 @@ export function CustomerFilter({
   const intl = useIntl()
   const name = intl.formatMessage(message('journal.filter.customer'))
   return (
-    <div className="journal-filter-reference">
+    <div className="journal-filter-reference" data-filter-value={value ? label : undefined}>
       <span aria-hidden="true">{name}</span>
       <ReferenceSelect
         entity="customer"

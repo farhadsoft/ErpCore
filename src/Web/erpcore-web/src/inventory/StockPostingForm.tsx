@@ -2,7 +2,7 @@ import { useEffect, useEffectEvent, useId, useRef, useState } from 'react'
 import { FormattedMessage, useIntl } from 'react-intl'
 import { ForbiddenError } from '../auth/apiFetch'
 import { useAuth } from '../auth/AuthProvider'
-import { can, onlyWarehouse } from '../auth/session'
+import { can, onlyWarehouse, ownWarehouses } from '../auth/session'
 import { useDocumentName, useDocumentWindow } from '../components/documentWindows'
 import { useWindowState } from '../components/windowContext'
 import { withTrace } from './withTrace'
@@ -17,6 +17,7 @@ import { PendingField } from '../documents/PendingField'
 import { ReferenceSelect } from '../documents/ReferenceSelect'
 import { useAsked } from '../documents/useAsked'
 import { WarehouseSelect } from '../documents/WarehouseSelect'
+import type { SelectionRow } from '../components/SelectionDialog'
 import { useDisplayFormat } from '../i18n/displayFormat'
 import { formatAmount, formatDate, formatMoney, formatQuantity } from '../i18n/format'
 import { addDecimals, multiplyAndRound } from '../journal/decimal'
@@ -47,12 +48,15 @@ import {
 } from './api'
 import { PostedPrint } from './PostedPrint'
 import { StockDocumentView } from './StockDocumentView'
+import { lastWarehouse, rememberWarehouse } from './lastWarehouse'
 import { LineCode, QuantityEntry } from './LineProduct'
+import { LineStock, neededOf, useLineStock } from './lineStock'
 import { useInventoryFailure } from './useInventoryFailure'
 import { blankLine, contentOf, holds, isBlank, NONE, type Choice, type LineDraft } from './stockDraft'
 import { focusCell, refusedRows, type StockCell } from './stockRows'
 import { useStockDraft, type StoredDraft } from './useStockDraft'
 import { movedByText } from './movedByText'
+import { useAverageCosts } from './averageCost'
 import { ProblemText } from '../components/ProblemText'
 import { inSentence, type Said } from '../i18n/useProblemTitle'
 import { Banner, LoadError, LockedNotice, saveFailure, Skeleton } from '../components/states'
@@ -62,7 +66,7 @@ import { pinnedBar } from '../components/pinnedBar'
 import { BarSum } from '../documents/BarSum'
 import { FillingNotes } from '../documents/FillingNotes'
 import { useEmployeeChoice } from '../employees/useEmployeeChoice'
-import { listWarehouses } from '../sales/api'
+import { listWarehouses, type WarehouseName } from '../sales/api'
 import { named, NO_SERIES, seriesBody, seriesFault, seriesKey, type ProductSeries } from '../series/series'
 import { SeriesField } from '../series/SeriesField'
 import { useSeries } from '../series/useSeries'
@@ -233,7 +237,20 @@ function PostingEditor({ kind, onNew, onClose, openItem, onRecorded, onReread, o
   const [supplierNumber, setSupplierNumber] = useState(initial?.fields.supplierNumber ?? '')
   const [comment, setComment] = useState(initial?.fields.comment ?? '')
   const ids = useId()
-  const [lines, setLines] = useState<LineDraft[]>(() => initial?.fields.lines ?? [blankLine()])
+  const phone = usePhone()
+  // A phone adds goods by one button under the lines and takes a line out by its own ✕ (ERPCO-946); opening stock keeps
+  // the table's toolbar, as the desk does.
+  const tap = phone && !opening
+  const [lines, setLines] = useState<LineDraft[]>(() => {
+    const first = initial?.fields.lines ?? [blankLine()]
+    return tap ? first.filter((line) => !isBlank(line)) : first
+  })
+  // A new receipt or issue on a phone starts with the warehouse last chosen there; a transfer keeps both fields empty.
+  const owner = `${user?.userId ?? ''}.${user?.tenantId ?? ''}`
+  const remembers = tap && (kind === 'receipt' || kind === 'issue')
+  const [kept] = useState(() => (remembers && !initial && !ownShop ? lastWarehouse(owner) : ''))
+  // The remembered warehouse, once it is known to be one this member may still choose.
+  const [prefilled, setPrefilled] = useState('')
   const here = useDocumentWindow()
   const { visit } = useWindowState()
   // The draft as the server last answered it, and what the form held then; null until the first save.
@@ -289,10 +306,11 @@ function PostingEditor({ kind, onNew, onClose, openItem, onRecorded, onReread, o
       choice.choose(id)
     },
   }
-  const phone = usePhone()
 
   const receipt = kind === 'receipt'
   const transfer = kind === 'transfer'
+  // Goods go out of the chosen warehouse: its stock is always said, with no tick (decision 206).
+  const leaves = transfer || kind === 'issue'
   // The server takes a comment on these two only.
   const commented = receipt || kind === 'issue'
   // The list of suppliers needs a right of its own; without it the receipt is posted without a supplier.
@@ -305,7 +323,7 @@ function PostingEditor({ kind, onNew, onClose, openItem, onRecorded, onReread, o
   const costed = receipt || opening
   const filled =
     typedDate !== null ||
-    warehouse.id !== ownShop ||
+    warehouse.id !== (prefilled || ownShop) ||
     target.id !== '' ||
     supplier.id !== '' ||
     supplierNumber.trim() !== '' ||
@@ -324,21 +342,28 @@ function PostingEditor({ kind, onNew, onClose, openItem, onRecorded, onReread, o
     const timer = setTimeout(() => setNotice(null), NOTICE_TIME)
     return () => clearTimeout(timer)
   }, [notice])
-  // The prefilled shop is known by its id only: its name is read once.
+  // The prefilled shop is known by its id only: its name is read once. A remembered warehouse is taken only if it is still
+  // in use and this member's to choose.
+  const prefill = useEffectEvent((list: readonly WarehouseName[]) => {
+    if (ownShop) {
+      const name = list.find((candidate) => candidate.id === ownShop)?.name
+      if (name) setWarehouse((current) => (current.id === ownShop && !current.label ? { id: ownShop, label: name } : current))
+      return
+    }
+    const found = ownWarehouses(user, list).find((candidate) => candidate.id === kept && candidate.isActive !== false)
+    if (!found) return
+    setPrefilled(found.id)
+    setWarehouse((current) => (current.id ? current : { id: found.id, label: found.name }))
+  })
   useEffect(() => {
-    if (!ownShop) return
+    if (!ownShop && !kept) return
     const abort = new AbortController()
     listWarehouses(abort.signal).then(
-      (list) => {
-        const name = list.find((candidate) => candidate.id === ownShop)?.name
-        if (name && !abort.signal.aborted) {
-          setWarehouse((current) => (current.id === ownShop && !current.label ? { id: ownShop, label: name } : current))
-        }
-      },
+      (list) => !abort.signal.aborted && prefill(list),
       () => undefined,
     )
     return () => abort.abort()
-  }, [ownShop])
+  }, [ownShop, kept])
 
   useEffect(() => {
     if (!costed) return
@@ -374,10 +399,13 @@ function PostingEditor({ kind, onNew, onClose, openItem, onRecorded, onReread, o
   const atLine = (key: MessageKey, line: number) =>
     intl.formatMessage(message('form.required.line'), { field: text(key), line })
 
+  // On a phone a line with nothing typed into it is not part of the document.
+  const sent = tap ? lines.filter((line) => !isBlank(line)) : lines
+
   const input = (): PostingInput => ({
     warehouseId: warehouse.id,
     ...(opening ? { asOf } : { targetWarehouseId: transfer ? target.id : null }),
-    lines: lines.map((line) => ({
+    lines: sent.map((line) => ({
       productId: line.productId,
       quantity: normalizeDecimal(line.quantity.trim()),
       unitCost: costed ? normalizeDecimal(line.unitCost.trim()) : null,
@@ -392,10 +420,19 @@ function PostingEditor({ kind, onNew, onClose, openItem, onRecorded, onReread, o
     ...(employee.employeeId ? { employeeId: employee.employeeId } : {}),
   })
 
+  // The price of a receipt against what the warehouse's stock costs (decision 209): only for who may see costs.
+  const priceNote = useAverageCosts(
+    lines.map((line) => line.productId),
+    warehouse.id,
+    receipt && end === null && !viewOnly && can(user, 'inventory.read') && can(user, 'inventory.cost.read'),
+    currency,
+  )
+
   /** The lines as the question before posting shows them. */
   const postedLines = () => ({
     lines: input().lines.map((line, index) => {
-      const { key, productId, productLabel, unit, code, series } = lines[index]
+      const { key, productId, productLabel, unit, code, series, unitCost } = sent[index]
+      const note = priceNote(productId, unitCost)
       return {
         key,
         name: productLabel,
@@ -404,6 +441,7 @@ function PostingEditor({ kind, onNew, onClose, openItem, onRecorded, onReread, o
         unit: unit ?? null,
         quantity: line.quantity,
         unitCost: line.unitCost ?? undefined,
+        warning: note?.far ? note.said : undefined,
       }
     }),
     // With a cost this user may not see, the question names none: half of them would read as all.
@@ -443,40 +481,42 @@ function PostingEditor({ kind, onNew, onClose, openItem, onRecorded, onReread, o
     if (receipt && typedDate === '') gap('date', text('journal.column.date'))
     else if (today && chosenDate > today) found.push({ id: 'futureDate', kind: 'futureDate' })
     else if (chosenDate && chosenDate < EARLIEST_DATE) found.push({ id: 'oldDate', kind: 'oldDate' })
-    if (lines.length === 0) gap('lines', text('form.required.lines'))
+    if (sent.length === 0) gap('lines', text('form.required.lines'))
     input().lines.forEach((line, index) => {
-      const n = index + 1
-      const { key } = lines[index]
+      const own = sent[index]
+      // The row's number as on screen.
+      const n = lines.indexOf(own) + 1
+      const { key } = own
       if (!line.productId) gap(`product:${key}`, atLine('form.line.product', n))
       else if (opening) {
         // One line a product, or one a series of a product kept by series.
         const sameAs = (other: (typeof lines)[number]) =>
           other.productId === line.productId &&
-          (!book.get(line.productId) || seriesKey(other.series.name) === seriesKey(lines[index].series.name))
+          (!book.get(line.productId) || seriesKey(other.series.name) === seriesKey(own.series.name))
         const first = lines.findIndex(sameAs)
-        if (first < index) {
-          found.push({ id: `duplicate:${key}`, kind: 'duplicate', line: n, key, first: first + 1, product: lines[index].productLabel })
+        if (first < n - 1) {
+          found.push({ id: `duplicate:${key}`, kind: 'duplicate', line: n, key, first: first + 1, product: own.productLabel })
         }
       }
       const series = book.get(line.productId)
       if (series) {
-        const fault = seriesFault(series, lines[index].series, seriesMode)
+        const fault = seriesFault(series, own.series, seriesMode)
         if (fault === 'missing') gap(`series:${key}`, atLine('series.label', n))
         else if (fault) {
-          const name = named(series.list, lines[index].series.name)!.value
+          const name = named(series.list, own.series.name)!.value
           found.push({ id: `switchedOff:${key}`, kind: 'switchedOff', line: n, key, series: name })
         }
       }
       if (!line.quantity) gap(`quantity:${key}`, atLine('posting.quantity', n))
       else if (!DECIMAL.test(line.quantity) || !/[1-9]/.test(line.quantity)) {
-        found.push({ id: `badQuantity:${key}`, kind: 'quantity', line: n, key, typed: lines[index].quantity.trim() })
+        found.push({ id: `badQuantity:${key}`, kind: 'quantity', line: n, key, typed: own.quantity.trim() })
       }
       if (!costed) return
-      if (lines[index].costKept) return
+      if (own.costKept) return
       if (!line.unitCost) gap(`unitCost:${key}`, atLine('posting.unitCost', n))
       // Opening stock has no free goods: its cost is above zero.
       else if (!DECIMAL.test(line.unitCost) || (opening && !/[1-9]/.test(line.unitCost))) {
-        found.push({ id: `badUnitCost:${key}`, kind: 'unitCost', line: n, key, typed: lines[index].unitCost.trim() })
+        found.push({ id: `badUnitCost:${key}`, kind: 'unitCost', line: n, key, typed: own.unitCost.trim() })
       }
     })
     if (transfer && target.id !== '' && target.id === warehouse.id) found.push({ id: 'sameWarehouse', kind: 'sameWarehouse' })
@@ -793,7 +833,7 @@ function PostingEditor({ kind, onNew, onClose, openItem, onRecorded, onReread, o
           setMoved(
             Object.keys(cause.errors).flatMap((pointer) => {
               const found = /^\/lines\/(\d+)\//.exec(pointer)
-              const line = found && lines[Number(found[1])]
+              const line = found && sent[Number(found[1])]
               return line ? [line.key] : []
             }),
           )
@@ -811,7 +851,7 @@ function PostingEditor({ kind, onNew, onClose, openItem, onRecorded, onReread, o
             journal: text(TITLES[kind]),
           }),
         )
-        const cells = refusedRows(cause, lines)
+        const cells = refusedRows(cause, sent)
         setError({ ...withTrace(failed, cause), ...(cells.length > 0 ? { cells } : {}) })
       }
     }
@@ -824,6 +864,12 @@ function PostingEditor({ kind, onNew, onClose, openItem, onRecorded, onReread, o
   const locked = busy || end !== null || viewOnly
   const posted = end === 'posted'
   const recorded = posted || end === 'recorded'
+  // While the document is being entered only; a refusal reads again, as the stock may be what it is about.
+  const stockOf = useLineStock(
+    lines.map((line) => line.productId),
+    leaves && end === null && !viewOnly && warehouse.id !== '' && can(user, 'inventory.read'),
+    error,
+  )
   const saveReason = postLost ? text('stockDraft.postLost') : null
   const markedReason = marked ? text('journal.reason.markedNoPost') : null
   // Where this document is listed once it is recorded: its own journal.
@@ -899,6 +945,31 @@ function PostingEditor({ kind, onNew, onClose, openItem, onRecorded, onReread, o
       setLines((current) => current.filter((line) => line.key !== key))
     },
   })
+
+  // The list gives the focus back to the button a frame after it closes: the quantity takes it after that.
+  const focusQuantity = (key: string) =>
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        const box = form.current?.querySelector<HTMLInputElement>(`tr[data-line="${key}"] [data-field="quantity"] input`)
+        box?.focus()
+        box?.scrollIntoView?.({ block: 'center' })
+      }),
+    )
+
+  /** A phone's line is made by the choice of its product, so none waits empty. */
+  function addGoods(productId: string, productLabel: string, row?: SelectionRow) {
+    const line = { ...blankLine(), productId, productLabel, unit: row?.unitCode, code: row?.code }
+    dropShortage()
+    setLines((current) => [...current, line])
+    focusQuantity(line.key)
+  }
+
+  function removeLine(key: string) {
+    dropShortage()
+    setLines((current) => current.filter((line) => line.key !== key))
+    // The button that was pressed is gone with its line.
+    form.current?.querySelector<HTMLElement>('.line-add button')?.focus({ preventScroll: true })
+  }
 
   /** The first note of a receipt: a wide screen has it over the refusals, a phone folded with the others. */
   const startHint = receipt && !recorded && (
@@ -1183,8 +1254,10 @@ function PostingEditor({ kind, onNew, onClose, openItem, onRecorded, onReread, o
               onChange={(id, label) => {
                 dropShortage()
                 setWarehouse({ id, label })
+                if (remembers && id) rememberWarehouse(owner, id)
               }}
             />
+            {prefilled && warehouse.id === prefilled && !recorded && <small className="muted">{text('posting.lastWarehouse')}</small>}
           </label>
           {transfer && (
             <label>
@@ -1255,12 +1328,14 @@ function PostingEditor({ kind, onNew, onClose, openItem, onRecorded, onReread, o
         </div>
 
         <div className="line-panel">
-          <LineToolbar
-            table={table}
-            removeName={intl.formatMessage(message('form.line.remove'), {
-              product: lines.find((line) => line.key === table.current)?.productLabel || text('form.line.noProduct'),
-            })}
-          />
+          {!tap && (
+            <LineToolbar
+              table={table}
+              removeName={intl.formatMessage(message('form.line.remove'), {
+                product: lines.find((line) => line.key === table.current)?.productLabel || text('form.line.noProduct'),
+              })}
+            />
+          )}
         <table className="document-lines" data-cards {...table.tableProps}>
           <thead>
             <tr>
@@ -1269,6 +1344,11 @@ function PostingEditor({ kind, onNew, onClose, openItem, onRecorded, onReread, o
               <th className="amount">{text('posting.quantity')}</th>
               {costed && <th className="amount">{text('posting.unitCost')}</th>}
               {summed && <th className="amount">{sumLabel}</th>}
+              {tap && !table.readOnly && (
+                <th>
+                  <span className="visually-hidden">{text('form.line.delete')}</span>
+                </th>
+              )}
             </tr>
           </thead>
           <tbody>
@@ -1279,29 +1359,40 @@ function PostingEditor({ kind, onNew, onClose, openItem, onRecorded, onReread, o
               const badUnitCost = noteAt('unitCost', line.key)
               const amount = amounts[index]
               const series = book.get(line.productId)
+              const price = priceNote(line.productId, line.unitCost)
+              const priceSaid = price && (
+                <small id={`${ids}price${line.key}`} className={price.far ? 'line-stock price-far' : 'line-stock'}>
+                  {price.said}
+                </small>
+              )
               return (
                 <tr key={line.key} {...table.rowProps(line.key)} data-refused={error?.cells?.some((cell) => cell.key === line.key) || undefined}>
                   <td data-card="index">{n}</td>
                   <td data-card="title" data-field="productId" data-label={text('form.line.product')}>
-                    <ReferenceSelect
-                      entity="product"
-                      only={STOCKED}
-                      ariaLabel={atLine('form.line.product', n)}
-                      value={line.productId}
-                      label={line.productLabel}
-                      disabled={locked}
-                      forLine
-                      stockAt={{ warehouseId: warehouse.id, needed: transfer || kind === 'issue' ? line.quantity : undefined }}
-                      onChange={(productId, productLabel, row) =>
-                        editLine(line.key, {
-                          productId,
-                          productLabel,
-                          unit: row?.unitCode,
-                          code: row?.code,
-                          ...(productId === line.productId ? {} : { series: NO_SERIES, stateId: undefined, costKept: undefined, costHidden: undefined }),
-                        })
-                      }
-                    />
+                    {/* A phone's card names its goods; another product is another line. */}
+                    {tap && line.productId ? (
+                      <strong className="line-name">{line.productLabel}</strong>
+                    ) : (
+                      <ReferenceSelect
+                        entity="product"
+                        only={STOCKED}
+                        ariaLabel={atLine('form.line.product', n)}
+                        value={line.productId}
+                        label={line.productLabel}
+                        disabled={locked}
+                        forLine
+                        stockAt={{ warehouseId: warehouse.id, needed: leaves ? line.quantity : undefined, always: leaves }}
+                        onChange={(productId, productLabel, row) =>
+                          editLine(line.key, {
+                            productId,
+                            productLabel,
+                            unit: row?.unitCode,
+                            code: row?.code,
+                            ...(productId === line.productId ? {} : { series: NO_SERIES, stateId: undefined, costKept: undefined, costHidden: undefined }),
+                          })
+                        }
+                      />
+                    )}
                     <LineCode code={line.code} />
                     {series && (
                       <SeriesField
@@ -1338,12 +1429,18 @@ function PostingEditor({ kind, onNew, onClose, openItem, onRecorded, onReread, o
                       )}
                     </QuantityEntry>
                     {badQuantity && <small className="field-note">{badQuantity}</small>}
+                    <LineStock
+                      stock={stockOf(line.productId, warehouse.id)}
+                      warehouse={warehouse.label}
+                      needed={neededOf(lines, line.productId)}
+                      unit={line.unit}
+                    />
                   </td>
                   {costed && (
-                    <td className="amount" data-field="unitCost" data-label={text('posting.unitCost')}>
+                    <td className="amount" data-field="unitCost" data-label={text('posting.unitCost')} data-price-far={price?.far || undefined}>
                       <DecimalInput
                         label={atLine('posting.unitCost', n)}
-                        describedBy={line.costKept ? `${ids}cost${line.key}` : undefined}
+                        describedBy={[line.costKept && `${ids}cost${line.key}`, price && `${ids}price${line.key}`].filter(Boolean).join(' ') || undefined}
                         invalid={bad('unitCost', line.key)}
                         value={line.unitCost}
                         disabled={locked}
@@ -1356,11 +1453,28 @@ function PostingEditor({ kind, onNew, onClose, openItem, onRecorded, onReread, o
                         </small>
                       )}
                       {badUnitCost && <small className="field-note">{badUnitCost}</small>}
+                      {!phone && priceSaid}
                     </td>
                   )}
+                  {/* A phone's card has it across, not in the half the price takes. */}
+                  {phone && priceSaid && <td data-card="entry">{priceSaid}</td>}
                   {summed && (
                     <td className="amount" data-label={sumLabel}>
                       {amount === null ? '—' : money(amount)}
+                    </td>
+                  )}
+                  {tap && !table.readOnly && (
+                    <td data-card="remove">
+                      <button
+                        type="button"
+                        className="journal-button"
+                        aria-label={intl.formatMessage(message('form.line.remove'), {
+                          product: line.productLabel || text('form.line.noProduct'),
+                        })}
+                        onClick={() => removeLine(line.key)}
+                      >
+                        <span aria-hidden="true">✕</span>
+                      </button>
                     </td>
                   )}
                 </tr>
@@ -1368,6 +1482,23 @@ function PostingEditor({ kind, onNew, onClose, openItem, onRecorded, onReread, o
             })}
           </tbody>
         </table>
+          {tap && !table.readOnly && (
+            <div className="line-add">
+              <ReferenceSelect
+                entity="product"
+                only={STOCKED}
+                forLine
+                ariaLabel={text('form.line.product')}
+                value=""
+                label=""
+                disabled={locked}
+                stockAt={{ warehouseId: warehouse.id, always: leaves }}
+                opener={{ text: text('count.find.add'), className: 'journal-button' }}
+                onChange={addGoods}
+              />
+              {lines.length === 0 && <p className="muted">{text('posting.addGoods.hint')}</p>}
+            </div>
+          )}
         </div>
         {summed && (
           <div className="document-foot">

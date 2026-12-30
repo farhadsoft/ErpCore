@@ -203,8 +203,11 @@ describe('the order form', () => {
     type('Miqdar 1', '')
     fireEvent.click(button(/^Yadda saxla/))
 
-    const alert = await screen.findByRole('alert')
-    expect(view.scrolled).toHaveBeenLastCalledWith(alert)
+    // The box is at the top; the cursor and the view go to the first field it names (GH #822).
+    await screen.findByRole('alert')
+    const quantity = screen.getByRole('textbox', { name: 'Miqdar 1' })
+    await waitFor(() => expect(document.activeElement).toBe(quantity))
+    expect(view.scrolled).toHaveBeenLastCalledWith(quantity)
     view.scrolled.mockClear()
     type('Miqdar 1', '3')
     expect(view.scrolled).not.toHaveBeenCalled()

@@ -31,6 +31,7 @@ const CODES = [
   DATE.code,
   'sales.discount_change_not_allowed',
   'sales.price_list_missing',
+  'sales.price_list_change_not_allowed',
 ] as const
 
 /** What the form shows for an answer with this body, read the way every API file reads it. */
@@ -93,6 +94,28 @@ describe('a price refusal in the app language', () => {
     expect(await said(CHANGE, 'az', two)).toContain(': 8,50.')
   })
 
+  it('names the product whose discount was refused, in every language', async () => {
+    const DISCOUNT = { code: 'sales.discount_change_not_allowed', productCode: 'P-1', productName: 'Yağ filtri' }
+
+    expect(await said(DISCOUNT)).toBe('You cannot give a discount: the discount on "Yağ filtri" (P-1) must be 0.')
+    for (const locale of ['az', 'uk', 'pl'] as const) {
+      const sentence = await said(DISCOUNT, locale)
+      expect(sentence, locale).toContain('Yağ filtri')
+      expect(sentence, locale).not.toMatch(/[{}]/)
+    }
+  })
+
+  it('names the price list a seller may use, in every language', async () => {
+    const OTHER = { code: 'sales.price_list_change_not_allowed', listName: 'Satış' }
+
+    expect(await said(OTHER)).toContain('another price list: use "Satış".')
+    for (const locale of ['az', 'uk', 'pl'] as const) {
+      const sentence = await said(OTHER, locale)
+      expect(sentence, locale).toContain('Satış')
+      expect(sentence, locale).not.toMatch(/[{}]/)
+    }
+  })
+
   it('says which date has no price, in the company date format', async () => {
     expect(await said(MISSING)).toContain('has no price for "Yağ filtri" (P-1) on 2026-12-22.')
     expect(await said(MISSING, 'az')).toContain('«Satış» qiymət növündə 22.12.2026 tarixinə «Yağ filtri» (P-1) üçün qiymət yoxdur.')
@@ -101,7 +124,7 @@ describe('a price refusal in the app language', () => {
   it('names both dates of a range, and one date when they are the same', async () => {
     expect(await said(DATE)).toBe('To add or change a line, the document date must be from 2026-12-22 to 2026-12-23.')
     expect(await said({ ...DATE, to: DATE.from })).toBe(
-      'Your prices are limited, so the document date must be 2026-12-22. Change the date.',
+      'To add or change a line, the document date must be 2026-12-22. Change the date.',
     )
   })
 
@@ -109,7 +132,7 @@ describe('a price refusal in the app language', () => {
     const today = { ...DATE, to: DATE.from, date: '2026-12-20' }
 
     expect(await said(today)).toBe(
-      'Your prices are limited, so the document date must be 2026-12-22, not 2026-12-20. Change the date.',
+      'To add or change a line, the document date must be 2026-12-22, not 2026-12-20. Change the date.',
     )
     expect(await said(today, 'az')).toContain('sənədin tarixi 22.12.2026 olmalıdır, 20.12.2026 yox.')
     expect(await said({ ...BELOW, productCode: 'P-1' })).toBe('Your lowest price for “Yağ filtri” (P-1) is 7.125.')
@@ -118,7 +141,7 @@ describe('a price refusal in the app language', () => {
     }
   })
 
-  it.each(['az', 'en', 'uk', 'pl'] as const)('says all five codes in %s, never the server title or an empty placeholder', async (locale) => {
+  it.each(['az', 'en', 'uk', 'pl'] as const)('says every code in %s, never the server title or an empty placeholder', async (locale) => {
     for (const code of CODES) {
       const sentence = await said({ code }, locale)
       expect(sentence, code).toBe(catalogs[locale][`refusal.${code}`])
@@ -229,6 +252,24 @@ describe('a sales refusal that names what was typed against what is allowed (GH 
   it('says the plain sentence when a value is missing', async () => {
     expect(await said({ ...LATE, latestSaleDate: undefined })).toBe(en['refusal.sales.sale_date_out_of_range'])
     expect(await said({ ...MONEY, listCurrency: '<b>' })).toBe(en['refusal.sales.price_list_currency'])
+  })
+})
+
+describe('an account the ledger cannot use (decision 174)', () => {
+  const UNKNOWN = { code: 'ledger.account_unknown', account: '543' }
+
+  it('names the account and who can fix it', async () => {
+    expect(await said(UNKNOWN)).toBe(
+      'Account 543 is not in the chart of accounts or is not active. Ask the accountant to add it or switch it on in the chart of accounts.',
+    )
+  })
+
+  it.each(Object.keys(catalogs) as (keyof typeof catalogs)[])('keeps the account in %s', async (locale) => {
+    expect(await said(UNKNOWN, locale)).toContain('543')
+  })
+
+  it('says the plain sentence when the answer names no account', async () => {
+    expect(await said({ code: UNKNOWN.code })).toBe(en['refusal.ledger.account_unknown'])
   })
 })
 

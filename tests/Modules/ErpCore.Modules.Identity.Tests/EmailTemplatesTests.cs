@@ -61,11 +61,11 @@ public sealed class EmailTemplatesTests
 
     [Theory]
     [InlineData("az", "ErpCore hesabınızı təsdiqləyin", "ErpCore-a xoş gəlmisiniz.",
-        "Hesabınızı aktivləşdirmək üçün e-poçt ünvanınızı təsdiqləyin", "Bu hesabı siz yaratmamısınızsa, bu məktubu nəzərə almayın.")]
+        "Hesabınızı aktivləşdirmək üçün e-poçt ünvanınızı təsdiqləyin", "Qeydiyyatdan siz keçməmisinizsə, heç nə etməyin.")]
     [InlineData("en", "Confirm your ErpCore account", "Welcome to ErpCore.",
-        "Confirm your email address to activate your account", "If you did not create this account, ignore this message.")]
+        "Confirm your email address to activate your account", "If you did not sign up, do nothing.")]
     [InlineData(null, "Confirm your ErpCore account", "Welcome to ErpCore.",
-        "Confirm your email address to activate your account", "If you did not create this account, ignore this message.")]
+        "Confirm your email address to activate your account", "If you did not sign up, do nothing.")]
     public void The_account_confirmation_is_in_the_language_of_the_page(string? language, string subject, string intro, string action, string outro) =>
         AssertOneLink(EmailTemplates.ConfirmEmail("a@example.com", Link, language), subject, intro, action, outro);
 

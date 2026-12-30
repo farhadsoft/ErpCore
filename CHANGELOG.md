@@ -2,6 +2,76 @@
 
 Notable user-visible, operational and security changes.
 
+## [0.1.15] - 2026-12-30
+
+**If you already run a shop, read this first: after this update a seller without the role `Price editor` and without a selling limit can no longer type a price or a discount.** This holds for sellers, cashiers, shop managers and accountants. To let somebody type them again, an Admin gives that member the role `Price editor` under **Users and roles**.
+
+**What to do first (Admin):** enter the prices of what you sell in the default price list, or give the role `Price editor` to whoever types prices. Until then sellers, cashiers, shop managers **and accountants** can sell only what the list prices, and they add or change a line only on a document dated today. See [price list on an order or invoice](docs/user/en/sales-documents.md#price-list-on-an-order-or-invoice).
+
+**Advances: the account that holds money taken in advance, 543, still waits for the accountant. Do not take real money in advance until the accountant says it is right.**
+
+### Read before you upgrade
+
+- **Two new database migrations, applied by the upgrade itself.** One adds the role `Price editor` to every company, with no member in it. The other adds the company's payment term, empty, so it stays 14 days. Make a backup first. No new `.env` keys.
+- **After the update every browser asks once for the password,** at its next sign-in.
+- **Upgrading from 0.1.13 or older:** read 0.1.14 below too, above all about the opening cash of each till.
+- **Going back means restoring the backup made before the upgrade.** See [what is new in 0.1.15](docs/user/en/whats-new-0.1.15.md#going-back-to-0114).
+- **A program that uses the API:** without the right to change prices or a selling limit, an order or invoice line that is not at its list price, has a discount or names another price list is refused with `409` (`sales.price_change_not_allowed`, `sales.discount_change_not_allowed`, `sales.price_list_change_not_allowed`, `sales.price_list_missing`, `sales.price_not_in_list`). A new or changed line on a document not dated today is refused too (`sales.price_date_not_allowed`). A draft preview or a copy without tax numbers over its limit answers `429` (`sales.print_rate_limited`, `sales.print_busy`) with `Retry-After`.
+
+### Added
+
+- **The role `Price editor`** (`sales.price.edit`): the right to change the price, the discount and the price list of a sale. It is ticked beside another role.
+- **Settings > Company > Payment term, days** says how many days after its issue date an invoice is due when no due date is typed, from 0 to 365. Before, it was always 14 days, and that date is printed on the invoice. A company that sets nothing keeps 14 days. The due date can still be changed on each document; saved drafts and issued invoices keep theirs (GH #74).
+- **API:** `PUT /api/identity/company/payment-term`, and `paymentTermDays` in `GET /api/identity/company`.
+- **API:** `GET /api/sales/price-rule` says at which prices the caller may sell, and with which price list a new document starts. `ledger.account_unknown` carries `account`.
+- **A new product is ready to sell from one form.** A box **For selling** takes the selling price, how many you have and what you paid for one. One **Save** writes the product, its price in the default price list and its opening stock, after asking before the stock is recorded. If something stops in the middle, it says what is saved, and **Try again** writes only the rest. A new product starts as **Goods** in **Piece**. Each part needs its own right (of the ready-made roles only the Admin has them), and the stock is for companies in Azerbaijan or Ukraine. In a real company the accountant has to confirm account `000` before you record opening stock.
+- **A goods receipt warns of a price far from the average cost.** Under the price of a line whose product is in stock in that warehouse, a member who may see costs has its average cost there. A price more than twice it, or under half of it, turns red, says how many times, and is repeated in the question before posting. Nothing is blocked or filled in.
+- **A stock count has a search box for its list.** Once the list has two or more products, type a part of the name or of the article, with or without the letters of Azerbaijani: only the matching lines stay, and the screen says how many are shown. The quantities you typed stay. On a phone, **+ Add goods** stands under the list.
+- **The stock documents can be read by everyone who may read stock,** the Accountant included: **Warehouse > Goods receipt**, **Goods issue** and **Warehouse transfer** are now in their menu. Creating and posting these documents needs `inventory.write`; receiving a transfer and confirming returned goods need `inventory.transfer.receive` instead, and costs still need `inventory.cost.read`. **Warehouse > Stock movements** has a new **Document** column with the number of what moved the goods, linked where you may open it; the number of a sales document or credit note shows only with `sales.read`. API: each item of `GET /api/inventory/movements` can carry `document`.
+- **Getting ready to sell has optional lines for a company that comes from an old program or a notebook:** **Add your customers**, **Enter the old debts** and **Enter the opening money**. They are not counted and do not keep the list open. Which of them you see depends on your rights, the country and the VAT status.
+
+### Changed
+
+- **Typing a price or a discount on a sale needs a right** (see above). An Admin, a member with a selling limit, prices already saved on a document, posting and credit notes are not changed by this.
+- **A member with a selling limit chooses only their own price list, the default one, or the one already on the document** while its customer stays the same. A member who also is a `Price editor` chooses any.
+- **A new company starts on Getting ready to sell.** Until the first invoice is posted, sign-in opens **Home**, where the list is, for a member who sets the company up and may read sales, while a step is still open and the list is not closed. A screen opened from the list has a row at the top that leads back to it, and a save that finishes a step says so.
+- **The shop step of Getting ready to sell makes a shop.** While the company has no active shop, a new warehouse starts with **Kind**: **Shop**, from the menu too; for a store room, choose **Warehouse**. With no warehouse at all, the step opens the new form at once. For a member who may add one, an empty warehouse list says that a shop is needed to sell.
+- **A new account is confirmed with its password.** The link in the confirmation email opens a page that asks for the password chosen at sign-up, also for links already sent; whoever does not know it can reset it, which confirms the address too. A program that confirmed accounts by only opening the link must now post the password as well.
+- **A goods issue and a warehouse transfer always show the stock of the warehouse the goods leave,** in the product choice and under each line's quantity, with a warning when there is none or not enough. No **Show stock** tick is needed, and nothing is blocked. For a member who may see stock. Two lines of one product are counted together under the quantity.
+- **Users and roles** shows "No lowest price: can sell at any price." only at a member who really can.
+- **Azerbaijani wording** of the cash, debt, report and export screens. For example, the button that takes back a payment recorded by mistake reads **Ödənişi ləğv et** (it was **Əks yazılış et**).
+- **Azerbaijani wording on print:** the goods return, the price reduction and the draft preview. A document whose PDF was made before keeps its stored copy.
+- **The Actions button on a document reads Entries and movements** (also renamed in Polish and Ukrainian).
+- **Catalog cards, settings and the other forms that share their check show one box at the top** when they will not save, with how many places to fix and one line for each, which leads to its field. On cards such as customer, supplier and product every fault comes at once. The money windows (payment, supplier payment, money move, owner money, debt payment, expense) are not changed by this.
+- **The sales invoice and the customer order show the same box** when they will not save or post, with the row and the product on each line. Short stock, refusals that point at no field and credit notes are shown as before.
+- **A document list on a phone starts with its rows.** **Filter** opens a full screen with the filters, the CSV and XLSX downloads and the column chooser. At the foot **Create** stands alone until you tap a card; then **Post** or **Print** and **More** appear. A wider screen is unchanged.
+- **On a phone, goods are added to a goods receipt, goods issue or warehouse transfer with one button.** A new document has no empty line: **+ Add goods** opens the product list, and after the choice the cursor is in the quantity; **✕** takes a line out. A new receipt or issue starts with the warehouse last chosen on that phone.
+- **The day total opens on the drawer.** With one warehouse it is that warehouse's. With several it opens on the till last chosen on the device, or on **All** if none was chosen; under **All**, a member with `payments.out` also sees what each till holds today. On a phone the cash that should be in the till is one large figure. **Came in from sales** is now **Came in from sales and debts**, on the screen and on the printed day sheet: the figure already counted old debts paid.
+
+### Fixed
+
+- **A printed invoice and credit note show each VAT rate in the VAT rate column** of the totals. It stood under the discount column, where "18%" could be read as a discount. Invoices already issued keep the PDF they were stored with.
+- **A missing or inactive account is named,** in your language, with who can fix it.
+- **Screen readers** no longer hear the English "Dismiss" in an Azerbaijani, Polish or Ukrainian screen.
+- **The customer, supplier and product lists and their new cards are headed as in the menu and the window tab.** In the box that asks before a receipt is cancelled, the second button now says **Close**; in Azerbaijani both buttons read "cancel" before.
+- **Saving a sale names every wrong line at once,** each with its product and what was typed.
+- **A cash refund that is too large says how much can still be given back in cash,** on an invoice or a customer order. The sum is shown only to a member who may see payments.
+- **The pay window of a retail sale** refuses an amount such as "1 000" on screen, in your language.
+- **The "today only" refusal** says to change the date to today; a credit note draft of an earlier day says to create a new one.
+- **Stock count and money move** say which line and which field is wrong; the stock count offers only goods.
+- **A printed trial balance and account card** with no period chosen say "Period: All".
+- **Adding the standard price lists no longer repeats a list's name.** A list the company already has under the standard name usually becomes the standard one. Where it cannot (a default list named as the cost list, or the same name in other letters), the standard list gets a number, such as "Maya 2" in Azerbaijan. Lists that already exist keep their names.
+- **The payment term and the closing date:** in **Settings > Company** the **Payment term, days** and **Books closed until** boxes no longer touch their buttons, on a phone both are tall enough for a finger, and after saving either of them **Saved.** appears.
+- **Sign-up: a new company and its answer about VAT are saved together.**
+- **Sign-out ends the session also when the token server does not answer.** Before, you got an error and stayed signed in.
+
+### Security
+
+- **Sign-in: the session limit counts from the password.**
+- **The audit log hides costs from a member who may not see them.** What goods cost, on receipts, stock, transfers, sales and opening debts to suppliers, shows as `***`, on screen and in the download. Amounts of journal entries show only to a member who may read the journal.
+- **The audit log hides money paid out from a member who may not see it,** such as what a supplier was paid and expenses like salaries. Of the ready-made roles, the Admin sees all of these. So does the Accountant, except in a company created before 0.1.8: there the Accountant sees `***` on amounts of money paid out.
+- **Draft previews and copies without tax numbers are drawn one at a time; each company may ask for at most 60 a minute.** The PDF of an issued invoice has no limit. See [the limits](docs/self-hosting.md#invoice-previews-and-copies-without-tax-numbers).
+
 ## [0.1.14] - 2026-12-30
 
 **Before you update, enter the opening cash of each till.** From this version a member limited to shops cannot pay more cash out of a till than the program holds in it. If the opening cash was never entered, the program may refuse although the drawer has the money. This applies to existing companies too. See [enter the opening money](docs/user/en/tills.md#enter-the-opening-money); in a real company the accountant has to confirm account `000` first.

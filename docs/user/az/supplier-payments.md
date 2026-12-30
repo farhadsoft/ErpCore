@@ -8,7 +8,7 @@ Mal mədaxili şirkəti təchizatçıya borclu edir. Bu hissə həmin borcu saxl
 
 ## Kim istifadə edə bilər
 
-- Şirkət ƏDV ödəyicisi **olmamalıdır**: həm bu gün, həm də ödənişin tarixində. Əks halda server `payments.supplier_debts_vat_payer` ilə rədd edir ("ƏDV ödəyicisi üçün təchizatçılara borc hələ burada aparılmır").
+- Kimə borclu olduğunuzu görmək, ödəmək və ilkin borc yazmaq üçün şirkət bu gün ƏDV ödəyicisi **olmamalıdır**. Ödənişin tarixində və ya başlanğıc tarixində də olmamalıdır. Əks halda server `payments.supplier_debts_vat_payer` ilə rədd edir ("ƏDV ödəyicisi üçün təchizatçılara borc hələ burada aparılmır"). Ödənişlərin siyahısı və ləğvi rədd edilmir.
 - Kimə borclu olduğunuzu görmək, ödəmək və başlanğıc borclarının siyahısı üçün: pulu çıxarmaq hüququ (`payments.out`) **və** maya dəyərini görmək hüququ (`inventory.cost.read`), çünki borc malın maya dəyərindən yığılır. Administratorda bütün hüquqlar var. Mühasibdə bu hüquqlar pulu çıxarmaq hüququ gələndən sonra yaradılan şirkətdədir (`StarterRoles.cs`). Anbar rolunda maya dəyəri hüququ var, `payments.out` yoxdur, ona görə istifadə edə bilməz.
 - Ödənişi geri götürmək üçün: `payments.out` və `payments.reverse`.
 - Ödənişlərin siyahısı üçün: `payments.out`.
@@ -30,9 +30,9 @@ Mal mədaxili şirkəti təchizatçıya borclu edir. Bu hissə həmin borcu saxl
 **Alış > Hesabatlar > Kimə borcluyuq.** `payments.out` və `inventory.cost.read` lazımdır.
 
 1. Yuxarı sətir **Borcumuz** yekununu və təchizatçıların sayını göstərir.
-2. Siyahı hər təchizatçı üçün **Təchizatçı**, **Mədaxil sayı** (ödənilməmiş), **Ən köhnə borc** (tarixi) və **Borc** göstərir. Ən köhnə borc birincidir. **Təchizatçı axtar** siyahını daraldır.
+2. Siyahı hər təchizatçı üçün **Təchizatçı**, **Mədaxil sayı** (ödənilməmiş), **Ən köhnə borc** (tarixi) və **Borc** göstərir. Ən köhnə borcu olan təchizatçı birincidir. Təchizatçısız sətir həmişə sonuncudur. **Təchizatçı axtar** siyahını daraldır.
 3. Təchizatçını açın (iki dəfə klikləyin və ya Enter). Ad, telefon (tərəfdaşları oxumaq hüququnuz varsa), **Borcumuz**, borcun başladığı tarix və cədvəl görünür: **Mədaxil**, **Tarix**, **Mağaza**, **Borc**. İlkin borc birincidir.
-4. **← Kimə borcluyuq** geri qaytarır.
+4. Təchizatçının pəncərəsini bağlamaq üçün **Bağla** basın.
 
 **Təchizatçısı göstərilməyən mal** sətri açılmır və burada ödənilmir.
 
@@ -69,20 +69,20 @@ Serverin tətbiq etdiyi qaydalar:
 - Serverdən cavab gəlməyibsə, təkrar cəhddən əvvəl siyahını yoxlayın. Açıq ekrandan eyni ödəniş yenidən göndərilsə, iki dəfə ödənilmir.
 - Artıq mal alınmayan təchizatçıya da ödəmək olar.
 
-## Ödənişin əks yazılışı
+## Ödənişin ləğvi
 
 **Pul vəsaitləri > Təchizatçılara ödənişlər.** `payments.out` və `payments.reverse` lazımdır.
 
 1. Ödənişi seçin.
-2. **Əks yazılış et** basın.
-3. **Əks yazılışın tarixi** sahəsini yoxlayın (ödənişin tarixi ilə başlayır) və **Səbəb** yazın (1-dən 500-ə qədər simvol, bir sətir).
-4. **Əks yazılış et** basın.
+2. **Ödənişi ləğv et** basın.
+3. **Ləğvin tarixi** sahəsini yoxlayın (ödənişin tarixi ilə başlayır) və **Səbəb** yazın (1-dən 500-ə qədər simvol, bir sətir).
+4. **Ödənişi ləğv et** basın.
 
 **Gözlənilən nəticə:** eyni nömrəli və əks məbləğli ikinci sətir. Borc və pul geri qayıdır.
 
-- Hələ jurnala yazılmamış ödənişin əks yazılışı edilmir: gözləyin və ya **Hesabatlar > Jurnala yazılmayan əməliyyatlar** altında yenidən cəhd edin.
+- Hələ jurnala yazılmamış ödəniş ləğv edilmir: gözləyin və ya **Hesabatlar > Jurnala yazılmayan əməliyyatlar** altında yenidən cəhd edin.
 - Tarix ödənişin tarixindən əvvəl və bu gündən sonra ola bilməz.
-- Jurnal bu yazılışın əksini yazmır: ödənişin əks yazılışını burada edin.
+- Jurnal bu yazılışın əksini yazmır: ödənişi burada ləğv edin.
 
 API: `POST /api/payments/supplier-payments/{id}/reverse`.
 
@@ -90,9 +90,9 @@ API: `POST /api/payments/supplier-payments/{id}/reverse`.
 
 **Pul vəsaitləri > Təchizatçılara ödənişlər.** `payments.out` lazımdır.
 
-Siyahı **Bu ay** ilə açılır; dövrü yuxarıda dəyişin. Sütunlar: **Nömrə**, **Tarix**, **Təchizatçı**, **Haradan** (nağd üçün mağaza ilə), **Məbləğ**, **Vəziyyət**. Vəziyyət yazılışın jurnalda olub-olmadığını deyir: **Təsdiqlənib**, **Hələ jurnalda deyil** və ya **Jurnala yazılmayıb**, həm də əks yazılışları göstərir. Bir dəfəyə 50 sətir göstərilir, ən yenisi birinci; qalanlarını siyahının altındakı oxlar gətirir.
+Siyahı **Bu ay** ilə açılır; dövrü yuxarıda dəyişin. Sütunlar: **Nömrə**, **Tarix**, **Təchizatçı**, **Haradan** (nağd üçün mağaza ilə), **Məbləğ**, **Vəziyyət**. Vəziyyət yazılışın jurnalda olub-olmadığını deyir: **Təsdiqlənib**, **Hələ jurnalda deyil** və ya **Jurnala yazılmayıb**, həm də ləğvləri göstərir. Bir dəfəyə 50 sətir göstərilir, ən yenisi birinci; qalanlarını siyahının altındakı oxlar gətirir.
 
-Bu günün ödənişləri **Pul vəsaitləri > Kassa** altında kassanın günündə **Təchizatçılara ödənilən** kimi də görünür.
+Bu günün nağd ödənişləri **Pul vəsaitləri > Kassa** altında həmin kassanın günündə **Təchizatçılara ödənilən** kimi də görünür.
 
 API: `GET /api/payments/supplier-payments` (`from`, `to`, `supplierId`; səhifələr üçün `limit` 1-500 və `cursor`, növbəti səhifə `Next-Cursor` başlığındadır).
 
@@ -100,7 +100,7 @@ API: `GET /api/payments/supplier-payments` (`from`, `to`, `supplierId`; səhifə
 
 Şirkətin başlanğıc tarixində artıq olan borcu.
 
-**Pul vəsaitləri > Başlanğıc pul və borclar**, **Təchizatçılara borcumuz** hissəsi. Başlanğıc tarixi qoyulubsa və `payments.out` ilə `inventory.cost.read` hüququnuz varsa görünür. Yazmaq və ya əks yazılış üçün `payments.opening`, təchizatçı seçmək üçün `parties.read` də lazımdır.
+**Pul vəsaitləri > Başlanğıc pul və borclar**, **Təchizatçılara borcumuz** hissəsi. Başlanğıc tarixi qoyulubsa və `payments.out` ilə `inventory.cost.read` hüququnuz varsa görünür. Yazmaq və ya ləğv üçün `payments.opening`, təchizatçı seçmək üçün `parties.read` də lazımdır.
 
 1. **Təchizatçı** seçin və **Məbləğ** yazın.
 2. Başqa təchizatçılar üçün **+ Təchizatçı əlavə et** basın (100-ə qədər).
@@ -108,12 +108,12 @@ API: `GET /api/payments/supplier-payments` (`from`, `to`, `supplierId`; səhifə
 
 **Gözlənilən nəticə:** hər təchizatçı məbləği ilə siyahıda görünür. Rədd edilən sətir göstərilir: "Sətir 2: …".
 
-Geri götürmək üçün yanındakı **Əks yazılış et** basın, səbəbi yazın və **Əks yazılış et** basın. Düymə borc jurnala yazılandan sonra görünür.
+Geri götürmək üçün yanındakı **Ləğv et** basın, səbəbi yazın və **Ləğv et** basın. Düymə borc jurnala yazılandan sonra görünür.
 
 - Təchizatçının bir ilkin borcu olur.
 - Yalnız aktiv təchizatçı üçün.
-- Başlanğıc tarixi bağlı dövrdədirsə, yazmaq və əks yazılış rədd edilir.
-- İlkin borca ödəniş gedibsə, başqa borclar onu örtsə belə, əks yazılış edilmir: əvvəl ödənişin əks yazılışını edin.
+- Başlanğıc tarixi bağlı dövrdədirsə, yazmaq və ləğv rədd edilir.
+- İlkin borca ödəniş gedibsə, başqa borclar onu örtsə belə, borc ləğv edilmir: əvvəl ödənişi ləğv edin.
 - Məbləğ yazıldığı kimi qalır: ödənişlərlə azalmır. İlkin borc durarkən başlanğıc tarixi dəyişdirilə bilməz.
 - ƏDV ödəyicisi hələ ilkin borc yaza bilmir.
 
@@ -122,7 +122,7 @@ API: `POST` və `GET /api/payments/supplier-opening-debts`, `POST …/{id}/rever
 ## Mühasibatda nə baş verir
 
 - Ödəniş: təchizatçı borcları hesabı debet, kassa (nağd) və ya bank kredit.
-- İlkin borc: açılış qalıqları (`000`) debet, təchizatçı borcları hesabı kredit. `000` hesabı mühasibin təsdiqini gözləyir: ondan əvvəl həqiqi şirkət məlumatı yazmayın. Bax: [Hesablarda başlanğıc pul](posting-reference.md#başlanğıc-pul).
+- İlkin borc: açılış qalıqları (`000`; Alman planında `9000`) debet, təchizatçı borcları hesabı kredit. `000` hesabı mühasibin təsdiqini gözləyir: ondan əvvəl həqiqi şirkət məlumatı yazmayın. Bax: [Hesablarda başlanğıc pul](posting-reference.md#başlanğıc-pul).
 - Təchizatçı borcları hesabı hər mal mədaxilinin yazdığı hesabdır (rol `grni`): Azərbaycan planında **531**, Polşa planında **300**, Ukrayna planında **631**, Alman planında **1610** (`templates/charts-of-accounts/`).
 
 ## Ekranda necə yoxlamalı
@@ -132,7 +132,7 @@ API: `POST` və `GET /api/payments/supplier-opening-debts`, `POST …/{id}/rever
 1. **Anbar > Sənədlər > Mədaxil:** borcu olmayan təchizatçı, bir mal, miqdar 10, maya dəyəri 10,00 seçin. **Təsdiqlə** basın. Gözlənilən: mədaxilin altında təchizatçının adı, "borcumuz" 100,00 və **Ödəniş et**.
 2. **Ödəniş et** basın, 40 yazın, **Bank** seçin, **Yadda saxla** basın. Gözlənilən: **Ödəniş qeydə alındı.**, `TO` nömrəsi, **Qalan borc** 60,00.
 3. **Alış > Hesabatlar > Kimə borcluyuq:** gözlənilən: təchizatçı, **Borc** 60,00.
-4. **Pul vəsaitləri > Təchizatçılara ödənişlər:** ödənişi seçin, **Əks yazılış et**, səbəb yazın, **Əks yazılış et**. Gözlənilən: -40,00 olan ikinci sətir, **Kimə borcluyuq** ekranında yenidən 100,00.
+4. **Pul vəsaitləri > Təchizatçılara ödənişlər:** ödənişi seçin, **Ödənişi ləğv et**, səbəb yazın, **Ödənişi ləğv et**. Gözlənilən: -40,00 olan ikinci sətir, **Kimə borcluyuq** ekranında yenidən 100,00.
 5. **Pul vəsaitləri > Başlanğıc pul və borclar:** **Təchizatçılara borcumuz** hissəsində başqa təchizatçıya 50,00 yazıb **Yadda saxla** basın. Gözlənilən: sətir görünür və **Kimə borcluyuq** həmin təchizatçını 50,00 ilə göstərir. Bu addım üçün `payments.opening` və `parties.read` lazımdır.
 
 ## Hələ hazır deyil

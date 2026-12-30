@@ -352,7 +352,8 @@ describe('the other forms (ERPCO-548)', () => {
     wrap(<StockPostingForm kind="issue" onClose={() => undefined} />)
 
     fireEvent.change(screen.getByRole('combobox', { name: az['form.field.warehouse'] }), { target: { value: 'w-1' } })
-    fireEvent.click(screen.getByLabelText('Məhsul (sətir 1)'))
+    // A phone has no empty line: the button under the table adds it (ERPCO-946).
+    fireEvent.click(screen.getByLabelText(az['count.find.add']))
     fireEvent.change(screen.getByLabelText(`${az['posting.quantity']} (sətir 1)`), { target: { value: '2' } })
     // Inside the bar of the post button: how many lines there are (an issue has no cost before it is posted), then the name.
     const chosen = await line('Orxan Quliyev')

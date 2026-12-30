@@ -190,6 +190,15 @@ function useTranslatedProblem(): (problem: ProblemError, unit?: string | null, c
             // A unit price: every decimal the server sent.
             price: showTyped(price.listPrice, format),
           })
+        case 'sales.discount_change_not_allowed':
+          return intl.formatMessage(message('refusalFacts.sales.discount_change_not_allowed'), {
+            product: price.productName,
+            code: price.productCode,
+          })
+        case 'sales.price_list_missing':
+          return intl.formatMessage(message('refusal.sales.price_list_missing'))
+        case 'sales.price_list_change_not_allowed':
+          return intl.formatMessage(message('refusalFacts.sales.price_list_change_not_allowed'), { list: price.listName })
         case 'sales.price_not_in_list':
           return intl.formatMessage(message('refusalFacts.sales.price_not_in_list'), {
             product: price.productName,
@@ -264,6 +273,13 @@ function useTranslatedProblem(): (problem: ProblemError, unit?: string | null, c
             issueDate: formatDate(price.issueDate, format),
             latestSaleDate: formatDate(price.latestSaleDate, format),
           })
+        case 'payments.cash_above_taken':
+          return intl.formatMessage(
+            message(/^0+(\.0+)?$/.test(price.most) ? 'refusalFacts.payments.cash_above_taken.none' : 'refusalFacts.payments.cash_above_taken'),
+            { most: priceMoney(price.most, price.currency, format) },
+          )
+        case 'ledger.account_unknown':
+          return intl.formatMessage(message('refusalFacts.ledger.account_unknown'), { account: price.account })
         case 'sales.price_list_currency':
           return intl.formatMessage(message('refusalFacts.sales.price_list_currency'), {
             listCurrency: price.listCurrency,

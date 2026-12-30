@@ -226,9 +226,9 @@ export const SECTIONS: readonly Section[] = [
         id: 'warehouse.documents',
         label: 'nav.group.documents',
         items: [
-          itemAll('warehouse.receipt', 'nav.item.goodsReceipt', { view: 'goodsReceipt' }, 'inventory.write', 'inventory.read'),
-          itemAll('warehouse.issue', 'nav.item.goodsIssue', { view: 'goodsIssue' }, 'inventory.write', 'inventory.read'),
-          itemAll('warehouse.transfer', 'nav.item.transfer', { view: 'goodsTransfer' }, 'inventory.write', 'inventory.read'),
+          item('warehouse.receipt', 'nav.item.goodsReceipt', { view: 'goodsReceipt' }, 'inventory.read'),
+          item('warehouse.issue', 'nav.item.goodsIssue', { view: 'goodsIssue' }, 'inventory.read'),
+          item('warehouse.transfer', 'nav.item.transfer', { view: 'goodsTransfer' }, 'inventory.read'),
           item('warehouse.orderShipments', 'nav.item.orderShipments', { view: 'orderShipments' }, 'sales.order_transfer'),
           item('warehouse.onTheWay', 'nav.item.goodsOnTheWay', { view: 'goodsOnTheWay' }, 'inventory.read'),
           item('warehouse.stocktaking', 'nav.item.stocktaking', { view: 'stocktaking' }, 'inventory.read'),

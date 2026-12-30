@@ -71,7 +71,7 @@ public sealed class InvoiceLabelsTests
     }
 
     [Theory]
-    [InlineData("AZ", "Malın qaytarılması üzrə hesab", "Hesab-fakturaya dəqiqləşdirmə", "FV/1 nömrəli hesab-fakturaya", "Əvvəlki|Yeni|qiymət|Fərq", "QARALAMA", "yazılışdan sonra", "Önbaxış: mühasibat sənədi deyil.")]
+    [InlineData("AZ", "Malın qaytarılması üzrə qaimə", "Hesab-fakturaya düzəliş", "FV/1 nömrəli hesab-fakturaya", "Əvvəlki|Yeni|qiymət|Fərq", "QARALAMA", "təsdiqləndikdən sonra", "Önbaxış: mühasibat sənədi deyil.")]
     [InlineData("UA", "Коригувальний рахунок", "(зниження ціни)", "До рахунку-фактури № FV/1", "Попередня|Нова ціна|Різниця", "ЧЕРНЕТКА", "після проведення", "Попередній перегляд: не є бухгалтерським документом.")]
     [InlineData("PL", "Faktura korygująca", "(obniżka ceny)", "Dotyczy faktury FV/1", "korektą|korekcie|Różnica", "WERSJAROBOCZA", "po zaksięgowaniu", "Podgląd: to nie jest dokument księgowy.")]
     [InlineData("DE", "Rechnungskorrektur", "(Preisminderung)", "Zur Rechnung FV/1", "Alter|Neuer|Preis|Differenz", "ENTWURF", "nach dem Buchen", "Vorschau: kein Buchhaltungsbeleg.")]

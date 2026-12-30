@@ -53,14 +53,6 @@ internal sealed class PaymentsService(
 
     internal static readonly Error DateInvalid = new("payments.date_invalid", "A date is yyyy-MM-dd.");
 
-    private const string CashAboveTakenMessage =
-        "More cash was to be given back than is left of the cash taken on this invoice. Give the rest back the way it was paid, or ask someone who may undo payments.";
-
-    private static readonly Error CashAboveTaken = new("payments.cash_above_taken", CashAboveTakenMessage)
-    {
-        Fields = new Dictionary<string, IReadOnlyList<string>> { ["/amount"] = [CashAboveTakenMessage] },
-    };
-
     internal static readonly Error AmountInvalid = new(
         "payments.amount_invalid",
         "The amount is positive, at most 9999999999999999.99, with at most two decimals.");
@@ -374,11 +366,14 @@ internal sealed class PaymentsService(
         }
 
         // Money that came by card or bank and leaves a till as cash needs whoever may undo payments (decision 159).
-        if (input.Method == PaymentMethods.Cash
-            && input.Amount > await InvoiceCash.LeftAsync(db, input.InvoiceId, orders, cancellationToken)
-            && !await AuthorizationSetup.HasPermissionAsync(access, caller, PaymentsPermissions.Reverse, cancellationToken))
+        if (input.Method == PaymentMethods.Cash)
         {
-            return Result.Failure<PaymentView>(CashAboveTaken);
+            var left = await InvoiceCash.LeftAsync(db, input.InvoiceId, orders, cancellationToken);
+            if (input.Amount > left && !await AuthorizationSetup.HasPermissionAsync(access, caller, PaymentsPermissions.Reverse, cancellationToken))
+            {
+                var told = await AuthorizationSetup.HasPermissionAsync(access, caller, PaymentsPermissions.Read, cancellationToken);
+                return Result.Failure<PaymentView>(InvoiceCash.AboveTaken("invoice", told ? left : null, write.Currency.Code));
+            }
         }
 
         if (await cover.RefusalAsync(input.Method, write.Till, input.Amount, write.Currency.Code, cancellationToken) is { } uncovered)

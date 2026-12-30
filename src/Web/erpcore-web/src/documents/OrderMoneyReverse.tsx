@@ -27,6 +27,7 @@ export function OrderMoneyReverse({ order, row, keys, onReversed, onClose }: Pro
       title={returned ? 'journal.reverse.titleRefund' : 'journal.reverse.titlePayment'}
       record={row}
       fixedDate
+      action={returned ? 'journal.action.cancelRecord' : 'journal.action.reverse'}
       hint={returned ? 'journal.reverse.hintRefund' : 'order.money.reverseHint'}
       personalHint="journal.reverse.hintPersonal"
       send={({ reason }, key) => reverseAdvance(row.id, { reason }, key)}
@@ -81,6 +82,7 @@ export function OrderMoneyTakeBack({ use, currency, invoiceNumber, keys, onTaken
       record={use}
       undated={{}}
       hint="order.money.takeBack.note"
+      ledgerNote={false}
       personalHint="journal.reverse.hintPersonal"
       send={({ reason }, key) => takeBackAdvance(use.id, { reason }, key)}
       keys={keys}

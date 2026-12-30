@@ -136,6 +136,7 @@ export function ReferenceSelect({
   inputProps,
   onQueryChange,
   freeText,
+  opener,
 }: {
   entity: string
   ariaLabel: string
@@ -160,6 +161,8 @@ export function ReferenceSelect({
   onQueryChange?: (query: string) => void
   /** The typed text is itself the value: nothing is chosen for the user. */
   freeText?: boolean
+  /** One button that opens the selection window, in place of the field. */
+  opener?: { text: string; className: string }
 }) {
   const { user } = useAuth()
   const intl = useIntl()
@@ -217,6 +220,7 @@ export function ReferenceSelect({
       inputProps={inputProps}
       onQueryChange={onQueryChange}
       freeText={freeText}
+      opener={opener}
       coversPhone={forLine}
       // A line is a product's: the window's title names the field, not the line.
       titleName={forLine ? intl.formatMessage(message('form.line.product')) : undefined}

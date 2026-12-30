@@ -36,11 +36,11 @@ Names and texts below are read from the code and the English texts of the screen
 2. Press **+ Create**.
 3. Type the **Date**: the shop's first day. The field starts empty, and nothing is posted without it. It cannot be after today and cannot be before the year 2000. The number is given at posting.
 4. Choose the **Warehouse**. Each document is for one warehouse.
-5. On each line choose a **Product**, and enter the **Quantity** and the **Unit cost without VAT** in the company's base currency. Both must be above zero, with at most 4 decimals. A product is entered once. A document has at most 500 lines. The form shows each line's **Total cost** and the document's **Total cost** at the foot, so compare it with your old records. In a company that pays no VAT the field is called **Unit price (what you paid)**: enter the price as you paid it.
+5. On each line choose a **Product**, and enter the **Quantity** and the **Unit cost without VAT** in the company's base currency. Both must be above zero, with at most 4 decimals. A product is entered once; a product kept by series, once for each series. A document has at most 500 lines. The form shows each line's **Total cost** and the document's **Total cost** at the foot, so compare it with your old records. In a company that pays no VAT the field is called **Unit price (what you paid)**: enter the price as you paid it.
 6. Press **Post and close** (the main button) or **Post**. A window asks for confirmation: "The document goes into stock and the accounts at once. It cannot be changed. If it is wrong, you can cancel it and enter it again, as long as none of its products has been moved or counted since." Confirm. **Post and close** then returns to the list.
-7. The posted document cannot be changed ("A posted document cannot be changed. If it is wrong, cancel it and enter it again, as long as none of its products has been moved or counted since."). **Actions** opens its stock movements.
+7. The posted document cannot be changed ("A posted document cannot be changed. If it is wrong, cancel it and enter it again, as long as none of its products has been moved or counted since."). **Entries and movements** opens its stock movements.
 
-There is no saved draft: the server keeps none (code comment in `StockPostingForm.tsx`). If a line is wrong, the form lists it: "Line 2: the quantity must be greater than zero, with at most 4 decimals.", "Line 2: the unit cost must be greater than zero, with at most 4 decimals.", "Line 3: “Tea” is repeated (line 1). Each product is entered once.", "This is the shop's first day: enter the opening stock on that day.", "The date cannot be before the year 2000." If a product has already moved in the warehouse, the screen says "The document was not posted and nothing was written. These products have already moved in this warehouse:", names each line and says "Opening stock is entered only for a product that has not moved. Delete these lines." with the link **See the stock movements**.
+There is no saved draft: the server keeps none (code comment in `StockPostingForm.tsx`). If a line is wrong, the form lists it: "Line 2, Sugar: quantity “0”. Enter a number greater than 0, with at most 4 decimals.", "Line 2, Sugar: unit cost “0”. Enter a number greater than 0, with at most 4 decimals.", "Line 3: “Tea” is repeated (line 1). Each product is entered once.", "This is the shop's first day: enter the opening stock on that day.", "The date cannot be before the year 2000." If a product has already moved in the warehouse, the screen says "The document was not posted and nothing was written. These products have already moved in this warehouse:", names each line and says "Opening stock is entered only for a product that has not moved. Delete these lines." with the link **See the stock movements**.
 
 On a new **Goods receipt** form a hint points here for goods that were already there: "For goods already in the warehouse when you started, use Opening stock. A receipt records a debt to the supplier for them." Members without `inventory.opening` see the same hint without the link ("…an administrator enters it.").
 
@@ -108,7 +108,7 @@ Source: `OpeningFile.tsx`, `OpeningFileTables.tsx`, `locales/en.json` (`openingF
 
 ## Through the API
 
-This works today (once parts 1 and 2 are merged). It needs the permission `inventory.opening`.
+It needs the permission `inventory.opening`.
 
 1. Call `POST /api/inventory/opening-stock` with this body:
 
@@ -135,7 +135,7 @@ Source: `InventoryEndpoints.cs` (`/opening-stock`), `InventoryWire.cs` (`Opening
 
 ## In the accounts
 
-For each line the accounts get, in the background, one entry dated with your chosen date:
+For each line the accounts get, in the background, one entry dated like its stock movement (your chosen date, or later for a file row whose product has moved since):
 
 | Country | Debit | Credit |
 |---|---|---|
@@ -178,7 +178,7 @@ The button is on the posted document (on screen). It also works through the API.
 
 On screen the cancelled document shows a note: "The document was cancelled …. Stock and the accounts were taken back with reversing movements; the document and its number stay. To correct a mistake, enter a new Opening stock document." The button is off with the reason "The document is already cancelled." If a product has been moved or counted since, nothing is written and the screen names each such product line ("The document was not cancelled and nothing was written. These products were moved or counted since it, so it cannot be taken back:"). If the server gives no clear answer, the screen says the document may or may not be cancelled; press **Cancel document** again (a document is not cancelled twice).
 
-- The stock is taken back by reversal movements of the same quantities and costs, dated like the document. The journal entry is the mirror of the one the opening made, on the same accounts, even if the account mapping changed since. The document and its number stay. It shows who cancelled it and when.
+- The stock is taken back by reversal movements of the same quantities and costs, each dated like the movement it takes back. The journal entry is the mirror of the one the opening made, on the same accounts, even if the account mapping changed since. The document and its number stay. It shows who cancelled it and when.
 - While the opening's own journal entry is not posted yet, the cancel waits among the posting failures (`ledger.original_entry_missing`) until it can be retried.
 - Cancel is refused (`409`) if the document is already cancelled (`inventory.cancel_already_cancelled`), is not an opening document (`inventory.cancel_not_opening`), or is dated in the closed period (`400 identity.period_closed`), or **any** product of it was moved or counted in that warehouse after the document was posted (`inventory.opening_cancel_moved`; all such products are named). A count that matched counts too. Movements recorded before the document do not block, and neither do those of cancelled opening documents or cancelled goods receipts. The cancel takes back exactly its quantity and cost, and the last cost paid before it is kept. So check the totals before the first sale.
 - After a cancel you can enter the same products again.

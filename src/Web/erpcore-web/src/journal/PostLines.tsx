@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { Fragment, type ReactNode } from 'react'
 import { useIntl } from 'react-intl'
 import { ProductName } from '../catalog/ProductName'
 import { unitName } from '../catalog/unitName'
@@ -24,6 +24,8 @@ export type PostLine = {
   /** A count line of the stock that has no series. */
   unsplit?: boolean
   unitCost?: string
+  /** What looks wrong in the line, said under it; it refuses nothing. */
+  warning?: string
   /** A price credit note only: the unit price the line goes down to. */
   newPrice?: string
   /** A sales document only: the server's amount of the line; null while it has not priced it. */
@@ -148,6 +150,7 @@ export function PostLines({ lines, counted, cost, sale }: PostedLines) {
                 </span>
               )}
               {(cost || sale) && <span className="post-line-amount">{amount(line)}</span>}
+              {line.warning && <span className="post-line-warning">{line.warning}</span>}
             </li>
           ))}
         </ol>
@@ -169,17 +172,28 @@ export function PostLines({ lines, counted, cost, sale }: PostedLines) {
           </thead>
           <tbody>
             {lines.map((line, index) => (
-              <tr key={line.key}>
-                <td>{index + 1}</td>
-                <td>{name(line)}</td>
-                <td className="amount">
-                  <strong>{quantity(line)}</strong>
-                </td>
-                <td>{unit(line)}</td>
-                {cost && <td className="amount">{unitCost(line)}</td>}
-                {sale?.priceChange && <td className="amount">{newPrice(line)}</td>}
-                {(cost || sale) && <td className="amount">{amount(line)}</td>}
-              </tr>
+              <Fragment key={line.key}>
+                <tr className={line.warning ? 'warned' : undefined}>
+                  <td>{index + 1}</td>
+                  <td>{name(line)}</td>
+                  <td className="amount">
+                    <strong>{quantity(line)}</strong>
+                  </td>
+                  <td>{unit(line)}</td>
+                  {cost && <td className="amount">{unitCost(line)}</td>}
+                  {sale?.priceChange && <td className="amount">{newPrice(line)}</td>}
+                  {(cost || sale) && <td className="amount">{amount(line)}</td>}
+                </tr>
+                {line.warning && (
+                  <tr>
+                    <td />
+                    {/* Every column after the number: product, quantity, unit and those the document adds. */}
+                    <td colSpan={3 + (cost ? 1 : 0) + (sale?.priceChange ? 1 : 0) + (cost || sale ? 1 : 0)} className="post-line-warning">
+                      {line.warning}
+                    </td>
+                  </tr>
+                )}
+              </Fragment>
             ))}
           </tbody>
         </table>

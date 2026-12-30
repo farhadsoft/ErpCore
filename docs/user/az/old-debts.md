@@ -13,7 +13,7 @@ Yalnız ErpCore-dan əvvəlki sənədlər üzrə borcları yazın. ErpCore-da qa
 - Şirkət Azərbaycanda və ya Ukraynada olmalıdır. Başqa ölkədə bölmə göstərilmir.
 - Şirkət ƏDV ödəyicisi olmamalıdır. ƏDV ödəyicisi sətirlər əvəzinə bir cümlə oxuyur: "Köhnə borclar hələlik yalnız ƏDV ödəyicisi olmayan şirkətlər üçün daxil edilir." Server həm başlanğıc tarixini, həm də bu günü yoxlayır.
 - Şirkətin başlanğıc tarixi olmalıdır ([Kassa](tills.md#başlanğıc-pulu-yazmaq)).
-- Borcu Administrator yazır və əks yazılışını edir (`payments.opening` icazəsi). Ekran pulu ödəmək icazəsini, siyahı isə ödənişləri oxumaq icazəsini tələb edir: Administrator və pulu ödəmək icazəsindən sonra yaradılmış şirkətdə Mühasib. Satış və Satıcı-menecer ekranı aça bilmir.
+- Borcu Administrator yazır və ləğv edir (`payments.opening` icazəsi). Ekran pulu ödəmək icazəsini, siyahı isə ödənişləri oxumaq icazəsini tələb edir: Administrator və pulu ödəmək icazəsindən sonra yaradılmış şirkətdə Mühasib. Satış və Satıcı-menecer ekranı aça bilmir.
 - Bəzi mağazalarla məhdudlaşdırılmış istifadəçi bölməni görmür.
 
 ## Köhnə borcları yazmaq
@@ -29,7 +29,7 @@ Yalnız ErpCore-dan əvvəlki sənədlər üzrə borcları yazın. ErpCore-da qa
 4. Sətir əlavə etmək üçün **+ Borc əlavə et** basın və ya son məbləğdə Enter basın. **×** sətri silir. Bir dəfəyə ən çoxu 100 sətir yazmaq olar.
 5. **Yadda saxla** basın. Düymədə cəm görünür, məsələn **Yadda saxla: 1 250,00**. Ctrl+Enter eyni işi görür.
 
-**Gözlənilən nəticə:** ya bütün sətirlər yazılır, ya heç biri. Səhv sətir adı ilə deyilir: "Heç nə yazılmadı. Sətir 2: ...", sahəsi qırmızı çərçivə alır. Düzəldin və yenidən **Yadda saxla** basın. Yazıldıqdan sonra siyahı borcları göstərir, sətirlər yenə boşdur.
+**Gözlənilən nəticə:** ya bütün sətirlər yazılır, ya heç biri. "Heç nə yazılmadı. Aşağıdakı sətirləri düzəldin." yazılan qutuda hər səhv sahə sətri, müştərisi və köhnə nömrəsi ilə göstərilir. Sahəyə keçmək üçün həmin yazını basın. Düzəldin və yenidən **Yadda saxla** basın. Yazıldıqdan sonra siyahı borcları göstərir, sətirlər yenə boşdur.
 
 Cavab itərsə, təkrar eyni açarla gedir və borclar iki dəfə yazılmır; siyahı yenidən oxunur.
 
@@ -76,22 +76,22 @@ Məhdudiyyətlər:
 
 Məhdudiyyətlər:
 
-- Qalıqdan çox məbləğ qəbul edilmir: "Ödəniş borcun qalığından çoxdur."
+- Qalıqdan çox məbləğ qəbul edilmir. Pəncərə ödənilməli qalığı və ən çoxu nə qədər qəbul etmək olduğunu yazır.
 - Başlanğıc tarixindən əvvəlki tarix qəbul edilmir.
-- Ödənişi geri götürmək üçün **Satış > Ödəniş qəbzləri** açın, ödənişi seçin və alətlər panelində **Əks yazılış et** basın (`payments.reverse` hüququ: Administrator və Mühasib; Satış ödəniş ala bilir, geri götürə bilmir). Sonra borcun özünü də əks yazmaq olar.
+- Ödənişi geri götürmək üçün **Satış > Ödəniş qəbzləri** açın, ödənişi seçin və alətlər panelində **Ödənişi ləğv et** basın (`payments.reverse` hüququ: Administrator və Mühasib; Satış ödəniş ala bilir, geri götürə bilmir). Sonra borcun özünü də ləğv etmək olar.
 
-## Səhv yazılmış borcun əks yazılışı
+## Səhv yazılmış borcun ləğvi
 
-1. Borcun yanında **Əks yazılış et** basın.
+1. Borcun yanında **Ləğv et** basın.
 2. Səbəbi yazın. O həmişəlik qalır: heç kimin adını yazmayın.
 3. Təsdiqləyin.
 
-**Gözlənilən nəticə:** "Əks yazılış edildi. Borcu yenidən yaza bilərsiniz.". Yazılış silinmir: əks məbləğli ikinci yazılış əlavə olunur.
+**Gözlənilən nəticə:** "Ləğv edildi. Borcu yenidən yaza bilərsiniz.". Yazılış silinmir: əks məbləğli ikinci yazılış əlavə olunur.
 
 Məhdudiyyətlər:
 
-- Ödənişi olan borcun əks yazılışı olmur: əvvəlcə ödənişlərin əks yazılışını edin (yuxarıya baxın).
-- Başlanğıc tarixi bağlı dövrdədirsə, heç nə yazılmır və əks yazılış olmur. Mesaj əvvəlcə bağlanma tarixini geri çəkməyi deyir.
+- Ödənişi olan borcu ləğv etmək olmur: əvvəlcə ödənişləri ləğv edin (yuxarıya baxın).
+- Başlanğıc tarixi bağlı dövrdədirsə, heç nə yazılmır və ləğv olmur. Mesaj əvvəlcə bağlanma tarixini geri çəkməyi deyir.
 - Köhnə borc durarkən başlanğıc tarixi dəyişmir.
 
 ## Kitablarda nə olur

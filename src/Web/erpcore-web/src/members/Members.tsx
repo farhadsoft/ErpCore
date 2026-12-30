@@ -282,23 +282,27 @@ export function Members({ userId }: { userId?: string }) {
     (member.status === 'Invited' || (member.status === 'Active' && member.userId !== userId)) &&
     !seesEverything(data?.roles ?? null, member.roles)
 
+  const holds = (member: Member, permission: string) =>
+    data?.roles?.some((role) => member.roles.includes(role.name) && role.permissions.includes(permission)) ?? false
+
   /** A role that may sell below a limit: the limit is stored for such a member and never applied. */
-  const overrides = (member: Member) =>
-    data?.roles?.some((role) => member.roles.includes(role.name) && role.permissions.includes('sales.price.override')) ??
-    false
+  const overrides = (member: Member) => holds(member, 'sales.price.override')
+
+  /** Who may sell at any price: with the override always, as a price editor without a limit. The server holds the others to the list. */
+  const sellsAtAnyPrice = (member: Member) =>
+    overrides(member) || (!member.sellingLimit && holds(member, 'sales.price.edit'))
 
   /**
-   * What a seller is left open to do (decision 194): sell at any price with no lowest price, and write a document with an
+   * What a seller is left open to do (decision 194): sell at any price, and write a document with an
    * earlier date when not limited to warehouses. Nothing for a role that sees everything, nor for a member who cannot sell.
    */
   function openMarks(member: Member) {
     const status = statusOf(member, data!.at)
     if ((status !== 'active' && status !== 'pending') || seesEverything(data?.roles ?? null, member.roles)) return null
-    if (!data?.roles?.some((role) => member.roles.includes(role.name) && role.permissions.includes('sales.write')))
-      return null
+    if (!holds(member, 'sales.write')) return null
     return (
       <>
-        {(!member.sellingLimit || overrides(member)) && <span className="member-open">{text('members.open.price')}</span>}
+        {sellsAtAnyPrice(member) && <span className="member-open">{text('members.open.price')}</span>}
         {!member.restrictLocations && <span className="member-open">{text('members.open.dates')}</span>}
       </>
     )

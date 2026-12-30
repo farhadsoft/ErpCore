@@ -153,6 +153,20 @@ export async function listPriceLists(signal?: AbortSignal): Promise<PriceList[]>
   return (await response.json()) as PriceList[]
 }
 
+/** At which prices the signed-in member may sell: any, down to their own limit, or the price list's only. */
+export type PriceRule = 'free' | 'limit' | 'list'
+
+/** The rule, and the price list a new document of this member starts with: '' when none is theirs. */
+export type SellingRule = { rule: PriceRule; ownList: string }
+
+export async function readPriceRule(signal?: AbortSignal): Promise<SellingRule> {
+  const response = await apiFetch('/api/sales/price-rule', { signal })
+  if (!response.ok) throw await failure(response)
+  const { rule, priceListId } = (await response.json()) as { rule?: unknown; priceListId?: unknown }
+  if (rule !== 'free' && rule !== 'limit' && rule !== 'list') throw new Error('The price rule answer names no rule.')
+  return { rule, ownList: typeof priceListId === 'string' ? priceListId : '' }
+}
+
 /** The most products the server prices in one request. */
 const PRICE_BATCH = 100
 

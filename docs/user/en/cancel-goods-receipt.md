@@ -35,7 +35,7 @@ Needs the right `inventory.receipt.cancel`. Without it the button is not shown (
 5. Press **Cancel document** in the window. One press sends one request, even if you press twice.
 6. The receipt now shows a notice: when it was cancelled, by whom (email) and the reason. In the journal its status is **Cancelled**.
 7. If the server refuses, the window shows the reason in plain words and only **Close** is left. Nothing changed. The nine reasons are in the tables below.
-8. If no clear answer comes (the connection broke), the window says the receipt may or may not be cancelled. Press **Cancel document** again: a receipt is not cancelled twice. **Cancel** (Esc) closes the window and reads the receipt again.
+8. If no clear answer comes (the connection broke), the window says the receipt may or may not be cancelled. Press **Cancel document** again: a receipt is not cancelled twice. **Close** (Esc) closes the window and reads the receipt again.
 
 Source: `inventory/CancelReceipt.tsx`, `locales/en.json`, `locales/az.json`.
 
@@ -74,7 +74,7 @@ Every refusal is HTTP 409. Nothing is changed. The message column is the server'
 |---|---|---|---|
 | `inventory.cancel_not_receipt` | "Only a posted goods receipt is cancelled here." | The document is not a posted goods receipt. | Use the cancel that belongs to that kind of document, if there is one (opening documents have their own cancel). |
 | `inventory.cancel_already_cancelled` | "The document is already cancelled." | Someone cancelled it already. | Read the receipt again. It shows who cancelled it. |
-| `inventory.cancel_not_enough_stock` | "Not cancelled: there is not enough of these products in stock: {products}." The answer also gives `received` and `available` for each product. | Part of the goods was sold, issued or moved. This also applies when negative stock is allowed. | The receipt stays. |
+| `inventory.cancel_not_enough_stock` | "Not cancelled: there is not enough of these products in stock: {products}." The answer also gives `received` and `available` for each product. | Part of the goods was sold, issued or moved. This also applies when negative stock is allowed. | Bring the goods back to this warehouse (a transfer, or a return of goods sold), then cancel again. |
 | `inventory.cancel_counted_after` | "Not cancelled: stock was counted after this receipt: {products}." | A stock count of this warehouse, with one of the receipt's products, was posted at or after the receipt. A count with no difference counts too. | If only the quantity is wrong, make a new stock count. Otherwise ask your accountant. |
 | `inventory.cancel_entry_reversed` | "Not cancelled: the journal entry of this receipt is already reversed. Ask your accountant." | The books were already corrected by hand. | Ask your accountant. |
 | `inventory.cancel_debt_unknown` | "Not cancelled: the supplier's debt for this receipt could not be found." | The receipt has a supplier, but it is not in that supplier's list of debts. The server will not guess. | Ask your accountant. Through the API: open the supplier's debts (`GET /api/payments/payables/{supplierId}`) and tell support if the receipt is missing. |

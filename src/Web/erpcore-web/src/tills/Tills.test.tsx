@@ -164,8 +164,8 @@ describe('the tills', () => {
     const { sent } = serveTills({ expenses })
     open('payments.reverse')
     fireEvent.change(await shop(), { target: { value: 'w-1' } })
-    const buttons = await screen.findAllByRole('button', { name: new RegExp(`^${az['journal.action.reverse']}`) })
-    expect(buttons.map((button) => button.getAttribute('aria-label'))).toEqual([`${az['journal.action.reverse']}: XM/2026/1`])
+    const buttons = await screen.findAllByRole('button', { name: new RegExp(`^${az['journal.action.cancelRecord']}`) })
+    expect(buttons.map((button) => button.getAttribute('aria-label'))).toEqual([`${az['journal.action.cancelRecord']}: XM/2026/1`])
 
     fireEvent.click(buttons[0])
     const dialog = await screen.findByRole('dialog')
@@ -182,6 +182,6 @@ describe('the tills', () => {
     open()
     fireEvent.change(await shop(), { target: { value: 'w-1' } })
     await waitFor(() => expect(document.querySelectorAll('tbody tr')).toHaveLength(4))
-    expect(screen.queryByRole('button', { name: new RegExp(`^${az['journal.action.reverse']}`) })).toBeNull()
+    expect(screen.queryByRole('button', { name: new RegExp(`^${az['journal.action.cancelRecord']}`) })).toBeNull()
   })
 })

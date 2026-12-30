@@ -4,6 +4,7 @@ import App from './App'
 import { LocaleProvider } from './i18n/LocaleProvider'
 import az from './locales/az.json'
 import en from './locales/en.json'
+import { sellingCompany } from './testingSold'
 
 /*
  * The layer-1 shell (PR A): the section bar, the sub-menu, the top bar and the screen each live item opens. The pages are
@@ -82,6 +83,7 @@ function renderApp(locale: 'az' | 'en' = 'az') {
 
 describe('App shell (GH #213 PR A)', () => {
   beforeEach(() => {
+    sellingCompany()
     vi.stubGlobal(
       'matchMedia',
       () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn(), addListener: vi.fn(), removeListener: vi.fn() }),

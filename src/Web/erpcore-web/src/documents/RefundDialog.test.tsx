@@ -245,13 +245,31 @@ describe('the money-back window', () => {
     expect(dialog.querySelector('.field-refusal')?.textContent).not.toContain('Ən çoxu:')
   })
 
+  // Decision 174: which invoice, how much may still go back in cash and what was typed.
+  it.each([
+    ['20.00', 'FS-7: nağd ən çoxu 20,00\u00a0₼ qaytarmaq olar, siz 59,00\u00a0₼ yazmısınız. Ən çoxu 20,00\u00a0₼ yazın, qalanını kart və ya bank ilə qaytarın.'],
+    ['0.00', 'FS-7: nağd alınan puldan qaytarılmalı heç nə qalmayıb, siz isə 59,00\u00a0₼ yazmısınız. Pulu kart və ya bank ilə qaytarın.'],
+    // Who may not read payments is sent no sum, so none is said.
+    [undefined, 'FS-7: siz 59,00\u00a0₼ yazmısınız, bu isə hələ nağd qaytarıla biləndən çoxdur. Daha kiçik məbləğ yazın və ya pulu kart yaxud bank ilə qaytarın.'],
+  ])('says at the amount how much cash may still go back, %s', async (most, said) => {
+    const { dialog } = await open({
+      number: 'FS-7',
+      refund: () => json(409, { title: 'Refused.', code: 'payments.cash_above_taken', ...(most && { most, currency: 'AZN' }) }),
+    })
+    set(amount(dialog), '59')
+    fireEvent.click(give(dialog))
+    await within(dialog).findByText(said, { normalizer: (value) => value })
+    expect(dialog.querySelector('.field-refusal')?.textContent).not.toContain('Ən çoxu:')
+    expect(amount(dialog).getAttribute('aria-invalid')).toBe('true')
+  })
+
   it('says under the date that it is too early, with the earliest one', async () => {
     const { dialog } = await open({ refund: refusal('payments.refund_date_early') })
     set(method(dialog), 'bank')
     set(date(dialog), '2026-01-19')
     set(amount(dialog), '10')
     fireEvent.click(give(dialog))
-    await within(dialog).findByText('Tarix bu qaimənin son ödənişindən, kredit qaiməsindən və ya pul qaytarılmasının əks yazılışından əvvəl ola bilməz.')
+    await within(dialog).findByText('Tarix bu qaimənin son ödənişindən, kredit qaiməsindən və ya pul qaytarılmasının ləğvindən əvvəl ola bilməz.')
     expect(dialog.querySelector('.field-refusal')?.textContent).toContain('Ən erkən tarix: 21.01.2026')
     expect(date(dialog).getAttribute('aria-invalid')).toBe('true')
     expect(amount(dialog).getAttribute('aria-invalid')).toBeNull()

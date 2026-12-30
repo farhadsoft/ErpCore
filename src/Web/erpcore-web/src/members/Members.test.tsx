@@ -331,6 +331,7 @@ describe('Members (GH #139)', () => {
       ['Warehouse', false],
       ['Admin', true],
       ['Shop manager', true],
+      ['Price editor', true],
     ])
     expect(
       screen.getByRole('checkbox', { name: 'Admin', description: `${en['members.role.admin.hint']} ${en['dialog.role.blocked']}` }),

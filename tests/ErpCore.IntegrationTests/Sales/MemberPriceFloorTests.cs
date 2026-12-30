@@ -143,10 +143,12 @@ public sealed class MemberPriceFloorTests(PostgresFixture postgres, SharedHost h
         var first = await LimitedAsync("10", retail);
         var second = await LimitedAsync("50", retail);
 
-        await RefusedAsync(await SaveAsync(first, "orders", null, Body("orders", "71.99", list: cheap)), TooLow);
-        await SavedAsync(first, "orders", Body("orders", "72", list: cheap));
-        await RefusedAsync(await SaveAsync(second, "orders", null, Body("orders", "39.99", list: cheap)), TooLow);
-        await SavedAsync(second, "orders", Body("orders", "40", list: cheap));
+        // The limited members may not choose this list themselves; the administrator put it on the order.
+        var order = Id(await SavedAsync(Admin, "orders", Body("orders", "20", list: cheap)));
+        await RefusedAsync(await SaveAsync(first, "orders", order, Body("orders", "71.99", list: cheap)), TooLow);
+        await ReadAsync(await SaveAsync(first, "orders", order, Body("orders", "72", list: cheap)));
+        await RefusedAsync(await SaveAsync(second, "orders", order, Body("orders", "39.99", list: cheap)), TooLow);
+        await ReadAsync(await SaveAsync(second, "orders", order, Body("orders", "40", list: cheap)));
     }
 
     [Theory]
@@ -235,9 +237,11 @@ public sealed class MemberPriceFloorTests(PostgresFixture postgres, SharedHost h
     [Theory]
     [InlineData("orders")]
     [InlineData("invoices")]
-    public async Task A_member_without_a_limit_sells_at_any_price_and_date_and_leaves_no_entry(string kind)
+    public async Task A_price_editor_without_a_limit_sells_at_any_price_and_date_and_leaves_no_entry(string kind)
     {
-        var member = (await LocationScopeSetup.MemberAsync(_sales.Handler, Admin, "Sales")).Browser;
+        var email = $"editor-{Guid.NewGuid():N}@example.com";
+        Assert.Equal(HttpStatusCode.Created, (await BffHarness.InviteAsync(Admin, email, ["Sales", "Price editor"])).StatusCode);
+        var member = (await LocationScopeSetup.AcceptAsync(_sales.Handler, email)).Browser;
 
         var saved = Id(await SavedAsync(member, kind, Body(kind, "1", date: Yesterday)));
         await ReadAsync(await SaveAsync(member, kind, saved, Body(kind, "2", date: Yesterday)));

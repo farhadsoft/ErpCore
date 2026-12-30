@@ -31,7 +31,7 @@ See the company's state on one screen: the sales of a month and of the month bef
 
 - Admin sees everything; Sales does not see the receivables and stock cards.
 - **Open receivables** adds only the invoices that still owe, while the **Total** of the [Receivables report](reports.md) also takes overpaid invoices off, so when an invoice is overpaid the card shows more than the report.
-- The stock value card is a cost. It needs `inventory.cost.read` as well as `reporting.stock`. Without the cost right the server sends no stock value (`stock.value` is null in `GET /api/reporting/dashboard`), the request still succeeds, and the home page shows no **Stock value** card and no "Out of stock" count, which sits in that card (`DashboardPage.tsx`, `DashboardPage.test.tsx`, `StockValueVisibilityTests.cs`, PR #1042).
+- The stock value card is a cost. It needs `inventory.cost.read` as well as `reporting.stock`. Without the cost right the server sends no stock value (`stock.value` is null in `GET /api/reporting/dashboard`), the request still succeeds, and the **Key figures** page shows no **Stock value** card and no "Out of stock" count, which sits in that card (`DashboardPage.tsx`, `DashboardPage.test.tsx`, `StockValueVisibilityTests.cs`, PR #1042).
 - Amounts are shown in the company's currency (demo: AZN) with two decimal places.
 - The cards and the chart come from the `/api/reporting/dashboard` request; the data is computed in real time. Colleagues of one company with the same rights who open the page at the same moment get the same calculation.
 
@@ -40,7 +40,7 @@ See the company's state on one screen: the sales of a month and of the month bef
 | Code / message | Meaning | Fix |
 |---|---|---|
 | Key figures is not in the menu | The `reporting.dashboard` permission is missing. | Ask an Admin for the permission. |
-| "Loading the key figures..." | The data is still loading. | Wait; if it persists, refresh the page. |
+| "The figures are being worked out..." | The data is still loading. | Wait; if it persists, refresh the page. |
 | `app.report_busy` (503): "Another large report is running. Try again in a moment." | The company already has 8 different calculations of this page running or waiting (other dates or rights). | Wait a moment and press **Try again**. |
 | Some cards are missing | This is not an error: the role lacks that card's permission. | Check the role's permissions. |
 

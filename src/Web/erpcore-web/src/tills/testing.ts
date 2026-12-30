@@ -168,6 +168,8 @@ export function serveTills({
           return json(openings?.() ?? { startDate: null, currency: 'AZN', rows: [] })
         case '/api/payments/opening-debts':
           return json({ rows: debts?.() ?? [] })
+        case '/api/payments/supplier-opening-debts':
+          return json({ rows: [] })
         case '/api/payments/customers/c-1/debt':
           return json(customer?.() ?? { total: '0.00', here: '0.00', currency: 'AZN', retailBuyer: false, rows: [] })
         case '/api/identity/company':

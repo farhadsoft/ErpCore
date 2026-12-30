@@ -2,17 +2,37 @@
 @model ConfirmEmailModel
 @{
     ViewData["Title"] = HttpContext.T("Confirm your email address");
-    ViewData["Heading"] = Model.IsError ? HttpContext.T("Confirmation failed") : HttpContext.T("Email confirmed");
+    ViewData["Heading"] = Model.Done ? HttpContext.T("Email confirmed")
+        : Model.IsError ? HttpContext.T("Confirmation failed")
+        : HttpContext.T("Confirm your email address");
 }
-<p class="message @(Model.IsError ? "error" : "success")" role="alert">@Model.Message</p>
-@if (Model.IsError)
+@if (!string.IsNullOrEmpty(Model.Message))
+{
+    <p class="message @(Model.IsError ? "error" : "success")" role="alert">@Model.Message</p>
+}
+@if (Model.AsksPassword)
+{
+    <form method="post">
+        <input type="hidden" asp-for="UserId" />
+        <input type="hidden" asp-for="Code" />
+        <div class="field">
+            <label asp-for="Password">@HttpContext.T("The password you chose at sign-up")</label>
+            <input asp-for="Password" type="password" autocomplete="current-password" required />
+        </div>
+        <button type="submit">@HttpContext.T("Confirm the address")</button>
+    </form>
+    <div class="links">
+        <a asp-page="/Account/ForgotPassword">@HttpContext.T("I do not know that password")</a>
+    </div>
+}
+else if (Model.Done)
+{
+    <a class="button" asp-page="/Account/Login">@HttpContext.T("Sign in")</a>
+}
+else
 {
     <a class="button secondary" asp-page="/Account/ResendConfirmation">@HttpContext.T("Send a new link")</a>
     <div class="links">
         <a asp-page="/Account/Login">@HttpContext.T("Sign in")</a>
     </div>
-}
-else
-{
-    <a class="button" asp-page="/Account/Login">@HttpContext.T("Sign in")</a>
 }

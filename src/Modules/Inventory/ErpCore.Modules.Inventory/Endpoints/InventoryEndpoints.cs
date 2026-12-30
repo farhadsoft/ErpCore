@@ -367,7 +367,7 @@ internal static class InventoryEndpoints
                 }
 
                 var result = await inventory.ListMovementsAsync(
-                    new MovementFilter(productId, warehouseId, limit, cursor, from, to, sourceKey.Value),
+                    new MovementFilter(productId, warehouseId, limit, cursor, from, to, sourceKey.Value, Named: true),
                     cancellationToken);
                 if (result.IsFailure)
                 {
@@ -380,7 +380,8 @@ internal static class InventoryEndpoints
                     items = result.Value.Items.Select(movement => InventoryWire.Movement(
                         movement,
                         seesCost,
-                        result.Value.WarehouseNames?.GetValueOrDefault(movement.WarehouseId))),
+                        result.Value.WarehouseNames?.GetValueOrDefault(movement.WarehouseId),
+                        result.Value.Documents?.GetValueOrDefault(movement.Id))),
                     nextCursor = result.Value.NextCursor,
                 });
             })
@@ -389,7 +390,9 @@ internal static class InventoryEndpoints
             .WithSummary("Lists stock movements, newest first, in keyset pages")
             .WithDescription("Pass `nextCursor` back as `cursor`; `limit` is 1-200 (50 by default); `from` and `to` (yyyy-MM-dd, inclusive, UTC days) bound when the movement happened. A member limited to locations sees the movements of their own, so one side of a transfer. "
                 + "`sourceType` (`sales.invoice` or `sales.credit_note`) with `sourceId` lists only the movements that document posted; a draft or a document "
-                + "without goods has none. `unitCost` and `totalCost` are left out without inventory.cost.read.");
+                + "without goods has none. `unitCost` and `totalCost` are left out without inventory.cost.read. `document` is { kind, id, number } of what "
+                + "moved the goods: kind is receipt, issue, transfer, opening, count, invoice or credit_note, and a cancellation names the document it cancelled. It is left out for a "
+                + "movement without a numbered document, and an invoice or credit note without sales.read.");
 
         group.MapGet("/settings", async (IInventoryService inventory, CancellationToken cancellationToken) =>
             {

@@ -147,12 +147,13 @@ export function refusedProductsOf(body: unknown): ProductRefusal | undefined {
   const figure = (value: unknown) => typeof value === 'string' && value.length <= 40 && /^-?\d+(\.\d+)?$/.test(value)
   const products: RefusedProduct[] = []
   for (const item of facts.products as ({ [key: string]: unknown } | null)[]) {
-    const { productName, unit, received, available } = item ?? {}
+    const { productName, productCode, unit, received, available } = item ?? {}
     if (typeof productName !== 'string' || productName === '' || productName.length > 400) return undefined
     const lack = code === 'inventory.cancel_not_enough_stock'
     if (lack && !(figure(received) && figure(available))) return undefined
     products.push({
-      name: productName,
+      // Two products may bear one name: the code tells them apart (decision 174).
+      name: typeof productCode === 'string' && productCode !== '' && productCode.length <= 100 ? `${productName}, ${productCode}` : productName,
       unit: typeof unit === 'string' ? unit : null,
       ...(lack ? { received: received as string, available: available as string } : {}),
     })
@@ -162,8 +163,12 @@ export function refusedProductsOf(body: unknown): ProductRefusal | undefined {
 
 /** What a refused price rule says about itself (GH #841): names as stored, the price and dates as the wire sends them. */
 export type PriceFacts =
-  | { code: 'sales.price_change_not_allowed'; productCode: string; productName: string; listName: string; listPrice: string }
-  // `all` lists every line refused for its price when there are several, of this code or the lowest price's (decision 174).
+  | { code: 'sales.price_change_not_allowed'; productCode: string; productName: string; listName: string; listPrice: string; all?: PriceLine[] }
+  | { code: 'sales.discount_change_not_allowed'; productCode: string; productName: string; all?: PriceLine[] }
+  | { code: 'sales.price_list_missing'; all?: PriceLine[] }
+  // The list the member may use; the document has no line to name.
+  | { code: 'sales.price_list_change_not_allowed'; listName: string }
+  // `all` lists every line refused for its price when there are several, of any price code (decision 174).
   | { code: 'sales.price_not_in_list'; productCode: string; productName: string; listName: string; on: string; all?: PriceLine[] }
   // `date` is the one the document carries.
   | { code: 'sales.price_date_not_allowed'; from: string; to: string; date?: string }
@@ -212,6 +217,10 @@ export type PriceFacts =
   | { code: 'sales.price_list_currency'; listCurrency: string; baseCurrency: string }
   // The most that may still be paid; `date` when the day of the payment sets the limit (ERPCO-712).
   | { code: 'payments.exceeds_outstanding'; most: string; date?: string }
+  // The most that may still go back in cash (decision 159); sent only to who may read payments.
+  | { code: 'payments.cash_above_taken'; most: string; currency: string }
+  // The code of an account that is missing from the chart or switched off.
+  | { code: 'ledger.account_unknown'; account: string }
 
 type SaleDateFacts = {
   productCode: string
@@ -251,6 +260,9 @@ const PRICE_FACTS = {
     newState: flag,
   },
   'sales.price_change_not_allowed': { productCode: name(128), productName: name(400), listName: name(200), listPrice: price },
+  'sales.discount_change_not_allowed': { productCode: name(128), productName: name(400) },
+  'sales.price_list_missing': {},
+  'sales.price_list_change_not_allowed': { listName: name(200) },
   'sales.price_not_in_list': { productCode: name(128), productName: name(400), listName: name(200), on: day },
   'sales.price_date_not_allowed': { from: day, to: day, date: (value: unknown) => value === undefined || day(value) },
   'sales.price_below_minimum': {
@@ -281,7 +293,9 @@ const PRICE_FACTS = {
   'payments.retail_buyer_full_amount_required': { owed: price },
   'sales.sale_date_out_of_range': { saleDate: day, issueDate: day, latestSaleDate: day },
   'sales.price_list_currency': { listCurrency: currencyCode, baseCurrency: currencyCode },
+  'ledger.account_unknown': { account: name(40) },
   'payments.exceeds_outstanding': { most: price, date: (value: unknown) => value === undefined || day(value) },
+  'payments.cash_above_taken': { most: price, currency: currencyCode },
 }
 
 /** One of several lines a refusal lists, counted from 0, with its own facts. */
@@ -312,6 +326,9 @@ export function priceOf(body: unknown): PriceFacts | undefined {
       const covered = priceLinesOf(facts.covered)
       return covered ? { ...found, covered } : found
     }
+    case 'sales.price_change_not_allowed':
+    case 'sales.discount_change_not_allowed':
+    case 'sales.price_list_missing':
     case 'sales.price_not_in_list':
     case 'sales.price_below_minimum': {
       const all = priceLinesOf(facts.priceLines)
