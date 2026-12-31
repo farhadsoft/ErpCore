@@ -111,6 +111,8 @@ internal sealed partial class DemoSeeder(
         var result = await accounts.SignUpAsync(request, links, cancellationToken);
         if (result.IsSuccess)
         {
+            // The confirmation mail leaves behind the answer, and the next step reads its link.
+            await services.GetRequiredService<IAccountMail>().WhenSentAsync(cancellationToken);
             return result.Value;
         }
 

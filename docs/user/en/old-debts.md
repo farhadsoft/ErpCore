@@ -33,6 +33,20 @@ Write only debts for documents from before ErpCore. Do not write again a debt en
 
 If the answer is lost, a repeat uses the same key and does not write the debts twice, and the list is read again.
 
+## Load debts from a file
+
+When there are many debts, load them from an Excel (xlsx) or CSV file: up to 2,000 rows and 2 MB. You need the right `payments.opening`; a member limited to some shops cannot load.
+
+1. Open **Cash and bank > Opening money and debts**. In the block **What customers owe us** press **Load customers' debts from a file**.
+2. Press **Download the template** and fill it. One row is one debt: the customer's name or tax ID, and the amount. With the old document's number and date, each document is written separately; the due date is optional. Write an amount without a thousands mark (1250 or 1250,40): a single point or comma with three digits after it, such as 1.250, is refused. Without both number and date, the row is the customer's whole debt: it gets the number "Köhnə borc" (in Ukraine "Старий борг") and the date of the day before the start date. The screen says so before anything is written.
+3. Press **Choose file**. The file is checked at once and nothing is written. The table shows every row with all its faults. A row with an empty amount is skipped.
+4. If something is wrong, correct the file and choose it again. **Load** works only for a file without errors.
+5. Press **Load** and confirm.
+
+**Expected:** all debts are written, or none. The screen says how many debts were written and their total: compare it with the total in the old program. If the answer is lost, press **Load** again without changing the file: the debts are not written twice.
+
+Debts to suppliers are loaded the same way: [Opening debts to suppliers](supplier-payments.md#opening-debts-to-suppliers).
+
 ## The list
 
 Each saved debt shows the customer, old document number, document date, due date, **Debt**, **Paid** and **Left**. The total of what is left is at the top.
@@ -47,6 +61,7 @@ Each saved debt shows the customer, old document number, document date, due date
 For the cashier: one figure and one button on the customer's card.
 
 1. Open **Sales > Customers** and choose the customer. **The customer owes** says everything left to pay: the invoices of all shops and the debts from before ErpCore. With no debt it says "No debt." You need to read payments (`payments.read`).
+   On a phone, the card of a customer who owes opens on the debt: under the sum, the documents that can be paid here (number, date, what is left), and at the foot of the screen **Take payment** and **Close**. The fields of the card open under **Customer details**, the addresses and other lists under **Addresses and other lists**. When a number is written, **Call** stands beside the name. The phone fills **Till** with the till last chosen on this device and says so under it.
 2. Press **Take payment** (right `payments.write`). In the window **Date** is today and cannot be changed, and **Amount** is filled with everything that can be taken here. Choose **Method**; with several tills, also the **Till**. With cash, type what the customer hands over in **Money received** to see the change.
 3. The table shows which documents the money goes to: the oldest is paid first. Under it is what stays owed.
 4. Press **Take payment**.
@@ -97,10 +112,6 @@ Limits:
 ## What it does to the books
 
 Each debt is booked on the start date: receivables against opening balances (account `000`). That account waits for the accountant's confirmation: do not enter real company data before that. See [Opening money in the accounts](posting-reference.md#opening-money). The receivables report, the dashboard and the month-end check count it. The report shows customers, not single debts.
-
-## Not ready yet
-
-- Loading debts from a file does not exist.
 
 ## Sources
 

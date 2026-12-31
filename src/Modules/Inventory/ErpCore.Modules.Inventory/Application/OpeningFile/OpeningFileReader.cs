@@ -7,7 +7,8 @@ namespace ErpCore.Modules.Inventory.Application.OpeningFile;
 
 /// <summary>
 /// The columns of an opening stock file and what its cells say, before the company's stock is looked at. A header is a column's name or
-/// its label in any interface language.
+/// its label in any interface language, or what other programs usually call it. What a price column of theirs means, with VAT or
+/// without, its name does not say, so none is taken for the cost.
 /// </summary>
 internal static class OpeningFileReader
 {
@@ -25,6 +26,9 @@ internal static class OpeningFileReader
     /// <summary>The product's name, for the person who fills the file in. It is not read.</summary>
     public const string ProductName = "name";
 
+    /// <summary>The product's unit, for the same person. It is not read, and only a filled template has it.</summary>
+    public const string Unit = "unit";
+
     /// <summary>The largest upload; <see cref="Limits"/> bounds what it unpacks to.</summary>
     public const int MaxBytes = 2 * 1024 * 1024;
 
@@ -39,37 +43,49 @@ internal static class OpeningFileReader
     /// <summary>The columns in the order of the template.</summary>
     public static readonly IReadOnlyList<ImportName> Columns =
     [
-        Column(Warehouse, "Warehouse", "Anbar", "Склад", "Magazyn"),
-        Column(Code, "Code", "Kod", "Код", "Kod"),
+        Column(Warehouse, "Warehouse", "Anbar", "Склад", "Magazyn") with
+        {
+            Others = ["Anbar kodu", "Anbarın kodu", "Warehouse code", "Код складу", "Код склада", "Kod magazynu"],
+        },
+        Column(Code, "Code", "Kod", "Код", "Kod") with { Others = ImportWords.ProductCode },
 
         // Templates made before the column was renamed say "Characteristic", which is the column's own name, or one of the last two.
         Column(Characteristic, "Series", "Seriya", "Серія", "Seria", "Характеристика", "Cecha"),
-        Column(Quantity, "Quantity", "Miqdar", "Кількість", "Ilość"),
+        Column(Quantity, "Quantity", "Miqdar", "Кількість", "Ilość") with
+        {
+            Others = ImportWords.Quantity,
+        },
         // The template of a company that pays no VAT asks for the price paid (decision 195): those names are read too.
         Column(
             UnitCost, "Unit cost (excl. VAT)", "Maya dəyəri (ƏDV-siz)", "Собівартість (без ПДВ)", "Koszt jednostkowy (bez VAT)",
             "Unit price (what you paid)", "Vahidin qiyməti (ödədiyiniz)", "Ціна за одиницю (яку ви сплатили)", "Cena jednostkowa (zapłacona)"),
-        Column(ProductName, "Name", "Ad", "Назва", "Nazwa"),
+        Column(ProductName, "Name", "Ad", "Назва", "Nazwa") with { Others = ImportWords.ProductName },
+        Column(Unit, "Unit", "Vahid", "Одиниця", "Jednostka") with { Others = ImportWords.Unit },
     ];
 
     /// <summary>How many of the rows of one product a row names: a file of one row repeated would name every row in every row.</summary>
     private const int NamedDuplicates = 10;
 
-    public static bool IsRequired(string column) => column is not (ProductName or Characteristic);
+    public static bool IsRequired(string column) => column is not (ProductName or Unit or Characteristic);
 
-    /// <summary>The rows with their figures, or the refusal of the header, which names every wrong column.</summary>
-    public static Result<IReadOnlyList<OpeningFileRow>> Read(ImportSheet sheet)
+    /// <summary>
+    /// The rows with their figures, or the refusal of the header, which names every wrong column. <paramref name="warehouse"/> is the
+    /// code of the warehouse the whole file is about; a file with a column for it says it row by row.
+    /// </summary>
+    public static Result<IReadOnlyList<OpeningFileRow>> Read(ImportSheet sheet, ImportChoice? choice = null, string? warehouse = null)
     {
         ArgumentNullException.ThrowIfNull(sheet);
-        var columns = Bind(sheet.Header);
+        var matches = Match(sheet, choice ?? ImportChoice.None);
+        var columns = Bind(matches, warehouse is not null);
         return columns.IsFailure
             ? Result.Failure<IReadOnlyList<OpeningFileRow>>(columns.Error!)
-            : Result.Success<IReadOnlyList<OpeningFileRow>>([.. sheet.Rows.Select(row => Read(row, columns.Value))]);
+            : Result.Success<IReadOnlyList<OpeningFileRow>>([.. sheet.Rows.Select(row => Read(row, columns.Value, warehouse))]);
     }
 
     /// <summary>
     /// Gives every row its warehouse, product and value, and refuses the ones that cannot take stock and a product and value that are
-    /// in a warehouse twice. Without <paramref name="values"/> the company does not use characteristics.
+    /// in a warehouse twice. <paramref name="products"/> also holds the products a code may mean with zeros before it.
+    /// Without <paramref name="values"/> the company does not use characteristics.
     /// </summary>
     public static void Resolve(
         IReadOnlyList<OpeningFileRow> rows,
@@ -87,11 +103,17 @@ internal static class OpeningFileReader
             if (row.WarehouseCode is { } warehouse)
             {
                 row.Warehouse = warehouses.GetValueOrDefault(warehouse);
+                var meant = ImportLostZeros.Meant(warehouse, padded => warehouses.GetValueOrDefault(padded) is { IsActive: true });
                 if (row.Warehouse is not { IsActive: true })
                 {
                     row.Errors.Add(new OpeningRowError(
                         Warehouse, null, "inventory.opening_row_warehouse", "The company has no active warehouse with this code.",
-                        Typed: ImportCellRules.Typed(warehouse)));
+                        Typed: ImportCellRules.Typed(warehouse),
+                        Meant: meant));
+                }
+                else if (row.IsWarehouseNumber && meant is not null)
+                {
+                    row.Errors.Add(TwoWays(Warehouse, warehouse, meant));
                 }
             }
 
@@ -101,11 +123,18 @@ internal static class OpeningFileReader
             }
 
             row.Product = products.GetValueOrDefault(code);
+            var meantProducts = ImportLostZeros.Meant(
+                code, padded => products.GetValueOrDefault(padded) is { IsActive: true, Kind: not ProductKinds.Service });
             if (row.Product is not { IsActive: true } product)
             {
                 row.Errors.Add(new OpeningRowError(
                     Code, null, "inventory.opening_row_product", "The company has no active product with this code.",
-                    Typed: ImportCellRules.Typed(code)));
+                    Typed: ImportCellRules.Typed(code),
+                    Meant: meantProducts));
+            }
+            else if (row.IsProductNumber && meantProducts is not null)
+            {
+                row.Errors.Add(TwoWays(Code, code, meantProducts));
             }
             else if (product.Kind == ProductKinds.Service)
             {
@@ -194,61 +223,59 @@ internal static class OpeningFileReader
             Characteristic, null, code, message, Typed: ImportCellRules.Typed(row.CharacteristicText)));
     }
 
+    /// <summary>The field of every column, wrong ones included, by what was said about it and then by its header.</summary>
+    public static IReadOnlyList<ImportMatch> Match(ImportSheet sheet, ImportChoice choice)
+    {
+        ArgumentNullException.ThrowIfNull(sheet);
+        return ImportMatch.Of(
+            sheet.Header,
+            ImportMatch.WidthOf(sheet),
+            choice,
+            cell =>
+            {
+                var found = cell.Text.Length == 0 ? [] : ImportName.Find(cell.Text, Columns);
+                return found.Count == 1 ? (found[0], null) : (null, found.Count == 0 ? "unknown" : "ambiguous");
+            },
+            field => Columns.Any(column => column.Name == field) ? null : "unknown");
+    }
+
     /// <summary>
     /// The column every cell belongs to, or a refusal that names every wrong header: a column that is guessed or dropped would load a file
-    /// that says something else. A column without a header stays null; a row that has a value there is refused for it.
+    /// that says something else. A column without a header has no field; a row that has a value there is refused for it.
     /// </summary>
-    private static Result<IReadOnlyList<string?>> Bind(IReadOnlyList<ImportCell> header)
+    private static Result<IReadOnlyList<ImportMatch>> Bind(IReadOnlyList<ImportMatch> matches, bool hasWarehouse)
     {
-        var columns = new List<string?>();
-        var problems = new List<ImportHeaderProblem>();
-        foreach (var (index, cell) in header.Index())
+        List<ImportHeaderProblem> problems = [.. matches.Where(match => match.Problem is not null).Select(ImportHeaderProblem.Of)];
+        problems.AddRange(Columns
+            .Where(column => IsRequired(column.Name)
+                && !(hasWarehouse && column.Name == Warehouse)
+                && !matches.Any(match => match.Bound == column.Name))
+            .Select(column => new ImportHeaderProblem(null, null, column.Name, "missing")));
+        return problems.Count == 0
+            ? Result.Success(matches)
+            : Result.Failure<IReadOnlyList<ImportMatch>>(ImportHeaderProblem.Refusal(problems));
+    }
+
+    private static OpeningFileRow Read(ImportRow cells, IReadOnlyList<ImportMatch> columns, string? warehouse)
+    {
+        var row = new OpeningFileRow(cells.Number) { WarehouseCode = warehouse };
+        for (var index = 0; index < Math.Max(cells.Cells.Count, columns.Count); index++)
         {
-            columns.Add(null);
-            if (cell.IsEmpty)
+            var cell = cells[index];
+            if (index < columns.Count && columns[index].IsLeftOut)
             {
                 continue;
             }
 
-            var found = cell.Text.Length == 0 ? [] : ImportName.Find(cell.Text, Columns);
-            var name = found.Count == 1 ? found[0] : null;
-            var problem = found.Count switch
-            {
-                0 => "unknown",
-                > 1 => "ambiguous",
-                _ => columns.Contains(name) ? "repeated" : null,
-            };
-            if (problem is null)
-            {
-                columns[index] = name;
-            }
-            else
-            {
-                problems.Add(new ImportHeaderProblem(index + 1, cell.Text, name, problem));
-            }
-        }
-
-        problems.AddRange(Columns
-            .Where(column => IsRequired(column.Name) && !columns.Contains(column.Name))
-            .Select(column => new ImportHeaderProblem(null, null, column.Name, "missing")));
-        return problems.Count == 0
-            ? Result.Success<IReadOnlyList<string?>>(columns)
-            : Result.Failure<IReadOnlyList<string?>>(ImportHeaderProblem.Refusal(problems));
-    }
-
-    private static OpeningFileRow Read(ImportRow cells, IReadOnlyList<string?> columns)
-    {
-        var row = new OpeningFileRow(cells.Number);
-        for (var index = 0; index < Math.Max(cells.Cells.Count, columns.Count); index++)
-        {
-            var cell = cells[index];
-            switch (index < columns.Count ? columns[index] : null)
+            switch (index < columns.Count ? columns[index].Bound : null)
             {
                 case Warehouse:
                     row.WarehouseCode = CodeOf(row, Warehouse, index, cell);
+                    row.IsWarehouseNumber = cell.Kind == ImportCellKind.Number;
                     break;
                 case Code:
                     row.ProductCode = CodeOf(row, Code, index, cell);
+                    row.IsProductNumber = cell.Kind == ImportCellKind.Number;
                     break;
                 case Characteristic when !cell.IsEmpty:
                     row.CharacteristicText = TextOf(row, Characteristic, index, cell);
@@ -285,16 +312,20 @@ internal static class OpeningFileReader
             return null;
         }
 
-        return TextOf(row, field, index, cell);
+        // A code is only looked up, so the digits of a number will do. A new series is stored as it is written, so there they will not.
+        return Taken(row, field, index, cell, ImportCellRules.CodeText(cell));
     }
 
     /// <summary>The text of a cell that holds one; a number is refused, because the spreadsheet may have changed it.</summary>
-    private static string? TextOf(OpeningFileRow row, string field, int index, ImportCell cell)
+    private static string? TextOf(OpeningFileRow row, string field, int index, ImportCell cell) =>
+        Taken(row, field, index, cell, cell.Kind == ImportCellKind.Text ? cell.Text : null);
+
+    private static string? Taken(OpeningFileRow row, string field, int index, ImportCell cell, string? text)
     {
-        var problem = ImportCellRules.Unreadable(cell) ?? (cell.Kind == ImportCellKind.Text ? null : ImportCellRules.NotText);
+        var problem = ImportCellRules.Unreadable(cell) ?? (text is null ? ImportCellRules.NotText : null);
         if (problem is null)
         {
-            return cell.Text;
+            return text;
         }
 
         row.Errors.Add(At(field, index, problem, cell));
@@ -344,6 +375,12 @@ internal static class OpeningFileReader
 
         row.IsRounded |= rounded != written;
         return rounded;
+    }
+
+    private static OpeningRowError TwoWays(string field, string code, IReadOnlyList<string> meant)
+    {
+        var problem = ImportLostZeros.TwoWays(code, meant);
+        return new(field, null, problem.Code, problem.Message, Typed: ImportCellRules.Typed(code), Meant: meant);
     }
 
     private static OpeningRowError At(string? field, int index, Error problem, ImportCell cell) =>

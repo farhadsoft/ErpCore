@@ -24,7 +24,7 @@ internal sealed class TillService(
     /// <summary>The ledger posts within seconds, and a refused posting is found whatever its age; this only bounds the search for the rest.</summary>
     private static readonly TimeSpan PostingWindow = TimeSpan.FromDays(7);
 
-    private static readonly Error TillUnknown = new("payments.till_not_found", "This till was not found.");
+    internal static readonly Error TillUnknown = new("payments.till_not_found", "This till was not found.");
 
     public async Task<Result<TillList>> ListAsync(CancellationToken cancellationToken)
     {

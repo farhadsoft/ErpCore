@@ -44,12 +44,7 @@ internal sealed class TillCover(
             return null;
         }
 
-        var sums = await db.CashRows()
-            .Where(row => row.WarehouseId == shop)
-            .GroupBy(row => row.Kind)
-            .Select(group => new { Kind = group.Key, Amount = group.Sum(row => row.Amount) })
-            .ToListAsync(cancellationToken);
-        var held = sums.Sum(sum => TillMoves.Sign(sum.Kind) * sum.Amount);
+        var held = await db.TillBalanceAsync(shop, cancellationToken);
         if (amount <= held)
         {
             return null;

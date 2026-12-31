@@ -270,7 +270,16 @@ export function InvoiceFromOrderDialog({ order, keys, onOpenInvoice, onReread, o
     setChanged(null)
     setDearer(new Set())
     if (!warehouseId || !issueDate) {
-      setError({ text: t('order.invoice.incomplete') })
+      // Only what is lacking is named, and the cursor goes to it (decision 174).
+      const box = (event.currentTarget as HTMLFormElement).querySelector<HTMLInputElement>(
+        warehouseId ? '.dialog-fields input[type="date"]' : '.dialog-fields input',
+      )
+      box?.focus()
+      setError({
+        text: t(
+          warehouseId ? 'order.invoice.incomplete.date' : issueDate ? 'order.invoice.incomplete.warehouse' : 'order.invoice.incomplete',
+        ),
+      })
       return
     }
     const ticked = sellable.filter((line) => !cleared.has(line.id))

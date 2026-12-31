@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using ErpCore.Infrastructure.Records;
 
 namespace ErpCore.Modules.Metadata.Application.Import;
@@ -56,7 +57,8 @@ internal sealed record ImportRowReport(
 
 /// <summary>
 /// One problem: the field and the column it belongs to (null when it belongs to neither), its code and its text, the broken rules as a
-/// record form gets them, and the other rows it is about.
+/// record form gets them, and the other rows it is about. A cell that is none of its field's choices comes back as <c>Typed</c>, with the
+/// values that are allowed (decision 174).
 /// </summary>
 internal sealed record ImportRowError(
     string? Field,
@@ -67,4 +69,6 @@ internal sealed record ImportRowError(
     IReadOnlyList<int>? Rows = null,
     object? Products = null,
     object? Total = null,
-    object? Article = null);
+    object? Article = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Typed = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Allowed = null);

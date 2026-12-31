@@ -71,6 +71,15 @@ Nəticə: qaimə təsdiqlənib və tam ödənilib, mal mağazanın qalığından
 - Müştəri siyahısında əvvəlcə bu mağazanın pərakəndə alıcısı durur. Başqa mağazaların alıcıları siyahıda yoxdur.
 - Alıcı borc və ya öz adına qaimə istəyirsə, həmin müştərini seçin. Onda ödəniş pəncərəsi açılmır. Mağazada **Təsdiqlə** borc barədə soruşur ([mağazadan borcla satış](#mağazadan-borcla-satış)).
 
+**Alıcı pulun yalnız bir hissəsini ödəyir.** Pərakəndə alıcı borclu qala bilmir, ona görə satışa adlı müştəri lazımdır. Onu ödəniş pəncərəsindən çıxmadan seçmək olar:
+
+1. **Məbləğ** xanasına alıcının ödədiyi pulu yazın. İmtina mətninin altında **Müştərini seç** basın.
+2. Siyahıdan müştərini seçin. Yeni müştəri üçün **Yarat** (Ins) basın: axtardığınız mətn artıq adda yazılmış olur. Yaratmaq üçün müştəri əlavə etmək hüququ lazımdır; o olmadan siyahıda yalnız axtarış var.
+3. Yazdığınız məbləğ dəyişmir. Pəncərədə müştəri, adının yanında **Dəyiş** və **Borc qalacaq** göstərilir.
+4. **Təsdiqlə və ödənişi qeyd et** basın.
+
+Müştəri qaiməyə yazılır, qaimə təsdiqlənir, sonra ödəniş qeyd olunur. Ödəniş qeyd olunmasa, qaimə artıq təsdiqlənib: pəncərə səbəbini yazır və ödənişi yenidən təklif edir. `sales.write` hüququ olmayanda və müştəri sifarişindən yaradılan qaimədə **Müştərini seç** olmur.
+
 **Qaimələr siyahısından.** Mağazanın pərakəndə alıcısına olan qaralamanı seçib **Təsdiqlə** basın. Eyni ödəniş pəncərəsi açılır.
 
 **Müştəri sifarişindən.** Yeni sifarişdə pərakəndə alıcı özü yazılmır: onu müştəri siyahısından seçin. Sifarişdən yaradılan qaimə sifarişin müştərisini saxlayır. Sifarişdə pul saxlanılırsa, qaiməni təsdiqləyəndə pəncərədə **Sifarişdəki puldan** və **Ödənilməli** də göstərilir, siz yalnız qalanı alırsınız. Ödəniləcək heç nə qalmayıbsa, bunun əvəzinə adi sual çıxır.
@@ -94,7 +103,7 @@ Satışa imtina ediləndə heç nə təsdiqlənmir və pul qeyd olunmur.
 
 | Nə baş verib | Nə etməli |
 |---|---|
-| Məbləğ ödənilməli məbləğdən azdır | Tam məbləği alın. Pərakəndə alıcıya borcla satış olmur: borc üçün adlı müştəri seçin |
+| Məbləğ ödənilməli məbləğdən azdır | Tam məbləği alın. Pərakəndə alıcıya borcla satış olmur: borc üçün **Müştərini seç** basın ([necə](#piştaxtadan-satmaq)) |
 | Məbləğ ödənilməli məbləğdən çoxdur | Düz ödənilməli məbləği yazın. Alıcının verdiyi pulu **Alınan pul** xanasına yazsanız (yalnız **Nağd**), qaytarılacaq pul görünür. Qalığı əldə qaytarın; o, qeyd edilmir |
 | Pəncərə açıq ikən ödənilməli məbləğ dəyişib | Pəncərə yeni məbləği göstərir. Yoxlayın və yenidən təsdiqləyin |
 | Ödəniş tarixi qaimənin tarixindən əvvəl və ya bu gündən sonradır | Bu aralıqdan gün seçin |

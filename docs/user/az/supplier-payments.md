@@ -117,6 +117,8 @@ Geri götürmək üçün yanındakı **Ləğv et** basın, səbəbi yazın və *
 - Məbləğ yazıldığı kimi qalır: ödənişlərlə azalmır. İlkin borc durarkən başlanğıc tarixi dəyişdirilə bilməz.
 - ƏDV ödəyicisi hələ ilkin borc yaza bilmir.
 
+Çoxlu təchizatçı üçün borcları fayldan yükləyin: həmin hissədə **Təchizatçılara borcları fayldan yüklə** basın (bəzi mağazalarla məhdud üzv görmür). Addımlar [müştəri borclarında](old-debts.md#borcları-fayldan-yükləmək) olduğu kimidir. Sətirdə **Təchizatçı** və ya **VÖEN** və **Məbləğ** olur. Təchizatçının sətirləri toplanır və hər təchizatçıya bir borc yazılır; sənəd nömrələri və tarixləri saxlanmır. Borcları bir neçə fayla bölsəniz, bir təchizatçının bütün sətirləri eyni faylda olmalıdır: borcu artıq yazılmış təchizatçı qəbul edilmir.
+
 API: `POST` və `GET /api/payments/supplier-opening-debts`, `POST …/{id}/reverse`.
 
 ## Mühasibatda nə baş verir

@@ -46,7 +46,7 @@ public sealed partial class AuditedWriteTests
         ["src/Modules/Ledger/ErpCore.Modules.Ledger/Infrastructure/LedgerDbContext.cs"] =
             "ExecuteSql: transaction-scoped advisory lock on the company's chart, a lock, not a write",
         ["src/Modules/Ledger/ErpCore.Modules.Ledger/Infrastructure/JournalWriter.cs"] =
-            "ExecuteSqlRaw: adds the entries it has just saved through EF to the day totals; the totals are sums of the journal, nobody's own change",
+            "NpgsqlBatch: adds the entries it has just saved through EF to the day totals; the totals are sums of the journal, nobody's own change",
         ["src/Modules/Payments/ErpCore.Modules.Payments/Infrastructure/PaymentsService.cs"] =
             "ExecuteSql: transaction-scoped advisory lock on the invoice being paid, a lock, not a write",
         ["src/Modules/Payments/ErpCore.Modules.Payments/Infrastructure/PaymentRecording.cs"] =
@@ -61,6 +61,8 @@ public sealed partial class AuditedWriteTests
             "ExecuteSql: transaction-scoped advisory lock on the transfer or the owner's money being undone, a lock, not a write",
         ["src/Modules/Payments/ErpCore.Modules.Payments/Infrastructure/CustomerDebtService.cs"] =
             "ExecuteSql: transaction-scoped advisory locks on the invoices and old debts being paid, locks, not writes",
+        ["src/Modules/Payments/ErpCore.Modules.Payments/Infrastructure/TillCountService.cs"] =
+            "ExecuteSql: transaction-scoped advisory lock on the count whose reason is given, a lock, not a write",
         ["src/Modules/Payments/ErpCore.Modules.Payments/Infrastructure/TillCover.cs"] =
             "ExecuteSql: transaction-scoped advisory lock on the till cash is paid from, a lock, not a write",
         ["src/Modules/Payments/ErpCore.Modules.Payments/Infrastructure/SupplierDebts.cs"] =

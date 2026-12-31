@@ -46,7 +46,22 @@ internal sealed partial class HostSessionStore(
     /// The row's absolute end is the sign-in time the ticket carries plus the lifetime of the ticket's company, read under a share
     /// lock so a lifetime change that commits meanwhile recomputes this row too; the sliding expiry never passes it (T78-08).
     /// </summary>
-    public async Task<string> StoreAsync(AuthenticationTicket ticket, CancellationToken cancellationToken)
+    public Task<string> StoreAsync(AuthenticationTicket ticket, CancellationToken cancellationToken) =>
+        StoreReplacingAsync(ticket, replacedKey: null, cancellationToken);
+
+    /// <summary>
+    /// The cookie handler's write. During a company switch (<see cref="AuthSchemes.BffReplacedSessionItem"/>) the new session takes
+    /// the old one's place in one transaction, under the user's lock: a password reset or an ended session that deleted the old row
+    /// meanwhile is not undone by the switch (GH #1732).
+    /// </summary>
+    public Task<string> StoreAsync(AuthenticationTicket ticket, HttpContext httpContext, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(httpContext);
+
+        return StoreReplacingAsync(ticket, httpContext.Items[AuthSchemes.BffReplacedSessionItem] as string, cancellationToken);
+    }
+
+    private async Task<string> StoreReplacingAsync(AuthenticationTicket ticket, string? replacedKey, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(ticket);
 
@@ -70,6 +85,15 @@ internal sealed partial class HostSessionStore(
         // after the user lock would wait on the company while holding the user: a 40P01 deadlock with a revoke or a disable.
         var lifetimeHours = await LifetimeHoursAsync(db, tenantId, cancellationToken);
         await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtext({userId.ToString()}))", cancellationToken);
+        if (replacedKey is not null)
+        {
+            var replaced = HostSessionCodec.Hash(replacedKey);
+            if (await db.HostSessions.Where(session => session.Id == replaced && session.UserId == userId).ExecuteDeleteAsync(cancellationToken) == 0)
+            {
+                throw new SessionEndedException();
+            }
+        }
+
         var signedInAt = SignedInAtOf(ticket, now);
         var absoluteExpiresAt = signedInAt.AddHours(lifetimeHours);
         var expiresAt = ExpiryOf(ticket);
@@ -141,6 +165,13 @@ internal sealed partial class HostSessionStore(
     {
         ArgumentNullException.ThrowIfNull(httpContext);
 
+        // A session that a company switch is replacing is gone for the rest of that request: the handler that signs the new one in
+        // must store a new session, not renew this one.
+        if (httpContext.Items[AuthSchemes.BffReplacedSessionItem] as string == key)
+        {
+            return Task.FromResult<AuthenticationTicket?>(null);
+        }
+
         httpContext.Items[AuthSchemes.BffSessionKeyItem] = key;
         return RetrieveAsync(key, cancellationToken);
     }
@@ -200,6 +231,19 @@ internal sealed partial class HostSessionStore(
     }
 
     public Task RemoveAsync(string key) => RemoveAsync(key, CancellationToken.None);
+
+    /// <summary>
+    /// The cookie handler's removal. The session that a company switch is replacing stays until <c>StoreAsync</c> ends it together
+    /// with writing the new one.
+    /// </summary>
+    public Task RemoveAsync(string key, HttpContext httpContext, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(httpContext);
+
+        return httpContext.Items[AuthSchemes.BffReplacedSessionItem] as string == key
+            ? Task.CompletedTask
+            : RemoveAsync(key, cancellationToken);
+    }
 
     public async Task RemoveAsync(string key, CancellationToken cancellationToken)
     {

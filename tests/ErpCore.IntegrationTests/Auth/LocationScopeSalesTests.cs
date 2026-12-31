@@ -103,6 +103,14 @@ public sealed partial class LocationScopeTests
         async Task PostsWithKeyAsync(string what, string path, object body, HttpStatusCode status, string? code = null) =>
             await AnswersAsync($"{what}: POST {path}", await BffHarness.PostJsonAsync(member, path, body, Key()), status, code);
 
+        // 7777.77 is in no till here, so the count has a difference to explain.
+        async Task<Guid> CountedAsync(HttpClient browser, Guid shop)
+        {
+            var counted = await BffHarness.PostJsonAsync(browser, "/api/payments/till-counts", new { warehouseId = shop, counted = "7777.77" }, Key());
+            Assert.True(counted.StatusCode == HttpStatusCode.Created, await counted.Content.ReadAsStringAsync(Ct));
+            return (await counted.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetGuid();
+        }
+
         async Task PutsAsync(string what, string path, object body, HttpStatusCode status, string? code = null) =>
             await AnswersAsync($"{what}: PUT {path}", await BffHarness.PutJsonAsync(member, path, body), status, code);
 
@@ -459,6 +467,28 @@ public sealed partial class LocationScopeTests
                 await GetsAsync($"/api/payments/tills/today?warehouseId={otherWarehouse}", HttpStatusCode.Forbidden, OutOfScope);
                 await GetsAsync("/api/payments/tills/today?noShop=true", HttpStatusCode.Forbidden, OutOfScope);
                 await GetsAsync("/api/payments/tills/today", HttpStatusCode.Forbidden, OutOfScope);
+            },
+            ["GET /payments/till-counts"] = async () =>
+            {
+                // The administrator's count of each shop: the own till's is seen, whoever counted it.
+                var counted = await CountedAsync(company.Client, ownWarehouse);
+                await CountedAsync(company.Client, otherWarehouse);
+                await ListsRowsAsync($"/api/payments/till-counts?warehouseId={ownWarehouse}", counted);
+                var listed = await member.GetFromJsonAsync<JsonElement>("/api/payments/till-counts", Ct);
+                Assert.Equal([ownWarehouse], listed.GetProperty("rows").EnumerateArray().Select(row => row.GetProperty("warehouseId").GetGuid()).Distinct());
+                await GetsAsync($"/api/payments/till-counts?warehouseId={otherWarehouse}", HttpStatusCode.Forbidden, OutOfScope);
+            },
+            ["POST /payments/till-counts"] = async () =>
+            {
+                await PostsWithKeyAsync("the other shop's till", "/api/payments/till-counts", new { warehouseId = otherWarehouse, counted = "1.00" }, HttpStatusCode.Forbidden, OutOfScope);
+                await PostsWithKeyAsync("own", "/api/payments/till-counts", new { warehouseId = ownWarehouse, counted = "1.00" }, HttpStatusCode.Created);
+            },
+            ["POST /payments/till-counts/{id:guid}/reason"] = async () =>
+            {
+                var other = await CountedAsync(company.Client, otherWarehouse);
+                await PostsWithKeyAsync("the other shop's count", $"/api/payments/till-counts/{other}/reason", new { reason = "Change" }, HttpStatusCode.Forbidden, OutOfScope);
+                var mine = await CountedAsync(member, ownWarehouse);
+                await PostsWithKeyAsync("own", $"/api/payments/till-counts/{mine}/reason", new { reason = "Change" }, HttpStatusCode.Created);
             },
             ["GET /payments/shop-expenses"] = async () =>
             {

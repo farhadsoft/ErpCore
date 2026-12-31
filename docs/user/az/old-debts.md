@@ -33,6 +33,20 @@ Yalnız ErpCore-dan əvvəlki sənədlər üzrə borcları yazın. ErpCore-da qa
 
 Cavab itərsə, təkrar eyni açarla gedir və borclar iki dəfə yazılmır; siyahı yenidən oxunur.
 
+## Borcları fayldan yükləmək
+
+Borc çox olanda onları Excel (xlsx) və ya CSV faylından yükləyin: ən çoxu 2 000 sətir, 2 MB. `payments.opening` icazəsi lazımdır; bəzi mağazalarla məhdud üzv yükləyə bilmir.
+
+1. **Pul vəsaitləri > Başlanğıc pul və borclar** açın. **Müştərilərin bizə borcu** bölməsində **Müştəri borclarını fayldan yüklə** basın.
+2. **Şablonu endir** basın və doldurun. Bir sətir bir borcdur: **Müştəri** və ya **VÖEN**, **Məbləğ**. Köhnə sənədin **Nömrə** və **Tarix** xanaları yazılıbsa, hər sənəd ayrıca yazılır; **Ödəniş müddəti** məcburi deyil. Məbləği minlik ayırıcısız yazın (1250 və ya 1250,40): 1.250 kimi tək nöqtə və ya vergüldən sonra üç rəqəm qəbul edilmir. Nömrə və tarix ikisi də boşdursa, sətir müştərinin bütün borcudur: "Köhnə borc" nömrəsi və başlanğıc tarixindən bir gün əvvəlki tarix alır. Ekran bunu yazmazdan əvvəl deyir.
+3. **Fayl seç** basın. Fayl dərhal yoxlanır, heç nə yazılmır. Cədvəldə hər sətir və onun bütün səhvləri görünür. Boş məbləğli sətir ötürülür.
+4. Səhv varsa, faylı düzəldin və yenidən seçin. **Yüklə** yalnız səhvsiz fayl üçün işləyir.
+5. **Yüklə** basın və təsdiqləyin.
+
+**Gözlənilən nəticə:** ya bütün borclar yazılır, ya heç biri. Ekran yazılan borcların sayını və cəmini göstərir: cəmi köhnə proqramdakı cəmlə tutuşdurun. Cavab itərsə, faylı dəyişmədən **Yüklə** basın: borclar iki dəfə yazılmır.
+
+Təchizatçılara borc da eyni qayda ilə yüklənir: [Təchizatçılara ilkin borclar](supplier-payments.md#təchizatçılara-ilkin-borclar).
+
 ## Siyahı
 
 Hər yazılmış borcda müştəri, köhnə sənədin nömrəsi, sənədin tarixi, ödəniş müddəti, **Borc**, **Ödənilib** və **Qalıq** görünür. Qalığın cəmi yuxarıdadır.
@@ -47,6 +61,7 @@ Hər yazılmış borcda müştəri, köhnə sənədin nömrəsi, sənədin tarix
 Kassir üçün: müştərinin kartında bir rəqəm və bir düymə.
 
 1. **Satış > Müştərilər** açın və müştərini seçin. **Müştərinin borcu** yanında qalan borcun hamısı yazılır: bütün mağazaların qaimələri və ErpCore-dan əvvəlki köhnə borc. Borc yoxdursa "Borcu yoxdur." yazılır. Ödənişləri oxumaq hüququ (`payments.read`) lazımdır.
+   Telefonda borcu olan müştərinin kartı borcdan başlayır: məbləğin altında burada alınan sənədlər (nömrə, tarix, qalıq), ekranın aşağısında **Ödəniş al** və **Bağla**. Kartın sahələri **Müştəri məlumatı**, ünvanlar və digər siyahılar isə **Ünvanlar və digər siyahılar** altında açılır. Nömrə yazılıbsa, adın yanında **Zəng et** var. Telefon bu cihazda sonuncu seçilən kassanı **Kassa** xanasına özü yazır və bunu altında bildirir.
 2. **Ödəniş al** basın (`payments.write` hüququ lazımdır). Pəncərədə **Tarix** bu gündür və dəyişmir, **Məbləğ** burada alına bilən hər şeylə doldurulub. **Üsul** seçin; bir neçə kassanız varsa, **Kassa** da seçin. Nağd puldur, müştərinin verdiyi pulu **Alınan pul** xanasına yazın: qaytarılacaq pul görünür.
 3. Cədvəl pulun hansı sənədlərə gedəcəyini göstərir: ən köhnə sənəd əvvəl ödənilir. Altda ödənişdən sonra qalacaq borc yazılır.
 4. **Ödəniş al** basın.
@@ -97,10 +112,6 @@ Məhdudiyyətlər:
 ## Kitablarda nə olur
 
 Hər borc başlanğıc tarixi ilə yazılır: debitor borcları açılış qalıqlarına qarşı, `000` hesabı. Bu hesab mühasibin təsdiqini gözləyir: təsdiqdən əvvəl həqiqi şirkət məlumatı daxil etməyin ([Başlanğıc pulun mühasibat uçotu](posting-reference.md#başlanğıc-pul)). Debitor borcları hesabatı, panel və ay sonu yoxlaması bunu sayır. Hesabat müştəriləri göstərir, ayrı-ayrı borcları yox.
-
-## Hələ hazır deyil
-
-- Borcları fayldan yükləmək yoxdur.
 
 ## Mənbələr
 

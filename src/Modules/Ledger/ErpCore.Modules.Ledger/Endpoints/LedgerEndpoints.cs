@@ -7,6 +7,7 @@ using ErpCore.SharedKernel;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace ErpCore.Modules.Ledger.Endpoints;
 
@@ -115,7 +116,8 @@ internal static class LedgerEndpoints
                     })
                     : LedgerProblems.Failure(result.Error!);
             })
-            .HeavyRead()
+            // A few rows when it reads the day totals; the whole journal otherwise.
+            .HeavyRead(static request => request.HttpContext.RequestServices.GetRequiredService<ILedgerService>().TrialBalanceIsSmall)
             .RequirePermission(LedgerPermissions.Read)
             .WithSummary("Sums the journal per account: opening balance, turnover and closing balance")
             .WithDescription("`debit`, `credit` and `balance` are the period's turnover; `openingBalance` and `closingBalance` are debit "

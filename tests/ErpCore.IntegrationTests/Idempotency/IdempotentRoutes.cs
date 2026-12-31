@@ -137,6 +137,15 @@ internal static class IdempotentRoutes
                 SupplierPaymentCalls.OpeningDebts,
                 SupplierPaymentCalls.OpeningDebtsBody((await world.SupplierWithoutDebtAsync(), "10.00")),
                 () => world.CountAsync($"SELECT count(*) FROM payments.supplier_opening_debts WHERE tenant_id = '{world.Tenant}'"))),
+        new("supplier-opening-debts-file", "payments", typeof(PaymentsDbContext), "POST /api/payments/supplier-opening-debts/import/apply", HttpStatusCode.OK, "counts", "payments.supplier_opening_debts",
+            async world =>
+            {
+                await world.SupplierWithoutDebtAsync();
+                return new RouteCall(
+                    $"{SupplierPaymentCalls.OpeningDebts}/import/apply",
+                    RouteWorld.SupplierDebtFile,
+                    () => world.CountAsync($"SELECT count(*) FROM payments.supplier_opening_debts WHERE tenant_id = '{world.Tenant}'"));
+            }),
         new("supplier-opening-debt-undos", "payments", typeof(PaymentsDbContext), "POST /api/payments/supplier-opening-debts/{id:guid}/reverse", HttpStatusCode.Created, "id", "payments.supplier_opening_debts",
             async world =>
             {
@@ -201,6 +210,17 @@ internal static class IdempotentRoutes
                     new { reason = "Typed wrong" },
                     () => world.CountAsync($"SELECT count(*) FROM payments.money_openings WHERE tenant_id = '{world.Tenant}' AND reverses_id = '{opening}'"));
             }),
+        new("till-counts", "payments", typeof(PaymentsDbContext), "POST /api/payments/till-counts", HttpStatusCode.Created, "id", "payments.till_counts",
+            async world => new RouteCall(
+                "/api/payments/till-counts",
+                new { warehouseId = await world.WarehouseAsync(), counted = "10.00" },
+                () => world.CountAsync($"SELECT count(*) FROM payments.till_counts WHERE tenant_id = '{world.Tenant}'"))),
+        // Its answer is the count with the reason in it, so the id is the count's.
+        new("till-count-reasons", "payments", typeof(PaymentsDbContext), "POST /api/payments/till-counts/{id:guid}/reason", HttpStatusCode.Created, "id", "payments.till_counts",
+            async world => new RouteCall(
+                $"/api/payments/till-counts/{await world.TillCountAsync()}/reason",
+                new { reason = "Change for the taxi" },
+                () => world.CountAsync($"SELECT count(*) FROM payments.till_count_reasons WHERE tenant_id = '{world.Tenant}'"))),
         new("opening-debts", "payments", typeof(PaymentsDbContext), "POST /api/payments/opening-debts", HttpStatusCode.Created, "rows", "payments.customer_opening_debts",
             async world =>
             {
@@ -208,6 +228,15 @@ internal static class IdempotentRoutes
                 return new RouteCall(
                     "/api/payments/opening-debts",
                     RouteWorld.OldDebt(customer),
+                    () => world.CountAsync($"SELECT count(*) FROM payments.customer_opening_debts WHERE tenant_id = '{world.Tenant}'"));
+            }),
+        new("opening-debts-file", "payments", typeof(PaymentsDbContext), "POST /api/payments/opening-debts/import/apply", HttpStatusCode.OK, "counts", "payments.customer_opening_debts",
+            async world =>
+            {
+                await world.OwingFromBeforeAsync();
+                return new RouteCall(
+                    "/api/payments/opening-debts/import/apply",
+                    RouteWorld.OldDebtFile,
                     () => world.CountAsync($"SELECT count(*) FROM payments.customer_opening_debts WHERE tenant_id = '{world.Tenant}'"));
             }),
         new("opening-debt-undos", "payments", typeof(PaymentsDbContext), "POST /api/payments/opening-debts/{id:guid}/reverse", HttpStatusCode.Created, "id", "payments.customer_opening_debts",
@@ -466,6 +495,12 @@ internal sealed class RouteWorld(SalesHarness sales)
     public const string OpeningFile = "warehouse,code,quantity,unitCost\nMAIN,P-1,5,10.00\n";
 
     public const string OpeningFileWithoutCost = "warehouse,code,quantity,unitCost\nMAIN,P-1,5,0\n";
+
+    /// <summary>10.00 of <see cref="CustomerAsync"/>, as <see cref="OldDebt"/> types it.</summary>
+    public const string OldDebtFile = "customer,number,documentDate,amount\nAcme Sp. z o.o.,N-1,2026-01-15,10.00\n";
+
+    /// <summary>10.00 to <see cref="SupplierWithoutDebtAsync"/>.</summary>
+    public const string SupplierDebtFile = "supplier,amount\nAlfa MMC,10.00\n";
 
     private Guid? _warehouse;
 
@@ -759,6 +794,23 @@ internal sealed class RouteWorld(SalesHarness sales)
         return opening;
     }
 
+    /// <summary>A count of an empty till that found 10.00, with its reason when <paramref name="explained"/>.</summary>
+    public async Task<Guid> TillCountAsync(bool explained = false)
+    {
+        var counted = await BffHarness.PostJsonAsync(sales.Client, "/api/payments/till-counts", new { warehouseId = await WarehouseAsync(), counted = "10.00" }, Key());
+        Assert.True(counted.StatusCode == HttpStatusCode.Created, await counted.Content.ReadAsStringAsync(Ct));
+        var id = (await counted.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetGuid();
+        if (explained)
+        {
+            var given = await BffHarness.PostJsonAsync(sales.Client, $"/api/payments/till-counts/{id}/reason", new { reason = "Change" }, Key());
+            Assert.True(given.StatusCode == HttpStatusCode.Created, await given.Content.ReadAsStringAsync(Ct));
+        }
+
+        return id;
+
+        static Dictionary<string, string> Key() => new() { ["Idempotency-Key"] = Guid.NewGuid().ToString("N") };
+    }
+
     /// <summary>A company that may type old debts, and its customer.</summary>
     public async Task<Guid> OwingFromBeforeAsync()
     {
@@ -946,6 +998,13 @@ internal sealed class RouteWorld(SalesHarness sales)
     {
         var body = await response.Content.ReadFromJsonAsync<JsonElement>(Ct);
         var named = body.GetProperty(route.IdProperty);
+        if (named.ValueKind == JsonValueKind.Object)
+        {
+            // A file of debts is answered with its totals.
+            var loaded = named.GetProperty("amount").GetString();
+            return await CountAsync($"SELECT count(*) FROM (SELECT sum(amount) AS total FROM {route.IdTable} WHERE tenant_id = '{Tenant}') AS written WHERE total = {loaded}") > 0;
+        }
+
         var id = named.ValueKind == JsonValueKind.Array ? named[0].GetProperty("id").GetGuid() : named.GetGuid();
         var column = route.IdTable is "inventory.stock_movements" or "sales.order_transfers" ? "document_id" : "id";
         return await CountAsync($"SELECT count(*) FROM {route.IdTable} WHERE {column} = '{id}'") > 0;

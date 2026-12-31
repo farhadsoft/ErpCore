@@ -2,6 +2,7 @@ using System.Net;
 using ErpCore.Infrastructure.Tenancy;
 using ErpCore.IntegrationTests.Auth;
 using ErpCore.IntegrationTests.Sales;
+using ErpCore.Modules.Identity.Contracts;
 using ErpCore.Modules.Ledger.Application;
 using ErpCore.Modules.Ledger.Contracts;
 using ErpCore.Modules.Ledger.Domain;
@@ -153,6 +154,24 @@ public sealed class OpeningDebtPostingTests(PostgresFixture postgres, SharedHost
         Assert.Equal("ledger.role_unmapped", (await ReadinessAsync()).Error?.Code);
     }
 
+    [Fact]
+    public async Task A_first_posting_in_the_middle_of_the_check_does_not_refuse_a_debt_to_a_supplier()
+    {
+        await using var scope = _sales.Handler.Factory.Services.CreateAsyncScope();
+        scope.ServiceProvider.GetRequiredService<TenantContext>().Current = _sales.Tenant;
+
+        // The check asks for the profile a second time after it has seen no mapped role and before it plans the missing account.
+        var profiles = new PostsBeforeAnswer(
+            scope.ServiceProvider.GetRequiredService<ITenantProfileQuery>(), call: 2, () => HandleAsync(Recorded()));
+        ISupplierOpeningReadiness readiness = new OpeningBalanceReadiness(
+            scope.ServiceProvider.GetRequiredService<LedgerDbContext>(), profiles, scope.ServiceProvider.GetRequiredService<ChartProvisioner>());
+
+        Assert.Null((await readiness.CheckAsync(Ct)).Error);
+
+        Assert.Equal(1, await EntryCountAsync());
+        Assert.Equal("000", await MappedAsync());
+    }
+
     [Theory]
     [InlineData("211")]
     [InlineData("000")]
@@ -255,4 +274,20 @@ public sealed class OpeningDebtPostingTests(PostgresFixture postgres, SharedHost
 
     private static Dictionary<string, decimal> Lines(EntryView entry) =>
         entry.Lines.ToDictionary(line => line.AccountCode, line => line.Debit - line.Credit);
+
+    /// <summary>The company's profile; the given call waits until a posting has committed.</summary>
+    private sealed class PostsBeforeAnswer(ITenantProfileQuery profiles, int call, Func<Task> post) : ITenantProfileQuery
+    {
+        private int _calls;
+
+        public async Task<TenantProfile?> GetCurrentAsync(CancellationToken cancellationToken)
+        {
+            if (++_calls == call)
+            {
+                await post();
+            }
+
+            return await profiles.GetCurrentAsync(cancellationToken);
+        }
+    }
 }

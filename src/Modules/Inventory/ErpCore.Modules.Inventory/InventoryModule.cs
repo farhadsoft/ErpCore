@@ -38,6 +38,8 @@ public sealed class InventoryModule : IModule
         services.AddScoped<ITransferPosting, TransferPosting>();
         services.AddScoped<ITransferProgressQuery, TransferProgressQuery>();
         services.AddScoped<IOpeningStockImport, OpeningStockImportService>();
+        services.AddScoped<OpeningCostPrices>();
+        services.AddScoped<IOpeningStockGoods, OpeningStockGoods>();
 
         // Shared with every module that loads a file: one is read at a time in the process.
         services.TryAddSingleton<ImportLock>();

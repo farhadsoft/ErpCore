@@ -1,0 +1,94 @@
+using System.Text.Json.Serialization;
+
+namespace ErpCore.Infrastructure.Import;
+
+/// <summary>
+/// What a file holds before anything is decided about it (ERPCO-960): its columns with the field each would be, the fields it may carry,
+/// and the words of a choice with what each would mean. It is made of the file and sent to whoever sent the file; nothing is saved.
+/// </summary>
+public sealed record ImportLook(
+    int Rows,
+    IReadOnlyList<ImportLookColumn> Columns,
+    IReadOnlyList<ImportLookField> Fields,
+    IReadOnlyList<ImportLookWord> Words,
+    int WordCount)
+{
+    /// <summary>How many different values of a column are shown.</summary>
+    private const int Samples = 3;
+
+    /// <summary>
+    /// Puts the look together. <paramref name="shown"/> says whether the cells of a column may be shown, by the field it is or null for
+    /// none; <paramref name="wordOf"/> says what a word of a field with options means; <paramref name="elsewhere"/> names the other loads
+    /// that take a column with that header. A column with no header and no cell is not there.
+    /// </summary>
+    public static ImportLook Of(
+        ImportSheet sheet,
+        IReadOnlyList<ImportMatch> matches,
+        IReadOnlyList<ImportLookField> fields,
+        Func<string?, bool> shown,
+        Func<string, string, string?>? wordOf = null,
+        Func<string, IReadOnlyList<string>>? elsewhere = null)
+    {
+        ArgumentNullException.ThrowIfNull(sheet);
+        ArgumentNullException.ThrowIfNull(matches);
+        ArgumentNullException.ThrowIfNull(fields);
+        ArgumentNullException.ThrowIfNull(shown);
+        var columns = new List<ImportLookColumn>();
+        var words = new List<ImportLookWord>();
+        foreach (var match in matches)
+        {
+            var filled = sheet.Rows.Any(row => !row[match.Index].IsEmpty);
+            if (match.Header.IsEmpty && !filled)
+            {
+                continue;
+            }
+
+            columns.Add(new ImportLookColumn(
+                match.Index + 1,
+                ImportCellRules.Typed(match.Header.Text),
+                shown(match.Field)
+                    ? [.. sheet.Rows.Select(row => ImportCellRules.Typed(row[match.Index].Text)).OfType<string>().Distinct().Take(Samples)]
+                    : [],
+                match.Field,
+                match.Problem ?? (match.Header.IsEmpty && match.Field is null && !match.IsLeftOut ? "unnamed" : null),
+                match.Bound is null && match.Header.Text.Length > 0 && elsewhere is not null ? elsewhere(match.Header.Text) : []));
+
+            if (wordOf is not null && fields.FirstOrDefault(field => field.Name == match.Bound) is { Options.Count: > 0 } choice)
+            {
+                // A text longer than a refusal shows is no word of a choice; its row says so.
+                words.AddRange(sheet.Rows
+                    .Select(row => row[match.Index].Text)
+                    .Where(text => text.Length > 0 && ImportCellRules.Typed(text) == text)
+                    .GroupBy(ImportText.Fold)
+                    .Select(same => new ImportLookWord(choice.Name, same.First(), wordOf(choice.Name, same.First()), same.Count())));
+            }
+        }
+
+        // The words that mean nothing yet come first, so the cut never hides one of them behind a word that is known.
+        return new ImportLook(
+            sheet.Rows.Count,
+            columns,
+            fields,
+            [.. words.OrderBy(word => word.Value is not null).Take(ImportChoice.MaxWords)],
+            words.Count);
+    }
+}
+
+/// <summary>
+/// One column, counted from 1: its header, some of its values, the field it is, and what is wrong with it: unknown, ambiguous,
+/// unsupported, repeated, or unnamed for one without a header. <c>Elsewhere</c> names the other loads that take it.
+/// </summary>
+public sealed record ImportLookColumn(
+    int Column, string? Header, IReadOnlyList<string> Samples, string? Field, string? Problem, IReadOnlyList<string> Elsewhere);
+
+/// <summary>A field a file may carry, in the caller's language; <c>Options</c> are the values of a choice.</summary>
+public sealed record ImportLookField(
+    string Name,
+    string Label,
+    bool Needed,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<ImportLookOption>? Options = null);
+
+public sealed record ImportLookOption(string Value, string Label);
+
+/// <summary>One word of a choice, how many rows hold it, and the value it means; null when nothing says so.</summary>
+public sealed record ImportLookWord(string Field, string Word, string? Value, int Rows);

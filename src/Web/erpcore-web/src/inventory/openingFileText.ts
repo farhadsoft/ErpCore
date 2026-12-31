@@ -34,6 +34,7 @@ const ROW_ERRORS: Record<string, MessageKey> = {
   'catalog.characteristic_invalid': 'openingFile.error.seriesInvalid',
   'metadata.import_duplicate_row': 'openingFile.error.duplicate',
   'metadata.import_cell_not_text': 'openingFile.error.notText',
+  'metadata.import_code_two_ways': 'openingFile.error.codeTwoWays',
   'metadata.import_cell_without_header': 'openingFile.error.noHeader',
   'metadata.import_cell_formula': 'openingFile.error.formula',
   'metadata.import_cell_error': 'openingFile.error.cellError',
@@ -80,7 +81,13 @@ export function useOpeningFileText() {
       column: error.field ? columnName(error.field) : text('openingFile.columnNumber', { number: error.column ?? '' }),
       rows: (error.rows ?? []).join(', '),
     })
-    return error.typed ? `${said} ${text('import.row.typed', { value: error.typed })}` : said
+    // A number that is a code as it stands may be that one too.
+    const codes = [...(error.code === 'metadata.import_code_two_ways' && error.typed ? [error.typed] : []), ...(error.meant ?? [])]
+    return [
+      said,
+      ...(error.typed ? [text('import.row.typed', { value: error.typed })] : []),
+      ...(codes.length ? [text('import.row.lostZeros', { codes: codes.join(', ') })] : []),
+    ].join(' ')
   }
 
   function headerProblem({ column, header, field, problem }: HeaderProblem): string {

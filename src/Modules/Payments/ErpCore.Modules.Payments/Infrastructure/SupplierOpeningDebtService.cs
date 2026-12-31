@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Globalization;
 using ErpCore.Infrastructure.Idempotency;
 using ErpCore.Infrastructure.Tenancy;
@@ -17,8 +18,9 @@ namespace ErpCore.Modules.Payments.Infrastructure;
 
 /// <summary>
 /// Writes and takes back what the company owed its suppliers on its start date. A save holds the closing date lock shared, so the start
-/// date cannot move under it (a move holds that lock alone), then the lock of each supplier. That lock, and no index, keeps one standing
-/// figure per supplier.
+/// date cannot move under it (a move holds that lock alone), then the company's lock of these debts and the lock of each supplier. Those
+/// locks, and no index, keep one standing figure per supplier. A file holds the company's lock alone and no supplier's: thousands of locks
+/// at once would fill the server's lock table, and a debt from before every receipt only adds to what a supplier may be paid.
 /// </summary>
 internal sealed class SupplierOpeningDebtService(
     PaymentsDbContext db,
@@ -72,22 +74,82 @@ internal sealed class SupplierOpeningDebtService(
         ]);
     }
 
-    public async Task<Result<SupplierOpeningDebtsSaved>> RecordAsync(
-        IReadOnlyList<SupplierOpeningDebtLine> lines, CancellationToken cancellationToken)
+    public Task<Result<SupplierOpeningDebtsSaved>> RecordAsync(
+        IReadOnlyList<SupplierOpeningDebtLine> lines, CancellationToken cancellationToken) =>
+        SaveAsync(lines, fromFile: false, saved => saved, cancellationToken);
+
+    public Task<Result<T>> RecordFileAsync<T>(
+        IReadOnlyList<SupplierOpeningDebtLine> lines, Func<SupplierOpeningDebtsSaved, T> answer, CancellationToken cancellationToken)
+        where T : class =>
+        SaveAsync(lines, fromFile: true, answer, cancellationToken);
+
+    public async Task<Result<OpeningDebtTerms>> TermsAsync(CancellationToken cancellationToken)
+    {
+        if (await profiles.GetCurrentAsync(cancellationToken) is not { } profile)
+        {
+            return Result.Failure<OpeningDebtTerms>(PaymentsService.TenantRequired);
+        }
+
+        if (await chart.CheckAsync(cancellationToken) is { IsFailure: true } unready)
+        {
+            return Result.Failure<OpeningDebtTerms>(unready.Error!);
+        }
+
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        var start = await StartAsync(profile, transaction.GetDbTransaction(), cancellationToken);
+        return start.IsSuccess
+            ? Result.Success(new OpeningDebtTerms(start.Value, profile.BaseCurrency, profile.CountryCode))
+            : Result.Failure<OpeningDebtTerms>(start.Error!);
+    }
+
+    public async Task<IReadOnlyDictionary<Guid, decimal>> StandingAsync(
+        IReadOnlyCollection<Guid> suppliers, CancellationToken cancellationToken) =>
+        await db.StandingSupplierDebts()
+            .Where(debt => suppliers.Contains(debt.SupplierId))
+            .GroupBy(debt => debt.SupplierId)
+            .Select(own => new { own.Key, Amount = own.Sum(debt => debt.Amount) })
+            .ToDictionaryAsync(own => own.Key, own => own.Amount, cancellationToken);
+
+    /// <summary>The start date, under the closing date lock, when these debts can be booked on it.</summary>
+    private async Task<Result<DateOnly>> StartAsync(TenantProfile profile, DbTransaction transaction, CancellationToken cancellationToken)
+    {
+        var closing = await closingDate.LockAsync(transaction, cancellationToken);
+        if (await companyStart.CompanyStartAsync(cancellationToken) is not { } start)
+        {
+            return Result.Failure<DateOnly>(StartMissing);
+        }
+
+        if (Closed(start, closing) is { } closed)
+        {
+            return Result.Failure<DateOnly>(closed);
+        }
+
+        return await vat.IsPayerOnAsync(start, cancellationToken)
+            || await vat.IsPayerOnAsync(CompanyTime.Today(clock.UtcNow, profile.TimeZone), cancellationToken)
+                ? Result.Failure<DateOnly>(SupplierPaymentService.VatPayer)
+                : Result.Success(start);
+    }
+
+    private async Task<Result<T>> SaveAsync<T>(
+        IReadOnlyList<SupplierOpeningDebtLine> lines,
+        bool fromFile,
+        Func<SupplierOpeningDebtsSaved, T> answer,
+        CancellationToken cancellationToken)
+        where T : class
     {
         if (tenant.Current is not { } tenantId || await profiles.GetCurrentAsync(cancellationToken) is not { } profile)
         {
-            return Refuse(PaymentsService.TenantRequired);
+            return Result.Failure<T>(PaymentsService.TenantRequired);
         }
 
         if (tenant.UserId is not { } actor)
         {
-            return Refuse(PaymentsService.ActorRequired);
+            return Result.Failure<T>(PaymentsService.ActorRequired);
         }
 
-        if (lines.Count is < 1 or > MaxLines)
+        if (lines.Count < 1 || lines.Count > (fromFile ? OldDebtRules.MaxFileLines : MaxLines))
         {
-            return Refuse(LinesInvalid);
+            return Result.Failure<T>(LinesInvalid);
         }
 
         // Every wrong line is found before the save is refused, so one answer names them all (decision 174).
@@ -102,44 +164,42 @@ internal sealed class SupplierOpeningDebtService(
 
         if (await chart.CheckAsync(cancellationToken) is { IsFailure: true } unready)
         {
-            return Refuse(unready.Error!);
+            return Result.Failure<T>(unready.Error!);
         }
 
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-        var closing = await closingDate.LockAsync(transaction.GetDbTransaction(), cancellationToken);
-        if (await companyStart.CompanyStartAsync(cancellationToken) is not { } start)
+        var started = await StartAsync(profile, transaction.GetDbTransaction(), cancellationToken);
+        if (started.IsFailure)
         {
-            return Refuse(StartMissing);
+            return Result.Failure<T>(started.Error!);
         }
 
-        if (Closed(start, closing) is { } closed)
-        {
-            return Refuse(closed);
-        }
-
-        if (await vat.IsPayerOnAsync(start, cancellationToken)
-            || await vat.IsPayerOnAsync(CompanyTime.Today(clock.UtcNow, profile.TimeZone), cancellationToken))
-        {
-            return Refuse(SupplierPaymentService.VatPayer);
-        }
-
-        // In one order for every save, so two that share suppliers cannot wait for each other.
+        var start = started.Value;
         var suppliers = lines.Select(line => line.SupplierId).Distinct().Order().ToList();
-        foreach (var supplier in suppliers)
+        var everyDebt = $"supplier_opening_debts:{tenantId.Value}";
+        if (fromFile)
         {
-            await debts.LockAsync(tenantId, supplier, cancellationToken);
+            await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtext({everyDebt}))", cancellationToken);
+        }
+        else
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT pg_advisory_xact_lock_shared(hashtext({everyDebt}))", cancellationToken);
+
+            // In one order for every save, so two that share suppliers cannot wait for each other.
+            foreach (var supplier in suppliers)
+            {
+                await debts.LockAsync(tenantId, supplier, cancellationToken);
+            }
         }
 
-        var written = (await db.StandingSupplierDebts()
-                .Where(debt => suppliers.Contains(debt.SupplierId))
-                .Select(debt => debt.SupplierId)
-                .ToListAsync(cancellationToken))
-            .ToHashSet();
+        var written = (await StandingAsync(suppliers, cancellationToken)).Keys.ToHashSet();
+        var known = await parties.GetManyAsync(suppliers, cancellationToken);
         var names = new string[lines.Count];
         for (var index = 0; index < lines.Count; index++)
         {
             var supplier = lines[index].SupplierId;
-            var party = await parties.GetAsync(supplier, cancellationToken);
+            var party = known.GetValueOrDefault(supplier);
             if (party is null)
             {
                 faults.Add(index, "supplierId", SupplierPaymentService.SupplierNotFound.Code, SupplierPaymentService.SupplierNotFound.Message);
@@ -161,7 +221,7 @@ internal sealed class SupplierOpeningDebtService(
 
         if (faults.Any)
         {
-            return Refuse(faults.Refusal());
+            return Result.Failure<T>(faults.Refusal());
         }
 
         var rows = new List<SupplierOpeningDebtView>(lines.Count);
@@ -175,7 +235,7 @@ internal sealed class SupplierOpeningDebtService(
             rows.Add(View(debt, names[index], BookStates.Pending));
         }
 
-        var saved = new SupplierOpeningDebtsSaved(rows);
+        var saved = answer(new SupplierOpeningDebtsSaved(rows));
 
         // The answer's key, the rows and the envelopes commit together.
         await idempotency.RecordAsync(db, saved);
@@ -281,8 +341,6 @@ internal sealed class SupplierOpeningDebtService(
         debt.Currency,
         debt.ReversesDebtId?.Value,
         books);
-
-    private static Result<SupplierOpeningDebtsSaved> Refuse(Error error) => Result.Failure<SupplierOpeningDebtsSaved>(error);
 
     private static string Text(DateOnly date) => date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 }

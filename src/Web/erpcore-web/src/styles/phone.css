@@ -1015,6 +1015,89 @@
     overflow-wrap: anywhere;
   }
 
+  /* A finished line of a sale is one row (ERPCO-964): the name, under it quantity and price, the total beside them. */
+  .document-lines[data-cards] .line-fold {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: var(--space-3);
+    width: 100%;
+    min-height: 44px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+  }
+
+  .line-fold > :is(.line-name, .line-fold-sum) {
+    grid-column: 1;
+  }
+
+  .line-fold-sum {
+    font-size: var(--text-13);
+  }
+
+  .line-fold-total {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    font-weight: 600;
+  }
+
+  /* Only the open line is marked as the one being worked on. */
+  .document-lines[data-cards] tbody tr[data-folded][aria-current='true'],
+  .document-lines[data-cards] tbody tr[data-folded][aria-current='true'] > td {
+    background: none;
+    box-shadow: none;
+  }
+
+  /* A line a refusal points at has the red edge on its card: its number, which carries it elsewhere, is not shown. */
+  .document .document-lines[data-cards] tbody tr[data-refused] {
+    box-shadow: inset 3px 0 0 var(--error);
+  }
+
+  .line-short-actions .journal-button {
+    min-height: 44px;
+  }
+
+  /* An open sale line's ✕ stands beside the product's field, under its label. */
+  .document .document-lines[data-fold] tbody tr:not([data-folded]) > td[data-card='remove'] {
+    inset-block-start: calc(var(--space-3) + 1.25rem);
+  }
+
+  /* The open line's total is one row, its name on the left. */
+  .document-lines[data-fold] tbody td[data-card='total'] {
+    display: flex;
+    grid-column: 1 / -1;
+    justify-content: space-between;
+    align-items: baseline;
+  }
+
+  /* What a ✕ took away can be put back: the offer stands above the pinned bar, wherever the page is scrolled to. */
+  .line-undo {
+    position: fixed;
+    inset-inline: var(--space-3);
+    inset-block-end: calc(var(--pinned-bar, 0px) + var(--space-2));
+    z-index: 4;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--rule-strong);
+    border-radius: var(--radius-2);
+    background: var(--surface);
+    box-shadow: var(--elevation-2);
+    overflow-wrap: anywhere;
+  }
+
+  .line-undo > button {
+    flex-shrink: 0;
+    min-height: 44px;
+  }
+
   .document .document-lines[data-cards] tbody tr {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1197,6 +1280,13 @@
   }
 
   .import-rows tbody td {
+    grid-column: 1 / -1;
+    padding: 0;
+    border: 0;
+  }
+
+  /* The column's name heads its card. */
+  .import-rows tbody th {
     grid-column: 1 / -1;
     padding: 0;
     border: 0;
@@ -3358,7 +3448,77 @@
   }
 }
 
+/* A customer who owes: the call beside the name, the money at the foot of the screen (ERPCO-942). */
+@media screen and (max-width: 600px) {
+  .records.partner-card:has(> .customer-debt-bar) {
+    padding-block-end: 84px;
+  }
+
+  .partner-card > .journal-heading .partner-call {
+    display: inline-flex;
+    align-items: center;
+    min-block-size: 44px;
+    margin-inline-start: auto;
+  }
+
+  .partner-card > .partner-phone {
+    margin-block: 0 var(--space-2);
+  }
+
+  .customer-debt-bar {
+    position: fixed;
+    inset-inline: var(--space-3);
+    inset-block-end: var(--space-3);
+    z-index: 5;
+    display: flex;
+    gap: var(--space-2);
+    padding: var(--space-2);
+    border: 1px solid var(--rule);
+    background: var(--surface);
+  }
+
+  .customer-debt-bar > button {
+    flex: 1;
+    justify-content: center;
+    min-block-size: 48px;
+  }
+}
+
 /* A journal whose downloads are not this member's to take has no heading for them (ERPCO-927). */
 .phone-filter-files:has(> .phone-filters-files:empty) {
   display: none;
+}
+
+/* The count of a till (ERPCO-975): its answers are pinned at the foot, each a thumb high. */
+@media screen and (max-width: 600px) {
+  .till-count {
+    padding-block-end: 88px;
+  }
+
+  .till-count-bar {
+    position: fixed;
+    inset-inline: var(--space-3);
+    inset-block-end: var(--space-3);
+    z-index: 5;
+    padding: var(--space-2);
+    border: 1px solid var(--rule);
+    border-radius: var(--radius-2);
+    background: var(--surface);
+    box-shadow: var(--elevation-2);
+  }
+
+  .till-count-bar .journal-button {
+    flex: 1 1 0;
+    min-height: 48px;
+  }
+
+  /* Its own row beside a shop's till, which lays its parts out in a wrapping line. */
+  .day-count {
+    flex-basis: 100%;
+  }
+
+  .day-count .journal-button {
+    inline-size: 100%;
+    min-height: 44px;
+  }
 }

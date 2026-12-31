@@ -39,14 +39,20 @@ const problem = (status: number, code: string, extra: object = {}) =>
   json({ status, code, title: 'Refused', detail: 'The server sentence.', ...extra }, status)
 
 /** The routes of the list and of the draft it opens; `load` answers the file. */
-function stubServer(load: () => Response | Promise<Response>, file = () => new Response('xlsx'), vatPayer = true) {
-  const sent: { method: string; path: string; type: string | null }[] = []
+function stubServer(
+  load: () => Response | Promise<Response>,
+  file = () => new Response('xlsx'),
+  vatPayer = true,
+  look: () => Response = () => json({}, 404),
+) {
+  const sent: { method: string; path: string; query: string; type: string | null }[] = []
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(String(input), 'http://localhost')
       const method = init?.method ?? 'GET'
-      sent.push({ method, path: url.pathname, type: new Headers(init?.headers).get('Content-Type') })
+      sent.push({ method, path: url.pathname, query: url.search, type: new Headers(init?.headers).get('Content-Type') })
+      if (url.pathname === '/api/catalog/price-setting/import/columns') return look()
       if (url.pathname === '/api/catalog/price-setting/import') return await load()
       if (url.pathname === '/api/catalog/price-setting/file') return file()
       if (url.pathname === '/api/sales/vat-status') return json({ isVatPayer: vatPayer })
@@ -163,7 +169,7 @@ describe('price file', () => {
     await screen.findByRole('heading', { name: az['priceSetting.title.draft'] })
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(sent.filter((s) => s.method === 'POST')).toEqual([
-      { method: 'POST', path: '/api/catalog/price-setting/import', type: 'text/csv' },
+      { method: 'POST', path: '/api/catalog/price-setting/import', query: '', type: 'text/csv' },
     ])
   })
 
@@ -174,7 +180,9 @@ describe('price file', () => {
         rows: [
           { row: 2, errors: [{ column: 2, code: 'catalog.price_file.price_ambiguous', message: 'x', typed: '1,200' }] },
           { row: 3, errors: [{ code: 'metadata.import_duplicate_row', message: 'x', rows: [3, 7] }] },
-          { row: 4, errors: [{ code: 'catalog.price_file.new_one', message: 'A new fault.' }] },
+          { row: 4, errors: [{ code: 'catalog.price_file.product_unknown', message: 'x', typed: '1', meant: ['00001'] }] },
+          { row: 6, errors: [{ code: 'metadata.import_code_two_ways', message: 'x', typed: '101', meant: ['00101'] }] },
+          { row: 5, errors: [{ code: 'catalog.price_file.new_one', message: 'A new fault.' }] },
         ],
       }),
     )
@@ -183,13 +191,19 @@ describe('price file', () => {
 
     const alert = await within(dialog).findByRole('alert')
     expect(alert.textContent).toContain(az['priceSetting.file.rowsRefused'].replace('{invalid}', '150'))
-    expect(alert.textContent).toContain(az['priceSetting.file.rowsShown'].replace('{shown}', '3'))
-    const [, first, second, third] = within(dialog).getAllByRole('row')
+    expect(alert.textContent).toContain(az['priceSetting.file.rowsShown'].replace('{shown}', '5'))
+    const [, first, second, zeros, twoWays, third] = within(dialog).getAllByRole('row')
     expect(first.textContent).toContain(
       `${az['priceSetting.file.row.priceAmbiguous']} ${az['import.row.typed'].replace('{value}', '1,200')}`,
     )
     expect(first.textContent).toContain(az['import.columnNumber'].replace('{number}', '2'))
     expect(second.textContent).toContain(az['priceSetting.file.row.duplicate'].replace('{rows}', '7'))
+    expect(zeros.textContent).toContain(
+      `${az['priceSetting.file.row.productUnknown']} ${az['import.row.typed'].replace('{value}', '1')} ${az['import.row.lostZeros'].replace('{codes}', '00001')}`,
+    )
+    expect(twoWays.textContent).toContain(
+      `${az['import.row.codeTwoWays']} ${az['import.row.typed'].replace('{value}', '101')} ${az['import.row.lostZeros'].replace('{codes}', '101, 00101')}`,
+    )
     expect(third.textContent).toContain('A new fault. (catalog.price_file.new_one)')
     expect(screen.queryByRole('heading', { name: az['priceSetting.title.draft'] })).toBeNull()
   })
@@ -254,5 +268,54 @@ describe('price file', () => {
     await screen.findByRole('button', { name: new RegExp(`^${az['journal.action.create']}`) })
     expect(screen.queryByRole('button', { name: az['openingFile.button'] })).toBeNull()
     expect(screen.queryByRole('group', { name: az['priceSetting.file.download'] })).toBeNull()
+  })
+})
+
+/* ERPCO-960: which column of the file is which field. */
+describe('matching the columns of a price file', () => {
+  const column = (number: number, header: string, more: object = {}) => ({
+    column: number,
+    header,
+    samples: ['1'],
+    elsewhere: [],
+    ...more,
+  })
+  const columns = json({
+    rows: 1,
+    columns: [column(1, 'Artikul', { field: 'Kod' }), column(2, 'Qiymət', { problem: 'unknown' })],
+    fields: [
+      { name: 'Kod', label: 'Kod', needed: false },
+      { name: 'retail', label: 'Satış', needed: false },
+    ],
+    words: [],
+    wordCount: 0,
+  })
+
+  it('asks about headers it does not know and loads with the answer, once a price column is chosen', async () => {
+    let asked = 0
+    const sent = stubServer(
+      () =>
+        asked++ === 0
+          ? problem(400, 'metadata.import_header_invalid', { columns: [{ column: 2, header: 'Qiymət', problem: 'unknown' }] })
+          : json({ id: 'd-9' }),
+      undefined,
+      true,
+      () => columns.clone(),
+    )
+    show()
+    const dialog = await loadFile()
+
+    await within(dialog).findByRole('table', { name: az['columnMatch.columns'] })
+    const load = within(dialog).getByRole<HTMLButtonElement>('button', { name: az['import.load'] })
+    expect(within(dialog).getByText(az['columnMatch.problem.noPrice'])).toBeTruthy()
+    expect(load.disabled).toBe(true)
+
+    fireEvent.change(within(dialog).getByRole('combobox', { name: 'Qiymət' }), { target: { value: 'retail' } })
+    expect(within(dialog).queryByText(az['columnMatch.problem.noPrice'])).toBeNull()
+    fireEvent.click(load)
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    const loads = sent.filter((s) => s.method === 'POST' && s.path === '/api/catalog/price-setting/import')
+    expect(loads.map((s) => new URLSearchParams(s.query).get('columns'))).toEqual([null, '1:Kod,2:retail'])
   })
 })

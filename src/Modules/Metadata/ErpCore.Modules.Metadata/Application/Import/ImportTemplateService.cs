@@ -52,8 +52,7 @@ internal sealed class ImportTemplateService(RecordService records, RecordSchemas
             var choices = await provider.ChoicesAsync(columns[index].Name, cancellationToken);
 
             // A field the module fills in from the company's own default is needed after all when the company has not chosen one.
-            var needed = fields.RowNeeds(columns[index])
-                || (columns[index].IsRequired && choices.Count > 0 && !choices.Any(choice => choice.IsDefault));
+            var needed = fields.IsNeeded(columns[index], choices);
             notes.Add([
                 headers[index],
                 needed ? texts.Yes : texts.No,

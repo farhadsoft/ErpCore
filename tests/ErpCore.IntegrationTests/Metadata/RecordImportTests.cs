@@ -102,9 +102,35 @@ public sealed partial class RecordImportTests(PostgresFixture postgres, ImportTe
         Assert.Equal((422, "metadata.import_rows_invalid"), (applied.Status, applied.Code));
         Assert.Equal(["new", "invalid", "invalid"], applied.Outcomes);
         Assert.Equal(["unit:catalog.unit_invalid"], applied.Errors(1));
-        Assert.Equal(3, applied.Rows[1].GetProperty("errors")[0].GetProperty("column").GetInt32());
+        var unit = applied.Rows[1].GetProperty("errors")[0];
+        Assert.Equal((3, "vedrə"), (unit.GetProperty("column").GetInt32(), unit.GetProperty("typed").GetString()));
+        Assert.Equal(
+            ["C62", "KGM", "GRM", "LTR", "MTR", "MTK", "HUR", "DAY", "SET", "KMT"],
+            unit.GetProperty("allowed").EnumerateArray().Select(value => value.GetString()));
+        Assert.False(applied.Rows[2].GetProperty("errors")[0].TryGetProperty("allowed", out _));
         Assert.Equal(["code:metadata.record_invalid"], applied.Errors(2));
         Assert.Empty(await ImportTestHost.NamesAsync(browser, "product"));
+    }
+
+    /// <summary>The columns and the units as other programs write them (ERPCO-957).</summary>
+    [Fact]
+    public async Task The_file_of_another_program_is_loaded_as_it_is()
+    {
+        var browser = await host.CompanyAsync();
+
+        var goods = await ImportTestHost.ImportAsync(
+            browser, "product", "Kod,Adı,Ölçü vahidi,Qrup\n00001,Çörək,əd,Ərzaq\n00002,Alma,kq,Ərzaq\n00003,Süd,lt,\n00004,Parça,m,\n", apply: true);
+        var customers = await ImportTestHost.ImportAsync(browser, "customer", "Alıcı,VÖEN,Tel.\nAlfa MMC,1234567890,050 111 22 33\n", apply: true);
+
+        Assert.True(goods.Status == 200, goods.Body);
+        Assert.Equal(
+            ["00001 Çörək C62", "00002 Alma KGM", "00003 Süd LTR", "00004 Parça MTR"],
+            (await ImportTestHost.RecordsAsync(browser, "product"))
+                .Select(record => record.GetProperty("data"))
+                .Select(data => $"{data.GetProperty("code").GetString()} {data.GetProperty("name").GetString()} {data.GetProperty("unit").GetString()}")
+                .Order(StringComparer.Ordinal));
+        Assert.True(customers.Status == 200, customers.Body);
+        Assert.Equal(["Alfa MMC"], await ImportTestHost.NamesAsync(browser, "customer"));
     }
 
     [Theory]

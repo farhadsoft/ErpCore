@@ -67,6 +67,34 @@ public sealed class ProductQueryTests(PostgresFixture postgres) : IAsyncLifetime
         Assert.Empty(await UnitsAsync(TenantId.New(), [id]));
     }
 
+    [Fact]
+    public async Task Goods_are_read_in_parts_by_code_without_services_and_without_what_is_no_longer_sold()
+    {
+        await CreateProductAsync("Cable", "goods");
+        await CreateProductAsync("Adapter", "goods");
+        await CreateProductAsync("Box", "goods");
+        await CreateProductAsync("Work", "service");
+        var (inactive, marked) = (await CreateProductAsync("Inactive", "goods"), await CreateProductAsync("Marked", "goods"));
+        await using (var owner = await TestDatabase.OpenOwnerConnectionAsync(postgres.MigrationsConnectionString, Ct))
+        {
+            await TestDatabase.ExecuteAsync(owner, $"UPDATE catalog.products SET is_active = false WHERE id = '{inactive}'", Ct);
+            await TestDatabase.ExecuteAsync(owner, $"UPDATE catalog.products SET deletion_marked = true WHERE id = '{marked}'", Ct);
+        }
+
+        Assert.Equal("3: Adapter, Box", await GoodsAsync(_tenant, 0, 2));
+        Assert.Equal("3: Cable", await GoodsAsync(_tenant, 2, 2));
+        Assert.Equal("3: ", await GoodsAsync(_tenant, 0, 0));
+        Assert.Equal("0: ", await GoodsAsync(TenantId.New(), 0, 2));
+    }
+
+    private async Task<string> GoodsAsync(TenantId tenant, int skip, int take)
+    {
+        await using var scope = _harness.Factory.Services.CreateAsyncScope();
+        scope.ServiceProvider.GetRequiredService<TenantContext>().Current = tenant;
+        var page = await scope.ServiceProvider.GetRequiredService<IProductQuery>().GoodsAsync(skip, take, Ct);
+        return $"{page.Total}: {string.Join(", ", page.Goods.Select(product => product.Name))}";
+    }
+
     private async Task<IReadOnlyDictionary<Guid, string>> UnitsAsync(TenantId tenant, Guid[] ids)
     {
         await using var scope = _harness.Factory.Services.CreateAsyncScope();

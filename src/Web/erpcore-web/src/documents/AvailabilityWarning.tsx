@@ -75,7 +75,13 @@ export function AvailabilityWarning({
                 {text('form.availability.short.outcome')}{' '}
               </>
             )}
-            {text(short.every((line) => line.characteristicId) ? 'series.shortAdvice' : shortStockAdvice(can(user, 'inventory.write')))}
+            {text(
+              short.every((line) => line.characteristicId)
+                ? 'series.shortAdvice'
+                : short.every((line) => Number(line.onHand) <= 0)
+                  ? 'form.availability.next.none'
+                  : shortStockAdvice(can(user, 'inventory.write')),
+            )}
           </p>
         </div>
       )}

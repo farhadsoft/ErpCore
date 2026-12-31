@@ -18,9 +18,7 @@ internal static class TaxIds
             return Result.Success<string?>(null);
         }
 
-        var compact = new string(raw.Where(character =>
-            !char.IsWhiteSpace(character) && character is not '-' and not '.').ToArray()).ToUpperInvariant();
-
+        var compact = Compact(raw);
         string? stored = country switch
         {
             "PL" => PolishNip(compact),
@@ -40,6 +38,25 @@ internal static class TaxIds
                 }))
             : Result.Success<string?>(stored);
     }
+
+    /// <summary>
+    /// The ways <see cref="Normalize"/> can have stored a tax ID whose country is not known: as it is, without the Polish prefix and with
+    /// the German one. Empty when there is no tax ID in the text, a dash for one.
+    /// </summary>
+    public static IReadOnlyList<string> StoredForms(string? raw)
+    {
+        var compact = Compact(raw ?? string.Empty);
+        return compact.Length switch
+        {
+            0 => [],
+            9 when AllDigits(compact) => [compact, "DE" + compact],
+            12 when compact.StartsWith("PL", StringComparison.Ordinal) => [compact, compact[2..]],
+            _ => [compact],
+        };
+    }
+
+    private static string Compact(string raw) => new string(raw.Where(character =>
+        !char.IsWhiteSpace(character) && character is not '-' and not '.').ToArray()).ToUpperInvariant();
 
     /// <summary>10 digits, weights 6 5 7 2 3 4 5 6 7; the remainder is the tenth digit and 10 is impossible.</summary>
     private static string? PolishNip(string value)

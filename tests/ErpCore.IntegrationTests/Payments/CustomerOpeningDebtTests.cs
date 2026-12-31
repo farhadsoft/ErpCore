@@ -405,7 +405,7 @@ public sealed class CustomerOpeningDebtTests(PostgresFixture postgres, RefundHos
 
         var email = $"debt-member-{Guid.NewGuid():N}@example.com";
         Assert.Equal(HttpStatusCode.Created, (await BffHarness.InviteAsync(company.Client, email, [role])).StatusCode);
-        await company.Handler.AcceptInvitationAsync(company.Client, email);
+        await company.Handler.AcceptInvitationAsync(email);
         var member = company.Handler.NewBrowser();
         await BffHarness.LoginAsync(member, email);
 

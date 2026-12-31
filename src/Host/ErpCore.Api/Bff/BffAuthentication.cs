@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -175,6 +176,19 @@ internal static class BffAuthentication
                     return Task.CompletedTask;
                 };
 
+            });
+
+        // The token server's sign-in (password, first password, invitation, reset) says who is at this browser now: an app session
+        // of another account ends with it, or that person would go on working under somebody else's name.
+        services.AddOptions<CookieAuthenticationOptions>(IdentityConstants.ApplicationScheme)
+            .PostConfigure(options =>
+            {
+                var signingIn = options.Events.OnSigningIn;
+                options.Events.OnSigningIn = async context =>
+                {
+                    await signingIn(context);
+                    await BffEndpoints.EndSessionOfAnotherAccountAsync(context.HttpContext, context.Principal!);
+                };
             });
 
         // The cookie carries only a protected ticket naming a session id; the ticket with the refresh token is stored server-side by

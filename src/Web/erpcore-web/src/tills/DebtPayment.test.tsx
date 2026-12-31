@@ -97,6 +97,28 @@ describe('paying an old debt', () => {
     expect(screen.queryByText(az['payment.saved'])).toBeNull()
   })
 
+  it('names only the empty box, the amount or the date, and puts the cursor in it (decision 174)', async () => {
+    const { sent } = serveTills({ openings, debts: () => [partly], answer: () => json({ id: 'p-1' }, 201) })
+    openScreen('payments.read', 'payments.write')
+    fireEvent.click(await screen.findByRole('button', { name: payButton('FS-61') }))
+    const window = await dialog()
+    await waitFor(() => expect(amountBox(window).value).toBe('220,00'))
+    const date = within(window).getByLabelText(az['payment.date']) as HTMLInputElement
+    await waitFor(() => expect(date.value).toBe(TODAY))
+
+    fireEvent.change(amountBox(window), { target: { value: '' } })
+    submit(window)
+    await within(window).findByText(az['payment.incomplete.amount'])
+    expect(document.activeElement).toBe(amountBox(window))
+
+    fireEvent.change(amountBox(window), { target: { value: '10' } })
+    fireEvent.change(date, { target: { value: '' } })
+    submit(window)
+    await within(window).findByText(az['payment.incomplete.date'])
+    expect(document.activeElement).toBe(date)
+    expect(sent).toHaveLength(0)
+  })
+
   it('says more than what is left in the words of a debt and reads what is left again', async () => {
     let left = '220.00'
     serveTills({

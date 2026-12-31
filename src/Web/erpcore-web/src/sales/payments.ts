@@ -30,6 +30,8 @@ export type PaymentInput = PaymentTarget & {
   amount: string
   /** The till of cash or card money; without it the server takes the invoice's shop. */
   warehouseId?: string
+  /** Who took the money; without it the server takes the signed-in user's own record. */
+  employeeId?: string
 }
 
 export async function getReceivable(invoiceId: string, signal?: AbortSignal): Promise<Receivable> {

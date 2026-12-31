@@ -6,6 +6,7 @@ using ErpCore.Modules.Inventory.Application.OpeningFile;
 using ErpCore.Modules.Inventory.Contracts;
 using ErpCore.Modules.Inventory.Domain;
 using ErpCore.Modules.Ledger.Contracts;
+using ErpCore.Modules.Sales.Contracts;
 using ErpCore.SharedKernel;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -32,6 +33,7 @@ internal sealed partial class OpeningStockImportService(
     IClosingDateLock closingDate,
     IOpeningStockReadiness ledger,
     IClock clock,
+    IVatStatusQuery vatStatus,
     IEmployeeDirectory employees,
     ICostAccess costs,
     IDbContextOutbox<InventoryDbContext> outbox,
@@ -49,11 +51,12 @@ internal sealed partial class OpeningStockImportService(
     public Task<bool> UsesCharacteristicsAsync(CancellationToken cancellationToken) =>
         db.Settings.AnyAsync(settings => settings.UseCharacteristics, cancellationToken);
 
-    public Task<Result<OpeningFilePreview>> PreviewAsync(byte[] content, bool isCsv, DateOnly? asOf, CancellationToken cancellationToken) =>
+    public Task<Result<OpeningFilePreview>> PreviewAsync(
+        byte[] content, bool isCsv, DateOnly? asOf, OpeningFileChoice choice, CancellationToken cancellationToken) =>
         GuardedAsync(
             async () =>
             {
-                var read = await ReadAsync(content, isCsv, asOf, cancellationToken);
+                var read = await ReadAsync(content, isCsv, asOf, choice, cancellationToken);
                 if (read.IsFailure)
                 {
                     return Result.Failure<OpeningFilePreview>(read.Error!);
@@ -75,11 +78,30 @@ internal sealed partial class OpeningStockImportService(
             },
             cancellationToken);
 
+    public async Task<Result<ImportLook>> LookAsync(
+        byte[] content, bool isCsv, string? language, ImportChoice choice, CancellationToken cancellationToken)
+    {
+        if (await profiles.GetCurrentAsync(cancellationToken) is not { } company)
+        {
+            return Result.Failure<ImportLook>(new Error("inventory.tenant_required", "Stock is posted inside a company."));
+        }
+
+        var characteristicsInUse = await UsesCharacteristicsAsync(cancellationToken);
+        var vatPayer = await vatStatus.IsPayerOnAsync(CompanyTime.Today(clock.UtcNow, company.TimeZone), cancellationToken);
+        var seesCost = await costs.CanReadAsync(cancellationToken);
+        return Opened(content, isCsv, sheet => Result.Success(ImportLook.Of(
+            sheet,
+            OpeningFileReader.Match(sheet, choice),
+            OpeningStockTemplate.Fields(language, characteristicsInUse, vatPayer),
+            field => seesCost || field is not (null or OpeningFileReader.UnitCost))));
+    }
+
     public async Task<Result<OpeningFileLoad>> ApplyAsync(
         byte[] content,
         bool isCsv,
         DateOnly? asOf,
         Guid? employeeId,
+        OpeningFileChoice choice,
         CancellationToken cancellationToken)
     {
         var company = await stock.CompanyAsync(cancellationToken);
@@ -98,7 +120,7 @@ internal sealed partial class OpeningStockImportService(
                         "metadata.import_running", "Another opening stock file is being loaded; wait until it has finished."));
                 }
 
-                var read = await ReadAsync(content, isCsv, asOf, cancellationToken);
+                var read = await ReadAsync(content, isCsv, asOf, choice, cancellationToken);
                 if (read.IsFailure)
                 {
                     return Result.Failure<OpeningFileLoad>(read.Error!);
@@ -257,7 +279,8 @@ internal sealed partial class OpeningStockImportService(
     }
 
     /// <summary>The file's rows with their warehouses, products and values, once the company can enter opening stock on that date.</summary>
-    private async Task<Result<OpeningFile>> ReadAsync(byte[] content, bool isCsv, DateOnly? asOf, CancellationToken cancellationToken)
+    private async Task<Result<OpeningFile>> ReadAsync(
+        byte[] content, bool isCsv, DateOnly? asOf, OpeningFileChoice choice, CancellationToken cancellationToken)
     {
         var date = await OpeningStockRules.CheckAsync(asOf, profiles, ledger, clock, cancellationToken);
         if (date.IsFailure)
@@ -265,24 +288,52 @@ internal sealed partial class OpeningStockImportService(
             return Result.Failure<OpeningFile>(date.Error!);
         }
 
-        var read = Parse(content, isCsv);
+        string? warehouse = null;
+        if (choice.WarehouseId is { } id)
+        {
+            warehouse = await db.Warehouses.AsNoTracking()
+                .Where(found => found.Id == new WarehouseId(id) && found.IsActive)
+                .Select(found => found.Code)
+                .FirstOrDefaultAsync(cancellationToken);
+            if (warehouse is null)
+            {
+                return Result.Failure<OpeningFile>(new Error("inventory.warehouse_not_found", "The company has no active warehouse with this id."));
+            }
+        }
+
+        var read = Opened(content, isCsv, sheet => OpeningFileReader.Read(sheet, choice.Columns, warehouse));
         if (read.IsFailure)
         {
             return Result.Failure<OpeningFile>(read.Error!);
         }
 
         var rows = read.Value;
-        string[] warehouseCodes = [.. rows.Select(row => row.WarehouseCode).OfType<string>().Distinct(StringComparer.Ordinal)];
+
+        // With the codes a row may have meant, had it lost the zeros it starts with: a refusal names them, and no row is loaded by one.
+        string[] warehouseCodes =
+        [
+            .. rows.Select(row => row.WarehouseCode).OfType<string>().Distinct(StringComparer.Ordinal)
+                .SelectMany(code => ImportLostZeros.Candidates(code).Prepend(code)).Distinct(StringComparer.Ordinal),
+        ];
         string[] productCodes = [.. rows.Select(row => row.ProductCode).OfType<string>().Distinct(StringComparer.Ordinal)];
         var warehouses = await db.Warehouses.AsNoTracking()
             .Where(warehouse => warehouseCodes.Contains(warehouse.Code))
             .Select(warehouse => new OpeningWarehouse(warehouse.Id.Value, warehouse.Code, warehouse.Name, warehouse.IsActive))
             .ToListAsync(cancellationToken);
         var known = await products.GetByCodesAsync(productCodes, cancellationToken);
+        string[] padded = 
+        [
+            .. rows.Where(row => row.ProductCode is { } code && (row.IsProductNumber || !known.ContainsKey(code)))
+                .SelectMany(row => ImportLostZeros.Candidates(row.ProductCode!)).Distinct(StringComparer.Ordinal),
+        ];
+        var named = padded.Length == 0
+            ? known
+            : known.Concat((await products.GetByCodesAsync(padded, cancellationToken)).Where(product => !known.ContainsKey(product.Key)))
+                .ToDictionary(StringComparer.Ordinal);
         OpeningFileReader.Resolve(
             rows,
             warehouses.ToDictionary(warehouse => warehouse.Code, StringComparer.Ordinal),
-            known,
+            named,
             await ValuesAsync(rows, known, cancellationToken));
 
         // The rules above found the company, so it has a profile.
@@ -316,11 +367,11 @@ internal sealed partial class OpeningStockImportService(
     }
 
     /// <summary>Reads the file in the one slot every import shares, and gives the slot back before anything is posted.</summary>
-    private Result<IReadOnlyList<OpeningFileRow>> Parse(byte[] content, bool isCsv)
+    private Result<T> Opened<T>(byte[] content, bool isCsv, Func<ImportSheet, Result<T>> read)
     {
         if (!slot.TryTake())
         {
-            return Result.Failure<IReadOnlyList<OpeningFileRow>>(new Error(
+            return Result.Failure<T>(new Error(
                 "metadata.import_busy", "The server is reading another file; try again in a moment."));
         }
 
@@ -329,9 +380,7 @@ internal sealed partial class OpeningStockImportService(
             var sheet = isCsv
                 ? ImportFileReader.ReadCsv(content, OpeningFileReader.Limits)
                 : ImportFileReader.ReadXlsx(content, OpeningFileReader.Limits);
-            return sheet.IsSuccess
-                ? OpeningFileReader.Read(sheet.Value)
-                : Result.Failure<IReadOnlyList<OpeningFileRow>>(ForCaller(sheet.Error!));
+            return sheet.IsSuccess ? read(sheet.Value) : Result.Failure<T>(ForCaller(sheet.Error!));
         }
         finally
         {

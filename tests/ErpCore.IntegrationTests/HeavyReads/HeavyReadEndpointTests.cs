@@ -4,6 +4,8 @@ using System.Text.Json;
 using ErpCore.Infrastructure.HeavyReads;
 using ErpCore.IntegrationTests.Api;
 using ErpCore.IntegrationTests.Auth;
+using ErpCore.Modules.Identity.Contracts;
+using ErpCore.Modules.Ledger.Infrastructure;
 using ErpCore.Modules.Payments.Contracts;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
@@ -58,6 +60,21 @@ public sealed class HeavyReadEndpointTests(PostgresFixture postgres) : IAsyncLif
             // The home page has a line of its own: nobody opens the program to a refusal because somebody else takes a file.
             var home = await host.Client.GetAsync(HomePage, ct);
             Assert.True(home.StatusCode == HttpStatusCode.OK, await home.Content.ReadAsStringAsync(ct));
+
+            // The trial balance waits only when it has to add up the journal itself: a few rows of day totals do not (ERPCO-729).
+            var trial = await host.Client.GetAsync("/api/ledger/trial-balance", ct);
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, trial.StatusCode);
+            await using (var scope = host.Factory.Services.CreateAsyncScope())
+            {
+                var totals = scope.ServiceProvider.GetRequiredService<JournalTotalsStatus>();
+                foreach (var company in await scope.ServiceProvider.GetRequiredService<ITenantDirectory>().ListAsync(ct))
+                {
+                    totals.Compared(company, clean: true);
+                }
+            }
+
+            trial = await host.Client.GetAsync("/api/ledger/trial-balance", ct);
+            Assert.True(trial.StatusCode == HttpStatusCode.OK, await trial.Content.ReadAsStringAsync(ct));
 
             // The till's day total reads one day of the payment list: it does not stand behind a report.
             var day = await host.Client.GetAsync("/api/payments/payments?from=2026-12-27&to=2026-12-27", ct);

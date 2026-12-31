@@ -76,6 +76,7 @@ import { useVatWords } from '../sales/useVatWords'
  * Opening stock also has a date of its own, and takes each product once. */
 type Fault =
   | { id: string; kind: 'gap'; name: string }
+  | { id: string; kind: 'noQuantity' | 'noUnitCost' | 'noSeries'; key: string }
   | { id: string; kind: 'sameWarehouse' | 'dateLate' | 'dateEarly' | 'futureDate' | 'oldDate' }
   | { id: string; kind: 'quantity' | 'unitCost'; line: number; key: string; typed: string }
   | { id: string; kind: 'duplicate'; line: number; key: string; first: number; product: string }
@@ -501,19 +502,24 @@ function PostingEditor({ kind, onNew, onClose, openItem, onRecorded, onReread, o
       const series = book.get(line.productId)
       if (series) {
         const fault = seriesFault(series, own.series, seriesMode)
-        if (fault === 'missing') gap(`series:${key}`, atLine('series.label', n))
+        if (fault === 'missing') found.push({ id: `series:${key}`, kind: 'noSeries', key })
         else if (fault) {
           const name = named(series.list, own.series.name)!.value
           found.push({ id: `switchedOff:${key}`, kind: 'switchedOff', line: n, key, series: name })
         }
       }
-      if (!line.quantity) gap(`quantity:${key}`, atLine('posting.quantity', n))
+      // With a product to name, an empty box is its own entry and a click goes to it; with none it joins "Fill in".
+      const empty = (field: 'quantity' | 'unitCost', kind: 'noQuantity' | 'noUnitCost', name: MessageKey) => {
+        if (line.productId) found.push({ id: `${field}:${key}`, kind, key })
+        else gap(`${field}:${key}`, atLine(name, n))
+      }
+      if (!line.quantity) empty('quantity', 'noQuantity', 'posting.quantity')
       else if (!DECIMAL.test(line.quantity) || !/[1-9]/.test(line.quantity)) {
         found.push({ id: `badQuantity:${key}`, kind: 'quantity', line: n, key, typed: own.quantity.trim() })
       }
       if (!costed) return
       if (own.costKept) return
-      if (!line.unitCost) gap(`unitCost:${key}`, atLine('posting.unitCost', n))
+      if (!line.unitCost) empty('unitCost', 'noUnitCost', 'posting.unitCost')
       // Opening stock has no free goods: its cost is above zero.
       else if (!DECIMAL.test(line.unitCost) || (opening && !/[1-9]/.test(line.unitCost))) {
         found.push({ id: `badUnitCost:${key}`, kind: 'unitCost', line: n, key, typed: own.unitCost.trim() })
@@ -559,6 +565,12 @@ function PostingEditor({ kind, onNew, onClose, openItem, onRecorded, onReread, o
     ...wrong.left.flatMap((fault): ToFix[] => {
       const { id } = fault
       switch (fault.kind) {
+        case 'noQuantity':
+          return [{ id, text: sentence('stockRefusal.noQuantity', fault.key), cell: { key: fault.key, field: 'quantity' } }]
+        case 'noUnitCost':
+          return [{ id, text: sentence('stockRefusal.noUnitCost', fault.key), cell: { key: fault.key, field: 'unitCost' } }]
+        case 'noSeries':
+          return [{ id, text: sentence('stockRefusal.noSeries', fault.key), cell: { key: fault.key, field: 'series' } }]
         case 'sameWarehouse':
           return [{ id, text: text('posting.sameWarehouse') }]
         case 'futureDate':
@@ -600,7 +612,7 @@ function PostingEditor({ kind, onNew, onClose, openItem, onRecorded, onReread, o
               text: sentence('stockRefusal.named', fault.key, {
                 reason: intl.formatMessage(message('series.switchedOff'), { series: fault.series }),
               }),
-              cell: { key: fault.key, field: 'productId' },
+              cell: { key: fault.key, field: 'series' },
             },
           ]
         default:

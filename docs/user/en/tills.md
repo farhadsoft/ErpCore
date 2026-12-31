@@ -53,6 +53,19 @@ After that:
 
 Below it are the cash expenses of this month from that till. **Record expense** and **Reverse** work as on the [expenses](expenses.md) page.
 
+## Count the cash
+
+Whoever takes payments can count the cash of one till and keep the result. No money moves and nothing is written in the journal.
+
+1. Press **Count the drawer**: here, after you choose the shop, or in **Day total** under **Should be in the till (cash)**, for today.
+2. Count the money, type the sum and press **Compare**. The program's figure is not shown before that. The typed sum is saved and cannot be changed.
+3. You see what you counted, what the program expects, and **Short**, **Over** or **Matched**.
+4. If there is a difference, write the reason and press **Save the reason**. It can be written once.
+
+**Counts** lists the counts of the till, newest first: the sum, the difference with its reason, who counted and when. Made a mistake? Press **Count again**: it adds a new row. A member limited to shops sees every count of their own tills, whoever may see money paid out sees all, and anyone else sees their own.
+
+A closed shop's till is not counted, and in a company with shops the cash recorded without a shop is not counted either.
+
 ## Move money
 
 Use this when money really moves: from one till to another, from a till to the bank, or from the bank to a till.

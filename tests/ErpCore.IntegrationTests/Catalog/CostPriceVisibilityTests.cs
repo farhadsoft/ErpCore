@@ -248,7 +248,7 @@ public sealed class CostPriceVisibilityTests(PostgresFixture postgres, SharedHos
     {
         var email = $"cost-price-{Guid.NewGuid():N}@example.com";
         Assert.Equal(HttpStatusCode.Created, (await BffHarness.InviteAsync(_company.Browser, email, [role])).StatusCode);
-        await host.Harness.AcceptInvitationAsync(_company.Browser, email);
+        await host.Harness.AcceptInvitationAsync(email);
         var browser = host.Harness.NewBrowser();
         await BffHarness.LoginAsync(browser, email);
         return browser;

@@ -106,6 +106,7 @@ function answer(method: string, path: string, body: unknown): Response {
     const next = body as Company
     if (!next.name || next.name === 'Taken') return problem(400, next.name ? 'The company name is already taken.' : 'The company name is required.')
     if (next.email === 'office@') return problem(400, 'The email address is not valid.', 'identity.company_invalid')
+    if (String(next.name).includes('\t')) return problem(400, 'The company name has a control character.', 'identity.company_invalid')
     // The profile request holds its eight fields only: the logo and the legal details stay as they are.
     server.companies[tenant] = { ...server.companies[tenant], ...next }
     return noContent()
@@ -488,6 +489,18 @@ describe('Company tab', () => {
 
     expect((await screen.findByRole('alert')).textContent).toContain('The company name is already taken.')
     expect(input('Name').value).toBe('Taken')
+  })
+
+  it('names the company name, not the good email, when a pasted tab in the name is refused', async () => {
+    await openSettings('Company')
+    await loaded.Company()
+
+    change(input('Name'), 'Demo\tHolding')
+    fireEvent.submit(input('Name').closest('form')!)
+
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Not saved: The company name has a tab or another hidden character. Delete it and type a space.',
+    )
   })
 
   it('names the email address that was refused and what to write (GH #1655)', async () => {

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -119,6 +120,66 @@ public sealed class PriceFileTests(PostgresFixture postgres, SharedHost host) : 
         Assert.Equal(0, await DocumentsAsync(Admin));
     }
 
+    /// <summary>A spreadsheet opened the CSV and dropped the zeros of its codes (ERPCO-957): the refusal says which codes they may be.</summary>
+    [Fact]
+    public async Task A_code_without_its_zeros_is_refused_with_the_code_it_may_be()
+    {
+        var seeded = await SeedAsync(Admin, "00001", "0001", "00002", "3");
+        await SqlAsync($"UPDATE catalog.products SET deletion_marked = true WHERE id = '{seeded.Products["0001"]}'");
+
+        var refused = await LoadAsync(Admin, Csv("Malın kodu,Sales\r\n1,1\r\n2,2\r\n3,3\r\n4,4\r\n"), "csv");
+
+        Assert.Equal((HttpStatusCode.UnprocessableEntity, "metadata.import_rows_invalid"), (refused.Status, refused.Code));
+        Assert.Equal(
+            ["2 1 00001", "3 2 00002", "5 4 -"],
+            refused.Json.GetProperty("rows").EnumerateArray().Select(row =>
+            {
+                var error = Assert.Single(row.GetProperty("errors").EnumerateArray());
+                Assert.Equal("catalog.price_file.product_unknown", error.GetProperty("code").GetString());
+                var meant = error.TryGetProperty("meant", out var codes) ? string.Join(',', codes.EnumerateArray().Select(code => code.GetString())) : "-";
+                return $"{row.GetProperty("row").GetInt32()} {error.GetProperty("typed").GetString()} {meant}";
+            }));
+        Assert.Equal(0, await DocumentsAsync(Admin));
+    }
+
+    /// <summary>101 and 00101 can be two products, and Excel writes both as the number 101. A text says which one it is.</summary>
+    [Fact]
+    public async Task A_number_that_fits_two_codes_is_refused_with_both_and_a_text_is_not()
+    {
+        var seeded = await SeedAsync(Admin, "101", "00101", "102", "00102", "103");
+        await SqlAsync($"UPDATE catalog.products SET deletion_marked = true WHERE id = '{seeded.Products["00102"]}'");
+
+        var refused = await LoadAsync(Admin, Book(101, 102, 103), "xlsx");
+
+        Assert.Equal((HttpStatusCode.UnprocessableEntity, "metadata.import_rows_invalid"), (refused.Status, refused.Code));
+        var row = Assert.Single(refused.Json.GetProperty("rows").EnumerateArray());
+        var error = Assert.Single(row.GetProperty("errors").EnumerateArray());
+        Assert.Equal((2, "metadata.import_code_two_ways", "101"), (row.GetProperty("row").GetInt32(), error.GetProperty("code").GetString(), error.GetProperty("typed").GetString()));
+        Assert.Equal(["00101"], error.GetProperty("meant").EnumerateArray().Select(code => code.GetString()));
+        Assert.Contains("the code 101 or 00101.", error.GetProperty("message").GetString(), StringComparison.Ordinal);
+        Assert.Equal(0, await DocumentsAsync(Admin));
+
+        var taken = await LoadAsync(Admin, Book("101", 102, 103), "xlsx");
+        Assert.True((int)taken.Status < 300, taken.Code);
+    }
+
+    private static byte[] Book(params object[] codes)
+    {
+        using var workbook = new XLWorkbook();
+        var sheet = workbook.AddWorksheet("1");
+        sheet.Cell(1, 1).Value = "Kod";
+        sheet.Cell(1, 2).Value = "Sales";
+        foreach (var (index, code) in codes.Index())
+        {
+            sheet.Cell(index + 2, 1).Value = XLCellValue.FromObject(code, CultureInfo.InvariantCulture);
+            sheet.Cell(index + 2, 2).Value = 5;
+        }
+
+        using var file = new MemoryStream();
+        workbook.SaveAs(file);
+        return file.ToArray();
+    }
+
     [Theory]
     [InlineData("Kod,Sales,Retail\r\nA,1,2\r\n", HttpStatusCode.BadRequest, "metadata.import_header_invalid")]
     [InlineData("Kod,Sales\r\nA,\r\n", HttpStatusCode.UnprocessableEntity, "catalog.price_file.no_prices")]
@@ -160,6 +221,48 @@ public sealed class PriceFileTests(PostgresFixture postgres, SharedHost host) : 
 
         var loaded = await LoadAsync(with, Csv("Kod,Cost\r\nA,1\r\n"), "csv");
         Assert.True(loaded.Status == HttpStatusCode.Created, loaded.Body);
+    }
+
+    /// <summary>The price columns of another program are called otherwise; the person says which price type each is (ERPCO-960).</summary>
+    [Fact]
+    public async Task A_file_of_another_program_is_looked_at_and_loaded_with_what_was_said_about_it()
+    {
+        var seeded = await SeedAsync(Admin, "A");
+        var file = Csv("Kod,Adı,Satış qiyməti,Qalıq\r\nA,Kabel,5,10\r\n");
+
+        var look = await LoadAsync(Admin, file, "csv", "/columns?language=en");
+        Assert.True(look.Status == HttpStatusCode.OK, look.Body);
+        Assert.Equal(["Kod", "Ad", null, null], look.Json.GetProperty("columns").EnumerateArray().Select(column => column.GetProperty("field").GetString()));
+        Assert.Equal(
+            [.. (string[])["Code Kod", "Name Ad"], .. seeded.Lists.Select(list => $"{list.Key} {list.Value}").Order(StringComparer.Ordinal)],
+            look.Json.GetProperty("fields").EnumerateArray()
+                .Select(field => $"{field.GetProperty("label").GetString()} {field.GetProperty("name").GetString()}")
+                .OrderBy(field => field is not ("Code Kod" or "Name Ad")).ThenBy(field => field, StringComparer.Ordinal));
+        Assert.Equal("metadata.import_header_invalid", (await LoadAsync(Admin, file, "csv")).Code);
+        Assert.Equal("metadata.import_choice_invalid", (await LoadAsync(Admin, file, "csv", "?columns=3")).Code);
+        Assert.Equal(0, await DocumentsAsync(Admin));
+
+        var loaded = await LoadAsync(Admin, file, "csv", $"?columns=3:{seeded.Lists["Sales"]},4:-");
+        Assert.True(loaded.Status == HttpStatusCode.Created, loaded.Body);
+        var document = Assert.Single((await ReadAsync(Admin, Documents)).EnumerateArray()).GetProperty("id").GetGuid();
+        Assert.Equal(["A Sales 5"], await CellsAsync(Admin, document, seeded));
+    }
+
+    [Fact]
+    public async Task A_look_names_no_cost_to_a_member_who_may_not_read_costs()
+    {
+        var seeded = await SeedAsync(Admin, "A");
+        var file = Csv("Kod,Cost,Sales\r\nA,98765,7\r\n");
+        using var without = await MemberWithAsync(["catalog.read", "catalog.write"]);
+
+        var hidden = (await LoadAsync(without, file, "csv", "/columns")).Body;
+        Assert.DoesNotContain("98765", hidden, StringComparison.Ordinal);
+        Assert.DoesNotContain(seeded.Lists["Cost"].ToString(), hidden, StringComparison.Ordinal);
+        Assert.Contains("\"7\"", hidden, StringComparison.Ordinal);
+        Assert.Contains("98765", (await LoadAsync(Admin, file, "csv", "/columns")).Body, StringComparison.Ordinal);
+
+        var refused = await LoadAsync(without, file, "csv", $"?columns=2:{seeded.Lists["Cost"]}");
+        Assert.Equal((HttpStatusCode.BadRequest, "metadata.import_header_invalid"), (refused.Status, refused.Code));
     }
 
     [Fact]
@@ -254,11 +357,11 @@ public sealed class PriceFileTests(PostgresFixture postgres, SharedHost host) : 
         return bytes;
     }
 
-    private static async Task<Answered> LoadAsync(HttpClient browser, byte[] file, string format)
+    private static async Task<Answered> LoadAsync(HttpClient browser, byte[] file, string format, string more = "")
     {
         var content = new ByteArrayContent(file);
         content.Headers.ContentType = new MediaTypeHeaderValue(format == "xlsx" ? ImportFormats.XlsxContentType : ImportFormats.CsvContentType);
-        var request = new HttpRequestMessage(HttpMethod.Post, Load) { Content = content };
+        var request = new HttpRequestMessage(HttpMethod.Post, Load + more) { Content = content };
         request.Headers.Add("X-XSRF-TOKEN", await BffHarness.XsrfTokenAsync(browser));
         var response = await browser.SendAsync(request, Ct);
         return new Answered(response.StatusCode, await response.Content.ReadAsStringAsync(Ct));
@@ -291,7 +394,7 @@ public sealed class PriceFileTests(PostgresFixture postgres, SharedHost host) : 
 
         var email = $"price-file-{Guid.NewGuid():N}@example.com";
         Assert.Equal(HttpStatusCode.Created, (await BffHarness.InviteAsync(Admin, email, [role])).StatusCode);
-        await host.Harness.AcceptInvitationAsync(Admin, email);
+        await host.Harness.AcceptInvitationAsync(email);
         var browser = host.Harness.NewBrowser();
         await BffHarness.LoginAsync(browser, email);
         return browser;

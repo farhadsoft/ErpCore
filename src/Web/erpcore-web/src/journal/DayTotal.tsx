@@ -12,6 +12,7 @@ import { useReason } from '../i18n/useProblemTitle'
 import { useRead } from '../ledger/useRead'
 import { listWarehouses, type WarehouseName } from '../sales/api'
 import { listTills } from '../tills/api'
+import type { CountedTill } from '../tills/TillCount'
 import { lastTill, rememberTill } from '../tills/lastTill'
 import { useCompanyToday } from '../today'
 import {
@@ -57,13 +58,15 @@ type Props = {
   onChoose: (choice: DayChoice) => void
   /** Opens an order; left out for someone who may not read orders. */
   onOpenOrder?: (id: string) => void
+  /** Opens the count of a till's cash. */
+  onCount: (till: CountedTill) => void
 }
 
 /**
  * The money recorded for one date, by method, by person and till, and row by row. Every figure is the server's; only the
  * "Total" lines are added here. It is not the cash in the drawer, and the line under the filters says so.
  */
-export function DayTotal({ userId, recorders, choice, onChoose, onOpenOrder }: Props) {
+export function DayTotal({ userId, recorders, choice, onChoose, onOpenOrder, onCount }: Props) {
   const intl = useIntl()
   const format = useDisplayFormat()
   const t = (key: MessageKey, values?: Record<string, string>) => intl.formatMessage(message(key), values)
@@ -75,8 +78,9 @@ export function DayTotal({ userId, recorders, choice, onChoose, onOpenOrder }: P
   const mine = user?.warehouseIds ?? []
   const asked = !limited || mine.includes(choice.warehouseId) ? choice.warehouseId : (mine[0] ?? '')
 
-  const [listed, setTills] = useState<readonly WarehouseName[]>([])
-  const tills = ownWarehouses(user, listed)
+  // Null until read: a company without warehouses has one till to count, a list that cannot be read offers none.
+  const [read, setTills] = useState<readonly WarehouseName[] | null>(null)
+  const tills = ownWarehouses(user, read ?? [])
   // With one warehouse there is nothing to choose: the day total is that warehouse's (ERPCO-940). A till remembered on this
   // device that is no longer listed gives way to all of them.
   const warehouseId = tills.length === 1 ? tills[0].id : tills.length === 0 || tills.some((till) => till.id === asked) ? asked : ''
@@ -139,6 +143,11 @@ export function DayTotal({ userId, recorders, choice, onChoose, onOpenOrder }: P
   // In the drawing's words: nothing "failed to load" for a member who may not read it.
   if (journal.cause instanceof ForbiddenError) return <NoPermission text={t('journal.forbidden')} onRetry={journal.reload} />
 
+  // The cash is counted in one till, today; a closed shop's till is not counted.
+  const counts = isToday && can(user, 'payments.write')
+  const noShops = read?.length === 0 && !limited
+  const count = (currency: string) => onCount({ warehouseId: shop?.id ?? null, name: shop?.name ?? null, currency })
+
   const printButton = user && tills.length > 0 && (
     <button
       type="button"
@@ -198,7 +207,16 @@ export function DayTotal({ userId, recorders, choice, onChoose, onOpenOrder }: P
           lead={phone}
           notStarted={!!own?.active && own.startDate === null}
           onPaid={journal.reload}
+          onCount={counts && shop && shop.isActive !== false ? count : undefined}
+          currency={loaded?.totals.currency}
         />
+      )}
+      {counts && noShops && loaded && (
+        <p className="day-count">
+          <button type="button" className="journal-button" onClick={() => count(loaded.totals.currency)}>
+            {t('tillCount.title')}
+          </button>
+        </p>
       )}
       {journal.error && <LoadError text={journal.error} cause={journal.cause} onRetry={journal.reload} />}
       <Money heading={moneyHeading} folded={folded}>

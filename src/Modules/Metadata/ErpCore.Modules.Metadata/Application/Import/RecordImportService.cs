@@ -35,6 +35,7 @@ internal sealed partial class RecordImportService(
         byte[] content,
         bool isCsv,
         bool apply,
+        ImportChoice choice,
         CancellationToken cancellationToken)
     {
         if (tenant.Current is not { } tenantId)
@@ -51,21 +52,18 @@ internal sealed partial class RecordImportService(
 
         if (!slot.TryTake())
         {
-            return Result.Failure<ImportReport>(new Error(
-                "metadata.import_busy", "The server is reading another file; try again in a moment."));
+            return Result.Failure<ImportReport>(Busy);
         }
 
         try
         {
-            var sheet = isCsv
-                ? ImportFileReader.ReadCsv(content, ImportProfile.Limits)
-                : ImportFileReader.ReadXlsx(content, ImportProfile.Limits);
+            var sheet = Read(content, isCsv);
             if (sheet.IsFailure)
             {
                 return Result.Failure<ImportReport>(ForCaller(sheet.Error!));
             }
 
-            return await RunAsync(profile, sheet.Value, apply, cancellationToken);
+            return await RunAsync(profile, sheet.Value, apply, choice, cancellationToken);
         }
         finally
         {
@@ -73,16 +71,80 @@ internal sealed partial class RecordImportService(
         }
     }
 
+    /// <summary>The columns and the words of a file with what each would be, so a person can say it before the check. It writes nothing.</summary>
+    public async Task<Result<ImportLook>> LookAsync(
+        ImportProfile profile,
+        byte[] content,
+        bool isCsv,
+        string? language,
+        ImportChoice choice,
+        CancellationToken cancellationToken)
+    {
+        var schema = await schemas.GetForImportAsync(profile, cancellationToken);
+        if (schema.IsFailure)
+        {
+            return Result.Failure<ImportLook>(schema.Error!);
+        }
+
+        var (chosen, _) = ImportTemplateTexts.For(language);
+        var fields = new ImportFields(schema.Value.Definition, profile);
+        if (fields.WordProblem(choice) is { } wrong)
+        {
+            return Result.Failure<ImportLook>(wrong);
+        }
+
+        var provider = Provider(profile.Entity);
+        var shown = new List<ImportLookField>();
+        foreach (var field in fields.Loadable)
+        {
+            shown.Add(new ImportLookField(
+                field.Name,
+                field.Label(chosen),
+                fields.IsNeeded(field, await provider.ChoicesAsync(field.Name, cancellationToken)),
+                field.Options.Count == 0 ? null : [.. field.Options.Select(option => new ImportLookOption(option.Name, option.Label(chosen)))]));
+        }
+
+        if (!slot.TryTake())
+        {
+            return Result.Failure<ImportLook>(Busy);
+        }
+
+        try
+        {
+            var sheet = Read(content, isCsv);
+            return sheet.IsFailure
+                ? Result.Failure<ImportLook>(ForCaller(sheet.Error!))
+                : Result.Success(ImportLook.Of(
+                    sheet.Value,
+                    fields.Match(sheet.Value.Header, choice, ImportMatch.WidthOf(sheet.Value)),
+                    shown,
+                    _ => true,
+                    (name, text) => ImportCells.OptionsOf(fields.All.Single(field => field.Name == name), text, choice) is [var only] ? only : null,
+                    header => ImportWords.Elsewhere(header, ofCustomers: profile.Entity == "customer")));
+        }
+        finally
+        {
+            slot.Release();
+        }
+    }
+
+    private static Error Busy { get; } = new("metadata.import_busy", "The server is reading another file; try again in a moment.");
+
+    private static Result<ImportSheet> Read(byte[] content, bool isCsv) => isCsv
+        ? ImportFileReader.ReadCsv(content, ImportProfile.Limits)
+        : ImportFileReader.ReadXlsx(content, ImportProfile.Limits);
+
     private async Task<Result<ImportReport>> RunAsync(
         ImportProfile profile,
         ImportSheet sheet,
         bool apply,
+        ImportChoice choice,
         CancellationToken cancellationToken)
     {
         var progress = new Progress();
         try
         {
-            var check = await CheckAsync(profile, sheet, progress, cancellationToken);
+            var check = await CheckAsync(profile, sheet, choice, progress, cancellationToken);
             if (check.IsFailure)
             {
                 return Result.Failure<ImportReport>(check.Error!);
@@ -115,6 +177,7 @@ internal sealed partial class RecordImportService(
     private async Task<Result<CheckedFile>> CheckAsync(
         ImportProfile profile,
         ImportSheet sheet,
+        ImportChoice choice,
         Progress progress,
         CancellationToken cancellationToken)
     {
@@ -126,7 +189,7 @@ internal sealed partial class RecordImportService(
 
         var company = await profiles.GetCurrentAsync(cancellationToken)
             ?? throw new InvalidOperationException("The company of the request has no profile.");
-        var columns = new ImportFields(schema.Value.Definition, profile).Bind(sheet.Header);
+        var columns = new ImportFields(schema.Value.Definition, profile).Bind(sheet.Header, choice, ImportMatch.WidthOf(sheet));
         if (columns.IsFailure)
         {
             return Result.Failure<CheckedFile>(columns.Error!);
@@ -138,7 +201,7 @@ internal sealed partial class RecordImportService(
         {
             progress.Row = row.Number;
             var errors = new List<ImportRowError>();
-            var data = Values(row, columns.Value, company.BaseCurrency, errors);
+            var data = Values(row, columns.Value, choice, company.BaseCurrency, errors);
             var folder = TakeFolder(data, profile);
             var check = await provider.CheckAsync(data, company.CountryCode, cancellationToken);
             foreach (var problem in check.Problems)
@@ -151,6 +214,7 @@ internal sealed partial class RecordImportService(
                 Add(errors, invalid, columns.Value);
             }
 
+            NameChoices(errors, row, columns.Value, choice);
             rows.Add((row, check.Data, folder, errors));
         }
 
@@ -241,13 +305,14 @@ internal sealed partial class RecordImportService(
     }
 
     /// <summary>The row's cells as the record API takes them; an empty cell is a field the row leaves out.</summary>
-    private static JsonObject Values(ImportRow row, IReadOnlyList<ImportField?> columns, Currency currency, List<ImportRowError> errors)
+    private static JsonObject Values(
+        ImportRow row, IReadOnlyList<ImportField?> columns, ImportChoice choice, Currency currency, List<ImportRowError> errors)
     {
         var data = new JsonObject();
         for (var index = 0; index < row.Cells.Count; index++)
         {
             var cell = row[index];
-            if (cell.IsEmpty)
+            if (cell.IsEmpty || choice.Column(index) == ImportChoice.NotLoaded)
             {
                 continue;
             }
@@ -259,7 +324,7 @@ internal sealed partial class RecordImportService(
                 continue;
             }
 
-            var (value, problem) = ImportCells.Read(field, cell, currency);
+            var (value, problem) = ImportCells.Read(field, cell, currency, choice);
             if (problem is null)
             {
                 data[field.Name] = value;
@@ -271,6 +336,27 @@ internal sealed partial class RecordImportService(
         }
 
         return data;
+    }
+
+    /// <summary>Says what a cell holds that is none of its field's choices, and which ones there are.</summary>
+    private static void NameChoices(
+        List<ImportRowError> errors, ImportRow row, IReadOnlyList<ImportField?> columns, ImportChoice choice)
+    {
+        for (var index = 0; index < errors.Count; index++)
+        {
+            if (errors[index].Column is { } column
+                && column <= columns.Count
+                && columns[column - 1] is { Options.Count: > 0 } field
+                && !row[column - 1].IsEmpty
+                && ImportCells.OptionsOf(field, row[column - 1].Text, choice).Count != 1)
+            {
+                errors[index] = errors[index] with
+                {
+                    Typed = ImportCellRules.Typed(row[column - 1].Text),
+                    Allowed = [.. field.Options.Select(option => option.Name)],
+                };
+            }
+        }
     }
 
     /// <summary>

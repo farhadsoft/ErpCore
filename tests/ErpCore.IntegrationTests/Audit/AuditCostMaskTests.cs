@@ -86,6 +86,8 @@ public sealed class AuditCostMaskTests(PostgresFixture postgres, RefundHost host
     [InlineData("StockTransferReceiptLine", "Cost", Cost)]
     [InlineData("SupplierOpeningDebt", "Amount", Cost)]
     [InlineData("MoneyOut", "Amount", MoneyPaidOut)]
+    [InlineData("TillCount", "Counted", MoneyPaidOut)]
+    [InlineData("TillCount", "Expected", MoneyPaidOut)]
     [InlineData("PostingFailure", "Payload", Journal)]
     [InlineData("PostingFailure", "ErrorMessage", Journal)]
     public async Task A_cost_that_came_another_way_is_hidden_too(string entity, string field, string right)

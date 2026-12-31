@@ -151,14 +151,18 @@ public sealed class MoneyMoveTests(PostgresFixture postgres, RefundHost host) : 
         await using var company = await OpenAsync(host, "owner-list");
         var sales = company.Sales;
         await sales.MapOwnerMoneyAsync();
-        var put = await sales.OwnerMovedAsync("in", "300.00", "bank", date: Text(Today.AddDays(-1)));
-        await sales.OwnerMovedAsync("out", "40.00", shop: company.Shop, date: Text(Today.AddDays(-2)));
+        var (putIn, takenOut) = (Today.AddDays(-1), Today.AddDays(-2));
+        var put = await sales.OwnerMovedAsync("in", "300.00", "bank", date: Text(putIn));
+        await sales.OwnerMovedAsync("out", "40.00", shop: company.Shop, date: Text(takenOut));
         await sales.MoveUndoneAsync(OwnerMoney, put);
 
         var rows = (await company.ReadAsync(OwnerMoney)).GetProperty("rows").EnumerateArray()
             .Select(row => string.Join(' ', OwnerColumns.Select(name => row.GetProperty(name).GetString())));
+
+        // A number carries the year of its document's date, and every year counts from 1: around New Year the two are of different years.
+        var takenOutNumber = takenOut.Year == putIn.Year ? 2 : 1;
         Assert.Equal(
-            [$"SP/{Today.Year}/0001 in bank -300.00 posted", $"SP/{Today.Year}/0001 in bank 300.00 posted", $"SP/{Today.Year}/0002 out cash 40.00 posted"],
+            [$"SP/{putIn.Year}/0001 in bank -300.00 posted", $"SP/{putIn.Year}/0001 in bank 300.00 posted", $"SP/{takenOut.Year}/{takenOutNumber:0000} out cash 40.00 posted"],
             rows);
         Assert.Single((await company.ReadAsync($"{OwnerMoney}?warehouseId={company.Shop}")).GetProperty("rows").EnumerateArray());
         Assert.Empty((await company.ReadAsync(Transfers)).GetProperty("rows").EnumerateArray());

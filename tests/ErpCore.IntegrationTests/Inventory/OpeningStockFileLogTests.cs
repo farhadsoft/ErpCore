@@ -95,5 +95,8 @@ public sealed class OpeningStockFileLogTests(PostgresFixture postgres) : IClassF
 
         public Task<IReadOnlyList<ProductSearchHit>> SearchAsync(string text, int limit, CancellationToken cancellationToken) =>
             inner.SearchAsync(text, limit, cancellationToken);
+
+        public Task<GoodsPage> GoodsAsync(int skip, int take, CancellationToken cancellationToken) =>
+            inner.GoodsAsync(skip, take, cancellationToken);
     }
 }

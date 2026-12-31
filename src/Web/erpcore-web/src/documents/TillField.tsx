@@ -9,6 +9,7 @@ import type { PaymentMethod } from '../sales/payments'
 import { useFailureText } from './useFailureText'
 import { useAuth } from '../auth/AuthProvider'
 import { onlyWarehouse, ownWarehouses } from '../auth/session'
+import { lastTill, rememberTill } from '../tills/lastTill'
 
 /** A till is a warehouse that is in use; the list also answers the ones that are not. */
 const active = (list: readonly WarehouseName[]) => list.filter((warehouse) => warehouse.isActive !== false)
@@ -18,8 +19,10 @@ const TILL_REFUSALS = ['payments.till_required', 'payments.till_invalid']
 /**
  * The till that takes or gives cash and card money. It is asked only when the server cannot tell the till by itself or the user has a choice,
  * starts at the invoice's shop, or without one at the only shop of a member limited to one, and for a bank payment it is neither shown nor sent. Without a till in the request the server applies its own default.
+ *
+ * With `remember`, a field nothing else fills starts at the till last chosen on this device, and a choice made in it is kept.
  */
-export function useTill(invoiceWarehouseId: string | null | undefined, method: PaymentMethod) {
+export function useTill(invoiceWarehouseId: string | null | undefined, method: PaymentMethod, { remember = false } = {}) {
   const [tills, setTills] = useState<readonly WarehouseName[]>([])
   // Null until the user or a refusal touches the field: until then it follows the invoice's shop.
   const [chosen, setChosen] = useState<string | null>(null)
@@ -50,7 +53,8 @@ export function useTill(invoiceWarehouseId: string | null | undefined, method: P
 
   const own = ownWarehouses(user, tills)
   const shown = asks(tills)
-  const wanted = chosen ?? invoiceWarehouseId ?? onlyWarehouse(user)
+  const last = remember ? lastTill(user) : ''
+  const wanted = chosen ?? invoiceWarehouseId ?? (onlyWarehouse(user) || last)
   const value = own.some((till) => till.id === wanted) ? wanted : ''
 
   /** Whether the field now says why the request was refused; if not, the window has to. */
@@ -75,12 +79,15 @@ export function useTill(invoiceWarehouseId: string | null | undefined, method: P
     shown,
     tills: own,
     value,
+    /** The field stands on the till this device remembers, and nobody has touched it. */
+    fromMemory: shown && chosen === null && value !== '' && value === last,
     /** What the request names, or nothing. */
     warehouseId: shown && value ? value : undefined,
     refusal,
     choose: (id: string) => {
       setChosen(id)
       setRefusal(null)
+      if (remember) rememberTill(user, id)
     },
     clearRefusal: () => setRefusal(null),
     refused,

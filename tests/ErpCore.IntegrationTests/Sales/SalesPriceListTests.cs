@@ -476,7 +476,7 @@ public sealed class SalesPriceListTests(PostgresFixture postgres, SharedHost hos
     {
         var email = $"price-list-{Guid.NewGuid():N}@example.com";
         Assert.Equal(HttpStatusCode.Created, (await BffHarness.InviteAsync(_sales.Client, email, ["Sales"])).StatusCode);
-        await _sales.Handler.AcceptInvitationAsync(_sales.Client, email);
+        await _sales.Handler.AcceptInvitationAsync(email);
 
         var role = $"r-{Guid.NewGuid():N}";
         await using (var owner = await TestDatabase.OpenOwnerConnectionAsync(postgres.MigrationsConnectionString, Ct))

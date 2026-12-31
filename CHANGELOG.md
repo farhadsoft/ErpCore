@@ -2,6 +2,48 @@
 
 Notable user-visible, operational and security changes.
 
+## [0.1.16] - 2026-12-31
+
+**Advances: the account that holds money taken in advance, 543, still waits for the accountant. Do not take real money in advance until the accountant says it is right.**
+
+**Old debts and opening stock are booked against account 000, which also waits for the accountant. Do not load real company figures until the accountant has confirmed it.**
+
+### Read before you upgrade
+
+- **One new database migration, applied by the upgrade itself:** tables for till counts. Make a backup first. No new `.env` keys.
+- **Upgrading from 0.1.14 or older:** read 0.1.15 below too, above all about the role `Price editor`.
+- **Going back means restoring the backup made before the upgrade.** See [what is new in 0.1.16](docs/user/en/whats-new-0.1.16.md#going-back-to-0115).
+
+### Added
+
+- **Count the cash of a till.** **Count the drawer** is in **Day total** for anyone who may take payments, and on the **Tills** screen, which also needs the right to see money paid out (`payments.out`): type the counted sum, press **Compare**, and see whether the till is short, over or matches. No money moves and nothing is posted. Whoever counted can write the reason of a difference, once. **Counts** lists earlier counts. A member limited to shops sees every count of their own tills, whoever may see money paid out sees all, and anyone else sees their own.
+- **Old debts from a file.** **Opening money and debts** loads what customers already owed, and what the company owed its suppliers, from an Excel or CSV file of up to 2,000 rows. The file is checked at once: every wrong row says what is wrong and what to do. **Load** writes all the debts or none, and shows their number and total. A customer row without a document number and date is the customer's whole debt. A supplier gets one debt: that supplier's rows are added up, and document numbers and dates are not saved.
+- **A filled template for opening stock.** **Opening stock > Load from file** offers a file with a row for every active product of the kind Goods (services and products marked for deletion are left out): warehouse code, product code, name and unit are written, and the unit cost where the cost list has a price today and you may see costs. You type the quantities and any cost left empty. More than 2,000 products come in several files. With no active warehouse, the page creates **Main warehouse** (a shop) in one press.
+- **A file from another program is loaded without changing it.** For products, customers, prices and opening stock, an unfamiliar column name opens a table: choose the field each column is, or **Not loaded**. For products and customers an unknown word, such as a unit, can be explained there. An opening stock file without a warehouse column takes one warehouse chosen on screen. An amount written as text with one point or comma and three digits after it is refused in the old-debts file. In an opening stock file such a cost is not refused yet: "1,250" is read as 1.25, and so is "1.250" in a price file. Write 1250, and compare the costs and prices on the check before you press Load.
+- **A shopper pays only a part: the customer is chosen inside the payment window.** Under the refusal, **Choose the customer** opens the customer list, with **Create** for a new one. The typed amount stays, the window says what stays owed, and posting saves the customer, posts the sale and records the money. It is offered with `sales.write`, on an invoice not made from a customer order.
+- **API:** `POST /api/payments/till-counts`, `POST /api/payments/till-counts/{id}/reason`, `GET /api/payments/till-counts`; template, check and load routes under `/api/payments/opening-debts/import` and `/api/payments/supplier-opening-debts/import`; a `columns` route for each of the other file loads. See the [API appendix](docs/user/en/api-appendix.md).
+
+### Changed
+
+- **Column names and short units of other programs are read** ("Malın kodu", "Adı", "Ölçü vahidi", "Alıcı", "Qalıq"; "əd", "kq", "lt", "m2"). An unknown unit is refused with what the cell holds and what can be written. A price, a debt or a barcode column is not guessed.
+- **Numbers in Excel files are read as codes and tax IDs** in files of old debts, prices and opening stock. A tax ID that lost its leading zeros is found. Where a product code lost its zeros, the price or opening stock row is not loaded, and the reason names the code it may be. New products and customers with such a code or tax ID are still refused.
+- **On a phone, a customer who owes opens on the debt:** the sum and the unpaid documents first, with **Take payment** and **Close** at the foot, and **Call** beside the name when there is a number.
+- **On a phone, a finished sale line is one row.** A tap opens it, **✕** removes it, **Undo** puts it back, and **+ Add goods** stands under the lines.
+- **A sale short of stock says so under each short line:** what is left and what is asked, with **Make it …** and **Delete line**.
+- **A money window names only what is missing** and puts the cursor there. The same when a sales invoice is made from an order, and each empty quantity, cost or series of a receipt, issue, transfer or count is listed with its product.
+- **The trial balance, the till list's balance in the books and the books line of the sales, stock and receivables reports read the day totals of the journal,** so they stay fast as the years add up. Where the last comparison did not find them equal, and just after a start, they read the journal as before.
+- **The confirmation link and the password reset message are sent after the page has answered.** A slow or broken mail server no longer delays the page or turns sign-up into an error; the application log says which message was not sent. Forgot-password requests are counted apart from sign-in attempts.
+- **An invitation's roles are checked at the moment it is saved,** and a company name with a line break or another control character is refused when the company is edited.
+
+### Fixed
+
+- **A debt to a supplier is no longer refused for a moment in a new company** while the company's first journal entry is being booked. Nothing was written wrongly.
+
+### Security
+
+- **Signing in, or accepting an invitation, in a browser where another account is still signed in signs the other account out.**
+- **A company switch made at the same moment as a password reset is refused.** Before, it could leave a session that lasted up to 15 minutes.
+
 ## [0.1.15] - 2026-12-30
 
 **If you already run a shop, read this first: after this update a seller without the role `Price editor` and without a selling limit can no longer type a price or a discount.** This holds for sellers, cashiers, shop managers and accountants. To let somebody type them again, an Admin gives that member the role `Price editor` under **Users and roles**.

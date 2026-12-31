@@ -82,12 +82,20 @@ public sealed class ImportTestHost : IAsyncDisposable
         return browser;
     }
 
-    internal static Task<Answer> ImportAsync(HttpClient browser, string entity, string csv, bool apply) =>
-        ImportAsync(browser, entity, new ByteArrayContent(Encoding.UTF8.GetBytes(csv)), ImportFormats.CsvContentType, apply);
+    internal static Task<Answer> ImportAsync(HttpClient browser, string entity, string csv, bool apply, string query = "") =>
+        ImportAsync(browser, entity, new ByteArrayContent(Encoding.UTF8.GetBytes(csv)), ImportFormats.CsvContentType, apply, query);
 
-    internal static async Task<Answer> ImportAsync(HttpClient browser, string entity, HttpContent content, string contentType, bool apply)
+    /// <summary>What the columns of a file would be.</summary>
+    internal static Task<Answer> LookAsync(HttpClient browser, string entity, string csv, string query = "") =>
+        SendAsync(browser, $"{entity}/import/columns?{query}", new ByteArrayContent(Encoding.UTF8.GetBytes(csv)), ImportFormats.CsvContentType);
+
+    internal static Task<Answer> ImportAsync(
+        HttpClient browser, string entity, HttpContent content, string contentType, bool apply, string query = "") =>
+        SendAsync(browser, $"{entity}/import?{(apply ? "apply=true&" : string.Empty)}{query}", content, contentType);
+
+    private static async Task<Answer> SendAsync(HttpClient browser, string path, HttpContent content, string contentType)
     {
-        var request = new HttpRequestMessage(HttpMethod.Post, $"/api/metadata/records/{entity}/import{(apply ? "?apply=true" : string.Empty)}") { Content = content };
+        var request = new HttpRequestMessage(HttpMethod.Post, $"/api/metadata/records/{path}") { Content = content };
         request.Headers.Add("X-XSRF-TOKEN", await BffHarness.XsrfTokenAsync(browser));
         content.Headers.ContentType = MediaTypeHeaderValue.Parse(contentType);
         var response = await browser.SendAsync(request, TestContext.Current.CancellationToken);

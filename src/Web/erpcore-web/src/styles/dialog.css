@@ -585,6 +585,21 @@
   margin-block-start: var(--space-3);
 }
 
+/* A part payment needs a customer: the way to name one stands under the refusal (ERPCO-965). */
+.retail-pay .retail-pay-choose {
+  justify-content: center;
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* What the named customer will still owe. */
+.retail-pay-owed {
+  margin: var(--space-2) 0 0;
+  padding: var(--space-2) var(--space-3);
+  border-inline-start: 4px solid var(--primary);
+  background: var(--accent-tint);
+}
+
 /* The counter sale window holds the focus itself, so that Enter posts nothing: the frame around all of it would say nothing. */
 /* The words of both buttons are long: the Tab hint takes its own line, so they stay side by side. */
 .retail-pay .modal-actions .dialog-hint {

@@ -107,6 +107,17 @@ internal static class MoneyRows
             .Concat(db.MoneyOpenings.Where(row => row.Method == PaymentMethods.Cash)
                 .Select(row => new CashRow { WarehouseId = row.WarehouseId, Date = row.Date, Kind = TillMoves.Opening, Amount = row.Amount }));
 
+    /// <summary>What the program says is in one till now; null is the cash of no shop.</summary>
+    public static async Task<decimal> TillBalanceAsync(this PaymentsDbContext db, Guid? till, CancellationToken cancellationToken)
+    {
+        var sums = await db.CashRows()
+            .Where(row => row.WarehouseId == till)
+            .GroupBy(row => row.Kind)
+            .Select(group => new { Kind = group.Key, Amount = group.Sum(row => row.Amount) })
+            .ToListAsync(cancellationToken);
+        return sums.Sum(sum => TillMoves.Sign(sum.Kind) * sum.Amount);
+    }
+
     /// <summary>
     /// The rows dated before <paramref name="date"/> that stand in the way of a start on it. A row taken back before it as well adds
     /// nothing to what was there on that day, so it does not.

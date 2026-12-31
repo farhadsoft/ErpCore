@@ -20,6 +20,13 @@ internal sealed record ImportProfile(
     IReadOnlySet<string> Needed,
     string? Folder = null)
 {
+    /// <summary>What other programs usually call a field's column (ERPCO-957). A field that is missing here has only its own names.</summary>
+    public IReadOnlyDictionary<string, IReadOnlyList<string>> ColumnWords { get; init; } = new Dictionary<string, IReadOnlyList<string>>();
+
+    /// <summary>The short words other programs write for a choice: by field, then by the choice's value.</summary>
+    public IReadOnlyDictionary<string, IReadOnlyDictionary<string, IReadOnlyList<string>>> ChoiceWords { get; init; } =
+        new Dictionary<string, IReadOnlyDictionary<string, IReadOnlyList<string>>>();
+
     /// <summary>The largest upload; <see cref="Limits"/> bounds what it unpacks to.</summary>
     public const int MaxBytes = 2 * 1024 * 1024;
 
@@ -37,7 +44,39 @@ internal sealed record ImportProfile(
         new HashSet<string>(StringComparer.Ordinal) { "unit", "kind", "vatRate" },
         new HashSet<string>(StringComparer.Ordinal) { "code" },
         new HashSet<string>(StringComparer.Ordinal) { "code" },
-        Folder: "group");
+        Folder: "group")
+    {
+        ColumnWords = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal)
+        {
+            ["code"] = ImportWords.ProductCode,
+            ["name"] = ImportWords.ProductName,
+            ["article"] = ["Article number", "Артикул товара", "Nr katalogowy"],
+            ["group"] =
+            [
+                "Qrupu", "Məhsul qrupu", "Məhsulun qrupu", "Mal qrupu", "Malın qrupu", "Kateqoriya",
+                "Product group", "Category",
+                "Група товарів", "Категорія", "Группа", "Группа товаров", "Категория",
+                "Grupa towarowa", "Kategoria",
+            ],
+            ["unit"] = ImportWords.Unit,
+        },
+        ChoiceWords = new Dictionary<string, IReadOnlyDictionary<string, IReadOnlyList<string>>>(StringComparer.Ordinal)
+        {
+            ["unit"] = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal)
+            {
+                ["C62"] = ["əd", "ed", "eded", "pc", "pcs", "шт", "штук", "szt"],
+                ["KGM"] = ["kq", "kg", "kilo", "кг", "килограмм"],
+                ["GRM"] = ["qr", "g", "gr", "г", "гр", "грамм"],
+                ["LTR"] = ["l", "lt", "ltr", "liter", "л", "литр"],
+                ["MTR"] = ["m", "meter", "м"],
+                ["MTK"] = ["m²", "m2", "kv.m", "kv. m", "sq m", "м²", "м2", "кв.м", "кв. м"],
+                ["HUR"] = ["h", "hr", "час", "godz"],
+                ["DAY"] = ["дн", "dn"],
+                ["SET"] = ["dəst", "dest", "komplekt", "kompl", "компл", "комплект", "kpl"],
+                ["KMT"] = ["km", "км", "километр"],
+            },
+        },
+    };
 
     private static readonly ImportProfile Customer = new(
         "customer",
@@ -45,7 +84,22 @@ internal sealed record ImportProfile(
         new HashSet<string>(StringComparer.Ordinal) { "group", "isActive", "creditLimit" },
         new HashSet<string>(StringComparer.Ordinal) { "country", "kind" },
         new HashSet<string>(StringComparer.Ordinal) { "taxId" },
-        new HashSet<string>(StringComparer.Ordinal));
+        new HashSet<string>(StringComparer.Ordinal))
+    {
+        ColumnWords = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal)
+        {
+            ["name"] =
+            [
+                "Adı", "Alıcı", "Alıcının adı", "Müştəri", "Müştərinin adı", "Müştəri adı",
+                "Customer", "Customer name", "Buyer",
+                "Покупець", "Клієнт", "Контрагент", "Найменування", "Покупатель", "Клиент", "Наименование", "Название",
+                "Klient", "Nabywca", "Kontrahent", "Nazwa klienta",
+            ],
+            ["taxId"] = ["VOEN", "Vergi nömrəsi", "Tax number", "ЄДРПОУ", "РНОКПП", "Податковий номер", "ИНН"],
+            ["email"] = ["E-mail", "Elektron poçt", "Mail", "Ел. пошта", "Электронная почта", "Эл. почта"],
+            ["phone"] = ["Telefonu", "Telefon nömrəsi", "Tel", "Mobil", "Phone number", "Тел", "Номер телефону", "Номер телефона", "Nr telefonu"],
+        },
+    };
 
     /// <summary>The profile of an entity that can be loaded from a file; null for every other name.</summary>
     public static ImportProfile? Find(string entity) => entity switch

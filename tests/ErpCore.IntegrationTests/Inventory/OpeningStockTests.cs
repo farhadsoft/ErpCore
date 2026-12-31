@@ -762,7 +762,7 @@ public sealed partial class OpeningStockTests(PostgresFixture postgres, SharedHo
 
         var email = $"opening-{Guid.NewGuid():N}@example.com";
         Assert.Equal(HttpStatusCode.Created, (await BffHarness.InviteAsync(_company.Client, email, new[] { role })).StatusCode);
-        await _company.Handler.AcceptInvitationAsync(_company.Client, email);
+        await _company.Handler.AcceptInvitationAsync(email);
         var browser = _company.Handler.NewBrowser();
         await BffHarness.LoginAsync(browser, email);
         return browser;

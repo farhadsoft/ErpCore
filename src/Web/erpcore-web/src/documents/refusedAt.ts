@@ -8,11 +8,14 @@ const FIELD_ORDER: RefusedField[] = ['productId', 'characteristicId', 'quantity'
 
 export type RefusedCell = Extract<Refused, { key: string }>
 
+/** What a short line has and was asked for, as the wire's decimal strings; said under the line (ERPCO-966). */
+export type ShortFigures = { available: string; requested: string }
+
 /** A field above or beside the lines; `date` is the document's own. */
 export type HeaderField = 'date' | 'saleDate' | 'exemptionBasis' | 'priceList'
 
 /** What a refusal points at on screen: a field of the document, or one field of a line with the number the table shows for it. */
-export type Refused = ({ field: HeaderField } | { field: RefusedField; key: string; line: number }) & {
+export type Refused = ({ field: HeaderField } | { field: RefusedField; key: string; line: number; short?: ShortFigures }) & {
   /** What the server said of this field, for the box at the top of the form (GH #822). */
   said?: string
 }
@@ -67,7 +70,9 @@ export function stillRefused(refused: Refused[], before: Draft, after: Draft): R
     if (!('key' in one)) return before[HEADER_VALUES[one.field]] === after[HEADER_VALUES[one.field]]
     const was = before.lines.find((line) => line.key === one.key)
     const now = after.lines.find((line) => line.key === one.key)
-    return was !== undefined && now !== undefined && marked(was, one.field) === marked(now, one.field)
+    if (was === undefined || now === undefined || marked(was, one.field) !== marked(now, one.field)) return false
+    // The short words are about these goods in this warehouse: another of either makes them stale.
+    return !one.short || (before.warehouseId === after.warehouseId && was.productId === now.productId && was.series?.id === now.series?.id)
   })
 }
 

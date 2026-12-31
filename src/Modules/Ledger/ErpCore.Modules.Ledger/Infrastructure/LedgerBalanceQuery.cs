@@ -7,10 +7,14 @@ using Microsoft.EntityFrameworkCore;
 namespace ErpCore.Modules.Ledger.Infrastructure;
 
 /// <summary>
-/// The <c>ILedgerBalanceQuery</c>: what the reports reconcile against. It reads the journal and the recorded failures, never the
-/// documents, and it never posts or retries.
+/// The <c>ILedgerBalanceQuery</c>: what the reports reconcile against. It reads the journal (its turnover through
+/// <see cref="JournalSums"/>) and the recorded failures, never the documents, and it never posts or retries.
 /// </summary>
-internal sealed class LedgerBalanceQuery(LedgerDbContext db, ITenantContext tenant, ITenantProfileQuery profiles) : ILedgerBalanceQuery
+internal sealed class LedgerBalanceQuery(
+    LedgerDbContext db,
+    ITenantContext tenant,
+    ITenantProfileQuery profiles,
+    JournalSums journal) : ILedgerBalanceQuery
 {
     public async Task<LedgerTurnover> TurnoverAsync(
         string role,
@@ -37,22 +41,17 @@ internal sealed class LedgerBalanceQuery(LedgerDbContext db, ITenantContext tena
         }
 
         var codes = roles.Distinct(StringComparer.Ordinal).ToList();
-        var lines = db.JournalLines.AsNoTracking().Where(line => codes.Contains(line.AccountCode));
+        // Only the entry knows a line's date. With no date to look at, every line of the accounts counts and the entries are not read.
+        var start = from ?? DateOnly.MinValue;
+        var end = until ?? DateOnly.MaxValue;
+        var rows = from is null && until is null
+            ? journal.Undated()
+            : journal.Dated().Where(row => row.Date >= start && row.Date <= end);
 
-        // Only the entry knows the date. With no date to look at, every line of the accounts counts and the entries are not read.
-        if (from is not null || until is not null)
-        {
-            var start = from ?? DateOnly.MinValue;
-            var end = until ?? DateOnly.MaxValue;
-            lines = from line in lines
-                    join entry in db.JournalEntries.AsNoTracking() on line.EntryId equals entry.Id
-                    where entry.Date >= start && entry.Date <= end
-                    select line;
-        }
-
-        var totals = await lines
-            .GroupBy(line => 1)
-            .Select(group => new { Debit = group.Sum(line => line.Debit), Credit = group.Sum(line => line.Credit) })
+        var totals = await rows
+            .Where(row => codes.Contains(row.AccountCode))
+            .GroupBy(row => 1)
+            .Select(group => new { Debit = group.Sum(row => row.Debit), Credit = group.Sum(row => row.Credit) })
             .FirstOrDefaultAsync(cancellationToken);
 
         return new LedgerTurnover(totals?.Debit ?? 0m, totals?.Credit ?? 0m, currency.Code);

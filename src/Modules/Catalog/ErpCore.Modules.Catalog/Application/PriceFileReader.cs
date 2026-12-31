@@ -10,7 +10,8 @@ namespace ErpCore.Modules.Catalog.Application;
 /// <summary>
 /// What a price file says: the column <c>Kod</c>, an optional <c>Ad</c> that is not read, and one column per price type, named as the
 /// type is. An empty cell changes nothing and a row without a price is left out. Every other column is refused, never dropped: a
-/// column that is guessed or ignored gives wrong prices.
+/// column that is guessed or ignored gives wrong prices. The first two are also read under the names other programs give them, unless a
+/// price type is called that.
 /// </summary>
 internal static partial class PriceFileReader
 {
@@ -30,11 +31,11 @@ internal static partial class PriceFileReader
         UnpackedBytes: 10 * 1024 * 1024);
 
     /// <summary>The rows that hold a price or something wrong, or the refusal of the header, which names every wrong column.</summary>
-    public static Result<PriceFile> Read(ImportSheet sheet, IReadOnlyList<PriceFileList> lists)
+    public static Result<PriceFile> Read(ImportSheet sheet, IReadOnlyList<PriceFileList> lists, ImportChoice? choice = null)
     {
         ArgumentNullException.ThrowIfNull(sheet);
         ArgumentNullException.ThrowIfNull(lists);
-        var bound = Bind(sheet.Header, lists);
+        var bound = Bind(Match(sheet, lists, choice ?? ImportChoice.None));
         if (bound.IsFailure)
         {
             return Result.Failure<PriceFile>(bound.Error!);
@@ -97,13 +98,14 @@ internal static partial class PriceFileReader
         {
             row.Refuse(column, new Error("catalog.price_file.code_required", "The row has a price but no product code."), cell);
         }
-        else if (cell.Kind != ImportCellKind.Text)
+        else if (ImportCellRules.CodeText(cell) is { } code)
         {
-            row.Refuse(column, ImportCellRules.NotText, cell);
+            row.Code = code;
+            row.IsCodeNumber = cell.Kind == ImportCellKind.Number;
         }
         else
         {
-            row.Code = cell.Text;
+            row.Refuse(column, ImportCellRules.NotText, cell);
         }
     }
 
@@ -141,70 +143,75 @@ internal static partial class PriceFileReader
     [GeneratedRegex(@"^[1-9][0-9]{0,2},[0-9]{3}\z")]
     private static partial Regex ThousandsOrDecimal();
 
-    private static Result<(int Code, Dictionary<int, Guid> Prices, HashSet<int> Skipped)> Bind(
-        IReadOnlyList<ImportCell> header,
-        IReadOnlyList<PriceFileList> lists)
+    /// <summary>
+    /// The field of every column, wrong ones included: <see cref="CodeColumn"/>, <see cref="NameColumn"/> or the id of a price type.
+    /// </summary>
+    public static IReadOnlyList<ImportMatch> Match(ImportSheet sheet, IReadOnlyList<PriceFileList> lists, ImportChoice choice)
     {
-        int? code = null;
-        int? name = null;
-        var prices = new Dictionary<int, Guid>();
-        var problems = new List<ImportHeaderProblem>();
-        foreach (var (index, cell) in header.Index())
+        ArgumentNullException.ThrowIfNull(sheet);
+        ArgumentNullException.ThrowIfNull(lists);
+        return ImportMatch.Of(
+            sheet.Header,
+            ImportMatch.WidthOf(sheet),
+            choice,
+            cell => ByHeader(cell, lists),
+            field => field is CodeColumn or NameColumn || lists.Any(list => FieldOf(list) == field) ? null : "unknown");
+    }
+
+    /// <summary>One of the file's own two columns in the caller's language.</summary>
+    public static string Label(string column, string? language) => (column, ImportTemplateTexts.For(language).Language) switch
+    {
+        (CodeColumn, "uk") => "Код",
+        (CodeColumn, "en") => "Code",
+        (NameColumn, "en") => "Name",
+        (NameColumn, "uk") => "Назва",
+        (NameColumn, "pl") => "Nazwa",
+        _ => column,
+    };
+
+    /// <summary>What a price type is called when a column is matched to it: names may repeat, an id does not.</summary>
+    public static string FieldOf(PriceFileList list) => list.Id.ToString();
+
+    private static (string? Field, string? Problem) ByHeader(ImportCell cell, IReadOnlyList<PriceFileList> lists)
+    {
+        // A price type's name is matched as it is, or as the download writes it when a spreadsheet could take it for a formula.
+        var named = lists
+            .Where(list => list.Name == cell.Text || CellSanitizer.Text(list.Name) == cell.Text)
+            .ToList();
+        var folded = ImportText.Fold(cell.Text);
+        var reserved = folded == ImportText.Fold(CodeColumn) ? CodeColumn
+            : folded == ImportText.Fold(NameColumn) ? NameColumn
+            : named.Count > 0 ? null
+            : ImportName.IsOneOf(cell.Text, ImportWords.ProductCode) ? CodeColumn
+            : ImportName.IsOneOf(cell.Text, ImportWords.ProductName) ? NameColumn
+            : null;
+        return (reserved, named) switch
         {
-            if (cell.IsEmpty)
-            {
-                continue;
-            }
+            (not null, { Count: > 0 }) => (reserved, "ambiguous"),
+            (not null, _) => (reserved, null),
+            (_, [var only]) => (FieldOf(only), null),
+            _ => (null, named.Count == 0 ? "unknown" : "ambiguous"),
+        };
+    }
 
-            // A price type's name is matched as it is, or as the download writes it when a spreadsheet could take it for a formula.
-            var named = lists
-                .Where(list => list.Name == cell.Text || CellSanitizer.Text(list.Name) == cell.Text)
-                .ToList();
-            var folded = ImportText.Fold(cell.Text);
-            var reserved = folded == ImportText.Fold(CodeColumn) ? CodeColumn
-                : folded == ImportText.Fold(NameColumn) ? NameColumn
-                : null;
-            string? problem = null;
-            if (reserved is not null && named.Count > 0)
-            {
-                problem = "ambiguous";
-            }
-            else if (reserved == CodeColumn)
-            {
-                problem = code is null ? null : "repeated";
-                code ??= index;
-            }
-            else if (reserved == NameColumn)
-            {
-                problem = name is null ? null : "repeated";
-                name ??= index;
-            }
-            else if (named.Count != 1)
-            {
-                problem = named.Count == 0 ? "unknown" : "ambiguous";
-            }
-            else if (prices.ContainsValue(named[0].Id))
-            {
-                problem = "repeated";
-            }
-            else
-            {
-                prices[index] = named[0].Id;
-            }
-
-            if (problem is not null)
-            {
-                problems.Add(new ImportHeaderProblem(index + 1, cell.Text, reserved, problem));
-            }
-        }
-
+    private static Result<(int Code, Dictionary<int, Guid> Prices, HashSet<int> Skipped)> Bind(IReadOnlyList<ImportMatch> matches)
+    {
+        // A price type is named by its header; only the file's own two columns are named by their field.
+        List<ImportHeaderProblem> problems = [.. matches
+            .Where(match => match.Problem is not null)
+            .Select(ImportHeaderProblem.Of)
+            .Select(problem => problem.Field is CodeColumn or NameColumn ? problem : problem with { Field = null })];
+        var code = matches.FirstOrDefault(match => match.Bound == CodeColumn);
         if (code is null && !problems.Any(problem => problem.Field == CodeColumn))
         {
             problems.Add(new ImportHeaderProblem(null, null, CodeColumn, "missing"));
         }
 
         return problems.Count == 0
-            ? Result.Success((code!.Value, prices, name is { } column ? new HashSet<int> { column } : []))
+            ? Result.Success((
+                code!.Index,
+                matches.Where(match => match.Bound is not (null or CodeColumn or NameColumn)).ToDictionary(match => match.Index, match => Guid.Parse(match.Bound!)),
+                matches.Where(match => match.IsLeftOut || match.Bound == NameColumn).Select(match => match.Index).ToHashSet()))
             : Result.Failure<(int, Dictionary<int, Guid>, HashSet<int>)>(ImportHeaderProblem.Refusal(problems));
     }
 }
@@ -221,6 +228,9 @@ internal sealed class PriceFileRow(int number)
 
     public string? Code { get; set; }
 
+    /// <summary>The code was a number in the spreadsheet, so it may have lost the zeros it starts with.</summary>
+    public bool IsCodeNumber { get; set; }
+
     public List<(Guid List, decimal Price)> Prices { get; } = [];
 
     public List<PriceFileRowError> Errors { get; } = [];
@@ -231,14 +241,16 @@ internal sealed class PriceFileRow(int number)
 
 /// <summary>
 /// One problem of a row, with the column it is in and what the cell holds. A message never quotes a price; <c>Typed</c> does, from a
-/// column of a price type the caller may see, and <see cref="WithoutCost"/> drops the cell of a column that has no name.
+/// column of a price type the caller may see, and <see cref="WithoutCost"/> drops the cell of a column that has no name. <c>Meant</c> holds the
+/// company's codes that the cell may have held before a spreadsheet dropped their zeros.
 /// </summary>
 internal sealed record PriceFileRowError(
     int? Column,
     string Code,
     string Message,
     IReadOnlyList<int>? Rows = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Typed = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Typed = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Meant = null)
 {
     /// <summary>The same fault without what may be a cost: nothing says what a cell under no column name holds.</summary>
     public PriceFileRowError WithoutCost() => Code == ImportCellRules.WithoutHeader.Code ? this with { Typed = null } : this;

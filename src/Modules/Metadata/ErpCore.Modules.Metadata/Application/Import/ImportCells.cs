@@ -11,7 +11,7 @@ namespace ErpCore.Modules.Metadata.Application.Import;
 internal static class ImportCells
 {
     /// <summary>The value of a cell that is not empty; exactly one of the two is null.</summary>
-    public static (JsonNode? Value, Error? Problem) Read(ImportField field, ImportCell cell, Currency currency)
+    public static (JsonNode? Value, Error? Problem) Read(ImportField field, ImportCell cell, Currency currency, ImportChoice? choice = null)
     {
         if (ImportCellRules.Unreadable(cell) is { } unreadable)
         {
@@ -22,7 +22,7 @@ internal static class ImportCells
         if ((field.IsTextOnly && cell.Kind != ImportCellKind.Text)
             || (isText && cell.Kind is ImportCellKind.Date or ImportCellKind.Boolean))
         {
-            return (null, ImportCellRules.NotText);
+            return (null, cell.Kind == ImportCellKind.Number ? ImportCellRules.LostZeros : ImportCellRules.NotText);
         }
 
         return field.Type switch
@@ -30,10 +30,14 @@ internal static class ImportCells
             "number" => (ImportCellRules.DecimalPoint(cell.Text), null),
             "money" => (new JsonObject { ["amount"] = ImportCellRules.DecimalPoint(cell.Text), ["currency"] = currency.Code }, null),
             "boolean" => (Boolean(cell.Text), null),
-            "enum" => Option(field, cell.Text),
+            "enum" => Option(field, cell.Text, choice ?? ImportChoice.None),
             _ => (cell.Text, null),
         };
     }
+
+    /// <summary>The choices a text means: what was said about the word, then what its name, labels and usual words say.</summary>
+    public static IReadOnlyList<string> OptionsOf(ImportField field, string text, ImportChoice choice) =>
+        choice.Word(field.Name, text) is { } said ? [said] : ImportName.Find(text, field.Options);
 
     private static JsonNode Boolean(string text) => text.ToLowerInvariant() switch
     {
@@ -42,9 +46,9 @@ internal static class ImportCells
         _ => text,
     };
 
-    private static (JsonNode? Value, Error? Problem) Option(ImportField field, string text)
+    private static (JsonNode? Value, Error? Problem) Option(ImportField field, string text, ImportChoice choice)
     {
-        var found = ImportName.Find(text, field.Options);
+        var found = OptionsOf(field, text, choice);
         return found.Count > 1
             ? (null, new Error("metadata.import_option_ambiguous", $"More than one choice is called that; write one of: {string.Join(", ", found)}."))
             : (found.Count == 1 ? found[0] : text, null);

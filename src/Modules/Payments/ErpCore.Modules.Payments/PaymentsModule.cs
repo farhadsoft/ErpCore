@@ -1,12 +1,14 @@
 using ErpCore.Infrastructure.Authorization;
 using ErpCore.Infrastructure.Modules;
 using ErpCore.Infrastructure.Idempotency;
+using ErpCore.Infrastructure.Import;
 using ErpCore.Infrastructure.Persistence;
 using ErpCore.Modules.Audit.Contracts;
 using ErpCore.Modules.Identity.Contracts;
 using ErpCore.Modules.Inventory.Contracts;
 using ErpCore.Modules.Ledger.Contracts;
 using ErpCore.Modules.Payments.Application;
+using ErpCore.Modules.Payments.Application.DebtFile;
 using ErpCore.Modules.Payments.Contracts;
 using ErpCore.Modules.Payments.Domain;
 using ErpCore.Modules.Payments.Endpoints;
@@ -15,6 +17,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace ErpCore.Modules.Payments;
 
@@ -60,9 +63,15 @@ public sealed class PaymentsModule : IModule
         services.AddScoped<StartDates>();
         services.AddScoped<IOpeningService, OpeningService>();
         services.AddScoped<IOpeningDebtService, OpeningDebtService>();
+        services.AddScoped<IOpeningDebtImport, OpeningDebtImportService>();
+        services.TryAddSingleton<ImportLock>();
+        services.TryAddSingleton<ImportSlot>();
         services.AddScoped<ITillService, TillService>();
+        services.AddScoped<ITillCountService, TillCountService>();
+        // What a till held and how much was missing: as the tills themselves (decision 208).
+        services.AddSingleton(new AuditFieldMask(nameof(TillCount), [nameof(TillCount.Counted), nameof(TillCount.Expected)], PaymentsPermissions.Out));
         services.AddScoped<IJournalDueQuery, PaymentsJournalDue>();
     }
 
-    public void MapEndpoints(IEndpointRouteBuilder app) => app.MapGroup("/api/payments").MapPayments().MapPaymentsExports().MapExpenses().MapExpenseArticles().MapAdvances().MapTills().MapShopDay().MapMoneyMoves().MapSupplierPayments().MapOpeningDebts().MapCustomerDebts();
+    public void MapEndpoints(IEndpointRouteBuilder app) => app.MapGroup("/api/payments").MapPayments().MapPaymentsExports().MapExpenses().MapExpenseArticles().MapAdvances().MapTills().MapTillCounts().MapShopDay().MapMoneyMoves().MapSupplierPayments().MapOpeningDebts().MapOpeningDebtImport().MapCustomerDebts();
 }

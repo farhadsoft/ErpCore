@@ -175,6 +175,16 @@ public sealed class CompanyProfileTests(PostgresFixture postgres) : IAsyncLifeti
     }
 
     [Fact]
+    public async Task A_company_name_with_a_line_break_is_refused_as_at_sign_up()
+    {
+        var refused = await _harness.PutJsonAsync("/api/identity/company", new { name = "Seller\nSp. z o.o." });
+
+        Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+        var problem = await refused.Content.ReadFromJsonAsync<JsonElement>(Ct);
+        Assert.Equal("identity.company_invalid", problem.GetProperty("code").GetString());
+    }
+
+    [Fact]
     public async Task An_oversized_logo_is_refused_before_it_is_stored()
     {
         var bytes = new byte[(512 * 1024) + 1];

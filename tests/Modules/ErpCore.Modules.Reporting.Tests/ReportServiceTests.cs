@@ -1361,6 +1361,13 @@ public sealed class ReportServiceTests
 
         public Task<IReadOnlyList<PartySearchHit>> SearchAsync(string text, PartyRole role, int limit, CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyList<PartySearchHit>>([]);
+
+        public Task<IReadOnlyDictionary<Guid, PartySummary>> GetManyAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task<IReadOnlyList<PartyMatch>> MatchAsync(
+            PartyRole role, IReadOnlyList<PartyDescription> rows, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
     }
 
     private sealed class FakeProducts(string? goldUnit) : IProductQuery
@@ -1398,6 +1405,8 @@ public sealed class ReportServiceTests
 
         public Task<IReadOnlyList<ProductSearchHit>> SearchAsync(string text, int limit, CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyList<ProductSearchHit>>([]);
+
+        public Task<GoodsPage> GoodsAsync(int skip, int take, CancellationToken cancellationToken) => throw new NotSupportedException();
     }
 
     private sealed class FakeReservations(IReadOnlyList<ReservationInfo> rows) : IReservationQuery

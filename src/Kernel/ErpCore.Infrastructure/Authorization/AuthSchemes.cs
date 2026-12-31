@@ -29,4 +29,10 @@ public static class AuthSchemes
     /// the new token at once. The key is the session's secret id: it stays in the request and is never logged.
     /// </summary>
     public const string BffSessionKeyItem = "erp.session_key";
+
+    /// <summary>
+    /// The request item that holds the key of the session a company switch is replacing. The store then ends that session and writes
+    /// the new one in one step, and writes nothing if it was already ended (<see cref="SessionEndedException"/>).
+    /// </summary>
+    public const string BffReplacedSessionItem = "erp.replaced_session_key";
 }

@@ -31,6 +31,12 @@ const definition = (name: string) => ({
   fields: [
     { name: name === 'product' ? 'code' : 'taxId', type: 'string', label: { en: 'Key', az: name === 'product' ? 'Kod' : 'VÖEN' } },
     { name: 'name', type: 'string', label: { en: 'Name', az: 'Ad' } },
+    {
+      name: 'unit',
+      type: 'enum',
+      label: { en: 'Unit', az: 'Vahid' },
+      options: [{ value: 'C62', label: { en: 'Piece', az: 'Ədəd' } }],
+    },
   ],
 })
 
@@ -48,7 +54,7 @@ const row = (number: number, outcome: string, more: Row = {}): Row => ({
 const mixed = [
   row(2, 'new'),
   row(3, 'existing', { existing: { id: 'p-9', isActive: false, markedForDeletion: true } }),
-  row(4, 'invalid', { errors: [{ field: 'unit', column: 3, code: 'catalog.unit_invalid', message: 'Unknown unit.' }] }),
+  row(4, 'invalid', { errors: [{ field: 'unit', column: 3, code: 'catalog.unit_invalid', message: 'Unknown unit.', typed: 'vedrə', allowed: ['C62', 'KGM'] }] }),
   row(5, 'new'),
   row(6, 'invalid', {
     key: null,
@@ -77,6 +83,9 @@ let sent: Sent[] = []
 let got: string[] = []
 let check: () => Response | Promise<Response>
 let apply: () => Response | Promise<Response>
+/** What the server reads the columns as, and the queries it was asked with. */
+let look: (query: URLSearchParams) => Response
+let looked: URLSearchParams[] = []
 
 beforeEach(() => {
   permissions = ['*']
@@ -86,10 +95,16 @@ beforeEach(() => {
   got = []
   check = () => json(200, answer(false, clean))
   apply = () => json(200, answer(true, written))
+  look = () => json(404, { title: 'Not stubbed' })
+  looked = []
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(String(input), window.location.origin)
+      if (init?.method === 'POST' && url.pathname.endsWith('/import/columns')) {
+        looked.push(url.searchParams)
+        return look(url.searchParams)
+      }
       if (init?.method === 'POST' && url.pathname.endsWith('/import')) {
         sent.push({
           path: url.pathname,
@@ -236,7 +251,14 @@ describe('products and customers from a file', () => {
     const shown = await bodyRows()
     expect(shown.map((each) => Number(/^\d+/.exec(each)![0]))).toEqual([4, 6, 2, 5, 3])
     expect(counts()).toBe(`${words['import.outcome.invalid']}2${words['import.outcome.new']}2${words['import.outcome.existing']}1`)
-    expect(shown[0]).toContain(words['record.refusal.catalog.unit_invalid'])
+    // What the file says, and what it may say: by name, or by code where the definition has no name.
+    expect(shown[0]).toContain(
+      [
+        words['record.refusal.catalog.unit_invalid'],
+        words['import.row.typed'].replace('{value}', 'vedrə'),
+        words['import.row.allowed'].replace('{values}', 'Ədəd, KGM'),
+      ].join(' '),
+    )
     // The other rows that repeat it, not its own number.
     expect(shown[1]).toContain(words['import.row.duplicate.product'].replace('{rows}', '2'))
     expect(shown[1]).toContain(words['record.rule.required'])
@@ -559,5 +581,153 @@ describe('products and customers from a file', () => {
     await table()
     confirm()
     expect((await screen.findByRole('alert')).className).toBe('state-error import-problem')
+  })
+})
+
+/* ERPCO-960: which column of the file is which field. */
+describe('matching the columns of a file', () => {
+  const fields = [
+    { name: 'code', label: 'Kod', needed: false },
+    { name: 'name', label: 'Ad', needed: true },
+    { name: 'unit', label: 'Vahid', needed: false, options: [{ value: 'C62', label: 'Ədəd' }] },
+  ]
+  const column = (number: number, header: string, more: object = {}) => ({
+    column: number,
+    header,
+    samples: ['1'],
+    elsewhere: [],
+    ...more,
+  })
+  const found = (columns: object[], vocabulary: object[] = []) =>
+    json(200, { rows: 2, columns, fields, words: vocabulary, wordCount: vocabulary.length })
+  const unknownHeaders = () =>
+    problem(400, 'metadata.import_header_invalid', { columns: [{ column: 1, header: 'Mal', problem: 'unknown' }] })
+
+  const pick = (name: string, value: string) => fireEvent.change(screen.getByRole('combobox', { name }), { target: { value } })
+  const run = () =>
+    screen.getByRole<HTMLButtonElement>('button', { name: words['columnMatch.check'].replace('{count}', '2') })
+  const said = () => screen.queryAllByRole('listitem').map(plain)
+  const queries = () => sent.map((each) => new URLSearchParams(each.query))
+
+  it('asks about headers it does not know, and sends the answer with the check and the load', async () => {
+    check = () => (sent.at(-1)!.query.includes('columns=') ? json(200, answer(false, clean)) : unknownHeaders())
+    look = () =>
+      found([
+        column(1, 'Mal', { field: 'name' }),
+        column(2, 'Nömrə', { problem: 'ambiguous' }),
+        column(3, 'Satış', { problem: 'unknown', elsewhere: ['prices'] }),
+      ])
+    await open()
+    choose()
+
+    await screen.findByRole('table', { name: words['columnMatch.columns'] })
+    expect(looked[0].get('language')).toBe('az')
+    expect(screen.getByRole<HTMLSelectElement>('combobox', { name: 'Mal' }).value).toBe('name')
+    expect(screen.getByRole<HTMLSelectElement>('combobox', { name: 'Nömrə' }).value).toBe('')
+    expect(screen.getByRole<HTMLSelectElement>('combobox', { name: 'Satış' }).value).toBe('-')
+    expect(screen.getByText(words['columnMatch.elsewhere.prices'])).toBeTruthy()
+    expect(said()).toEqual([words['columnMatch.problem.unchosen'].replace('{column}', 'Nömrə')])
+    expect(run().disabled).toBe(true)
+
+    pick('Nömrə', 'code')
+    expect(said()).toEqual([])
+    fireEvent.click(run())
+    await table()
+    expect(queries().at(-1)!.get('columns')).toBe('1:name,2:code,3:-')
+
+    confirm()
+    await waitFor(() => expect(sent.some((each) => each.query.includes('apply=true'))).toBe(true))
+    const loadedWith = queries().at(-1)!
+    expect([loadedWith.get('apply'), loadedWith.get('columns')]).toEqual(['true', '1:name,2:code,3:-'])
+  })
+
+  it('says at once a needed field with no column and a field chosen twice', async () => {
+    check = () => unknownHeaders()
+    look = () => found([column(1, 'Mal', { problem: 'unknown' }), column(2, 'Kodu', { problem: 'unknown' })])
+    await open()
+    choose()
+    await screen.findByRole('table', { name: words['columnMatch.columns'] })
+
+    pick('Mal', 'code')
+    pick('Kodu', 'code')
+    expect(said()).toEqual([
+      words['columnMatch.problem.twice'].replace('{field}', 'Kod').replace('{columns}', '«Mal», «Kodu»'),
+      words['columnMatch.problem.needed'].replace('{field}', 'Ad'),
+    ])
+    expect(run().disabled).toBe(true)
+    pick('Mal', 'name')
+    expect(said()).toEqual([])
+    expect(run().disabled).toBe(false)
+  })
+
+  it('tells two columns with one header apart by their place', async () => {
+    check = () => unknownHeaders()
+    look = () => found([column(1, 'Mal', { problem: 'unknown' }), column(2, 'Mal', { problem: 'unknown' })])
+    await open()
+    choose()
+    await screen.findByRole('table', { name: words['columnMatch.columns'] })
+    const named = (place: number) => `Mal (${words['import.columnNumber'].replace('{number}', String(place))})`
+
+    pick(named(1), 'code')
+    pick(named(2), 'code')
+    expect(said()[0]).toBe(
+      words['columnMatch.problem.twice'].replace('{field}', 'Kod').replace('{columns}', `«${named(1)}», «${named(2)}»`),
+    )
+  })
+
+  it('asks what a word of the file means and sends it with the check', async () => {
+    const unknownWord = [
+      row(2, 'invalid', {
+        errors: [{ field: 'unit', column: 2, code: 'catalog.unit_invalid', message: 'Unknown.', typed: 'vedrə', allowed: ['C62'] }],
+      }),
+    ]
+    check = () => json(200, answer(false, sent.at(-1)!.query.includes('word=') ? clean : unknownWord))
+    look = () =>
+      found(
+        [column(1, 'Ad', { field: 'name' }), column(2, 'Vahid', { field: 'unit' })],
+        [{ field: 'unit', word: 'vedrə', value: null, rows: 1 }],
+      )
+    await open()
+    choose()
+
+    const name = words['columnMatch.word'].replace('{word}', 'vedrə').replace('{field}', 'Vahid').replace('{rows}', '1')
+    const word = await screen.findByRole<HTMLSelectElement>('combobox', { name })
+    pick(name, 'C62')
+    expect(word.value).toBe('C62')
+    fireEvent.click(run())
+    await table()
+    expect(queries().at(-1)!.getAll('word')).toEqual(['unit:C62:vedrə'])
+  })
+
+  it('reads the words again when a column is given to a field with choices, and drops them when it is taken away', async () => {
+    check = () => unknownHeaders()
+    look = (query) =>
+      query.get('columns')?.includes('2:unit')
+        ? found([], [{ field: 'unit', word: 'dənə', value: 'C62', rows: 2 }])
+        : found([column(1, 'Ad', { field: 'name' }), column(2, 'Ölçü', { problem: 'unknown' })])
+    await open()
+    choose()
+    await screen.findByRole('table', { name: words['columnMatch.columns'] })
+    expect(screen.queryByRole('heading', { name: words['columnMatch.words'] })).toBeNull()
+
+    pick('Ölçü', 'unit')
+    await screen.findByRole('heading', { name: words['columnMatch.words'] })
+    expect(looked.at(-1)!.get('columns')).toBe('1:name,2:unit')
+    pick('Ölçü', '-')
+    expect(screen.queryByRole('heading', { name: words['columnMatch.words'] })).toBeNull()
+  })
+
+  it('goes back from a checked file to its columns', async () => {
+    look = () => found([column(1, 'Kod', { field: 'code' }), column(2, 'Ad', { field: 'name' })])
+    await open()
+    choose()
+    await table()
+    expect(looked).toEqual([])
+    fireEvent.click(screen.getByRole('button', { name: words['columnMatch.change'] }))
+    await screen.findByRole('table', { name: words['columnMatch.columns'] })
+    pick('Kod', '-')
+    fireEvent.click(run())
+    await table()
+    expect(queries().at(-1)!.get('columns')).toBe('1:-,2:name')
   })
 })

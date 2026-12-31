@@ -3,6 +3,7 @@ import type { ArticleHolder } from '../catalog/articles'
 import { saveBlob, serverFileName } from '../download'
 import { ProblemError, readProblem } from '../metadata/api'
 import type { FieldRule } from '../metadata/types'
+import { choiceQuery, lookAtFile, type FileChoice, type ImportLook } from './match'
 
 /* Products and customers from a file: the template, the check that writes nothing, and the load. */
 
@@ -23,6 +24,9 @@ export type ImportRowError = {
   total?: number | null
   /** The article typed in the row, where the problem is about it. */
   article?: string | null
+  /** What a cell holds that is none of its field's choices, and the values that are. */
+  typed?: string | null
+  allowed?: string[] | null
 }
 
 /** A check says `new`, `existing` or `invalid`; a load says `created`, `skipped` or `failed`. */
@@ -98,8 +102,10 @@ export async function sendImportFile(
   upload: ImportUpload,
   apply: boolean,
   signal?: AbortSignal,
+  choice?: FileChoice,
 ): Promise<ImportReport> {
-  const response = await apiFetch(`${path(entity)}${apply ? '?apply=true' : ''}`, {
+  const query = choiceQuery(choice, new URLSearchParams(apply ? { apply: 'true' } : {})).toString()
+  const response = await apiFetch(`${path(entity)}${query && `?${query}`}`, {
     method: 'POST',
     headers: { 'Content-Type': upload.type },
     body: upload.bytes,
@@ -108,4 +114,14 @@ export async function sendImportFile(
   if (response.ok) return (await response.json()) as ImportReport
   const body = (await response.clone().json().catch(() => null)) as RefusalBody | null
   throw new ImportRefusal(await readProblem(response), body)
+}
+
+export function lookImportFile(
+  entity: ImportEntity,
+  upload: ImportUpload,
+  language: string,
+  columns?: string,
+  signal?: AbortSignal,
+): Promise<ImportLook> {
+  return lookAtFile(`${path(entity)}/columns`, upload, choiceQuery({ columns }, new URLSearchParams({ language })), signal)
 }

@@ -33,6 +33,8 @@ import {
   type OpeningInput,
   type Till,
 } from './api'
+import { DebtFile } from './DebtFile'
+import type { DebtSide } from './debtFileApi'
 import { OpeningDebts } from './OpeningDebts'
 
 /** One figure the company starts with: a till's cash or the money in the bank. */
@@ -79,90 +81,112 @@ export function OpeningMoney({ atDebts }: { atDebts?: boolean }) {
     setVersion((current) => current + 1)
   }
 
+  // The load of old debts from a file takes the page; the page stays behind it, with what was typed on it.
+  const [fileOf, setFileOf] = useState<DebtSide | null>(null)
+  const [loads, setLoads] = useState(0)
+  const fromFile = (side: DebtSide) => {
+    setSaid(null)
+    setFileOf(side)
+  }
+
   return (
-    <section className="records journal opening-money" aria-busy={read.loading}>
-      <div className="journal-heading">
-        <h2>{label('nav.item.openingMoney')}</h2>
-      </div>
-      {said && (
-        <p role="status" className="toast">
-          {label(said)}
-        </p>
-      )}
-      {read.failure !== null && (
-        <LoadError
-          text={intl.formatMessage(message('journal.error'), { reason: reason(read.failure) })}
-          cause={read.failure}
-          onRetry={read.retry}
-        />
-      )}
-      {!shown && read.loading && <Skeleton />}
-      {shown && (
-        <Figures
-          openings={shown.openings}
-          tills={shown.tills}
-          enters={can(user, 'payments.opening')}
-          keys={keys}
-          owes={(debts?.rows.length ?? 0) > 0}
-          onChanged={changed}
-          onReverse={(figure) => {
-            setSaid(null)
-            setReversing(figure)
-          }}
-        />
-      )}
-      {readsDebts && debtsRead.failure !== null && (
-        <LoadError
-          text={intl.formatMessage(message('journal.error'), { reason: reason(debtsRead.failure) })}
-          cause={debtsRead.failure}
-          onRetry={debtsRead.retry}
-        />
-      )}
-      {shown && readsDebts && debts && shown.openings.startDate !== null && (
-        <OpeningDebts
-          rows={debts.rows}
-          country={debts.country}
+    <>
+      {fileOf && shown?.openings.startDate && (
+        <DebtFile
+          side={fileOf}
           startDate={shown.openings.startDate}
-          currency={shown.openings.currency}
-          enters={can(user, 'payments.opening')}
-          pays={can(user, 'payments.write')}
-          keys={keys}
-          onChanged={changed}
-          onAsk={() => setSaid(null)}
-          arrive={atDebts}
+          onClose={() => {
+            setFileOf(null)
+            setLoads((current) => current + 1)
+            changed(null)
+          }}
         />
       )}
-      {reversing?.live && (
-        <ReverseForm
-          title="opening.reverse.title"
-          record={reversing.live}
-          undated={{ closed: 'opening.reverse.closed' }}
-          hint="opening.reverse.hint"
-          action="journal.action.cancelRecord"
-          personalHint="journal.reverse.hintPersonal"
-          send={(input, key) => reverseOpening(reversing.live!.id, input.reason, key)}
-          keys={keys}
-          onReversed={() => {
-            setReversing(null)
-            changed('opening.reverse.done')
-          }}
-          onClose={(stale) => {
-            setReversing(null)
-            if (stale) changed(null)
-          }}
-        >
-          <dl className="dialog-summary">
-            <div>
-              <dt>{label('opening.where')}</dt>
-              <dd>{reversing.name}</dd>
-            </div>
-            <Amount label={label('payment.amount')} opening={reversing.live} />
-          </dl>
-        </ReverseForm>
-      )}
-      {/* Debts are dated the start date, and they are cost figures: without the right to see costs they are not shown. */}
-      {shown?.openings.startDate && can(user, 'payments.out') && can(user, 'inventory.cost.read') && <OpeningSupplierDebts currency={shown.openings.currency} arrive={atDebts && suppliersOnly} />}
-    </section>
+      <section className="records journal opening-money" aria-busy={read.loading} hidden={fileOf !== null}>
+        <div className="journal-heading">
+          <h2>{label('nav.item.openingMoney')}</h2>
+        </div>
+        {said && (
+          <p role="status" className="toast">
+            {label(said)}
+          </p>
+        )}
+        {read.failure !== null && (
+          <LoadError
+            text={intl.formatMessage(message('journal.error'), { reason: reason(read.failure) })}
+            cause={read.failure}
+            onRetry={read.retry}
+          />
+        )}
+        {!shown && read.loading && <Skeleton />}
+        {shown && (
+          <Figures
+            openings={shown.openings}
+            tills={shown.tills}
+            enters={can(user, 'payments.opening')}
+            keys={keys}
+            owes={(debts?.rows.length ?? 0) > 0}
+            onChanged={changed}
+            onReverse={(figure) => {
+              setSaid(null)
+              setReversing(figure)
+            }}
+          />
+        )}
+        {readsDebts && debtsRead.failure !== null && (
+          <LoadError
+            text={intl.formatMessage(message('journal.error'), { reason: reason(debtsRead.failure) })}
+            cause={debtsRead.failure}
+            onRetry={debtsRead.retry}
+          />
+        )}
+        {shown && readsDebts && debts && shown.openings.startDate !== null && (
+          <OpeningDebts
+            rows={debts.rows}
+            country={debts.country}
+            startDate={shown.openings.startDate}
+            currency={shown.openings.currency}
+            enters={can(user, 'payments.opening')}
+            pays={can(user, 'payments.write')}
+            keys={keys}
+            onChanged={changed}
+            onAsk={() => setSaid(null)}
+            arrive={atDebts}
+            onFromFile={() => fromFile('customer')}
+          />
+        )}
+        {reversing?.live && (
+          <ReverseForm
+            title="opening.reverse.title"
+            record={reversing.live}
+            undated={{ closed: 'opening.reverse.closed' }}
+            hint="opening.reverse.hint"
+            action="journal.action.cancelRecord"
+            personalHint="journal.reverse.hintPersonal"
+            send={(input, key) => reverseOpening(reversing.live!.id, input.reason, key)}
+            keys={keys}
+            onReversed={() => {
+              setReversing(null)
+              changed('opening.reverse.done')
+            }}
+            onClose={(stale) => {
+              setReversing(null)
+              if (stale) changed(null)
+            }}
+          >
+            <dl className="dialog-summary">
+              <div>
+                <dt>{label('opening.where')}</dt>
+                <dd>{reversing.name}</dd>
+              </div>
+              <Amount label={label('payment.amount')} opening={reversing.live} />
+            </dl>
+          </ReverseForm>
+        )}
+        {/* Debts are dated the start date, and they are cost figures: without the right to see costs they are not shown. */}
+        {shown?.openings.startDate && can(user, 'payments.out') && can(user, 'inventory.cost.read') && <OpeningSupplierDebts currency={shown.openings.currency} arrive={atDebts && suppliersOnly} reload={loads} onFromFile={() => fromFile('supplier')} />}
+      </section>
+    </>
   )
 }
 

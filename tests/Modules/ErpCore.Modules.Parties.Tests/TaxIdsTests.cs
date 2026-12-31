@@ -107,4 +107,25 @@ public sealed class TaxIdsTests
         Assert.True(result.IsSuccess);
         Assert.Null(result.Value);
     }
+
+    /// <summary>A file does not say the country, so every way the same text can have been stored is asked for.</summary>
+    [Theory]
+    [InlineData("PL", "123-456-32-18")]
+    [InlineData("PL", "PL 1234563218")]
+    [InlineData("DE", "123456788")]
+    [InlineData("AZ", "1400057421")]
+    [InlineData("FR", "fr 12.345")]
+    public void What_a_file_says_finds_what_was_stored(string country, string typed)
+    {
+        var stored = TaxIds.Normalize(country, PartyKind.Legal, typed);
+
+        Assert.True(stored.IsSuccess);
+        Assert.Contains(stored.Value, TaxIds.StoredForms(typed));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(" ")]
+    [InlineData("-")]
+    public void A_cell_without_a_tax_id_has_no_form(string? typed) => Assert.Empty(TaxIds.StoredForms(typed));
 }

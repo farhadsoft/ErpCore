@@ -16,6 +16,9 @@ internal interface ILedgerService
 
     Task<Result<RoleView>> SetRoleAsync(string role, string accountCode, CancellationToken cancellationToken);
 
+    /// <summary>Whether this request's trial balance is added up from a few rows of day totals, not from the whole journal.</summary>
+    bool TrialBalanceIsSmall { get; }
+
     Task<Result<TrialBalanceView>> TrialBalanceAsync(DateOnly? from, DateOnly? to, CancellationToken cancellationToken);
 
     Task<Result<AccountCardView>> AccountCardAsync(

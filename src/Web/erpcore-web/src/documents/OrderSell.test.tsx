@@ -201,6 +201,30 @@ describe('the Sell window', () => {
     expect(document.activeElement).toBe(quantity(dialog, 2))
   })
 
+  it('names only the empty box, the date or the warehouse, and puts the cursor in it (decision 174)', async () => {
+    const server = api(() => order(), made)
+    await openOrder()
+    const dialog = await sellWindow()
+    const date = dialog.querySelector<HTMLInputElement>('input[type="date"]')!
+
+    fireEvent.change(date, { target: { value: '' } })
+    create(dialog)
+    await within(dialog).findByText(az['order.invoice.incomplete.date'])
+    expect(document.activeElement).toBe(date)
+    expect(sent(server)).toHaveLength(0)
+  })
+
+  it('asks a member with no warehouse on the order only for the warehouse (decision 174)', async () => {
+    const server = api(() => order({ warehouseId: null }), made)
+    await openOrder()
+    const dialog = await sellWindow()
+
+    create(dialog)
+    await within(dialog).findByText(az['order.invoice.incomplete.warehouse'])
+    expect(document.activeElement).toBe(dialog.querySelector('.dialog-fields input'))
+    expect(sent(server)).toHaveLength(0)
+  })
+
   it('says under each line what is wrong with its quantity and sends nothing', async () => {
     const server = api(() => order({ lines: [line(1, '10', '4'), line(2, '3', '3')] }), made)
     await openOrder()

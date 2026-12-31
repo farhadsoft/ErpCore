@@ -20,6 +20,7 @@ import { MoneyMoves, ReverseMove, type Move } from './MoneyMoves'
 import { MoveMoneyDialog } from './MoveMoneyDialog'
 import { OwnerMoneyDialog } from './OwnerMoneyDialog'
 import { opposite as minus } from './TillAfter'
+import { TillCount, type CountedTill } from './TillCount'
 
 const ALL = 'all'
 /** The cash of no shop, among the shops' ids. */
@@ -40,12 +41,21 @@ export function Tills({ initialDate }: { initialDate?: string }) {
   const [creating, setCreating] = useState<{ warehouseId?: string; currency: string } | null>(null)
   const [reversing, setReversing] = useState<Expense | null>(null)
   const [keys] = useState(() => new ActionKeys())
+  const [counting, setCounting] = useState<CountedTill | null>(null)
   const tills = useRead(`tills:${version}`, listTills)
   const reload = () => setVersion((current) => current + 1)
 
   function choose(key: string) {
     setDone(null)
     setChosen(key)
+  }
+
+  if (counting) {
+    return (
+      <section className="records journal tills">
+        <TillCount till={counting} backLabel="tillCount.backToTills" onClose={() => setCounting(null)} />
+      </section>
+    )
   }
 
   return (
@@ -73,6 +83,10 @@ export function Tills({ initialDate }: { initialDate?: string }) {
           chosen={chosen}
           version={version}
           onChoose={choose}
+          onCount={(till) => {
+            setDone(null)
+            setCounting(till)
+          }}
           onExpense={(warehouseId) => {
             setDone(null)
             setCreating({ warehouseId, currency: tills.data!.currency })
@@ -161,15 +175,17 @@ type BalancesProps = {
   chosen: string | null
   version: number
   onChoose: (key: string) => void
+  onCount: (till: CountedTill) => void
   onExpense: (warehouseId?: string) => void
   onReverse: (expense: Expense) => void
   onMoving: (window: 'move' | 'owner', tillId?: string | null) => void
   onUndo: (move: Move) => void
 }
 
-function Balances({ initialDate, list, chosen, version, onChoose, onExpense, onReverse, onMoving, onUndo }: BalancesProps) {
+function Balances({ initialDate, list, chosen, version, onChoose, onCount, onExpense, onReverse, onMoving, onUndo }: BalancesProps) {
   const intl = useIntl()
   const format = useDisplayFormat()
+  const { user } = useAuth()
   const label = (key: MessageKey) => intl.formatMessage(message(key))
   const nameOf = (till: Till) => till.name ?? label('till.noShop')
 
@@ -182,6 +198,8 @@ function Balances({ initialDate, list, chosen, version, onChoose, onExpense, onR
   const shops = list.rows.some((row) => row.warehouseId !== null)
   // Nothing new goes into a closed shop's till, and with shops an expense and the owner's money name one.
   const spends = !till || (till.warehouseId === null ? !shops : till.active)
+  // One till is counted at a time, and only where new money could go: not the cash of no shop while shops are in use.
+  const counted = till && spends && can(user, 'payments.write') ? till : undefined
 
   return (
     <>
@@ -211,6 +229,15 @@ function Balances({ initialDate, list, chosen, version, onChoose, onExpense, onR
           {spends && (
             <button type="button" className="journal-button primary" onClick={() => onExpense(till?.warehouseId ?? undefined)}>
               {label('expense.create')}
+            </button>
+          )}
+          {counted && (
+            <button
+              type="button"
+              className="journal-button"
+              onClick={() => onCount({ warehouseId: counted.warehouseId, name: counted.name, currency: list.currency })}
+            >
+              {label('tillCount.title')}
             </button>
           )}
           <button type="button" className="journal-button" onClick={() => onMoving('move', till && till.warehouseId)}>

@@ -20,7 +20,31 @@ public interface IPartyQuery
     /// <paramref name="text"/>, case-insensitively, by name. The global search box reads its customers and suppliers here.
     /// </summary>
     Task<IReadOnlyList<PartySearchHit>> SearchAsync(string text, PartyRole role, int limit, CancellationToken cancellationToken);
+
+    /// <summary>The parties of <paramref name="ids"/> that exist in the current company, keyed by id, in one read.</summary>
+    Task<IReadOnlyDictionary<Guid, PartySummary>> GetManyAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Whom the rows of a file mean, one answer per row and in the same order: the parties of the current company in
+    /// <paramref name="role"/> with the row's tax id, or, when the row has none, with exactly its name, letter case aside. Nothing is
+    /// guessed: two parties are both answered, deactivated ones too, and a row nobody is found for only gets a hint.
+    /// </summary>
+    Task<IReadOnlyList<PartyMatch>> MatchAsync(
+        PartyRole role, IReadOnlyList<PartyDescription> rows, CancellationToken cancellationToken);
 }
+
+/// <summary>How a row of a file names a party; the tax id is as it is written there.</summary>
+public sealed record PartyDescription(string? TaxId, string? Name);
+
+/// <summary>
+/// Whom a row means. <see cref="Nearest"/> is only for a row nobody was found for: the name of the one active party whose name is close,
+/// for a person to read. It is never a choice.
+/// </summary>
+public sealed record PartyMatch(IReadOnlyList<PartySummary> Found, string? Nearest = null);
+
+/// <summary>What decides whether a document may name a party.</summary>
+public sealed record PartySummary(
+    Guid Id, string Name, string? TaxId, bool IsCustomer, bool IsSupplier, bool IsActive, bool IsRetailBuyer);
 
 /// <summary>The role a party is searched in: one party can be both, and then it is a hit in both.</summary>
 public enum PartyRole

@@ -1928,6 +1928,19 @@ fieldset.form-body {
   box-shadow: inset 3px 0 0 var(--error);
 }
 
+/* A line short of stock says so under itself, with what to do about it (ERPCO-966). */
+.line-short p {
+  margin: var(--space-2) 0 0;
+  color: var(--error);
+}
+
+.line-short-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-block-start: var(--space-2);
+}
+
 /* A refused save that lists several lines is a block, spaced as the one-sentence refusal is. */
 .form-refusal {
   margin-block: 1em;
@@ -3079,6 +3092,50 @@ td .line-stock {
   font-size: var(--text-13);
 }
 
+/* Which column of a file is which field (ERPCO-960). */
+.column-match :is(th, td) {
+  overflow-wrap: anywhere;
+}
+
+.column-match select,
+.column-words select,
+.column-warehouse select {
+  max-width: 100%;
+}
+
+.column-note {
+  display: block;
+  font-size: var(--text-13);
+}
+
+.column-unsure {
+  color: var(--red);
+}
+
+.column-words {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+}
+
+.column-words label,
+.column-warehouse {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.column-warehouse {
+  margin: var(--space-3) 0 0;
+}
+
+.column-problems {
+  margin: var(--space-3) 0 0;
+  padding-inline-start: var(--space-4);
+  color: var(--red);
+}
+
 /* The confirm dialog (ERPCO-270): mark, question, the record, what follows, then the answers. */
 .modal.confirm {
   width: min(29.5rem, 100%);
@@ -3752,6 +3809,11 @@ td .line-stock {
 }
 
 /* Old debts of customers: the list, then the lines being entered. */
+/* The page stays behind the load from a file, with what was typed on it. */
+.opening-money[hidden] {
+  display: none;
+}
+
 .opening-debts {
   margin-block-start: var(--space-4);
 }
@@ -6304,4 +6366,172 @@ li .problem-list > * {
 
 .day-total .day-money > * + * {
   margin-block-start: var(--space-2);
+}
+
+/* A card opened on what is owed: the parts that are typed on wait behind their headings (ERPCO-942). */
+.card-fold-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  inline-size: 100%;
+  min-block-size: 44px;
+  margin-block-start: var(--space-3);
+  padding-inline: var(--space-3);
+  border: 1px solid var(--rule);
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.card-fold-toggle::after {
+  content: '▸';
+}
+
+.card-fold-toggle[aria-expanded='true']::after {
+  content: '▾';
+}
+
+.customer-debt-lead {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.customer-debt-lead > .customer-debt-total {
+  font-size: var(--text-27);
+  line-height: 1.3;
+}
+
+.customer-debt-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.customer-debt-rows li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-block-size: 44px;
+  border-block-start: 1px solid var(--rule);
+}
+
+.customer-debt-rows li span .muted {
+  display: block;
+}
+
+.customer-debt-rows li strong {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* The count of a till (ERPCO-975): one narrow column, its answers at the foot. */
+.till-count {
+  display: grid;
+  gap: var(--space-3);
+  max-inline-size: 36rem;
+}
+
+.till-count > * {
+  margin: 0;
+}
+
+.till-count-place,
+.till-count-note {
+  color: var(--ink-2);
+}
+
+.till-count-field {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.till-count-field input {
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-block-size: 44px;
+}
+
+.till-count-field input[inputmode='decimal'] {
+  text-align: end;
+}
+
+.till-count-figures,
+.till-count-result,
+.till-count-rows {
+  padding: var(--space-3);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-2);
+  background: var(--surface);
+}
+
+.till-count-figures > div,
+.till-count-result,
+.till-count-rows li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.till-count-figures dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.till-count-result.differs {
+  border-inline-start: 4px solid var(--red);
+}
+
+.till-count-result strong {
+  font-size: var(--text-27);
+  font-variant-numeric: tabular-nums;
+}
+
+.till-count-done {
+  font-weight: 600;
+}
+
+.till-count-rows {
+  list-style: none;
+}
+
+.till-count-rows li {
+  align-items: start;
+  padding-block: var(--space-2);
+}
+
+.till-count-rows li + li {
+  border-block-start: 1px solid var(--rule);
+}
+
+.till-count-rows li > span {
+  display: grid;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.till-count-rows li > span:last-child {
+  justify-items: end;
+  text-align: end;
+}
+
+.till-count-rows small {
+  color: var(--ink-2);
+}
+
+.till-count-bar {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.day-count {
+  margin: 0 0 var(--space-3);
+}
+
+.day-shop > .day-count {
+  margin: 0;
 }

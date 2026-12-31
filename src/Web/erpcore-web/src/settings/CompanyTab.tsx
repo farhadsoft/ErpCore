@@ -60,11 +60,15 @@ export function CompanyTab() {
     },
   })
 
-  /** The boxes hold the length limits, so what the server can still refuse is a name of spaces only or the email address. */
+  /**
+   * The boxes hold the length limits, so what the server can still refuse is a name of spaces only, a name with a hidden character
+   * (a pasted tab) or the email address.
+   */
   function refused(cause: unknown, sent: Company): string | null {
     if (!(cause instanceof ProblemError) || cause.code !== 'identity.company_invalid') return null
     const email = sent.email.trim()
     if (sent.name.trim() === '') return t('settings.saveError', { reason: t('settings.company.nameMissing') })
+    if (/\p{Cc}/u.test(sent.name.trim())) return t('settings.saveError', { reason: t('settings.company.nameControlChars') })
     return email === '' ? null : t('settings.saveError', { reason: t('settings.company.emailInvalid', { typed: email }) })
   }
 

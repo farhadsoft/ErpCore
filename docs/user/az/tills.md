@@ -53,6 +53,19 @@ Bundan sonra:
 
 Aşağıda bu ay həmin kassadan ödənilmiş nağd xərclər durur. **Xərc yaz** və **Ləğv et** [xərclər](expenses.md) səhifəsindəki kimi işləyir.
 
+## Kassanı saymaq
+
+Ödəniş qəbul edən hər kəs bir kassanın nağd pulunu sayıb nəticəni saxlaya bilər. Pul yerindən tərpənmir və jurnala heç nə yazılmır.
+
+1. **Kassanı say** basın: burada, mağazanı seçdikdən sonra, və ya **Günün yekunu** ekranında **Kassada olmalıdır (nağd)** hissəsinin altında, bu gün üçün.
+2. Pulu sayın, məbləği yazın və **Müqayisə et** basın. Ondan əvvəl proqramın rəqəmi göstərilmir. Yazdığınız məbləğ saxlanır və dəyişmir.
+3. Saydığınız pulu, proqrama görə olmalı olanı və **Əskik**, **Artıq** və ya **Düz gəldi** yazısını görürsünüz.
+4. Fərq varsa, səbəbi yazın və **Səbəbi yadda saxla** basın. Səbəb bir dəfə yazılır.
+
+**Sayımlar** kassanın sayımlarını göstərir, ən yenisi yuxarıda: məbləğ, fərq və səbəbi, kim sayıb və nə vaxt. Səhv etmisinizsə, **Yenidən say** basın: yeni sətir əlavə olunur. Mağazalarla məhdudlaşdırılmış istifadəçi öz kassalarının bütün sayımlarını, çıxan pulu görmək hüququ olan hamısını, qalanları isə yalnız özünkünü görür.
+
+Bağlı mağazanın kassası sayılmır; mağazaları olan şirkətdə mağazasız yazılmış nağd pul da sayılmır.
+
 ## Pulu köçürmək
 
 Pul həqiqətən köçürüləndə istifadə edin: bir kassadan o birinə, kassadan banka və ya bankdan kassaya.

@@ -1,6 +1,7 @@
 import { apiFetch } from '../auth/apiFetch'
 import { getJson, withQuery } from '../journal/api'
 import type { PeriodRange } from '../journal/period'
+import type { JournalPage } from '../journal/useJournal'
 import { readProblem } from '../metadata/api'
 
 /* The cash in the tills, and the money the company started with (`/api/payments`). Every amount is a decimal string. */
@@ -58,6 +59,41 @@ export type Opening = {
 export type Openings = { startDate: string | null; currency: string; rows: Opening[] }
 
 export const listTills = (signal: AbortSignal) => getJson<TillList>('/api/payments/tills', signal)
+
+/** One count of a till (decision 208). `difference` is counted less expected; a count is never changed. */
+export type TillCountRow = {
+  id: string
+  warehouseId: string | null
+  warehouseName: string | null
+  date: string
+  counted: string
+  expected: string
+  difference: string
+  currency: string
+  reason: string | null
+  /** True for the person who counted, while a difference has no reason. */
+  canGiveReason: boolean
+  createdAt: string
+  createdBy: string
+}
+
+/** Saves the count; what the program expects comes back with it, and never goes from here. */
+export const countTill = (input: { warehouseId?: string; counted: string }, idempotencyKey: string) =>
+  send<TillCountRow>('POST', '/api/payments/till-counts', input, idempotencyKey)
+
+export const giveCountReason = (id: string, reason: string, idempotencyKey: string) =>
+  send<TillCountRow>('POST', `/api/payments/till-counts/${encodeURIComponent(id)}/reason`, { reason }, idempotencyKey)
+
+/** The counts of one till, newest first; without a warehouse, every count the member may see. */
+export async function listTillCounts(
+  warehouseId: string | null,
+  cursor: string | null,
+  signal: AbortSignal,
+): Promise<JournalPage<TillCountRow>> {
+  const response = await apiFetch(withQuery('/api/payments/till-counts', { warehouseId, cursor }), { signal })
+  if (!response.ok) throw await readProblem(response)
+  return { ...((await response.json()) as { rows: TillCountRow[] }), next: response.headers.get('Next-Cursor') }
+}
 
 /** A shop's till by its id, `null` for the cash of no shop, `undefined` for all of them together. */
 export const readTillDay = (warehouseId: string | null | undefined, signal: AbortSignal) =>

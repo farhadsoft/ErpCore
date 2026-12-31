@@ -12,6 +12,8 @@ import { formatPercent, formatQuantity } from '../../i18n/format'
 import { message, type MessageKey } from '../../i18n/locale'
 import { referenceOf } from '../../i18n/useProblemTitle'
 import type { HeaderProblem } from '../../import/api'
+import { ColumnMatch, useColumnMatchText } from '../../import/ColumnMatch'
+import { choiceOf, newMatch, type Match } from '../../import/match'
 import { addDecimals } from '../../journal/decimal'
 import { ProblemError } from '../../metadata/api'
 import { useRecordRefusal } from '../../metadata/useRecordRefusal'
@@ -20,7 +22,14 @@ import { useVatPayerToday } from '../../sales/useVatPayerToday'
 import { useCompanyDate } from '../../today'
 import { useUnsavedChanges } from '../../unsaved'
 import { defaultVatRate, useVatRates } from '../vatRateField'
-import { downloadPriceTemplate, loadPriceFile, PriceFileRefusal, type PriceFileRow, type PriceFileRowError } from './priceFileApi'
+import {
+  downloadPriceTemplate,
+  loadPriceFile,
+  lookPriceFile,
+  PriceFileRefusal,
+  type PriceFileRow,
+  type PriceFileRowError,
+} from './priceFileApi'
 
 /** The server's bound on the body; a larger file is not sent. */
 const MAX_BYTES = 2 * 1024 * 1024
@@ -38,6 +47,7 @@ const ROW_ERRORS: Record<string, MessageKey> = {
   'catalog.price_file.product_unknown': 'priceSetting.file.row.productUnknown',
   'catalog.price_file.product_marked': 'priceSetting.file.row.productMarked',
   'metadata.import_cell_not_text': 'import.row.notText',
+  'metadata.import_code_two_ways': 'import.row.codeTwoWays',
   'metadata.import_cell_without_header': 'import.row.noHeader',
   'metadata.import_cell_formula': 'import.row.formula',
   'metadata.import_cell_error': 'import.row.cellError',
@@ -70,6 +80,9 @@ const HEADERS: Record<string, MessageKey> = {
   ambiguous: 'priceSetting.file.header.ambiguous',
 }
 
+/** The columns that say which product a row is; every other field is a price. */
+const NAMING = ['', '-', 'Kod', 'Ad']
+
 /** Whether nothing was saved: the server answered so, or the session stopped the load. Anything else may have made the draft. */
 const nothingSaved = (cause: unknown) =>
   cause instanceof ForbiddenError || cause instanceof SessionError || (cause instanceof ProblemError && cause.status < 500)
@@ -99,6 +112,9 @@ export function PriceFileLoad({ onClose, onLoaded }: { onClose: (unsure: boolean
   const [failed, setFailed] = useState<{ cause: unknown } | null>(null)
   // No answer: the draft may have been made, and a second load would make a second one. Only closing the dialog ends this.
   const [unsure, setUnsure] = useState(false)
+  // Which column is which, asked once the server does not know the headers.
+  const [match, setMatch] = useState<Match | null>(null)
+  const matchText = useColumnMatchText()
   const picks = useRef(0)
   const sending = useRef(false)
   const picker = useRef<HTMLInputElement>(null)
@@ -114,6 +130,7 @@ export function PriceFileLoad({ onClose, onLoaded }: { onClose: (unsure: boolean
     setFile(null)
     setFailed(null)
     setFault(null)
+    setMatch(null)
     const type = TYPES[picked.name.split('.').pop()!.toLowerCase()]
     if (!type) return setFault('import.refusal.type')
     if (picked.size > MAX_BYTES) return setFault('import.refusal.tooLarge')
@@ -140,10 +157,18 @@ export function PriceFileLoad({ onClose, onLoaded }: { onClose: (unsure: boolean
     setFailed(null)
     setLoading(true)
     try {
-      onLoaded((await loadPriceFile(chosen)).id)
+      onLoaded((await loadPriceFile(chosen, match ? choiceOf(match) : undefined)).id)
     } catch (cause) {
-      setFailed({ cause })
-      if (!nothingSaved(cause)) setUnsure(true)
+      // Unknown headers are matched on screen; where the columns cannot be read, the refusal names them.
+      const found =
+        !match && cause instanceof PriceFileRefusal && cause.code === 'metadata.import_header_invalid'
+          ? await lookPriceFile(chosen, intl.locale.split('-')[0]).then(newMatch).catch(() => null)
+          : null
+      if (found) setMatch(found)
+      else {
+        setFailed({ cause })
+        if (!nothingSaved(cause)) setUnsure(true)
+      }
     } finally {
       sending.current = false
       setLoading(false)
@@ -187,7 +212,13 @@ export function PriceFileLoad({ onClose, onLoaded }: { onClose: (unsure: boolean
   /** A code this bundle has no words for keeps the server's sentence and the code. What the cell holds follows. */
   function rowError(error: PriceFileRowError, own: number): string {
     const said = rowFault(error, own)
-    return error.typed ? `${said} ${text('import.row.typed', { value: error.typed })}` : said
+    // A number that is a code as it stands may be that one too.
+    const codes = [...(error.code === 'metadata.import_code_two_ways' && error.typed ? [error.typed] : []), ...(error.meant ?? [])]
+    return [
+      said,
+      ...(error.typed ? [text('import.row.typed', { value: error.typed })] : []),
+      ...(codes.length ? [text('import.row.lostZeros', { codes: codes.join(', ') })] : []),
+    ].join(' ')
   }
 
   function rowFault(error: PriceFileRowError, own: number): string {
@@ -208,6 +239,15 @@ export function PriceFileLoad({ onClose, onLoaded }: { onClose: (unsure: boolean
   const standard = Array.isArray(rates) ? rates.find((rate) => rate.code === defaultVatRate(rates, today)) : undefined
   const percent = standard && Number(standard.percent) > 0 ? String(standard.percent) : null
 
+  const unmatched = match
+    ? [
+        ...matchText.problems(match),
+        ...(Object.values(match.matching.columns).every((field) => NAMING.includes(field))
+          ? [text('columnMatch.problem.noPrice')]
+          : []),
+      ]
+    : []
+
   const rows: PriceFileRow[] = failed?.cause instanceof PriceFileRefusal ? failed.cause.rows : []
   const lines = fault
     ? [text(fault)]
@@ -226,7 +266,7 @@ export function PriceFileLoad({ onClose, onLoaded }: { onClose: (unsure: boolean
       isKeyboardDismissDisabled={loading}
       onOpenChange={(open) => !open && close()}
     >
-      <Modal className={rows.length > 0 ? 'modal selection import wide' : 'modal selection import'}>
+      <Modal className={rows.length > 0 || match ? 'modal selection import wide' : 'modal selection import'}>
         <Dialog className="modal-dialog selection-dialog">
           <div className="selection-window" onChange={(event) => event.stopPropagation()}>
             <div className="selection-title">
@@ -308,6 +348,14 @@ export function PriceFileLoad({ onClose, onLoaded }: { onClose: (unsure: boolean
                   {text('import.loading')}
                 </p>
               )}
+              {match && (
+                <ColumnMatch
+                  match={match}
+                  onChange={(change) => setMatch((latest) => latest && change(latest))}
+                  problems={unmatched}
+                  disabled={loading || unsure}
+                />
+              )}
               {rows.length > 0 && (
                 <div className="import-rows">
                   <table aria-label={text('import.rows')}>
@@ -346,7 +394,7 @@ export function PriceFileLoad({ onClose, onLoaded }: { onClose: (unsure: boolean
                 </Button>
                 <Button
                   className="journal-button primary"
-                  isDisabled={loading || !file || unsure}
+                  isDisabled={loading || !file || unsure || unmatched.length > 0}
                   onPress={() => file && void load(file)}
                 >
                   {text('import.load')}

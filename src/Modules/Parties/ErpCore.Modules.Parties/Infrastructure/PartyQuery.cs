@@ -1,3 +1,6 @@
+using System.Linq.Expressions;
+using System.Text;
+using ErpCore.Infrastructure.Import;
 using ErpCore.Infrastructure.Records;
 using ErpCore.Modules.Parties.Contracts;
 using ErpCore.Modules.Parties.Domain;
@@ -16,6 +19,15 @@ internal sealed class PartyQuery(PartiesDbContext db) : IPartyQuery, IPartyNameQ
     /// the name printed on it; a draft invoice or credit note has neither, so only more of the name finds it.
     /// </summary>
     private const int MostNames = 200;
+
+    /// <summary>How many different names one file gets a hint for: each is compared with every name of the company.</summary>
+    private const int MostHints = 100;
+
+    /// <summary>A shorter name is part of too many others to be a hint.</summary>
+    private const int ShortestHint = 4;
+
+    private static readonly Expression<Func<Party, PartySummary>> Summary = party => new PartySummary(
+        party.Id.Value, party.Name, party.TaxId, party.IsCustomer, party.IsSupplier, party.IsActive, party.RetailWarehouseId != null);
 
     public async Task<PartyInfo?> GetAsync(Guid id, CancellationToken cancellationToken)
     {
@@ -116,9 +128,7 @@ internal sealed class PartyQuery(PartiesDbContext db) : IPartyQuery, IPartyNameQ
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
         var pattern = LikePattern.ContainsSearch(text.Trim());
-        var parties = db.Parties.AsNoTracking();
-        parties = role == PartyRole.Customer ? parties.Where(party => party.IsCustomer) : parties.Where(party => party.IsSupplier);
-        return await parties
+        return await InRole(role)
             .Where(party => EF.Functions.Like(LikePattern.Folded(party.Name), pattern, "\\")
                 || (party.TaxId != null && EF.Functions.Like(LikePattern.Folded(party.TaxId), pattern, "\\")))
             .OrderBy(party => party.Name)
@@ -127,4 +137,126 @@ internal sealed class PartyQuery(PartiesDbContext db) : IPartyQuery, IPartyNameQ
             .Select(party => new PartySearchHit(party.Id.Value, party.Name, party.TaxId, party.IsActive))
             .ToListAsync(cancellationToken);
     }
+
+    public async Task<IReadOnlyDictionary<Guid, PartySummary>> GetManyAsync(
+        IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(ids);
+        if (ids.Count == 0)
+        {
+            return new Dictionary<Guid, PartySummary>();
+        }
+
+        var wanted = ids.Select(id => new PartyId(id)).ToArray();
+        return await db.Parties
+            .AsNoTracking()
+            .Where(party => wanted.Contains(party.Id))
+            .Select(Summary)
+            .ToDictionaryAsync(party => party.Id, cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<PartyMatch>> MatchAsync(
+        PartyRole role, IReadOnlyList<PartyDescription> rows, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        var asked = rows.Select(row => (TaxIds: TaxIds.StoredForms(row.TaxId), Name: NameKey(row.Name))).ToList();
+        string[] taxIds = [.. asked.SelectMany(row => row.TaxIds).Distinct(StringComparer.Ordinal)];
+
+        // The database folds more letters into one than an exact name allows, so its answer is narrowed below.
+        string[] names =
+        [
+            .. rows.Zip(asked)
+                .Where(row => row.Second.TaxIds.Count == 0 && row.Second.Name is not null)
+                .Select(row => LikePattern.SearchKey(row.First.Name!.Trim()))
+                .Distinct(StringComparer.Ordinal),
+        ];
+        var found = taxIds.Length == 0 && names.Length == 0
+            ? []
+            : await InRole(role)
+                .Where(party => (party.TaxId != null && taxIds.Contains(party.TaxId)) || names.Contains(LikePattern.Folded(party.Name)))
+                .OrderBy(party => party.Name)
+                .ThenBy(party => party.Id)
+                .Select(Summary)
+                .ToListAsync(cancellationToken);
+        var byTaxId = found.Where(party => party.TaxId is not null).ToLookup(party => party.TaxId!, StringComparer.Ordinal);
+        var byName = found.ToLookup(party => NameKey(party.Name)!, StringComparer.Ordinal);
+        List<PartySummary>[] matches =
+        [
+            .. asked.Select(row => row.TaxIds.Count > 0
+                ? row.TaxIds.SelectMany(taxId => byTaxId[taxId]).ToList()
+                : row.Name is null ? [] : byName[row.Name].ToList()),
+        ];
+
+        var unknown = rows.Zip(matches).Where(row => row.Second.Count == 0).Select(row => row.First.Name).ToList();
+        var nearest = await NearestAsync(role, unknown, cancellationToken);
+        return
+        [
+            .. rows.Zip(matches).Select(row => new PartyMatch(
+                row.Second,
+                row.Second.Count == 0 && row.First.Name is { } name ? nearest.GetValueOrDefault(LikePattern.SearchKey(name.Trim())) : null)),
+        ];
+    }
+
+    /// <summary>For each folded name the one active party whose name holds it or is held by it; a name with two such parties is absent.</summary>
+    private async Task<Dictionary<string, string>> NearestAsync(
+        PartyRole role, IReadOnlyCollection<string?> unknown, CancellationToken cancellationToken)
+    {
+        var nearest = new Dictionary<string, string>(StringComparer.Ordinal);
+        string[] keys =
+        [
+            .. unknown.OfType<string>()
+                .Select(name => LikePattern.SearchKey(name.Trim()))
+                .Where(key => key.Length >= ShortestHint)
+                .Distinct(StringComparer.Ordinal)
+                .Take(MostHints),
+        ];
+        if (keys.Length == 0)
+        {
+            return nearest;
+        }
+
+        var names = (await InRole(role)
+                .Where(party => party.IsActive && party.RetailWarehouseId == null)
+                .Select(party => party.Name)
+                .ToListAsync(cancellationToken))
+            .Select(name => (Name: name, Key: LikePattern.SearchKey(name)))
+            .Where(party => party.Key.Length >= ShortestHint)
+            .ToList();
+        foreach (var key in keys)
+        {
+            var close = names
+                .Where(party => party.Key.Contains(key, StringComparison.Ordinal) || key.Contains(party.Key, StringComparison.Ordinal))
+                .Take(2)
+                .ToList();
+            if (close.Count == 1)
+            {
+                nearest[key] = close[0].Name;
+            }
+        }
+
+        return nearest;
+    }
+
+    /// <summary>A name as two spellings of it are compared: the letters stay, only their case goes. Null for a name with nothing in it.</summary>
+    private static string? NameKey(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return null;
+        }
+
+        try
+        {
+            return ImportText.Fold(name.Normalize(NormalizationForm.FormC));
+        }
+        catch (ArgumentException)
+        {
+            // Not valid Unicode, so it cannot be composed and is compared as it came.
+            return ImportText.Fold(name);
+        }
+    }
+
+    private IQueryable<Party> InRole(PartyRole role) => role == PartyRole.Customer
+        ? db.Parties.AsNoTracking().Where(party => party.IsCustomer)
+        : db.Parties.AsNoTracking().Where(party => party.IsSupplier);
 }

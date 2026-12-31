@@ -1,3 +1,4 @@
+using ErpCore.Infrastructure.Import;
 using ErpCore.SharedKernel;
 
 namespace ErpCore.Modules.Inventory.Application.OpeningFile;
@@ -8,7 +9,11 @@ internal interface IOpeningStockImport
     /// <summary>Whether the company names a characteristic's value on stock, so the file has a column for it.</summary>
     Task<bool> UsesCharacteristicsAsync(CancellationToken cancellationToken);
 
-    Task<Result<OpeningFilePreview>> PreviewAsync(byte[] content, bool isCsv, DateOnly? asOf, CancellationToken cancellationToken);
+    Task<Result<OpeningFilePreview>> PreviewAsync(
+        byte[] content, bool isCsv, DateOnly? asOf, OpeningFileChoice choice, CancellationToken cancellationToken);
+
+    /// <summary>The columns of a file and what each would be; nothing is saved.</summary>
+    Task<Result<ImportLook>> LookAsync(byte[] content, bool isCsv, string? language, ImportChoice choice, CancellationToken cancellationToken);
 
     /// <summary>
     /// Reads and checks the file again, then posts one opening document per warehouse in one transaction. A file with nothing the book is
@@ -19,8 +24,12 @@ internal interface IOpeningStockImport
         bool isCsv,
         DateOnly? asOf,
         Guid? employeeId,
+        OpeningFileChoice choice,
         CancellationToken cancellationToken);
 }
+
+/// <summary>What the person said about a file: which column is what, and the warehouse all of it is about when no column says so.</summary>
+internal sealed record OpeningFileChoice(ImportChoice Columns, Guid? WarehouseId);
 
 /// <summary>How many rows have each outcome, and how many held more decimals than are stored.</summary>
 internal sealed record OpeningFileCounts(int Total, int New, int Existing, int Empty, int Invalid, int Rounded, int NotBooked)

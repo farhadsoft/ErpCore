@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { useIntl } from 'react-intl'
 import { useAuth } from '../auth/AuthProvider'
-import { can } from '../auth/session'
+import { can, isLimited } from '../auth/session'
 import { ProblemText } from '../components/ProblemText'
 import { LoadError, Skeleton } from '../components/states'
 import { DecimalInput } from '../documents/DecimalInput'
@@ -37,7 +37,18 @@ const untouched = (line: Line) => !line.id && !line.amount.trim()
 type Fault = { key: number; field: 'supplier' | 'amount'; said: Said }
 
 /** What the company owed each supplier on its start date: entered once per supplier, and taken back when typed wrong. */
-export function OpeningSupplierDebts({ currency, arrive }: { currency: string; arrive?: boolean }) {
+export function OpeningSupplierDebts({
+  currency,
+  arrive,
+  reload = 0,
+  onFromFile,
+}: {
+  currency: string
+  arrive?: boolean
+  /** Changed when debts were loaded from a file: the list is read again. */
+  reload?: number
+  onFromFile?: () => void
+}) {
   const intl = useIntl()
   const { user } = useAuth()
   const reason = useReason('journal.forbidden')
@@ -47,7 +58,7 @@ export function OpeningSupplierDebts({ currency, arrive }: { currency: string; a
   const [reversing, setReversing] = useState<SupplierDebt | null>(null)
   const [said, setSaid] = useState<MessageKey | null>(null)
   const vatPayer = useVatPayerToday()
-  const read = useRead(`supplier-debts:${version}`, listSupplierDebts)
+  const read = useRead(`supplier-debts:${version}:${reload}`, listSupplierDebts)
   // The list stays on screen while it is read again.
   const [shown, setShown] = useState<SupplierDebt[] | null>(null)
   if (read.data && read.data !== shown) setShown(read.data)
@@ -66,6 +77,9 @@ export function OpeningSupplierDebts({ currency, arrive }: { currency: string; a
   const total = shown && addDecimals(shown.map((debt) => debt.amount))
   // The picker reads the suppliers, which needs a right of its own.
   const enters = can(user, 'payments.opening') && can(user, 'parties.read')
+
+  // A load from a file needs no picker, and it is refused to a member limited to shops.
+  const loads = can(user, 'payments.opening') && !isLimited(user)
 
   return (
     <section ref={section} className="opening-suppliers" aria-busy={read.loading}>
@@ -125,6 +139,13 @@ export function OpeningSupplierDebts({ currency, arrive }: { currency: string; a
         </>
       ) : (
         shown && enters && <Entry currency={currency} keys={keys} onChanged={changed} />
+      )}
+      {onFromFile && !vatPayer && shown && loads && (
+        <p>
+          <button type="button" className="journal-button" onClick={onFromFile}>
+            {label('debtFile.open.supplier')}
+          </button>
+        </p>
       )}
       {reversing && (
         <ReverseForm

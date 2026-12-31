@@ -63,7 +63,7 @@ public sealed class ClosingDateLockTests(PostgresFixture postgres, SharedHost sh
     [
         "invoice", "credit note", "order to invoice", "invoice draft", "invoice edit", "credit note draft", "payment", "ledger reversal",
         "refund", "payment undo", "refund undo", "expense", "expense undo", "money transfer", "money transfer undo", "owner money", "owner money undo", "advance", "advance refund", "advance undo",
-        "supplier payment", "supplier payment undo", "supplier debt", "supplier debt undo",
+        "supplier payment", "supplier payment undo", "supplier debt", "supplier debt undo", "supplier debt file", "old debt file",
         "opening money", "opening money undo", "old debt", "old debt undo",
         "advance take-back",
         "receipt", "issue", "transfer", "opening", "opening file", "stock posting", "stock posting on the caller", "count", "opening cancel",
@@ -368,6 +368,17 @@ public sealed class ClosingDateLockTests(PostgresFixture postgres, SharedHost sh
                 return Sends($"{SupplierPaymentCalls.OpeningDebts}/{owed}/reverse", new { reason = "Typed wrong" }, SupplierDebts);
             case "old debt":
                 return Sends("/api/payments/opening-debts", await OldDebtAsync(), Debts);
+            case "old debt file":
+                await OldDebtAsync();
+                return new Writer(
+                    () => SendFileAsync(
+                        "/api/payments/opening-debts/import/apply",
+                        $"customer,number,documentDate,amount\nAcme Sp. z o.o.,N-1,{_company.TodayPlus(-30)},1.00\n"),
+                    Debts);
+            case "supplier debt file":
+                await OwedSupplierAsync();
+                return new Writer(
+                    () => SendFileAsync($"{SupplierPaymentCalls.OpeningDebts}/import/apply", "supplier,amount\nAlfa MMC,1.00\n"), SupplierDebts);
             case "old debt undo":
                 var owing = await OldDebtAsync();
                 var debt = Guid.Empty;
@@ -581,12 +592,13 @@ public sealed class ClosingDateLockTests(PostgresFixture postgres, SharedHost sh
         return new { warehouseId = warehouse, asOf = Dated, lines = new[] { new { productId = product, quantity = "1", unitCost = "10.00" } } };
     }
 
-    private async Task<string?> SendOpeningFileAsync()
+    private Task<string?> SendOpeningFileAsync() =>
+        SendFileAsync($"/api/inventory/opening-stock/import/apply?asOf={Dated}", "warehouse,code,quantity,unitCost\nMAIN,P-2,1,10.00\n");
+
+    private async Task<string?> SendFileAsync(string path, string csv)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Post, $"/api/inventory/opening-stock/import/apply?asOf={Dated}")
-        {
-            Content = new StringContent("warehouse,code,quantity,unitCost\nMAIN,P-2,1,10.00\n", Encoding.UTF8, "text/csv"),
-        };
+        using var request = new HttpRequestMessage(HttpMethod.Post, path) { Content = new StringContent(csv, Encoding.UTF8, "text/csv") };
+        request.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString("N"));
         request.Headers.Add("X-XSRF-TOKEN", await BffHarness.XsrfTokenAsync(_company.Client));
         return await RefusalAsync(await _company.Client.SendAsync(request, Ct));
     }

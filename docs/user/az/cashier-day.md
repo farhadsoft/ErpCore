@@ -47,7 +47,7 @@ Sahibkara, banka və ya təchizatçıya verilən pulu siz yazmırsınız: admini
 
 1. Nağd pulu sayın.
 2. **Əsas** ekranında **Günün yekunu** basın (və ya menyuda **Satış > Günün yekunu**). Bu gün göstərilir. Yuxarıda **Kassa:** və mağazanızın adı yazılır. Bir neçə mağazanız varsa, **Kassa** siyahısından seçin.
-3. **Kassada olmalıdır (nağd)** hissəsində **İndi** rəqəmini saydığınız pulla tutuşdurun. Orada **Günün əvvəli** və kassanın bugünkü hərəkətləri (satışdan və borcdan gələn, xərclər və s.) ayrıca yazılır. Ofisin bu kassadan yazdığı xərc (məsələn, əməkhaqqı) da daxildir. Kart və bank pulu daxil deyil.
+3. **Kassanı say** basın, saydığınız məbləği yazın və **Müqayisə et** basın: proqram fərqi göstərir və sayımı saxlayır ([kassanı saymaq](tills.md#kassanı-saymaq)). Fərq varsa, səbəbini yazın. **Kassada olmalıdır (nağd)** hissəsində **İndi** rəqəmi həmin kassada olmalı olan puldur. Orada **Günün əvvəli** və kassanın bugünkü hərəkətləri (satışdan və borcdan gələn, xərclər və s.) ayrıca yazılır. Ofisin bu kassadan yazdığı xərc (məsələn, əməkhaqqı) da daxildir. Kart və bank pulu daxil deyil.
 4. **Bu gün satılıb, ödənilməyib** siyahısına baxın. Alıcı pulu indi verirsə, sətirdə **Ödəniş qəbul et** basın.
 5. Düz gəlmirsə, heç nəyi ikinci dəfə yazmayın, administratora deyin. Kassadan başqa yerə verilən və ya kassaya əlavə qoyulan pul yazılmayıbsa, fərq onun qədər olur. Kassanın başlanğıc pulu yazılmayıbsa, yalnız qeydə alınmış pul sayılır.
 6. Kassanı kağızla təhvil verirsinizsə, **Çap** basın. Vərəqdə **Sayıldı** yerinə saydığınız pulu, **Fərq** yerinə fərqi əl ilə yazın. Siz **Təhvil verdi**, pulu alan isə **Qəbul etdi** yerində imza atır ([vərəqdə nə var](sales-documents.md#günün-yekunu)).

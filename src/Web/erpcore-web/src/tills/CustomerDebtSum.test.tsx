@@ -17,6 +17,7 @@ vi.mock('../auth/AuthProvider', () => ({
 }))
 
 beforeEach(() => {
+  localStorage.clear()
   session.permissions = ['payments.read', 'payments.write']
   session.limited = false
 })
@@ -67,7 +68,43 @@ const taken = (window_: HTMLElement) =>
     .slice(1)
     .map((row) => plain(row.querySelectorAll('td')[2]))
 
+describe('the whole-debt window without a figure (decision 174)', () => {
+  it('asks only for the amount, and says why a figure will not do', async () => {
+    const { sent } = open(() => owes())
+    const { window_, amount, submit } = await openWindow()
+    await waitFor(() => expect(amount.value).not.toBe(''))
+
+    // This window takes today's date itself: it is never asked for.
+    fireEvent.change(amount, { target: { value: '' } })
+    submit()
+    await within(window_).findByText(az['payment.incomplete.amount'])
+    expect(document.activeElement).toBe(amount)
+
+    fireEvent.change(amount, { target: { value: '0' } })
+    submit()
+    await within(window_).findByText(az['refusal.payments.amount_invalid'])
+    expect(sent).toHaveLength(0)
+  })
+})
+
 describe('what a customer owes, on the card', () => {
+  it('asks for the till every time on a wide screen, whatever a phone remembered', async () => {
+    localStorage.setItem('erpcore.till.u-me.', 'w-1')
+    serveTills({
+      customer: () => owes(),
+      warehouses: [
+        { id: 'w-1', name: 'Gənclik', isActive: true },
+        { id: 'w-2', name: 'Nərimanov', isActive: true },
+      ],
+    })
+    render(<CustomerDebtSum customerId="c-1" />, { wrapper: Wrapper })
+
+    const { window_ } = await openWindow()
+
+    const till = (await within(window_).findByLabelText(az['payment.till'])) as HTMLSelectElement
+    expect(till.value).toBe('')
+  })
+
   it('says one sum, what it covers, and offers to take money', async () => {
     open(() => owes())
 
@@ -250,5 +287,46 @@ describe('taking a customer’s debt', () => {
     expect(within(window_).getAllByRole('alert')).toHaveLength(1)
     expect(within(window_).queryByRole('textbox')).toBeNull()
     expect((window_.querySelector('button[type="submit"]') as HTMLButtonElement).disabled).toBe(true)
+  })
+})
+
+describe('the till of a taken debt', () => {
+  const shops = [
+    { id: 'w-1', name: 'Gənclik', isActive: true },
+    { id: 'w-2', name: 'Nərimanov', isActive: true },
+  ]
+  const field = (window_: HTMLElement) => within(window_).findByLabelText(az['payment.till']) as Promise<HTMLSelectElement>
+  function onPhone() {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === 'screen and (max-width: 600px)',
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }))
+    serveTills({ customer: () => owes(), warehouses: shops })
+    render(<CustomerDebtSum customerId="c-1" />, { wrapper: Wrapper })
+  }
+
+  it('starts empty on a phone that never chose one, and keeps the choice made there', async () => {
+    onPhone()
+    const { window_, amount } = await openWindow()
+    await waitFor(() => expect(amount.value).toBe('300,00'))
+    const till = await field(window_)
+    expect(till.value).toBe('')
+
+    fireEvent.change(till, { target: { value: 'w-2' } })
+
+    expect(localStorage.getItem('erpcore.till.u-me.')).toBe('w-2')
+    expect(window_.textContent).not.toContain(az['dayTotal.lastTill'])
+  })
+
+  it('starts with the till last chosen on the phone, says so, and names the sum on the button', async () => {
+    localStorage.setItem('erpcore.till.u-me.', 'w-2')
+    onPhone()
+    const { window_, amount } = await openWindow()
+    await waitFor(() => expect(amount.value).toBe('300,00'))
+
+    await waitFor(async () => expect((await field(window_)).value).toBe('w-2'))
+    expect(window_.textContent).toContain(az['dayTotal.lastTill'])
+    expect(plain(within(window_).getByRole('button', { name: new RegExp(`^${az['debt.pay.title']}`) }))).toContain('300,00 ₼')
   })
 })

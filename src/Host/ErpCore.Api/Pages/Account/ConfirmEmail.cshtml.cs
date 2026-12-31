@@ -53,7 +53,7 @@ internal sealed class ConfirmEmailModel(IAccountService accounts, AuthRateLimitC
         }
 
         // A bucket of its own, so wrong passwords here leave the password reset of the same account open.
-        if (!limits.AllowsEmail("confirm:" + userId))
+        if (!limits.AllowsEmail("confirm\n" + userId))
         {
             AuthRateLimitChecks.MarkLimited(Response);
             IsError = true;

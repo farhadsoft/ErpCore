@@ -156,6 +156,25 @@ internal sealed class ProductQuery(CatalogDbContext db) : IProductQuery
             .ToListAsync(cancellationToken);
     }
 
+    public async Task<GoodsPage> GoodsAsync(int skip, int take, CancellationToken cancellationToken)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(skip);
+        ArgumentOutOfRangeException.ThrowIfNegative(take);
+        var goods = db.Products
+            .AsNoTracking()
+            .Where(product => product.Kind == ProductKind.Goods && product.IsActive && !product.DeletionMarked);
+        var total = await goods.CountAsync(cancellationToken);
+        var found = take == 0
+            ? []
+            : await goods
+                .OrderBy(product => product.Code)
+                .ThenBy(product => product.Id)
+                .Skip(skip)
+                .Take(take)
+                .ToListAsync(cancellationToken);
+        return new GoodsPage(total, [.. found.Select(Info)]);
+    }
+
     private static ProductInfo Info(Product product) =>
         new(
             product.Id.Value,

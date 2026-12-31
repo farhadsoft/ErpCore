@@ -103,6 +103,7 @@ Type in the **Search** box above the list. The list filters as you type, on the 
 6. While one row is **Bad**, nothing can be loaded: correct the file and press **Choose another file**. **Load** is also greyed when the file has no new row.
 7. Press **Load (n)** and answer **Yes**. Do not close the window while it loads. The result shows each row as **Created**, **Skipped** or **Failed**.
 
+- In a file from another program, usual column names such as "Alıcı", "Customer name", "VOEN", "Tel." or "E-mail" are read too. An address or a debt is not loaded from this file: choose **Not loaded** for such a column in [Which column is which](products.md#which-column-is-which). Debts are loaded on the [opening money and debts](old-debts.md) page.
 - An existing customer is never changed. It is recognised by country and tax ID, or without a tax ID by name and phone.
 - An empty country becomes the company's country. A row with a tax ID is a legal entity, a row without one an individual, unless the file says otherwise.
 - A tax ID that belongs to a supplier is refused: add the customer role on the supplier's card (**Add as customer**).

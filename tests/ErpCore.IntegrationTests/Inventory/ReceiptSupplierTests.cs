@@ -201,7 +201,7 @@ public sealed class ReceiptSupplierTests(PostgresFixture postgres, SharedHost ho
         var id = await PostedAsync(await ReceiveAsync(warehouse, product, supplier, "QA-1", "note"));
         var email = $"seller-{Guid.NewGuid():N}@example.com";
         Assert.Equal(HttpStatusCode.Created, (await BffHarness.InviteAsync(_company.Client, email, ["Sales"])).StatusCode);
-        await _harness.AcceptInvitationAsync(_company.Client, email);
+        await _harness.AcceptInvitationAsync(email);
         using var seller = _harness.NewBrowser();
         await BffHarness.LoginAsync(seller, email);
 

@@ -137,10 +137,22 @@ Siyahının üstündəki **Fayldan yüklə** bir fayldan çoxlu məhsul yaradır
 6. Bir sətir belə **Səhv** olduqda heç nə yüklənmir: faylı düzəldin və **Başqa fayl seç** basın. Faylda yeni sətir yoxdursa da **Yüklə** sönük olur. Səbəb düymənin yanında yazılır.
 7. **Yüklə (n)** basın və **Bəli** cavabı verin. Yüklənərkən pəncərəni bağlamayın. Nəticədə hər sətir **Yaradıldı**, **Keçildi** və ya **Alınmadı** kimi göstərilir.
 
+- **Başqa proqramın faylı.** Sütunların adını dəyişmək lazım deyil: "Malın kodu", "Adı", "Ölçü vahidi", "Kateqoriya" kimi işlək adlar da oxunur, vahid isə qısa yazıla bilər: "əd", "kq", "qr", "lt", "m", "m2". Mənası dəqiq olmayan sütun (qiymət, qalıq, barkod) təxmin edilmir: pəncərə onu soruşur, bax [Hansı sütun nədir](#hansı-sütun-nədir).
+- Siyahıda olmayan vahid və ya başqa seçim olan sətir **Səhv** sayılır. Səbəbdə xanada nə yazıldığı və nə yazıla biləcəyi göstərilir: "Faylda yazılıb: … Yazıla bilər: Ədəd, …".
 - Artikulu başqa məhsulda olan sətirdə "Bu artikul artıq var: {products}." xəbərdarlığı, faylın iki sətrində olan artikulda isə "Bu artikul faylda başqa sətirdə də var (sətir {rows})." xəbərdarlığı görünür. **Artikul təkrarlanmasın** söndürülü olanda bu sətirlər yüklənir. Yandırılıbsa, onlar **Səhv** sayılır: hər sətrə ayrı artikul yazmayınca və ya xananı boşaltmayınca heç nə yüklənmir.
 - Mövcud məhsul dəyişmir. O, **Kod** üzrə tanınır, ona görə eyni faylı təkrar yükləmək ikinci dəfə yaratmır. Sətirdə həmin məhsulun aktiv olmadığı və ya silinməyə işarəli olduğu yazıla bilər.
 - Boş vahid "Ədəd", boş növ "Mal", boş ƏDV dərəcəsi isə şirkətin standart dərəcəsi olur. Standart dərəcəsi olmayan şirkət onu **Tənzimləmələr > Şirkət** ekranının **Vergi** vərəqində seçməli və ya sütunu doldurmalıdır.
 - Ekran yükləmənin yarıda kəsildiyini yazırsa və ya aydın cavab almırsa, **Faylı yenidən yoxla** basıb eyni faylı yükləyin: yazılan sətirlər keçiləcək, qalanları əlavə olunacaq.
+
+### Hansı sütun nədir
+
+Məhsul, müştəri, qiymət və ilkin qalıq fayllarında eyni cədvəl işləyir. Faylın özü dəyişdirilmir.
+
+- Proqram sütun adını tanımayanda açılır. Məhsul və müştəri fayllarında, seçim dəyərlərindən heç birinə uymayan söz (məsələn, tanınmayan vahid) olanda da açılır. Bu iki faylın və ya ilkin qalığın yoxlanmasından sonra onu **Sütunları dəyiş** açır.
+- Hər sətirdə **Faylınızda** yazılan ad, ilk dəyərlər və **ErpCore-da** görünür: sahəni və ya **Yüklənmir** seçin. İki sahə və ya iki sütun uyğun gələndə sizin yerinizə heç nə seçilmir.
+- **Fayldakı sözlər** bölməsində sözün mənasını deyin, məsələn "dənə" hansı vahiddir.
+- Hələ həll olunmalı hər şey cədvəlin altında sadalanır. Siyahı boşalanda **Yoxla (sətir sayı: n)** işləyir. Qiymət faylında düymə **Yüklə** düyməsidir.
+- Seçdikləriniz yalnız pəncərədə bu fayl olduğu müddətdə saxlanır.
 
 ## Gözlənilən nəticə
 
@@ -156,7 +168,7 @@ Siyahının üstündəki **Fayldan yüklə** bir fayldan çoxlu məhsul yaradır
 |---|---|---|
 | `catalog.vat_rate_invalid` (400) | "ƏDV dərəcəsi yararsızdır." | Dərəcə ölkənin cədvəlində yoxdur. AZ: 18, 0, zw, np. |
 | `catalog.vat_rate_disabled` | "Şirkət bu ƏDV dərəcəsini tətbiq etmir; başqasını seçin və ya onu aktivləşdirin." | Dərəcə **Tənzimləmələr > Şirkət**, **Vergi** tabında bağlanıb. |
-| `catalog.unit_invalid` (400) | "Ölçü vahidi yararsızdır." | Vahid siyahıdan seçilməyib. |
+| `catalog.unit_invalid` (400) | "Ölçü vahidi yararsızdır." | Vahid siyahıdan seçilməyib. Fayldan yükləyəndə səbəbin yanında yazıla bilən vahidlər sadalanır. |
 | `catalog.unit_in_use` (400) | "Bu məhsul anbar hərəkətlərində, inventarizasiyalarda, sifarişlərdə və ya təsdiqlənmiş sənədlərdə var, ona görə ölçü vahidi dəyişdirilə bilməz. Yalnız qaralamada (inventarizasiya, mədaxil və ya yerdəyişmə) və ya açıq sifarişdədirsə, onu oradan silin; əks halda yeni vahid üçün yeni məhsul yaradın." | İşlənmiş məhsulun vahidi dəyişmir. Məhsulu onu saxlayan qaralamadan və ya açıq sifarişdən çıxarın, ya da yeni məhsul yaradın. |
 | `numbering.code_series_disabled` (422) | "Burada kod avtomatik verilmir; kodu özünüz yazın." | Kod boş buraxılıb, amma şirkətin kod qaydası söndürülüb. Kodu yazın. |
 | `numbering.series_busy` (409) | "Bu kataloqdan indi başqa bir yadda saxlama kod götürür; yenidən cəhd edin." | Başqa saxlama eyni anda kod götürürdü. Yenidən saxlayın. |

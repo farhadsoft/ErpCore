@@ -99,6 +99,7 @@ export function LookupField({
   price,
   coversPhone,
   titleName,
+  onlyWindow,
   opener,
 }: {
   ariaLabel: string
@@ -130,6 +131,8 @@ export function LookupField({
   coversPhone?: boolean
   /** What the selection window's title calls the field, where its own name says which line it is on. */
   titleName?: string
+  /** No field, only the selection window, opened by a button elsewhere. Called when it closes, with a choice or without. */
+  onlyWindow?: () => void
   /** The field is one button that opens the selection window, such as "+ Add goods" under the lines. */
   opener?: { text: string; className: string }
 }) {
@@ -323,6 +326,24 @@ export function LookupField({
       ))}
     </ul>
   )
+
+  if (onlyWindow) {
+    return (
+      <SelectionDialog
+        title={intl.formatMessage(message('select.title'), { field: titleName ?? ariaLabel })}
+        columns={columns}
+        search={search}
+        initialQuery=""
+        createForm={createForm}
+        loadGroups={loadGroups}
+        onChoose={(row) => {
+          onChange(row.id, row.label, row)
+          onlyWindow()
+        }}
+        onClose={onlyWindow}
+      />
+    )
+  }
 
   /* Outside `.picker`: React bubbles a portal's events to its ancestors, and the window's keys are its own. */
   const selection = dialog && !disabled && (

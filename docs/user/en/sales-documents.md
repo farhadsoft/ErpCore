@@ -67,6 +67,8 @@ The message names every such line and what to do; a click on it goes to the line
 
 On a phone, **Post and close** and **Save** (on a posted invoice, **Show: Invoice** and, when something can be made from it, **Create based on**) are fixed at the foot of the screen. **More** and **Close** are in a row near the top. The invoice's other buttons named on this page are under **More**, and one that is off says why there.
 
+On a phone, a finished line of a sale you can edit is one row: the product, the quantity × the price with VAT, and the line's total. A tap opens the line; tapping another one folds it again. A line that a message points at stays open. **+ Add goods** under the lines opens the product list and puts the cursor in the quantity of the new line. **✕** takes a line out, and **Undo** in the bar under the lines puts it back until your next change.
+
 **Close** (Esc) returns to the list. **Save** also works with Ctrl+S and **Post and close** with Ctrl+Enter; posting always asks for confirmation. If there are unsaved changes it asks "Changes are not saved. Do you want to leave?". Opening another section or item from the menu, or the **ErpCore** name, asks nothing: the document stays in its window as you left it. Closing that window from its tab asks the same question.
 
 **Price and stock when you choose a product.** On an invoice and on a customer order, the list under the product field and the selection window show each product's price and stock, with nothing to tick (`documents/priceColumn.tsx`, `documents/stockColumn.tsx`, `priceStock.test.tsx`).
@@ -304,6 +306,8 @@ The row you reversed stays and is marked **Reversed**. A new row **Reversal** wi
 A posting that needs more than the warehouse holds is refused. The message names the product. On a stock document: "Not enough stock of {name} ({code}): {available} available, {requested} requested." On a sales invoice it names the invoice and the warehouse too: "Draft invoice of {date}, {customer}: warehouse “{warehouse}” has {available} of {name} ({code}); {requested} requested." When several goods are short, all of them are listed. A product without a code has no brackets. The quantities follow the company's number format.
 
 Lower the quantity or, if the wrong warehouse is chosen, choose the right one, then post again. If the goods are in the warehouse but not in stock, they have to be received (`inventory.write`). To a member without that right (a Cashier, for example) the sales screen says to ask the warehouse keeper or an administrator.
+
+On a sale, each short line also says so under its product: **{available} left, {requested} asked.**, or **None left in stock.** **Make it {available}** writes what is left into the quantity, and **Delete line** takes the line out (**Undo** puts it back until your next change). When nothing is left of any short product, the message does not offer to lower the quantity. The words under a line go away when you change its quantity or product, or the warehouse.
 
 On a sales invoice the goods are checked as soon as you press **Post**: when some are short, the same message appears before the window that takes the money. A sale stopped by this early check is not saved by it: a new sale stays unsaved. A sale refused later, at posting, stays saved as a draft, and the message says so. The totals under the sales list and the credit note list count posted documents only.
 

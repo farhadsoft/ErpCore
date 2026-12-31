@@ -335,7 +335,7 @@ public sealed class SearchTests(PostgresFixture postgres, GoldenCompany golden)
         var role = await CreateRoleAsync(company.Tenant, permission);
         var email = $"search-{Guid.NewGuid():N}@example.com";
         Assert.Equal(HttpStatusCode.Created, (await BffHarness.InviteAsync(company.Client, email, new[] { role })).StatusCode);
-        await company.Handler.AcceptInvitationAsync(company.Client, email);
+        await company.Handler.AcceptInvitationAsync(email);
         var browser = company.Handler.NewBrowser();
         await BffHarness.LoginAsync(browser, email);
         var user = await browser.GetFromJsonAsync<JsonElement>("/bff/user", Ct);

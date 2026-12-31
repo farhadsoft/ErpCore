@@ -52,7 +52,17 @@ public interface IProductQuery
     /// case-insensitively, by code. The global search box reads its products here.
     /// </summary>
     Task<IReadOnlyList<ProductSearchHit>> SearchAsync(string text, int limit, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The goods of the current company a new document may name, by code: at most <paramref name="take"/> of them after the first
+    /// <paramref name="skip"/>, and how many there are. A service, an inactive product and one marked for deletion are left out. It checks
+    /// no permission; the caller must gate it (Inventory: <c>inventory.opening</c>, for the file opening stock is written into).
+    /// </summary>
+    Task<GoodsPage> GoodsAsync(int skip, int take, CancellationToken cancellationToken);
 }
+
+/// <summary>A part of the company's goods; <see cref="Total"/> counts all of them.</summary>
+public sealed record GoodsPage(int Total, IReadOnlyList<ProductInfo> Goods);
 
 /// <summary>The labels of one product on a report: its name, code and unit code as they are now.</summary>
 public sealed record ProductLabel(string Name, string Code, string UnitCode);

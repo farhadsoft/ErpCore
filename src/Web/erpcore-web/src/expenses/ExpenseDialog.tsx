@@ -29,6 +29,7 @@ import {
 } from './api'
 import { articleName, PAID_FROM } from './expenseText'
 import { LastExpenses } from './LastExpenses'
+import { missingMoney } from '../documents/missingMoney'
 
 const AMOUNT = /^\d+(\.\d+)?$/
 /** The articles changed since the window was opened. */
@@ -133,12 +134,11 @@ export function ExpenseDialog({ atShop = false, warehouseId, currency, keys, onC
     // The money is on its way: a second Enter must not record it again.
     if (busy || noShopArticle) return
     till.clearRefusal()
+    const lacking = !wire || (!atShop && !date)
     const missing: MessageKey | null = !category
       ? 'expense.incomplete.article'
-      : !wire || (!atShop && !date)
-        ? atShop
-          ? 'expense.incomplete.amount'
-          : 'expense.incomplete'
+      : lacking
+        ? missingMoney(event.currentTarget as HTMLFormElement, !wire, !atShop && !date)
         : null
     if (missing) {
       setError({ text: label(missing) })

@@ -1,5 +1,6 @@
 import { apiFetch } from '../auth/apiFetch'
 import { saveBlob, serverFileName } from '../download'
+import { choiceQuery, lookAtFile, type FileChoice, type ImportLook } from '../import/match'
 import { ProblemError, readProblem } from '../metadata/api'
 import { withTimeout } from './api'
 
@@ -16,6 +17,8 @@ export type OpeningRowError = {
   rows?: number[] | null
   /** The start of what the cell holds; left out where there is nothing, or the reader may not see it. */
   typed?: string | null
+  /** The company's codes that an unknown one may be: a spreadsheet drops the zeros a code starts with. */
+  meant?: string[] | null
 }
 
 /**
@@ -141,7 +144,7 @@ export class FileRefusal extends ProblemError {
   }
 }
 
-async function readAnswer<T>(response: Response): Promise<T> {
+export async function readAnswer<T>(response: Response): Promise<T> {
   if (response.ok) return (await response.json()) as T
   const body = (await response.clone().json().catch(() => null)) as ConstructorParameters<typeof FileRefusal>[1]
   throw new FileRefusal(await readProblem(response), body)
@@ -152,17 +155,39 @@ export type OpeningUpload = { bytes: ArrayBuffer; type: string }
 
 const PATH = '/api/inventory/opening-stock/import'
 
-export async function downloadOpeningTemplate(language: string): Promise<void> {
-  const response = await apiFetch(`${PATH}/template?language=${encodeURIComponent(language)}`)
+/** The goods a filled template would have, and in how many files. */
+export type OpeningGoodsCount = { goods: number; rowsPerFile: number; files: number }
+
+/** Which filled template: the warehouse its rows are about, and which of the files. */
+export type FilledTemplate = { warehouseId: string; part: number }
+
+export async function countOpeningGoods(abort: AbortSignal): Promise<OpeningGoodsCount> {
+  const response = await apiFetch(`${PATH}/goods`, { signal: abort })
+  if (!response.ok) throw await readProblem(response)
+  return (await response.json()) as OpeningGoodsCount
+}
+
+export async function downloadOpeningTemplate(language: string, filled?: FilledTemplate): Promise<void> {
+  const query = new URLSearchParams({ language, ...(filled && { warehouseId: filled.warehouseId, part: String(filled.part) }) })
+  const response = await apiFetch(`${PATH}/template?${query}`)
   if (!response.ok) throw await readProblem(response)
   saveBlob(await response.blob(), serverFileName(response.headers.get('Content-Disposition')) ?? 'opening-stock.xlsx')
 }
 
-export async function previewOpeningFile(upload: OpeningUpload, asOf: string, abort: AbortSignal): Promise<OpeningPreview> {
+export function lookOpeningFile(upload: OpeningUpload, language: string, abort?: AbortSignal): Promise<ImportLook> {
+  return lookAtFile(`${PATH}/columns`, upload, new URLSearchParams({ language }), abort)
+}
+
+export async function previewOpeningFile(
+  upload: OpeningUpload,
+  asOf: string,
+  abort: AbortSignal,
+  choice?: FileChoice,
+): Promise<OpeningPreview> {
   return withTimeout(
     async (signal) =>
       readAnswer<OpeningPreview>(
-        await apiFetch(`${PATH}?${new URLSearchParams({ asOf })}`, {
+        await apiFetch(`${PATH}?${choiceQuery(choice, new URLSearchParams({ asOf }))}`, {
           method: 'POST',
           headers: { 'Content-Type': upload.type },
           body: upload.bytes,
@@ -178,8 +203,9 @@ export async function loadOpeningFile(
   asOf: string,
   employeeId: string | null | undefined,
   idempotencyKey: string,
+  choice?: FileChoice,
 ): Promise<OpeningLoad> {
-  const query = new URLSearchParams({ asOf, ...(employeeId ? { employeeId } : {}) })
+  const query = choiceQuery(choice, new URLSearchParams({ asOf, ...(employeeId ? { employeeId } : {}) }))
   return withTimeout(async (signal) =>
     readAnswer<OpeningLoad>(
       await apiFetch(`${PATH}/apply?${query}`, {

@@ -377,6 +377,127 @@ public sealed partial class OpeningStockTests
         }
     }
 
+    /// <summary>The stock file of another program (ERPCO-960): no warehouse column, other names, and columns nobody loads.</summary>
+    [Fact]
+    public async Task A_file_of_another_program_is_loaded_into_the_named_warehouse()
+    {
+        await _company.CreateWarehouseAsync();
+        await ProductAsync(_company, "P-1");
+        await using var owner = await OwnerAsync();
+        var warehouse = Assert.Single(await TestDatabase.StringsAsync(
+            owner, $"SELECT id::text FROM inventory.warehouses WHERE tenant_id = '{_company.Tenant.Value}' AND code = 'MAIN'", Ct));
+        var file = Encoding.UTF8.GetBytes("Kod,Adı,Satış qiyməti,Alış qiyməti,Qalıq\nP-1,Kabel,15,10,5\n");
+        const string Columns = "&columns=3:-,4:unitCost";
+
+        foreach (var path in (string[])["import", "import/apply"])
+        {
+            var refused = await (await SendFileAsync(path, file, "text/csv", more: Columns)).Content.ReadAsStringAsync(Ct);
+            Assert.Contains("metadata.import_header_invalid", refused, StringComparison.Ordinal);
+            var unknown = await SendFileAsync(path, file, "text/csv", more: $"{Columns}&warehouseId={Guid.CreateVersion7()}");
+            Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
+            var unread = await SendFileAsync(path, file, "text/csv", more: "&columns=3");
+            Assert.Contains("metadata.import_choice_invalid", await unread.Content.ReadAsStringAsync(Ct), StringComparison.Ordinal);
+        }
+
+        var preview = await LoadedAsync(await SendFileAsync("import", file, "text/csv", more: $"{Columns}&warehouseId={warehouse}"));
+        Assert.Equal(["MAIN|1|50.00"], preview.GetProperty("warehouses").EnumerateArray().Select(Summary));
+        await AssertNothingPostedAsync(_company);
+
+        var load = await LoadedAsync(await SendFileAsync("import/apply", file, "text/csv", more: $"{Columns}&warehouseId={warehouse}"));
+        Assert.Equal(["MAIN|1|50.00"], load.GetProperty("documents").EnumerateArray().Select(Summary));
+    }
+
+    [Fact]
+    public async Task A_look_names_the_columns_and_shows_a_cost_only_to_who_may_read_it()
+    {
+        await _company.CreateWarehouseAsync();
+        var file = Encoding.UTF8.GetBytes("Kod,Qalıq,Alış qiyməti,X\nP-1,5,98765,43210\n");
+        using var opener = await MemberAsync("inventory.opening");
+
+        var shown = await LoadedAsync(await SendFileAsync("import/columns", file, "text/csv", more: "&columns=3:unitCost"));
+        Assert.Equal(["code", "quantity", "unitCost", null], Texts(shown, "columns", "field"));
+        Assert.Contains("98765", shown.GetRawText(), StringComparison.Ordinal);
+        Assert.Contains("43210", shown.GetRawText(), StringComparison.Ordinal);
+        Assert.Contains(shown.GetProperty("fields").EnumerateArray(), field =>
+            field.GetProperty("name").GetString() == "warehouse" && field.GetProperty("needed").GetBoolean());
+
+        // Neither under the cost column nor under one that nothing names yet.
+        foreach (var columns in (string[])["&columns=3:unitCost", string.Empty])
+        {
+            var hidden = (await LoadedAsync(await SendFileAsync("import/columns", file, "text/csv", opener, more: columns))).GetRawText();
+            Assert.DoesNotContain("98765", hidden, StringComparison.Ordinal);
+            Assert.DoesNotContain("43210", hidden, StringComparison.Ordinal);
+            Assert.Contains("P-1", hidden, StringComparison.Ordinal);
+        }
+
+        await AssertNothingPostedAsync(_company);
+    }
+
+    /// <summary>A spreadsheet dropped the zeros of a code (ERPCO-957): it stays refused, with the code it may be.</summary>
+    [Fact]
+    public async Task A_code_without_its_zeros_is_refused_with_the_code_it_may_be()
+    {
+        await _company.CreateWarehouseAsync();
+        await _company.CreateWarehouseAsync("007");
+        await ProductAsync(_company, "00001");
+        await ProductAsync(_company, "3");
+        await using var other = await OpenCompanyAsync("AZ", "AZN");
+        await ProductAsync(other, "0002");
+
+        var refused = await RowsRefusedAsync(
+            await ApplyFileAsync(Header + "MAIN,1,1,1\nMAIN,2,1,1\nMAIN,3,1,1\n7,3,1,1\n8,3,1,1\n"),
+            "2|inventory.opening_row_product",
+            "3|inventory.opening_row_product",
+            "5|inventory.opening_row_warehouse",
+            "6|inventory.opening_row_warehouse");
+
+        var rows = refused.GetProperty("rows");
+        Assert.Equal(["00001"], rows[0].GetProperty("errors")[0].GetProperty("meant").EnumerateArray().Select(code => code.GetString()));
+        Assert.False(rows[1].GetProperty("errors")[0].TryGetProperty("meant", out _));
+        Assert.Equal(["007"], rows[2].GetProperty("errors")[0].GetProperty("meant").EnumerateArray().Select(code => code.GetString()));
+        Assert.False(rows[3].GetProperty("errors")[0].TryGetProperty("meant", out _));
+    }
+
+    /// <summary>The number 7 may be the warehouse 7 or 007 and the product 7 or 00007. A text says which one it is.</summary>
+    [Fact]
+    public async Task A_number_that_fits_two_codes_is_refused_with_both_and_a_text_is_not()
+    {
+        await _company.CreateWarehouseAsync("7");
+        await _company.CreateWarehouseAsync("007");
+        await _company.CreateWarehouseAsync("8");
+        await ProductAsync(_company, "7");
+        await ProductAsync(_company, "00007");
+        await ProductAsync(_company, "8");
+
+        using var refused = await SendFileAsync("import/apply", Book([7, 8], [8, 7], [8, 8], ["7", "7"]), ErpCore.Infrastructure.Import.ImportFormats.XlsxContentType);
+
+        var rows = await RowsRefusedAsync(refused, "2|metadata.import_code_two_ways", "3|metadata.import_code_two_ways");
+        Assert.Equal(
+            ["warehouse 7 007", "code 7 00007"],
+            rows.GetProperty("rows").EnumerateArray().Select(row => Assert.Single(row.GetProperty("errors").EnumerateArray())).Select(error =>
+                $"{error.GetProperty("field").GetString()} {error.GetProperty("typed").GetString()} {string.Join(',', error.GetProperty("meant").EnumerateArray().Select(code => code.GetString()))}"));
+
+        using var taken = await SendFileAsync("import/apply", Book([8, 8], ["7", "7"]), ErpCore.Infrastructure.Import.ImportFormats.XlsxContentType);
+        Assert.True(taken.IsSuccessStatusCode, await taken.Content.ReadAsStringAsync(Ct));
+    }
+
+    private static byte[] Book(params object[][] codes)
+    {
+        using var workbook = new XLWorkbook();
+        var sheet = workbook.AddWorksheet("1");
+        foreach (var (row, cells) in codes.Select(pair => (object[])[.. pair, 1, 1]).Prepend(["warehouse", "code", "quantity", "unitCost"]).Index())
+        {
+            foreach (var (column, cell) in cells.Index())
+            {
+                sheet.Cell(row + 1, column + 1).Value = XLCellValue.FromObject(cell, CultureInfo.InvariantCulture);
+            }
+        }
+
+        using var file = new MemoryStream();
+        workbook.SaveAs(file);
+        return file.ToArray();
+    }
+
     [Fact]
     public async Task Another_company_s_codes_are_unknown()
     {
@@ -413,10 +534,10 @@ public sealed partial class OpeningStockTests
 
     private Task<HttpResponseMessage> ApplyFileAsync(string csv) => SendFileAsync("import/apply", Encoding.UTF8.GetBytes(csv), "text/csv");
 
-    private async Task<HttpResponseMessage> SendFileAsync(string path, byte[] file, string type, HttpClient? browser = null, DateOnly? asOf = null)
+    private async Task<HttpResponseMessage> SendFileAsync(string path, byte[] file, string type, HttpClient? browser = null, DateOnly? asOf = null, string more = "")
     {
         browser ??= _company.Client;
-        using var request = new HttpRequestMessage(HttpMethod.Post, $"{Route}/{path}?asOf={Iso(asOf ?? _today)}") { Content = new ByteArrayContent(file) };
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"{Route}/{path}?asOf={Iso(asOf ?? _today)}{more}") { Content = new ByteArrayContent(file) };
         request.Headers.Add("X-XSRF-TOKEN", await BffHarness.XsrfTokenAsync(browser));
         request.Content.Headers.ContentType = MediaTypeHeaderValue.Parse(type);
         return await browser.SendAsync(request, Ct);

@@ -14,6 +14,8 @@ import { pinnedBar } from '../components/pinnedBar'
 import { useEmployeeChoice } from '../employees/useEmployeeChoice'
 import { useDisplayFormat } from '../i18n/displayFormat'
 import { formatDate, formatMoney, formatQuantity } from '../i18n/format'
+import { ColumnMatch, useColumnMatchText } from '../import/ColumnMatch'
+import { choiceOf, isBound, newMatch, type FileChoice, type Match } from '../import/match'
 import { message, type MessageKey } from '../i18n/locale'
 import { inSentence, type Said } from '../i18n/useProblemTitle'
 import { addDecimals } from '../journal/decimal'
@@ -27,7 +29,9 @@ import {
   downloadOpeningTemplate,
   FileRefusal,
   loadOpeningFile,
+  lookOpeningFile,
   previewOpeningFile,
+  type FilledTemplate,
   type OpeningLoad,
   type OpeningPreview,
   type OpeningRow,
@@ -35,6 +39,9 @@ import {
 } from './openingFileApi'
 import { FileRows, LoadedDocuments, NotInFile, WarehouseTotals } from './OpeningFileTables'
 import { useOpeningFileText } from './openingFileText'
+import { OpeningTemplate } from './OpeningTemplate'
+import { OpeningWarehouse } from './OpeningWarehouse'
+import { useWarehouseList } from './useWarehouses'
 import { withTrace } from './withTrace'
 import { useVatWords } from '../sales/useVatWords'
 
@@ -164,7 +171,15 @@ function FileLoad({
   const key = file && dated ? `${file.id}|${asOf}|${attempt}` : null
   const [checked, setChecked] = useState<{ key: string; preview?: OpeningPreview; failed?: unknown } | null>(null)
   const current = checked !== null && checked.key === key ? checked : null
-  const preview = current?.preview
+  // Which column is which (ERPCO-960): asked when the headers are not known, and kept for this file.
+  const [matched, setMatched] = useState<{ fileId: number; match: Match; warehouseId: string; open: boolean } | null>(null)
+  const [said, setSaid] = useState<{ fileId: number; choice: FileChoice } | null>(null)
+  const matching = matched !== null && matched.fileId === file?.id ? matched : null
+  const matchOpen = matching?.open === true
+  const choice = said !== null && said.fileId === file?.id ? said.choice : undefined
+  const matchText = useColumnMatchText()
+  // While the columns are being matched, what was checked before is not what would be loaded.
+  const preview = matchOpen ? undefined : current?.preview
   const bySeries = useKeptBySeries(preview?.rows)
   const created = preview ? newSeriesOf(preview.rows) : []
   // Long names would push the question's buttons off a phone, so it may name none and give the count alone.
@@ -184,14 +199,29 @@ function FileLoad({
   const [countedOn, setCountedOn] = useState<string | null>(null)
   const form = useRef<HTMLElement>(null)
   const employee = useEmployeeChoice(result === null)
+  const [listed, setListed] = useState(0)
+  const warehouses = useWarehouseList(listed)
   useUnsavedChanges(busy || unknown)
+
+  /** The columns of the file, shown for matching. */
+  async function openColumns(chosen: Chosen, signal?: AbortSignal) {
+    const look = await lookOpeningFile(chosen, intl.locale.split('-')[0], signal)
+    if (!signal?.aborted) setMatched({ fileId: chosen.id, match: newMatch(look), warehouseId: '', open: true })
+  }
 
   useEffect(() => {
     if (!key || !file) return
     const abort = new AbortController()
-    previewOpeningFile(file, asOf, abort.signal).then(
+    previewOpeningFile(file, asOf, abort.signal, choice).then(
       (answer) => !abort.signal.aborted && setChecked({ key, preview: answer }),
-      (failed: unknown) => !abort.signal.aborted && setChecked({ key, failed }),
+      (failed: unknown) => {
+        if (abort.signal.aborted) return
+        setChecked({ key, failed })
+        if (!(failed instanceof FileRefusal) || failed.code !== 'metadata.import_header_invalid') return
+        if (matching) setMatched((latest) => latest && { ...latest, open: true })
+        // Where the columns cannot be read either, the check's own refusal stays on screen.
+        else openColumns(file, abort.signal).catch(() => {})
+      },
     )
     return () => abort.abort()
     // The key names the file, the date and the try.
@@ -201,6 +231,45 @@ function FileLoad({
   const words = useVatWords()
   const text = (id: MessageKey, values?: Record<string, string | number>) => intl.formatMessage(message(words(id)), values)
   const count = (value: number) => formatQuantity(String(value), format)
+
+  /** From a checked file back to its columns. */
+  function changeColumns() {
+    if (!file) return
+    setFailure(null)
+    if (!matching) {
+      openColumns(file).catch((cause: unknown) => {
+        if (picks.current === file.id) setFailure(withTrace(reason(cause), cause))
+      })
+      return
+    }
+    // The warehouses may be others by now.
+    setListed((n) => n + 1)
+    setMatched({ ...matching, open: true })
+  }
+
+  // A file without a warehouse column is about one warehouse, said here.
+  const active = (warehouses ?? []).filter((warehouse) => warehouse.isActive)
+  const needsWarehouse = matching !== null && !isBound(matching.match, 'warehouse')
+  // One said earlier and switched off since is not said any more: the list could not show it.
+  const warehouseId = active.some((warehouse) => warehouse.id === matching?.warehouseId)
+    ? matching!.warehouseId
+    : active.length === 1
+      ? active[0].id
+      : ''
+  const unmatched = matching
+    ? [
+        ...matchText.problems(matching.match, ['warehouse']),
+        ...(needsWarehouse && !warehouseId ? [text('columnMatch.problem.warehouse')] : []),
+      ]
+    : []
+
+  function checkColumns() {
+    if (!file || !matching) return
+    changed()
+    setSaid({ fileId: file.id, choice: { ...choiceOf(matching.match), ...(needsWarehouse && { warehouseId }) } })
+    setMatched({ ...matching, warehouseId, open: false })
+    setAttempt((n) => n + 1)
+  }
 
   /** What was said about the last file or date is not true of the next one. */
   function changed() {
@@ -225,12 +294,14 @@ function FileLoad({
     }
   }
 
-  async function template() {
+  async function template(filled?: FilledTemplate) {
     setTemplateFailure(null)
     try {
-      await downloadOpeningTemplate(intl.locale)
+      await downloadOpeningTemplate(intl.locale, filled)
     } catch (cause) {
       setTemplateFailure(withTrace(reason(cause), cause))
+      // The warehouse was switched off, or the goods became fewer: what the buttons were made from is old.
+      setListed((n) => n + 1)
     }
   }
 
@@ -242,8 +313,9 @@ function FileLoad({
     setBusy(true)
     const { employeeId } = employee
     try {
-      const action = `${file.id}|${asOf}|${employeeId ?? ''}`
-      setResult(await keys.run(action, (idempotencyKey) => loadOpeningFile(file, asOf, employeeId, idempotencyKey)))
+      // Other columns or another warehouse are another load, with its own key.
+      const action = `${file.id}|${asOf}|${employeeId ?? ''}|${JSON.stringify(choice ?? null)}`
+      setResult(await keys.run(action, (idempotencyKey) => loadOpeningFile(file, asOf, employeeId, idempotencyKey, choice)))
       setUnknown(false)
     } catch (cause) {
       if (!employee.refused(cause)) {
@@ -275,6 +347,8 @@ function FileLoad({
     ? text('openingFile.off.noDate')
     : !file
       ? text('openingFile.off.noFile')
+      : matchOpen
+        ? text('columnMatch.off')
       : !preview
         ? text('openingFile.off.unchecked')
         : preview.counts.invalid > 0
@@ -419,15 +493,25 @@ function FileLoad({
         </>
       ) : (
         <>
+          <OpeningWarehouse
+            warehouses={warehouses}
+            disabled={busy}
+            onSent={() => {
+              setListed((n) => n + 1)
+              // Rows refused for the missing warehouse are checked again.
+              setAttempt((n) => n + 1)
+            }}
+          />
           <p className="muted">{text(bySeries ? 'openingFile.intro.series' : 'openingFile.intro')}</p>
           {/* Said before the upload: a row without a cost is refused, and a shop may not have the figure at hand. */}
           <p>{text('openingFile.costHint')}</p>
           <p className="muted">{text('openingFile.limit')}</p>
-          <p>
-            <button type="button" className="journal-button" onClick={() => void template()}>
-              {text('openingFile.template')}
-            </button>
-          </p>
+          <OpeningTemplate
+            warehouses={warehouses}
+            attempt={listed}
+            bySeries={bySeries}
+            onDownload={(filled) => void template(filled)}
+          />
           {templateFailure && (
             <p role="alert" className="error">
               <ProblemText said={templateFailure} />
@@ -492,7 +576,42 @@ function FileLoad({
               {text('openingFile.checking')}
             </p>
           )}
-          {checkFailure && (
+          {matchOpen && matching && (
+            <ColumnMatch
+              match={matching.match}
+              onChange={(change) => setMatched((latest) => latest && { ...latest, match: change(latest.match) })}
+              problems={unmatched}
+              disabled={busy}
+            >
+              {needsWarehouse && (
+                <label className="column-warehouse">
+                  {text('columnMatch.warehouse')}
+                  <select
+                    aria-label={text('columnMatch.warehouse')}
+                    aria-invalid={!warehouseId || undefined}
+                    value={warehouseId}
+                    onChange={(event) => setMatched({ ...matching, warehouseId: event.target.value })}
+                  >
+                    {!warehouseId && <option value="">{text('columnMatch.choose')}</option>}
+                    {active.map((warehouse) => (
+                      <option key={warehouse.id} value={warehouse.id}>
+                        {`${warehouse.code} ${warehouse.name}`}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+            </ColumnMatch>
+          )}
+          {matchOpen && (
+            <p>
+              <button type="button" className="journal-button primary" disabled={busy || unmatched.length > 0} onClick={checkColumns}>
+                {text('columnMatch.check', { count: matching!.match.look.rows })}
+              </button>
+            </p>
+          )}
+          {/* The first refusal is what the table answers; one that comes after the matching is said. */}
+          {checkFailure && !(matchOpen && !choice && columns.length > 0) && (
             <div role="alert" className="error refusal-list">
               <p>
                 <ProblemText said={checkFailure} />
@@ -508,6 +627,14 @@ function FileLoad({
                 {text('journal.retry')}
               </button>
             </div>
+          )}
+          {/* Also after a refused check: what it refused may be something chosen with the columns. */}
+          {!matchOpen && current && (preview || matching) && (
+            <p>
+              <button type="button" className="link-button" disabled={busy} onClick={changeColumns}>
+                {text('columnMatch.change')}
+              </button>
+            </p>
           )}
           {preview && current && (
             <>

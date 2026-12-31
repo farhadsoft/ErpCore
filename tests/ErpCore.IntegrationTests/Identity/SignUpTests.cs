@@ -31,6 +31,8 @@ public sealed class SignUpTests(PostgresFixture postgres) : IAsyncLifetime, ICla
             postgres,
             ApiFactory.EmptyPluginsDirectory(),
             configureServices: services => services.AddSingleton<IEmailTransport>(_emails));
+        _emails.BeforeRead = () => _factory.Services.GetRequiredService<IAccountMail>()
+            .WhenSentAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30)).GetAwaiter().GetResult();
         return ValueTask.CompletedTask;
     }
 

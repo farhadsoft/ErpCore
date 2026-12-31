@@ -174,6 +174,8 @@ internal sealed partial class BffHarness : IAsyncLifetime
 
         // Touch the server so the host starts and the Identity module has seeded the BFF client.
         _ = Factory.Services;
+        Emails.BeforeRead = () => Factory.Services.GetRequiredService<IAccountMail>()
+            .WhenSentAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30)).GetAwaiter().GetResult();
 
         Client = Factory.CreateClient(new()
         {
@@ -527,7 +529,12 @@ internal sealed partial class BffHarness : IAsyncLifetime
     /// Walks the invitation of a new user: the emailed link sets a password and accepts the invitation in one step, which also signs
     /// them in and confirms the address.
     /// </summary>
-    public Task AcceptInvitationAsync(string email) => AcceptInvitationAsync(Client, email);
+    public async Task AcceptInvitationAsync(string email)
+    {
+        // The invited person's own browser: a sign-in in the administrator's one ends the administrator's app session.
+        using var theirs = NewBrowser();
+        await AcceptInvitationAsync(theirs, email);
+    }
 
     /// <summary>
     /// The same walk in a browser of the caller's: a shared host invites from its own company's session and accepts in the invited

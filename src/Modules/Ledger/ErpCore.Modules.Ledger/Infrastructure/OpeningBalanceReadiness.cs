@@ -27,7 +27,7 @@ internal sealed class OpeningBalanceReadiness(
     {
         const string then = "enter the debts to suppliers";
         var result = await CheckAsync(PostingRules.SupplierDebts, then, cancellationToken);
-        if (result.IsFailure || await db.AccountRoles.AnyAsync(role => role.Role == ChartProvisioner.OpeningBalanceRole, cancellationToken))
+        if (result.IsFailure || await MappedAsync())
         {
             return result;
         }
@@ -36,9 +36,14 @@ internal sealed class OpeningBalanceReadiness(
         var added = await profiles.GetCurrentAsync(cancellationToken) is { } profile
             ? await charts.PlanTopUpAsync(profile.CountryCode, [ChartProvisioner.OpeningBalanceRole], cancellationToken)
             : null;
-        return added is { Roles.Count: > 0 }
+
+        // Nothing to add also when the first posting has just mapped it, between the two reads.
+        return added is { Roles.Count: > 0 } || await MappedAsync()
             ? result
             : Unmapped($"The chart of accounts maps no account to the role '{ChartProvisioner.OpeningBalanceRole}'. Map one, then {then}.");
+
+        Task<bool> MappedAsync() =>
+            db.AccountRoles.AnyAsync(role => role.Role == ChartProvisioner.OpeningBalanceRole, cancellationToken);
     }
 
     private async Task<Result> CheckAsync(string role, string then, CancellationToken cancellationToken)

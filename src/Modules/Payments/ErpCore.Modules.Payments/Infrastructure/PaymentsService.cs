@@ -58,7 +58,7 @@ internal sealed class PaymentsService(
         "The amount is positive, at most 9999999999999999.99, with at most two decimals.");
 
     /// <summary>The largest amount a payment, a refund or an expense may have: what a numeric(18,2) column holds.</summary>
-    private const decimal MaxAmount = 9_999_999_999_999_999.99m;
+    internal const decimal MaxAmount = MoneyAmounts.Max;
 
     private static readonly Error DateOutOfRange = new(
         "payments.date_invalid",
@@ -1000,7 +1000,7 @@ internal sealed class PaymentsService(
     }
 
     /// <summary>True for an amount a payment, a refund and an expense accept: positive, at most two decimals, not above what a row can hold.</summary>
-    internal static bool IsAmount(decimal amount) => amount is > 0m and <= MaxAmount && decimal.Round(amount, 2) == amount;
+    internal static bool IsAmount(decimal amount) => MoneyAmounts.IsAmount(amount);
 
     /// <summary>What every payment and refund checks first, whatever it pays: who writes and the shape of the amount and method.</summary>
     private async Task<Result<Writer>> AcceptWriteAsync(string method, decimal amount, CancellationToken cancellationToken)

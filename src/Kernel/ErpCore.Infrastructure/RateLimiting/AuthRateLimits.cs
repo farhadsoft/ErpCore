@@ -84,7 +84,11 @@ public sealed class AuthRateLimits : IDisposable
     /// </summary>
     public static string EmailKey(string? email) => (email ?? string.Empty).Trim().Normalize().ToUpperInvariant();
 
-    public static string SignInKey(string? email, string clientIp) => $"{EmailKey(email)}|{clientIp}";
+    /// <summary>
+    /// The sign-in's own key in the limiter the other account pages share. The line break keeps it apart: no address they accept
+    /// holds a control character, so a form there cannot use up somebody's sign-in.
+    /// </summary>
+    public static string SignInKey(string? email, string clientIp) => $"signin\n{EmailKey(email)}|{clientIp}";
 
     /// <summary>Whether <paramref name="key"/> still has a permit, without taking one.</summary>
     public static bool HasPermit(PartitionedRateLimiter<string> limiter, string key)

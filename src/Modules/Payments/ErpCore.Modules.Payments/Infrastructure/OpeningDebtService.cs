@@ -20,7 +20,8 @@ namespace ErpCore.Modules.Payments.Infrastructure;
 
 /// <summary>
 /// Writes and takes back the old debts of customers. A save holds the company's closing date lock shared, so the start date cannot move
-/// under it (a move holds that lock alone), then one lock per customer, so two saves cannot both write one old number.
+/// under it (a move holds that lock alone), then the company's lock of old debts and one per customer, so two saves cannot both write one
+/// old number. A file holds the company's lock alone and no customer's: thousands of locks at once would fill the server's lock table.
 /// </summary>
 internal sealed class OpeningDebtService(
     PaymentsDbContext db,
@@ -37,10 +38,6 @@ internal sealed class OpeningDebtService(
     IIdempotencyRecorder idempotency) : IOpeningDebtService
 {
     public const int MaxLines = 100;
-
-    public const int MaxNumberLength = 64;
-
-    private static readonly DateOnly Earliest = new(2000, 1, 1);
 
     private static readonly Error CountryUnsupported = new(
         "payments.old_debts_country_unsupported",
@@ -103,28 +100,90 @@ internal sealed class OpeningDebtService(
         ]);
     }
 
-    public async Task<Result<OpeningDebtsSaved>> RecordAsync(
-        IReadOnlyList<OpeningDebtLine> lines, CancellationToken cancellationToken)
+    public Task<Result<OpeningDebtsSaved>> RecordAsync(IReadOnlyList<OpeningDebtLine> lines, CancellationToken cancellationToken) =>
+        SaveAsync(lines, fromFile: false, saved => saved, cancellationToken);
+
+    public Task<Result<T>> RecordFileAsync<T>(
+        IReadOnlyList<OpeningDebtLine> lines, Func<OpeningDebtsSaved, T> answer, CancellationToken cancellationToken)
+        where T : class =>
+        SaveAsync(lines, fromFile: true, answer, cancellationToken);
+
+    public async Task<Result<OpeningDebtTerms>> TermsAsync(CancellationToken cancellationToken)
+    {
+        if (await profiles.GetCurrentAsync(cancellationToken) is not { } profile)
+        {
+            return Result.Failure<OpeningDebtTerms>(PaymentsService.TenantRequired);
+        }
+
+        if (!OpeningBalanceCountries.All.Contains(profile.CountryCode, StringComparer.Ordinal))
+        {
+            return Result.Failure<OpeningDebtTerms>(CountryUnsupported);
+        }
+
+        if (await chart.CheckAsync(cancellationToken) is { IsFailure: true } unready)
+        {
+            return Result.Failure<OpeningDebtTerms>(unready.Error!);
+        }
+
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        var start = await StartAsync(profile, transaction.GetDbTransaction(), cancellationToken);
+        return start.IsSuccess
+            ? Result.Success(new OpeningDebtTerms(start.Value, profile.BaseCurrency, profile.CountryCode))
+            : Result.Failure<OpeningDebtTerms>(start.Error!);
+    }
+
+    public async Task<IReadOnlyList<StandingOldDebt>> StandingAsync(
+        IReadOnlyCollection<Guid> customers, CancellationToken cancellationToken) =>
+        await db.StandingDebts().AsNoTracking()
+            .Where(debt => customers.Contains(debt.CustomerId))
+            .OrderBy(debt => debt.DocumentDate)
+            .ThenBy(debt => debt.Id)
+            .Select(debt => new StandingOldDebt(debt.CustomerId, debt.OldNumber, debt.Amount))
+            .ToListAsync(cancellationToken);
+
+    /// <summary>The start date, under the closing date lock, when old debts can be booked on it.</summary>
+    private async Task<Result<DateOnly>> StartAsync(TenantProfile profile, DbTransaction transaction, CancellationToken cancellationToken)
+    {
+        var closing = await closingDate.LockAsync(transaction, cancellationToken);
+        if (await companyStart.CompanyStartAsync(cancellationToken) is not { } start)
+        {
+            return Result.Failure<DateOnly>(StartMissing);
+        }
+
+        if (Closed(start, closing) is { } closed)
+        {
+            return Result.Failure<DateOnly>(closed);
+        }
+
+        return await vat.IsPayerOnAsync(start, cancellationToken)
+            || await vat.IsPayerOnAsync(CompanyTime.Today(clock.UtcNow, profile.TimeZone), cancellationToken)
+                ? Result.Failure<DateOnly>(VatPayer)
+                : Result.Success(start);
+    }
+
+    private async Task<Result<T>> SaveAsync<T>(
+        IReadOnlyList<OpeningDebtLine> lines, bool fromFile, Func<OpeningDebtsSaved, T> answer, CancellationToken cancellationToken)
+        where T : class
     {
         if (tenant.Current is not { } tenantId || await profiles.GetCurrentAsync(cancellationToken) is not { } profile)
         {
-            return Result.Failure<OpeningDebtsSaved>(PaymentsService.TenantRequired);
+            return Result.Failure<T>(PaymentsService.TenantRequired);
         }
 
         if (tenant.UserId is not { } actor)
         {
-            return Result.Failure<OpeningDebtsSaved>(PaymentsService.ActorRequired);
+            return Result.Failure<T>(PaymentsService.ActorRequired);
         }
 
         // Before the chart is asked: a Polish or German chart would pass it and then never post the entry.
         if (!OpeningBalanceCountries.All.Contains(profile.CountryCode, StringComparer.Ordinal))
         {
-            return Result.Failure<OpeningDebtsSaved>(CountryUnsupported);
+            return Result.Failure<T>(CountryUnsupported);
         }
 
-        if (lines.Count is < 1 or > MaxLines)
+        if (lines.Count < 1 || lines.Count > (fromFile ? OldDebtRules.MaxFileLines : MaxLines))
         {
-            return Result.Failure<OpeningDebtsSaved>(LinesInvalid);
+            return Result.Failure<T>(LinesInvalid);
         }
 
         // Every wrong line is found before the save is refused, so one answer names them all (decision 174).
@@ -133,27 +192,17 @@ internal sealed class OpeningDebtService(
 
         if (await chart.CheckAsync(cancellationToken) is { IsFailure: true } unready)
         {
-            return Result.Failure<OpeningDebtsSaved>(unready.Error!);
+            return Result.Failure<T>(unready.Error!);
         }
 
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-        var closing = await closingDate.LockAsync(transaction.GetDbTransaction(), cancellationToken);
-        if (await companyStart.CompanyStartAsync(cancellationToken) is not { } start)
+        var started = await StartAsync(profile, transaction.GetDbTransaction(), cancellationToken);
+        if (started.IsFailure)
         {
-            return Result.Failure<OpeningDebtsSaved>(StartMissing);
+            return Result.Failure<T>(started.Error!);
         }
 
-        if (Closed(start, closing) is { } closed)
-        {
-            return Result.Failure<OpeningDebtsSaved>(closed);
-        }
-
-        if (await vat.IsPayerOnAsync(start, cancellationToken)
-            || await vat.IsPayerOnAsync(CompanyTime.Today(clock.UtcNow, profile.TimeZone), cancellationToken))
-        {
-            return Result.Failure<OpeningDebtsSaved>(VatPayer);
-        }
-
+        var start = started.Value;
         for (var index = 0; index < typed.Count; index++)
         {
             if (typed[index].DocumentDate >= start)
@@ -162,22 +211,34 @@ internal sealed class OpeningDebtService(
             }
         }
 
-        // In one order for every save, so two batches that share customers cannot wait for each other.
         var customers = typed.Select(debt => debt.CustomerId).Distinct().Order().ToList();
-        foreach (var customer in customers)
+        var everyDebt = $"opening_debts:{tenantId.Value}";
+        if (fromFile)
         {
-            await LockAsync($"opening_debt:{tenantId.Value}:{customer}", transaction.GetDbTransaction(), cancellationToken);
+            await LockAsync(everyDebt, cancellationToken);
+        }
+        else
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT pg_advisory_xact_lock_shared(hashtext({everyDebt}))", cancellationToken);
+
+            // In one order for every save, so two batches that share customers cannot wait for each other.
+            foreach (var customer in customers)
+            {
+                await LockAsync($"opening_debt:{tenantId.Value}:{customer}", cancellationToken);
+            }
         }
 
         var names = new Dictionary<Guid, string>();
+        var known = await parties.GetManyAsync(customers, cancellationToken);
         foreach (var customer in customers)
         {
-            var party = await parties.GetAsync(customer, cancellationToken);
+            var party = known.GetValueOrDefault(customer);
             if (party is null)
             {
                 OnLinesOf(customer, "payments.customer_not_found", _ => "This customer was not found.");
             }
-            else if (party.RetailWarehouseId is not null)
+            else if (party.IsRetailBuyer)
             {
                 // Whoever walked in never owes, offered or not (ERPCO-512). A customer is a shop's retail buyer from its first day or never.
                 OnLinesOf(
@@ -196,24 +257,20 @@ internal sealed class OpeningDebtService(
             }
         }
 
-        var written = (await db.StandingDebts()
-                .Where(debt => customers.Contains(debt.CustomerId))
-                .Select(debt => new { debt.CustomerId, debt.OldNumber })
-                .ToListAsync(cancellationToken))
-            .Select(debt => (debt.CustomerId, Fold(debt.OldNumber)))
-            .ToHashSet();
-        for (var index = 0; index < typed.Count; index++)
+        // A line that is wrong already keeps its place, so the numbers of the lines stay.
+        var numbered = typed.Index()
+            .Where(line => line.Item.Number is not null && names.ContainsKey(line.Item.CustomerId))
+            .Select(line => new NumberedDebt(line.Index, line.Item.CustomerId, names[line.Item.CustomerId], line.Item.Number!))
+            .ToList();
+        var standing = await StandingAsync(customers, cancellationToken);
+        foreach (var conflict in OldDebtConflicts.Find(numbered, standing, fromFile))
         {
-            var line = typed[index];
-            if (line.Number is { } number && names.ContainsKey(line.CustomerId) && !written.Add((line.CustomerId, Fold(number))))
-            {
-                faults.Add(index, "number", "payments.opening_debt_duplicate", "This old number is already written for this customer.");
-            }
+            faults.Add(conflict.Debt.Index, "number", conflict.Code, conflict.Message, conflict.Debt.CustomerName);
         }
 
         if (faults.Any)
         {
-            return Result.Failure<OpeningDebtsSaved>(faults.Refusal());
+            return Result.Failure<T>(faults.Refusal());
         }
 
         var rows = new List<OpeningDebtView>(typed.Count);
@@ -228,7 +285,7 @@ internal sealed class OpeningDebtService(
             rows.Add(View(debt, names[debt.CustomerId], BookStates.Pending));
         }
 
-        var saved = new OpeningDebtsSaved(rows);
+        var saved = answer(new OpeningDebtsSaved(rows));
 
         // The answer's key, the rows and the envelopes commit together.
         await idempotency.RecordAsync(db, saved);
@@ -297,7 +354,7 @@ internal sealed class OpeningDebtService(
         }
 
         // The key a payment on this debt takes too.
-        await LockAsync(ReceivableLock.Key(id), transaction.GetDbTransaction(), cancellationToken);
+        await LockAsync(ReceivableLock.Key(id), cancellationToken);
         if (await db.CustomerOpeningDebts.AnyAsync(row => row.ReversesDebtId == rowId, cancellationToken))
         {
             return Result.Failure<OpeningDebtView>(AlreadyReversed);
@@ -326,7 +383,7 @@ internal sealed class OpeningDebtService(
         return Result.Success(view);
     }
 
-    private async Task LockAsync(string key, DbTransaction transaction, CancellationToken cancellationToken) =>
+    private async Task LockAsync(string key, CancellationToken cancellationToken) =>
         await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtext({key}))", cancellationToken);
 
     /// <summary>
@@ -351,15 +408,15 @@ internal sealed class OpeningDebtService(
     private static TypedDebt Read(OpeningDebtLine line, int index, LineFaults faults)
     {
         var number = line.Number?.Trim() ?? string.Empty;
-        var numberWrong = number.Length is < 1 or > MaxNumberLength || number.EnumerateRunes().Any(Unprintable);
+        var numberWrong = !OldDebtRules.IsNumber(number);
         if (numberWrong)
         {
             faults.Add(
-                index, "number", "payments.opening_debt_number_invalid", $"Write the old document number (up to {MaxNumberLength} characters).");
+                index, "number", "payments.opening_debt_number_invalid", $"Write the old document number (up to {OldDebtRules.MaxNumberLength} characters).");
         }
 
         DateOnly? documentDate = null;
-        if (PaymentsService.TryParseDate(line.DocumentDate, out var document) && document >= Earliest)
+        if (PaymentsService.TryParseDate(line.DocumentDate, out var document) && document >= OldDebtRules.Earliest)
         {
             documentDate = document;
         }
@@ -388,15 +445,6 @@ internal sealed class OpeningDebtService(
 
         return new TypedDebt(line.CustomerId, numberWrong ? null : number, documentDate, dueDate, line.Amount);
     }
-
-    // The number goes into journal texts and files, so it carries nothing that breaks a line or turns the reading order around.
-    // Read by whole characters: the invisible tag characters are two code units each.
-    private static bool Unprintable(Rune character) =>
-        Rune.IsControl(character)
-        || Rune.GetUnicodeCategory(character) is UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator;
-
-    // Not a search: only ı and İ are one with i here, so "Ş-1" and "S-1" stay two numbers (decision 179 changes what is found).
-    private static string Fold(string number) => number.Replace('ı', 'i').Replace('İ', 'i').ToUpperInvariant();
 
     private static void DateInvalid(LineFaults faults, int index) =>
         faults.Add(index, "documentDate", "payments.opening_debt_date_invalid", "The document date must be before the start date.");

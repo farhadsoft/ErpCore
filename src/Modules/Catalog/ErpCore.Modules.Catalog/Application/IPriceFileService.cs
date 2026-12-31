@@ -1,4 +1,5 @@
 using ErpCore.Infrastructure.Export;
+using ErpCore.Infrastructure.Import;
 using ErpCore.SharedKernel;
 
 namespace ErpCore.Modules.Catalog.Application;
@@ -13,7 +14,10 @@ internal interface IPriceFileService
     Task<PriceFileDownload> DownloadAsync(CancellationToken cancellationToken);
 
     /// <summary>One draft holding exactly the file's prices, or a refusal that saves nothing.</summary>
-    Task<Result<PriceFileLoad>> LoadAsync(byte[] content, bool isCsv, CancellationToken cancellationToken);
+    Task<Result<PriceFileLoad>> LoadAsync(byte[] content, bool isCsv, ImportChoice choice, CancellationToken cancellationToken);
+
+    /// <summary>The columns of a file and the price type each would be; nothing is saved.</summary>
+    Task<Result<ImportLook>> LookAsync(byte[] content, bool isCsv, string? language, ImportChoice choice, CancellationToken cancellationToken);
 }
 
 internal sealed record PriceFileDownload(DateOnly On, ExportTable Table);

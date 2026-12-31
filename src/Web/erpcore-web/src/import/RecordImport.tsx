@@ -13,8 +13,18 @@ import { referenceOf } from '../i18n/useProblemTitle'
 import { ProblemError } from '../metadata/api'
 import type { EntityDefinition } from '../metadata/types'
 import { useUnsavedChanges } from '../unsaved'
-import { downloadImportTemplate, ImportRefusal, sendImportFile, type ImportEntity, type ImportReport, type ImportUpload } from './api'
+import {
+  downloadImportTemplate,
+  ImportRefusal,
+  lookImportFile,
+  sendImportFile,
+  type ImportEntity,
+  type ImportReport,
+  type ImportUpload,
+} from './api'
+import { ColumnMatch, useColumnMatchText } from './ColumnMatch'
 import { ImportTable } from './ImportTable'
+import { choiceOf, newMatch, type Match } from './match'
 import { useImportText } from './text'
 
 /** The server's bound on the body; a larger file is not sent. */
@@ -25,11 +35,18 @@ const TYPES: Record<string, string> = {
   xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
 }
 
-type Chosen = ImportUpload & { name: string }
+/** `match` is what the person said about the columns; a file without it is read by its headers. */
+type Chosen = ImportUpload & { name: string; match?: Match }
+
+/** A word of the file that is none of its field's choices. */
+const hasUnknownWord = (report: ImportReport) =>
+  report.rows.some((row) => row.errors.some((error) => error.typed && error.allowed?.length))
 
 type Step =
   | { at: 'choose'; name?: string; refusal?: unknown; fault?: MessageKey }
   | { at: 'checking'; name: string }
+  /** Which column is which; `refusal` is why the last check with it was refused. */
+  | { at: 'match'; file: Chosen & { match: Match }; refusal?: unknown }
   /** `failure` is a load that was refused before anything was written; `refused` marks rows the load itself found bad. */
   | { at: 'preview' | 'loading'; file: Chosen; report: ImportReport; refused?: boolean; failure?: unknown }
   | { at: 'done'; name: string; report: ImportReport }
@@ -77,6 +94,8 @@ export function RecordImport({
   const checking = useRef<AbortController | null>(null)
   const picker = useRef<HTMLInputElement>(null)
   const loading = step.at === 'loading'
+  const matchText = useColumnMatchText()
+  const language = intl.locale.split('-')[0]
 
   // Closing the app or the company while rows are being written would hide how far it came.
   useUnsavedChanges(loading)
@@ -85,16 +104,63 @@ export function RecordImport({
   const text = (key: MessageKey, values?: Record<string, string | number>) => intl.formatMessage(message(key), values)
   const number = (value: number) => formatQuantity(String(value), format)
 
+  /** What the columns would be; nothing when that cannot be read, and what was said before stands. */
+  const look = (file: Chosen, signal?: AbortSignal) =>
+    lookImportFile(entity, file, language, undefined, signal)
+      .then(newMatch)
+      .catch(() => null)
+
   async function check(file: Chosen) {
     checking.current?.abort()
     const abort = new AbortController()
     checking.current = abort
     setStep({ at: 'checking', name: file.name })
+    const { match } = file
     try {
-      const report = await sendImportFile(entity, file, false, abort.signal)
+      const report = await sendImportFile(entity, file, false, abort.signal, match && choiceOf(match))
+      // Words nothing explains are asked once; after that the rows say which are left.
+      if (!match && hasUnknownWord(report)) {
+        const found = await look(file, abort.signal)
+        if (abort.signal.aborted) return
+        if (found?.look.words.some((word) => !word.value)) {
+          setStep({ at: 'match', file: { ...file, match: found } })
+          return
+        }
+      }
       if (!abort.signal.aborted) setStep({ at: 'preview', file, report })
     } catch (cause) {
-      if (!abort.signal.aborted) setStep({ at: 'choose', name: file.name, refusal: cause })
+      if (abort.signal.aborted) return
+      if (match) {
+        setStep({ at: 'match', file: { ...file, match }, refusal: cause })
+        return
+      }
+      if (cause instanceof ImportRefusal && cause.code === 'metadata.import_header_invalid') {
+        const found = await look(file, abort.signal)
+        if (abort.signal.aborted) return
+        if (found) {
+          setStep({ at: 'match', file: { ...file, match: found } })
+          return
+        }
+      }
+      setStep({ at: 'choose', name: file.name, refusal: cause })
+    }
+  }
+
+  /** From the checked file back to its columns. */
+  async function changeColumns(file: Chosen, report: ImportReport) {
+    checking.current?.abort()
+    const abort = new AbortController()
+    checking.current = abort
+    if (file.match) {
+      setStep({ at: 'match', file: { ...file, match: file.match } })
+      return
+    }
+    setStep({ at: 'checking', name: file.name })
+    try {
+      const found = newMatch(await lookImportFile(entity, file, language, undefined, abort.signal))
+      if (!abort.signal.aborted) setStep({ at: 'match', file: { ...file, match: found } })
+    } catch (cause) {
+      if (!abort.signal.aborted) setStep({ at: 'preview', file, report, failure: cause })
     }
   }
 
@@ -121,7 +187,7 @@ export function RecordImport({
     setAsking(false)
     setStep({ at: 'loading', file, report })
     try {
-      const done = await sendImportFile(entity, file, true)
+      const done = await sendImportFile(entity, file, true, undefined, file.match && choiceOf(file.match))
       wrote.current = true
       setStep({ at: 'done', name: file.name, report: done })
     } catch (cause) {
@@ -169,6 +235,9 @@ export function RecordImport({
           ? 'import.off.nothingNew'
           : null
   const refusedRows = step.at === 'preview' && step.refused
+  const unmatched = step.at === 'match' ? matchText.problems(step.file.match) : []
+  const changeMatch = (change: (match: Match) => Match) =>
+    setStep((now) => (now.at === 'match' ? { ...now, file: { ...now.file, match: change(now.file.match) } } : now))
 
   const another = (
     <Button className="link-button import-another" isDisabled={loading} onPress={() => picker.current?.click()}>
@@ -180,7 +249,12 @@ export function RecordImport({
       <FileIcon />
       <strong>{name}</strong>
       {rows !== undefined && <span className="muted">{text('import.rowCount', { count: number(rows) })}</span>}
-      {(step.at === 'preview' || step.at === 'loading') && another}
+      {(step.at === 'preview' || step.at === 'loading' || step.at === 'match') && another}
+      {step.at === 'preview' && (
+        <Button className="link-button" onPress={() => void changeColumns(step.file, step.report)}>
+          {text('columnMatch.change')}
+        </Button>
+      )}
     </p>
   )
 
@@ -192,7 +266,9 @@ export function RecordImport({
         isKeyboardDismissDisabled={loading}
         onOpenChange={(open) => !open && close()}
       >
-        <Modal className={table || step.at === 'done' ? 'modal selection import wide' : 'modal selection import'}>
+        <Modal
+          className={table || step.at === 'done' || step.at === 'match' ? 'modal selection import wide' : 'modal selection import'}
+        >
           <Dialog className="modal-dialog selection-dialog">
             <div className="selection-window" onChange={(event) => event.stopPropagation()}>
               <div className="selection-title">
@@ -267,6 +343,25 @@ export function RecordImport({
                   </p>
                 )}
 
+                {step.at === 'match' && (
+                  <>
+                    {fileLine(step.file.name, step.file.match.look.rows)}
+                    {step.refusal !== undefined && (
+                      <Problem>
+                        {refused(step.refusal).map((line) => (
+                          <div key={line}>{line}</div>
+                        ))}
+                      </Problem>
+                    )}
+                    <ColumnMatch
+                      match={step.file.match}
+                      onChange={changeMatch}
+                      relook={(columns) => lookImportFile(entity, step.file, language, columns)}
+                      problems={unmatched}
+                    />
+                  </>
+                )}
+
                 {(step.at === 'preview' || step.at === 'loading') && (
                   <>
                     {fileLine(step.file.name, step.report.rows.length)}
@@ -326,6 +421,15 @@ export function RecordImport({
                       <Button className="journal-button" isDisabled={loading} onPress={close}>
                         {text('journal.confirm.cancel')}
                       </Button>
+                      {step.at === 'match' && (
+                        <Button
+                          className="journal-button primary"
+                          isDisabled={unmatched.length > 0}
+                          onPress={() => void check(step.file)}
+                        >
+                          {text('columnMatch.check', { count: step.file.match.look.rows })}
+                        </Button>
+                      )}
                       {table && (
                         <Button
                           className="journal-button primary"

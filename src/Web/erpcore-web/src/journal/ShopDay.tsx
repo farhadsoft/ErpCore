@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { useIntl } from 'react-intl'
+import { FormattedMessage, useIntl } from 'react-intl'
 import { useAuth } from '../auth/AuthProvider'
 import { can, isLimited } from '../auth/session'
 import { useDocuments } from '../components/documentWindows'
@@ -27,13 +27,17 @@ type Props = {
   notStarted?: boolean
   /** A payment was taken from the list: what was recorded for the day has changed. */
   onPaid: () => void
+  /** Opens the count of this till; left out where it is not counted: another day, a closed shop, no right to record money. */
+  onCount?: (currency: string) => void
+  /** The company's money, for the count. */
+  currency?: string
 }
 
 /**
  * The end of one shop's day (decision 183): what should be in its till, and what was sold on the date and is not paid for. The
  * till is for today only, and is shown to a member limited to the shop or holding the right to money paid out.
  */
-export function ShopDay({ warehouseId, date, lead, notStarted, onPaid }: Props) {
+export function ShopDay({ warehouseId, date, lead, notStarted, onPaid, onCount, currency }: Props) {
   const { user } = useAuth()
   const [version, setVersion] = useState(0)
   const today = useCompanyToday()
@@ -50,6 +54,13 @@ export function ShopDay({ warehouseId, date, lead, notStarted, onPaid }: Props) 
           lead={lead}
           notStarted={notStarted}
         />
+      )}
+      {onCount && currency && (
+        <p className="day-count">
+          <button type="button" className="journal-button" onClick={() => onCount(currency)}>
+            <FormattedMessage {...message('tillCount.title')} />
+          </button>
+        </p>
       )}
       <Unpaid
         warehouseId={warehouseId}

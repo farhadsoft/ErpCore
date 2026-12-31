@@ -291,7 +291,7 @@ public sealed class ListExportTests(PostgresFixture postgres, GoldenCompany gold
             var role = await CreateRoleAsync(company.Tenant, permissions);
             var email = $"{prefix}-{Guid.NewGuid():N}@example.com";
             Assert.Equal(HttpStatusCode.Created, (await BffHarness.InviteAsync(company.Client, email, new[] { role })).StatusCode);
-            await company.Handler.AcceptInvitationAsync(company.Client, email);
+            await company.Handler.AcceptInvitationAsync(email);
 
             browser = company.Handler.NewBrowser();
             await BffHarness.LoginAsync(browser, email);

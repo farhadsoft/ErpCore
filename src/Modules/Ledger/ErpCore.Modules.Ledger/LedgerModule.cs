@@ -44,6 +44,7 @@ public sealed class LedgerModule : IModule
         services.AddHostedService<UnpostedCheckService>();
         services.AddHealthChecks().AddCheck<UnpostedStatus>("unposted_documents", tags: ["ready"]);
         services.AddSingleton<JournalTotalsStatus>();
+        services.AddScoped<JournalSums>();
         services.AddSingleton<JournalTotalsCheck>();
         services.AddHostedService<JournalTotalsCheckService>();
         services.AddHealthChecks().AddCheck<JournalTotalsStatus>("ledger_totals", tags: ["ready"]);

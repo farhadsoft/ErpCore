@@ -71,10 +71,12 @@ type Props = {
   onAsk: () => void
   /** The screen was opened for this part of it (ERPCO-962): it is brought into view. */
   arrive?: boolean
+  /** Opens the load of these debts from a file (ERPCO-958). */
+  onFromFile: () => void
 }
 
 /** What customers already owed when the company started to keep its money here: the debts entered, and the lines to enter more. */
-export function OpeningDebts({ rows, country, startDate, currency, enters, pays, keys, onChanged, onAsk, arrive }: Props) {
+export function OpeningDebts({ rows, country, startDate, currency, enters, pays, keys, onChanged, onAsk, arrive, onFromFile }: Props) {
   const intl = useIntl()
   const format = useDisplayFormat()
   const today = useCompanyToday()
@@ -116,6 +118,13 @@ export function OpeningDebts({ rows, country, startDate, currency, enters, pays,
       </div>
       {taken && <PaidNotice key={taken.id} of={{ payment: taken }} onClose={() => setTaken(null)} />}
       {!nothingToDo && <p className="muted">{label('opening.debt.note')}</p>}
+      {enters && payer !== true && (
+        <p>
+          <button type="button" className="journal-button opening-debt-file" onClick={onFromFile}>
+            {label('debtFile.open.customer')}
+          </button>
+        </p>
+      )}
       {rows.length > 0 && (
         <>
           <table className="journal-table" data-cards aria-labelledby="opening-debts-title">

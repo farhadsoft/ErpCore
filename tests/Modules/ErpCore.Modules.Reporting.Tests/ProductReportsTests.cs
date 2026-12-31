@@ -502,5 +502,7 @@ public sealed class ProductReportsTests
 
         public Task<IReadOnlyList<ProductSearchHit>> SearchAsync(string text, int limit, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
+
+        public Task<GoodsPage> GoodsAsync(int skip, int take, CancellationToken cancellationToken) => throw new NotSupportedException();
     }
 }

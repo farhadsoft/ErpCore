@@ -113,7 +113,8 @@ export function documentProblems(
       found.push({
         id: 'lines',
         text: t('validation.summary.noLines'),
-        selector: 'tr[data-line] [data-field="productId"] input',
+        // A phone's sale has no line before its goods: the button that adds them is the place.
+        selector: 'tr[data-line] [data-field="productId"] input, .line-add button',
         tab: 'products',
         rank: header.length,
       })

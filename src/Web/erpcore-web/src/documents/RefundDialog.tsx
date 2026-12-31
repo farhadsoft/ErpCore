@@ -18,6 +18,7 @@ import { useFailureText } from './useFailureText'
 import { useLostAnswer } from './useLostAnswer'
 import { cashAboveTaken } from './cashAboveTaken'
 import { isAbove, isNotPositive } from './money'
+import { missingMoney } from './missingMoney'
 
 const NOTHING = /^-?0*(\.0*)?$/
 
@@ -122,7 +123,8 @@ export function RefundDialog({ invoiceId, warehouseId, number, keys, onRefunded,
     // The money is on its way: a second Enter must not send it again.
     if (busy || blocked) return
     if (!amount.trim() || (!cash && !date)) {
-      setRefused({ at: 'window', code: '', said: { text: label('payment.incomplete') } })
+      const why = missingMoney(form.current, !amount.trim(), !cash && !date)
+      setRefused({ at: 'window', code: '', said: { text: label(why) } })
       return
     }
     const input: RefundInput = {

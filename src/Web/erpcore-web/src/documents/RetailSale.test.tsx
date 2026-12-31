@@ -293,6 +293,19 @@ describe('posting a retail invoice', () => {
     expect(posts()).toHaveLength(0)
   })
 
+  it('names only the empty box of the payment and puts the cursor in it (decision 174)', async () => {
+    const { posts } = stubApi({ 'GET /api/sales/invoices/i-1': () => json(200, retail()) })
+    await pressPost()
+    const { window_, take, amount } = await paymentWindow()
+
+    fireEvent.change(amount, { target: { value: '' } })
+    fireEvent.click(take)
+
+    await within(window_).findByText(az['payment.incomplete.amount'])
+    expect(document.activeElement).toBe(amount)
+    expect(posts()).toHaveLength(0)
+  })
+
   // ERPCO-762, point 16: the change is for the person at the till; the sale is sent as before.
   it('says the change for the money received in cash, and sends neither', async () => {
     const api = stubApi({

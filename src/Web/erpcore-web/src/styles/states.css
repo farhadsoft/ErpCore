@@ -131,6 +131,22 @@
   background: var(--red-tint);
 }
 
+/* No warehouse yet on the opening stock file: the words, and the button that makes one at the end of the line (ERPCO-959). */
+.state-banner.opening-warehouse {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+}
+
+/* The filled template's buttons, one a file, and the empty one beside them (ERPCO-959). */
+.opening-templates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
 /* What a seller held to the price list is told about the prices, with the button that answers it (GH #841). */
 .state-banner.held-prices {
   display: flex;

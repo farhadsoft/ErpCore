@@ -272,7 +272,7 @@ internal sealed class RefundCompany : IAsyncDisposable
     {
         var email = $"{prefix}-{Guid.NewGuid():N}@example.com";
         Assert.Equal(HttpStatusCode.Created, (await BffHarness.InviteAsync(Sales.Client, email, [role])).StatusCode);
-        await Sales.Handler.AcceptInvitationAsync(Sales.Client, email);
+        await Sales.Handler.AcceptInvitationAsync(email);
         var browser = Sales.Handler.NewBrowser();
         await BffHarness.LoginAsync(browser, email);
         var user = await browser.GetFromJsonAsync<JsonElement>("/bff/user", Ct);

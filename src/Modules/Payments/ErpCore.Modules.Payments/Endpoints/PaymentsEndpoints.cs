@@ -378,20 +378,22 @@ internal sealed record PaymentReversalBody(string? Date = null, string? Reason =
 /// <summary>The body of a refund: a positive amount as a decimal string, and a date for card and bank only.</summary>
 internal sealed record RefundBody(Guid InvoiceId, string Method, string Amount, string? RefundDate = null, Guid? WarehouseId = null, Guid? EmployeeId = null);
 
-/// <summary>Payments' RFC 7807 mapping: a missing invoice, order, payment, refund, advance, expense, expense article, opening figure or old debt is 404, what the state of the invoice, the order or the books refuses is 409, undoing an undo is 422, everything else is the caller's input.</summary>
+/// <summary>Payments' RFC 7807 mapping: a missing invoice, order, payment, refund, advance, expense, expense article, opening figure, old debt or count of a till is 404, what the state of the invoice, the order or the books refuses is 409, undoing an undo is 422, everything else is the caller's input.</summary>
 internal static class PaymentsProblems
 {
     public static IResult Failure(Error error)
     {
         var status = error.Code switch
         {
-            DataScopeMiddleware.OutOfScopeCode => StatusCodes.Status403Forbidden,
+            DataScopeMiddleware.OutOfScopeCode or "payments.count_not_yours" => StatusCodes.Status403Forbidden,
             "payments.invoice_not_found" or "payments.payment_not_found" or "payments.refund_not_found" or "payments.expense_not_found"
                 or "payments.article_not_found" or "payments.order_not_found" or "payments.advance_not_found"
                 or "payments.opening_not_found" or "payments.till_not_found" or "payments.move_not_found"
                 or "payments.supplier_not_found" or "payments.supplier_payment_not_found" or "payments.supplier_debt_not_found"
-                or "payments.opening_debt_not_found" => StatusCodes.Status404NotFound,
-            "payments.not_reversible" => StatusCodes.Status422UnprocessableEntity,
+                or "payments.opening_debt_not_found" or "payments.count_not_found" => StatusCodes.Status404NotFound,
+            "payments.not_reversible" or "metadata.import_rows_invalid" => StatusCodes.Status422UnprocessableEntity,
+            "metadata.import_type_unsupported" => StatusCodes.Status415UnsupportedMediaType,
+            "metadata.import_stopped" => StatusCodes.Status500InternalServerError,
             "payments.exceeds_outstanding"
                 or "payments.exceeds_customer_debt"
                 or "payments.retail_buyer_by_invoice"
@@ -426,6 +428,9 @@ internal static class PaymentsProblems
                 or "payments.opening_debt_reversed"
                 or "payments.opening_debt_not_booked"
                 or "payments.opening_debt_has_payments"
+                or "payments.count_till_closed"
+                or "payments.count_matches"
+                or "payments.count_reason_exists"
                 or "payments.start_date_missing"
                 or "payments.start_date_in_use"
                 or "payments.start_has_earlier_rows"
@@ -438,6 +443,8 @@ internal static class PaymentsProblems
                 or "sales.price_not_in_list"
                 or "ledger.role_unmapped"
                 or "ledger.account_unknown"
+                or "metadata.import_running"
+                or "metadata.import_busy"
                 or EmployeeStamp.InactiveCode => StatusCodes.Status409Conflict,
             _ => StatusCodes.Status400BadRequest,
         };

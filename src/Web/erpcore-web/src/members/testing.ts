@@ -58,7 +58,7 @@ export const GIVEN = {
   membershipId: 'm-new',
   personName: 'Aysel Quliyeva',
   signInName: 'kassir3@482915',
-  firstPassword: 'k7mp-3xtq-9fhe',
+  firstPassword: 'fake-fake-fake',
   validUntil: '2027-01-03',
 }
 

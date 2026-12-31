@@ -415,6 +415,24 @@ describe('stock posting forms (ERPCO-249)', () => {
     await vi.waitFor(() => expect(hasUnsavedChanges()).toBe(false))
   })
 
+  it.each([
+    ['receipt', ['Sətir 1, Süd 1 L: miqdarı yazın.', 'Sətir 1, Süd 1 L: vahidin maya dəyərini yazın.']],
+    ['issue', ['Sətir 1, Süd 1 L: miqdarı yazın.']],
+    ['transfer', ['Sətir 1, Süd 1 L: miqdarı yazın.']],
+  ] as const)('names the product of an empty box on a %s, and a click goes to it (decision 174)', (kind, expected) => {
+    stubApi()
+    show(kind)
+    fireEvent.click(field('Məhsul (sətir 1)'))
+
+    fireEvent.click(post())
+
+    for (const said of expected) expect(within(screen.getByRole('alert')).getByRole('button', { name: said })).toBeTruthy()
+    const last = expected[expected.length - 1]
+    fireEvent.click(within(screen.getByRole('alert')).getByRole('button', { name: last }))
+    expect(document.activeElement).toBe(field(expected.length > 1 ? unitCost : quantity))
+    expect(dialog()).toBeNull()
+  })
+
   it('names what is missing or wrong and asks nothing', () => {
     const calls = stubApi()
     show('receipt')

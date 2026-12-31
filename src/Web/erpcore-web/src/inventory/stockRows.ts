@@ -4,7 +4,7 @@ import { seriesKey } from '../series/series'
 /** One field of one line, found again by the line's key: rows are added and removed, so a number would not do. */
 export type StockCell = {
   key: string
-  field: 'productId' | 'quantity' | 'unitCost'
+  field: 'productId' | 'quantity' | 'unitCost' | 'series'
   /** This line's own refusal, when the server lists several lines each with its own facts. */
   own?: ProblemError
 }

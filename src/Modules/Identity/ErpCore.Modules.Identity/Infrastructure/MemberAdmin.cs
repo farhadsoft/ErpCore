@@ -101,6 +101,17 @@ internal sealed partial class MemberAdmin(
             return Result.Failure<Guid>(new Error("identity.invalid_email", "Enter a valid email address."));
         }
 
+        // The account, the membership and its roles are one unit of work: a failure after the user row would otherwise leave an
+        // account nobody invited. One invitation at a time per address, so two administrators sending the same address both see the
+        // other's row instead of racing an insert.
+        // The company lock comes first, as in every other change of a company, so the invitation limits below are true under it.
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        await LockCompanyAsync(tenant, cancellationToken);
+        await db.Database.ExecuteSqlAsync(
+            $"SELECT pg_advisory_xact_lock(hashtext({address.ToUpperInvariant()}))",
+            cancellationToken);
+
+        // What the acting member may hand out is read under the company lock: a demotion that is being saved counts.
         var roles = await db.TenantRoles.Where(role => role.TenantId == tenant && request.Roles.Contains(role.Name)).ToListAsync(cancellationToken);
         if (roles.Count != request.Roles.Distinct(StringComparer.Ordinal).Count())
         {
@@ -119,16 +130,6 @@ internal sealed partial class MemberAdmin(
         {
             return Result.Failure<Guid>(refused);
         }
-
-        // The account, the membership and its roles are one unit of work: a failure after the user row would otherwise leave an
-        // account nobody invited. One invitation at a time per address, so two administrators sending the same address both see the
-        // other's row instead of racing an insert.
-        // The company lock comes first, as in every other change of a company, so the invitation limits below are true under it.
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-        await LockCompanyAsync(tenant, cancellationToken);
-        await db.Database.ExecuteSqlAsync(
-            $"SELECT pg_advisory_xact_lock(hashtext({address.ToUpperInvariant()}))",
-            cancellationToken);
 
         var user = await users.FindByEmailAsync(address);
         var existing = user is null

@@ -202,13 +202,13 @@ Bugünkü qiymətləri fayl kimi çıxarmaq, yeni qiymətləri doldurmaq və fay
 Eyni işi API ilə də görmək olar ([API əlavəsi](api-appendix.md#qiymət-faylı)).
 
 - **Kim:** faylı serverdən götürmək üçün `catalog.read` və `reporting.export` lazımdır (başlanğıc rollar: Administrator və Mühasib). Faylı yükləmək üçün `catalog.write` lazımdır (Administrator, Mühasib, Anbar).
-- **Sütunlar:** `Kod` (məhsulun kodu), oxunmayan opsional `Ad` və hər qiymət növü üçün bir sütun, sütunun adı qiymət növünün adıdır. Başqa hər hansı sütun bütün faylı rədd edir.
+- **Sütunlar:** `Kod` (məhsulun kodu), oxunmayan opsional `Ad` və hər qiymət növü üçün bir sütun, sütunun adı qiymət növünün adıdır. İlk ikisi "Malın kodu" və "Adı" kimi işlək adlarla da oxunur, əgər heç bir qiymət növü belə adlanmırsa. Faylda başqa sütun adı varsa, pəncərə [hansı sütun nədir](products.md#hansı-sütun-nədir) deyə soruşur: hər sütun üçün kodu, qiymət növünü və ya **Yüklənmir** seçin (ən azı bir qiymət növü olmalıdır) və yenə **Yüklə** basın.
 - **Yüklənən faylda** silinməyə işarələnməmiş bütün məhsullar bu gün qüvvədə olan qiyməti ilə olur. Boş xana o deməkdir ki, məhsulun həmin növ üzrə qiyməti yoxdur. **Maya** sütunu yalnız `inventory.cost.read` icazəsi olan üzvlər üçün olur.
 - **Yeni qiymətlər** ƏDV-sizdir, 4-ə qədər onluq işarə ilə, nöqtə və ya vergüllə yazılır. Daha çox onluq işarə yuvarlaqlaşdırılmır, rədd edilir. `1,200` kimi dəyər də rədd edilir, çünki həm 1200, həm də 1.2 demək ola bilər: `1200` və ya `1,20` yazın. XLSX-də rəqəm xanası saxladığı rəqəm kimi oxunur. Boş xana heç nəyi dəyişmir, qiyməti olmayan sətir nəzərə alınmır.
 - **Ya hamısı, ya heç nə:** naməlum kod, silinməyə işarələnmiş məhsul, iki sətirdə eyni məhsul və ya səhv qiymət olduqda heç nə saxlanılmır. Ekranda səhv sətirlər hər birinin səbəbi ilə göstərilir (ilk 100-ü).
 - **Qaralamanın** tarixi bu gündür. `catalog.prices.post` icazəsi olan üzv onu təsdiqləyənə qədər heç bir qiymət dəyişmir. **Sıfır qiymətləri yazma** seçimi işarəli olduqda (əvvəldən işarəlidir) fayldakı 0 yazılmır.
 - **Eyni faylı iki dəfə yükləmək iki qaralama yaradır.** Artıq olanı silin. Yükləməyə serverdən cavab gəlməsə, yenidən yükləməzdən əvvəl siyahıya baxın: qaralama artıq orada ola bilər.
-- **Elektron cədvəldə XLSX faylı ilə işləyin.** Orada açılıb saxlanan CSV faylında kodun əvvəlindəki sıfırlar itə bilər.
+- **Elektron cədvəldə XLSX faylı ilə işləyin.** Orada açılıb saxlanan CSV faylında kodun əvvəlindəki sıfırlar itə bilər. Belə sətir rədd edilir və səbəbdə hansı kod ola biləcəyi yazılır: "Bəlkə bu koddur: 00001."
 - **Limitlər:** bir faylda 2 MB, 5 000 məhsul, 20 000 qiymət və qiyməti olan 20 qiymət növü.
 - Başqa şirkət də faylı yükləyə bilər, əgər onda eyni məhsul kodları və eyni adlı qiymət növləri varsa.
 - **Qiymət növlərinin adları:** eyni adlı iki qiymət növü fayldan yüklənə bilməz. Onların sütunlarını yüklədiyiniz fayldan silin və həmin qiymətləri ekranda təyin edin. Adı məhz `Kod` olan qiymət növü hər faylın rədd edilməsinə səbəb olur, adı məhz `Ad` olan isə faylda `Ad` sütunu olduqda.

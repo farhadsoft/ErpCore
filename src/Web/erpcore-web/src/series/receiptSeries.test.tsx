@@ -109,8 +109,10 @@ describe('the series of a goods receipt line (plan 58 part B)', () => {
     post()
 
     expect(screen.queryByRole('alertdialog')).toBeNull()
-    expect(screen.getByRole('alert').textContent).toContain(`${az['series.label']} (sətir 1)`)
-    expect((await series()).getAttribute('aria-invalid')).toBe('true')
+    const box = await series()
+    fireEvent.click(within(screen.getByRole('alert')).getByRole('button', { name: 'Sətir 1, Voile VL-280, VL: seriyanı seçin.' }))
+    expect(document.activeElement).toBe(box)
+    expect(box.getAttribute('aria-invalid')).toBe('true')
     expect(api.sent).toHaveLength(0)
   })
 

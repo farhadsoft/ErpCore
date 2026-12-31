@@ -37,6 +37,7 @@ import { PageTotals } from './PageTotals'
 import { pagerOf, seenCount, useDebounced, useJournal } from './useJournal'
 import { useReason } from '../i18n/useProblemTitle'
 import { useMemberNames } from './useMemberNames'
+import { TillCount, type CountedTill } from '../tills/TillCount'
 import { markOrder } from '../sales/orders'
 import { refusedMark, withOrderDocuments } from '../documents/orderDocuments'
 import { orderName } from '../documents/documentName'
@@ -320,10 +321,20 @@ export function PaymentsJournal({ userId, openItem, initialShop, dayTotal }: Pay
   // Kept here, so that a look at the entries does not lose the date and the till the day total was read for.
   const [day, setDay] = useState<DayChoice>(() => ({ date: '', warehouseId: initialShop ?? lastTill(user) }))
   const [heldOn, setHeldOn] = useState('')
+  // The count of a till takes the whole screen; the day total is read anew on the way back.
+  const [counting, setCounting] = useState<CountedTill | null>(null)
   const openOrder =
     openItem && can(user, 'sales.read') ? (id: string) => openItem('sales', 'sales.orders', id) : undefined
   const recorders = useRecorderNames()
   const title = intl.formatMessage(message(tab === 'day' ? 'dayTotal.tab' : 'nav.item.paymentReceipts'))
+
+  if (counting) {
+    return (
+      <section className="records journal">
+        <TillCount till={counting} backLabel="tillCount.backToDay" onClose={() => setCounting(null)} />
+      </section>
+    )
+  }
 
   return (
     <section className="records journal payments-journal">
@@ -354,7 +365,14 @@ export function PaymentsJournal({ userId, openItem, initialShop, dayTotal }: Pay
       <div role="tabpanel" id={`${ids}panel`} aria-labelledby={`${ids}tab-${tab}`} className="journal-panel">
         {tab === 'entries' && <PaymentEntries userId={userId} recorders={recorders} />}
         {tab === 'day' && (
-          <DayTotal userId={userId} recorders={recorders} choice={day} onChoose={setDay} onOpenOrder={openOrder} />
+          <DayTotal
+            userId={userId}
+            recorders={recorders}
+            choice={day}
+            onChoose={setDay}
+            onOpenOrder={openOrder}
+            onCount={setCounting}
+          />
         )}
         {tab === 'held' && <HeldMoney date={heldOn} onChoose={setHeldOn} limited={limited} onOpenOrder={openOrder} />}
       </div>

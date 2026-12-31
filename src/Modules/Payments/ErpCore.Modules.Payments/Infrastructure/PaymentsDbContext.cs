@@ -139,6 +139,10 @@ internal sealed class PaymentsDbContext(DbContextOptions<PaymentsDbContext> opti
 
     public DbSet<CompanyMoneyStart> MoneyStarts => Set<CompanyMoneyStart>();
 
+    public DbSet<TillCount> TillCounts => Set<TillCount>();
+
+    public DbSet<TillCountReason> TillCountReasons => Set<TillCountReason>();
+
     public DbSet<ExpenseArticle> ExpenseArticles => Set<ExpenseArticle>();
 
     /// <summary>A method added to the list changes this check, so it cannot come without its migration.</summary>
@@ -386,6 +390,34 @@ internal sealed class PaymentsDbContext(DbContextOptions<PaymentsDbContext> opti
             start.ToTable("money_starts");
             start.HasKey(entity => entity.Id);
             start.HasIndex(entity => entity.TenantId).IsUnique().HasDatabaseName("ux_money_starts_tenant");
+        });
+        modelBuilder.Entity<TillCount>(count =>
+        {
+            count.ToTable("till_counts", table =>
+            {
+                table.HasCheckConstraint("ck_till_counts_counted", "counted >= 0");
+                table.HasCheckConstraint("ck_till_counts_shop", "(warehouse_id IS NULL) = (warehouse_name IS NULL)");
+            });
+            count.HasKey(entity => entity.Id);
+            count.Property(entity => entity.WarehouseName).HasMaxLength(200);
+            count.Property(entity => entity.Counted).HasPrecision(18, 2);
+            count.Property(entity => entity.Expected).HasPrecision(18, 2);
+            count.Property(entity => entity.Currency).HasColumnType("character(3)").IsRequired();
+            count.HasIndex(entity => new { entity.TenantId, entity.WarehouseId, entity.Date, entity.CreatedAt })
+                .HasDatabaseName("ix_till_counts_tenant_till_date");
+            count.HasIndex(entity => new { entity.TenantId, entity.Id })
+                .IsUnique()
+                .HasDatabaseName("ux_till_counts_tenant_id");
+        });
+        modelBuilder.Entity<TillCountReason>(reason =>
+        {
+            // Its link to the count is in the migration, as the links of the money tables are.
+            reason.ToTable("till_count_reasons", table => table.HasCheckConstraint("ck_till_count_reasons_reason", ReasonLine));
+            reason.HasKey(entity => entity.Id);
+            reason.Property(entity => entity.Reason).HasMaxLength(500).IsRequired();
+            reason.HasIndex(entity => new { entity.TenantId, entity.CountId })
+                .IsUnique()
+                .HasDatabaseName("ux_till_count_reasons_one_per_count");
         });
         modelBuilder.MapIdempotencyKeys("idempotency_keys");
     }

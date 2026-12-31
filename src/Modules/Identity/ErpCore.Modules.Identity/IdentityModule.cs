@@ -365,6 +365,10 @@ public sealed class IdentityModule : IModule
     private static void AddEmail(IServiceCollection services, IConfiguration config)
     {
         // The transport itself comes from Infrastructure (`AddErpEmail`); the options check stays here with the sender that needs it.
+        services.AddSingleton<AccountMail>();
+        services.AddSingleton<IAccountMailQueue>(provider => provider.GetRequiredService<AccountMail>());
+        services.AddSingleton<IAccountMail>(provider => provider.GetRequiredService<AccountMail>());
+        services.AddHostedService(provider => provider.GetRequiredService<AccountMail>());
         services.AddSingleton<IErpEmailSender, ErpEmailSender>();
         services.AddOptions<EmailOptions>()
             .Bind(config.GetSection("Email"))

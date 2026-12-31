@@ -52,6 +52,19 @@ function shortItems(
   })
 }
 
+/** Each short line as a mark on its quantity, with the figures said under the line (ERPCO-966). `at` is what the refusal points at. */
+export function shortCells(cause: unknown, sent: Draft, at: Refused | null): RefusedCell[] {
+  const shortage = cause instanceof ProblemError ? cause.shortage : undefined
+  if (!shortage) return []
+  const lines = sent.lines.filter((row) => !isBlankLine(row))
+  // One short line carries no number of its own: it is the one the refusal points at.
+  const only = !shortage.all && at && 'key' in at && at.field === 'quantity' ? sent.lines.find((row) => row.key === at.key) : undefined
+  return (shortage.all ?? [shortage]).flatMap(({ line, available, requested }) => {
+    const row = line === undefined ? only : lines[line]
+    return row ? [{ field: 'quantity', key: row.key, line: sent.lines.indexOf(row) + 1, short: { available, requested } }] : []
+  })
+}
+
 /** Each line whose product changed its unit, under its number in the table, with its quantity to go to. */
 function unitItems(
   intl: IntlShape,
@@ -117,7 +130,10 @@ export function postRefusal(
   )
   const lacking = cause instanceof ProblemError && cause.code === 'inventory.insufficient_stock'
   // Another series of the same goods may have enough, so the advice for a short series is another line, not a receipt.
-  const advice = cause instanceof ProblemError && cause.shortage?.characteristicId ? 'series.shortAdvice' : shortStockAdvice(mayReceive)
+  const shortage = cause instanceof ProblemError ? cause.shortage : undefined
+  // With nothing left a smaller quantity helps nothing: the line goes, or the warehouse was the wrong one.
+  const noneLeft = shortage !== undefined && (shortage.all ?? [shortage]).every(({ available }) => Number(available) <= 0)
+  const advice = shortage?.characteristicId ? 'series.shortAdvice' : noneLeft ? 'form.availability.next.none' : shortStockAdvice(mayReceive)
   // A field the refusal points at goes to the box at the top of the form, with what is said of it. A list of short lines or of
   // changed units already has a sentence and a field for each; fieldFaults words the rest.
   const faults =

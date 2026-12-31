@@ -18,8 +18,8 @@ namespace ErpCore.Modules.Ledger.Infrastructure;
 
 /// <summary>
 /// The ledger's queries and the two corrections it allows: a reversal of an entry (never an edit) and a retry of a posting the rules
-/// refused. The trial balance and the cards are read straight from the append-only journal, so they are always the sum of what was
-/// posted.
+/// refused. The cards are read straight from the append-only journal, the trial balance through <see cref="JournalSums"/>, so
+/// they are always the sum of what was posted.
 /// </summary>
 internal sealed partial class LedgerService(
     LedgerDbContext db,
@@ -29,6 +29,7 @@ internal sealed partial class LedgerService(
     IClosingDateLock closingDate,
     LedgerPostingService posting,
     JournalWriter journal,
+    JournalSums journalSums,
     UnpostedDocuments unposted,
     IServiceScopeFactory scopes,
     ILogger<LedgerService> logger) : ILedgerService
@@ -39,6 +40,8 @@ internal sealed partial class LedgerService(
 
     /// <summary>How many documents without an entry the list names; the total counts them all.</summary>
     internal const int UnpostedListed = 200;
+
+    public bool TrialBalanceIsSmall => journalSums.FromDays;
 
     public async Task<Result<IReadOnlyList<AccountView>>> ListAccountsAsync(CancellationToken cancellationToken)
     {
@@ -184,16 +187,22 @@ internal sealed partial class LedgerService(
 
         // One grouped statement, so every figure is of the same journal. The closing balance is summed on its own, not worked out as
         // opening plus turnover: the screen checks the one against the other, and the check has to be able to fail.
-        var sums = await JournalLines(to)
-            .GroupBy(row => row.Line.AccountCode)
+        var rows = journalSums.Dated();
+        if (to is { } end)
+        {
+            rows = rows.Where(row => row.Date <= end);
+        }
+
+        var sums = await rows
+            .GroupBy(row => row.AccountCode)
             .Select(group => new
             {
                 Code = group.Key,
-                Opening = group.Sum(row => row.Entry.Date < start ? row.Line.Debit - row.Line.Credit : 0m),
-                Debit = group.Sum(row => row.Entry.Date >= start ? row.Line.Debit : 0m),
-                Credit = group.Sum(row => row.Entry.Date >= start ? row.Line.Credit : 0m),
-                Closing = group.Sum(row => row.Line.Debit - row.Line.Credit),
-                InPeriod = group.Count(row => row.Entry.Date >= start),
+                Opening = group.Sum(row => row.Date < start ? row.Debit - row.Credit : 0m),
+                Debit = group.Sum(row => row.Date >= start ? row.Debit : 0m),
+                Credit = group.Sum(row => row.Date >= start ? row.Credit : 0m),
+                Closing = group.Sum(row => row.Debit - row.Credit),
+                InPeriod = group.Sum(row => row.Date >= start ? row.Lines : 0L),
             })
             .ToListAsync(cancellationToken);
 

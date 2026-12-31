@@ -117,6 +117,8 @@ To take one back: press **Reverse** beside it, write the reason and press **Reve
 - The amount stays as typed: it does not go down with payments. The start date cannot move while an opening debt stands.
 - A VAT payer cannot enter opening debts yet.
 
+For many suppliers, load the debts from a file: press **Load debts to suppliers from a file** in the same part (a member limited to some shops does not see it). The steps are those of [customers' debts](old-debts.md#load-debts-from-a-file). A row holds the supplier's name or tax ID and the amount. A supplier's rows are added up into one debt; document numbers and dates are not saved. If you split the debts into several files, keep all rows of one supplier in the same file: a supplier whose debt is already written is refused.
+
 API: `POST` and `GET /api/payments/supplier-opening-debts`, `POST …/{id}/reverse`.
 
 ## What it does to the books

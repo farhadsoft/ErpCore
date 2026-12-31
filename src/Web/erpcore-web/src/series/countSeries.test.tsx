@@ -190,6 +190,20 @@ describe('the series of a count line (plan 58 part B)', () => {
     expect(api.sent).toEqual([])
   })
 
+  it('names the product of a line with no series, and a click goes to its box (decision 174)', async () => {
+    const api = saves({ total: total('10') })
+    show()
+    type(az['form.field.warehouse'], 'w-1')
+    fill(1, '3')
+    const box = await series()
+
+    save()
+
+    fireEvent.click(within(screen.getByRole('alert')).getByRole('button', { name: 'Sətir 1, Voile VL-280, VL: seriyanı seçin.' }))
+    expect(document.activeElement).toBe(box)
+    expect(api.sent).toEqual([])
+  })
+
   it('asks for the series when nothing is without one', async () => {
     const api = saves({ total: total('10') })
     show()
@@ -199,7 +213,7 @@ describe('the series of a count line (plan 58 part B)', () => {
 
     save()
 
-    expect(screen.getByRole('alert').textContent).toContain(seriesName(1))
+    expect(screen.getByRole('alert').textContent).toContain('Sətir 1, Voile VL-280, VL: seriyanı seçin.')
     expect((await series()).getAttribute('aria-invalid')).toBe('true')
     expect(api.sent).toEqual([])
   })

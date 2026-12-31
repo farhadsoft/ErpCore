@@ -921,6 +921,111 @@ namespace ErpCore.Modules.Payments.Infrastructure.Migrations
                         });
                 });
 
+            modelBuilder.Entity("ErpCore.Modules.Payments.Domain.TillCount", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal>("Counted")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("counted");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasColumnType("character(3)")
+                        .HasColumnName("currency");
+
+                    b.Property<DateOnly>("Date")
+                        .HasColumnType("date")
+                        .HasColumnName("date");
+
+                    b.Property<decimal>("Expected")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("expected");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid?>("WarehouseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("warehouse_id");
+
+                    b.Property<string>("WarehouseName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("warehouse_name");
+
+                    b.HasKey("Id")
+                        .HasName("pk_till_counts");
+
+                    b.HasIndex("TenantId", "Id")
+                        .IsUnique()
+                        .HasDatabaseName("ux_till_counts_tenant_id");
+
+                    b.HasIndex("TenantId", "WarehouseId", "Date", "CreatedAt")
+                        .HasDatabaseName("ix_till_counts_tenant_till_date");
+
+                    b.ToTable("till_counts", "payments", t =>
+                        {
+                            t.HasCheckConstraint("ck_till_counts_counted", "counted >= 0");
+
+                            t.HasCheckConstraint("ck_till_counts_shop", "(warehouse_id IS NULL) = (warehouse_name IS NULL)");
+                        });
+                });
+
+            modelBuilder.Entity("ErpCore.Modules.Payments.Domain.TillCountReason", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("CountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("count_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("reason");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_till_count_reasons");
+
+                    b.HasIndex("TenantId", "CountId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_till_count_reasons_one_per_count");
+
+                    b.ToTable("till_count_reasons", "payments", t =>
+                        {
+                            t.HasCheckConstraint("ck_till_count_reasons_reason", "reason IS NOT NULL AND char_length(btrim(reason)) BETWEEN 1 AND 500 AND reason !~ '[\\x01-\\x1f\\x7f-\\x9f]'");
+                        });
+                });
+
             modelBuilder.Entity("ErpCore.Modules.Payments.Domain.MoneyOut", b =>
                 {
                     b.HasOne("ErpCore.Modules.Payments.Domain.ExpenseArticle", null)

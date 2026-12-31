@@ -18,6 +18,9 @@ interface Tenant {
   name: string
 }
 
+/** 409: the session ended or was replaced while the host was switching it. */
+class SessionChanged extends Error {}
+
 /**
  * The companies the user belongs to. Changing one asks the host to refresh the session for that company, then reloads.
  *
@@ -69,6 +72,7 @@ export function TenantSwitcher({ user }: { user: SessionUser }) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ tenantId }),
     })
+    if (response.status === 409) throw new SessionChanged()
     // Anything else is a failure too: without this the control stays disabled and says nothing.
     if (response.status !== 204) throw new Error(`/bff/tenant answered ${response.status}`)
     forgetEmployeeChoices()
@@ -85,7 +89,14 @@ export function TenantSwitcher({ user }: { user: SessionUser }) {
       if (!discard && hasUnsavedChanges()) setAsking({ to: tenantId, switched: true })
       else location.reload()
     } catch (cause: unknown) {
-      setError({ said: cause instanceof ForbiddenError ? 'shell.company.switchForbidden' : 'shell.company.switchFailed' })
+      setError({
+        said:
+          cause instanceof ForbiddenError
+            ? 'shell.company.switchForbidden'
+            : cause instanceof SessionChanged
+              ? 'shell.company.switchSessionChanged'
+              : 'shell.company.switchFailed',
+      })
       setSwitching(false)
     }
   }

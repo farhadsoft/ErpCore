@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState, type FormEvent, type KeyboardEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { useIntl } from 'react-intl'
 import { MoneyText, useDisplayFormat } from '../i18n/displayFormat'
 import { formatDate, formatMoney } from '../i18n/format'
 import { message, type MessageKey } from '../i18n/locale'
+import { addDecimals } from '../journal/decimal'
 import type { Payment } from '../journal/api'
 import { ProblemError } from '../metadata/api'
 import { normalizeDecimal } from '../metadata/fields'
@@ -17,9 +18,11 @@ import { showTyped } from './draft'
 import { useCompanyToday, useOwnDayOnly } from '../today'
 import { useFailureText } from './useFailureText'
 import { useLostAnswer } from './useLostAnswer'
+import type { Unrecorded } from './namedSale'
 import { isAbove, isNotPositive } from './money'
 import { ProblemText } from '../components/ProblemText'
 import { inSentence, type Said } from '../i18n/useProblemTitle'
+import { missingMoney } from './missingMoney'
 
 const NOTHING = /^-?0*(\.0*)?$/
 /** Nothing, or less than nothing: the buyer is owed money, and that is not an amount to take. */
@@ -41,6 +44,8 @@ type Props = Paid & {
   onClose: () => void
   /** Opened right after its invoice was posted: the debt is said, and closing leaves it owed rather than cancels anything. */
   afterPost?: boolean
+  /** Money taken as the invoice was posted that did not get recorded: the window says why, filled in as it was typed. */
+  unrecorded?: Unrecorded | null
 }
 
 /** What is still owed, as the server has it now, and the figures that lead to it. */
@@ -80,6 +85,7 @@ export function PaymentDialog({
   onPaid,
   onClose,
   afterPost = false,
+  unrecorded,
 }: Props) {
   const intl = useIntl()
   const format = useDisplayFormat()
@@ -88,13 +94,16 @@ export function PaymentDialog({
   const [owed, setOwed] = useState<Owed | null>(null)
   const target: PaymentTarget = debt ? { openingDebtId: debt.id } : { invoiceId }
   const read = (signal?: AbortSignal) => readOwed(target, debt?.customerId ?? '', signal)
-  const [date, setDate] = useState('')
+  const sent = unrecorded?.sent
+  // The first attempt whose answer was lost, until the server refuses it for good.
+  const replay = useRef(unrecorded?.lost ? sent : undefined)
+  const [date, setDate] = useState(sent?.paymentDate ?? '')
   const ownDay = useOwnDayOnly(useCompanyToday((today) => setDate((typed) => typed || today)))
-  const [method, setMethod] = useState<PaymentMethod>('cash')
+  const [method, setMethod] = useState<PaymentMethod>(sent?.method ?? 'cash')
   const till = useTill(warehouseId, method)
-  const [amount, setAmount] = useState('')
+  const [amount, setAmount] = useState(sent?.amount ?? '')
   const [received, setReceived] = useState('')
-  const [error, setError] = useState<Said | null>(null)
+  const [error, setError] = useState<Said | null>(unrecorded?.said ?? null)
   const [busy, setBusy] = useState(false)
   // Enter saves in a window nobody has clicked into yet (GH #1590). The form itself takes the focus and no field does: a phone
   // would open its keyboard.
@@ -138,16 +147,22 @@ export function PaymentDialog({
     // The money is on its way: a second Enter must not send it again.
     if (busy) return
     if (!date || !amount.trim()) {
-      setError({ text: intl.formatMessage(message('payment.incomplete')) })
+      const why = missingMoney(event.currentTarget as HTMLFormElement, !amount.trim(), !date)
+      setError({ text: intl.formatMessage(message(why)) })
       return
     }
-    const input: PaymentInput = {
+    const typed: PaymentInput = {
       ...target,
       paymentDate: date,
       method,
       amount: normalizeDecimal(amount.trim()),
       ...(till.warehouseId && { warehouseId: till.warehouseId }),
+      // Who took the money at the counter took it on a second attempt too.
+      ...(sent?.employeeId && { employeeId: sent.employeeId }),
     }
+    // Unchanged, the lost attempt goes again word for word: the server then knows it and records it once.
+    const first = replay.current
+    const input = first && repeats(typed, first) ? first : typed
     setError(null)
     till.clearRefusal()
     setBusy(true)
@@ -161,7 +176,11 @@ export function PaymentDialog({
         const next = await read().catch(() => null)
         setOwed(next)
         if (next) setError(lost(cause, 'lost.checkFigures'))
-      } else if (!(await till.refused(cause))) {
+        setBusy(false)
+        return
+      }
+      replay.current = undefined
+      if (!(await till.refused(cause))) {
         const more = cause instanceof ProblemError && cause.code === 'payments.exceeds_outstanding'
         let said = reason(cause, null, owed?.currency)
         if (more) {
@@ -176,6 +195,18 @@ export function PaymentDialog({
       }
       setBusy(false)
     }
+  }
+
+  /** The same money on the same day into the same till: the till left at the invoice's shop is the one the server takes itself. */
+  function repeats(typed: PaymentInput, first: PaymentInput) {
+    const apart = addDecimals([typed.amount, `-${first.amount}`])
+    return (
+      typed.paymentDate === first.paymentDate &&
+      typed.method === first.method &&
+      apart !== null &&
+      NOTHING.test(apart) &&
+      (!typed.warehouseId || typed.warehouseId === warehouseId)
+    )
   }
 
   const label = (key: MessageKey) => intl.formatMessage(message(key))

@@ -108,7 +108,7 @@ internal sealed class PriceDocumentApi(PostgresFixture postgres, SharedHost host
 
         var email = $"price-doc-{Guid.NewGuid():N}@example.com";
         Assert.Equal(HttpStatusCode.Created, (await BffHarness.InviteAsync(Admin, email, [role])).StatusCode);
-        await host.Harness.AcceptInvitationAsync(Admin, email);
+        await host.Harness.AcceptInvitationAsync(email);
         var browser = host.Harness.NewBrowser();
         await BffHarness.LoginAsync(browser, email);
         return browser;

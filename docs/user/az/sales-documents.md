@@ -67,6 +67,8 @@ Mesaj belə sətirlərin hamısını və nə etmək lazım olduğunu yazır; üs
 
 Telefonda **Təsdiqlə və bağla** və **Yadda saxla** (təsdiqlənmiş qaimədə **Göstər: Qaimə** və ondan nəsə yaratmaq mümkündürsə, **Əsasında yarat**) ekranın aşağısında sabit durur. **Daha çox** və **Bağla** yuxarıya yaxın bir sıradadır. Bu səhifədə adı çəkilən qalan qaimə düymələri **Daha çox** menyusundadır; işləməyən düymənin altında səbəbi yazılır.
 
+Telefonda dəyişə biləcəyiniz satışın hazır sətri bir sırada yığılır: məhsul, miqdar × ƏDV ilə qiymət və sətrin məbləği. Sətrə toxunanda o açılır, başqasına toxunanda yenə yığılır. Xəbərdarlığın göstərdiyi sətir açıq qalır. Sətirlərin altındakı **+ Mal əlavə et** məhsul siyahısını açır və kursoru yeni sətrin miqdarına qoyur. **✕** sətri çıxarır, sətirlərin altındakı zolaqda **Geri qaytar** onu növbəti dəyişikliyə qədər geri qoyur.
+
 **Bağla** (Esc) siyahıya qaytarır. **Yadda saxla** Ctrl+S, **Təsdiqlə və bağla** isə Ctrl+Enter ilə də işləyir; təsdiqləmə həmişə sual verir. Yadda saxlanmamış dəyişiklik varsa, "Dəyişikliklər yadda saxlanılmayıb. Çıxmaq istəyirsiniz?" soruşulur. Menyudan başqa bölmə və ya bənd açanda, yaxud **ErpCore** adına basanda heç nə soruşulmur: sənəd öz pəncərəsində qoyduğunuz kimi qalır. Həmin pəncərəni açıq pəncərələr zolağından bağlayanda eyni sual verilir.
 
 **Məhsul seçəndə qiymət və qalıq.** Qaimədə və müştəri sifarişində məhsul xanasının altındakı siyahı və seçim pəncərəsi hər məhsulun qiymətini və qalığını göstərir, heç nə işarələmək lazım deyil (`documents/priceColumn.tsx`, `documents/stockColumn.tsx`, `priceStock.test.tsx`).
@@ -304,6 +306,8 @@ Ləğv edilmiş sətir siyahıda qalır və **Ləğv edilib** işarəsi alır. �
 Anbardakından çox məhsul tələb edən təsdiqləmə rədd edilir. Mesaj məhsulu adlandırır. Anbar sənədində: "{name} ({code}): anbarda kifayət qədər yoxdur. Mövcud: {available}, tələb olunan: {requested}." Satış qaiməsində qaimə və anbar da yazılır: "Qaralama qaimə ({date}), {customer}: «{warehouse}» anbarında {name} ({code}) {available} var, {requested} tələb olunur." Bir neçə mal çatmırsa, hamısı siyahı ilə göstərilir. Kodu olmayan məhsulda mötərizə yazılmır. Miqdarlar şirkətin ədəd formatı ilə göstərilir.
 
 Miqdarı azaldın və ya, anbar səhv seçilibsə, düzgününü seçin, sonra yenidən təsdiqləyin. Mal anbardadırsa, amma qalıqda yoxdursa, onu mədaxil etmək lazımdır (`inventory.write`). Bu icazəsi olmayan istifadəçiyə (məsələn, Kassirə) satış ekranı bunu anbardardan və ya administratordan xahiş etməyi yazır.
+
+Satışda çatmayan hər sətir bunu məhsulun altında da yazır: **Anbarda {available} qalıb, tələb olunan: {requested}.** və ya **Anbarda qalmayıb.** **Miqdarı {available} et** qalan miqdarı sətrə yazır, **Sətri sil** isə sətri çıxarır (növbəti dəyişikliyə qədər **Geri qaytar** onu qaytarır). Çatmayan məhsulların heç birindən qalmayıbsa, mesaj miqdarı azaltmağı təklif etmir. Sətrin miqdarı, məhsulu və ya anbar dəyişdiriləndə altındakı sözlər silinir.
 
 Satış qaiməsində mal **Təsdiqlə** basılan kimi yoxlanılır: çatmayan varsa, eyni mesaj pul alınan pəncərədən əvvəl çıxır. Bu erkən yoxlamada dayandırılan satışı yoxlama yadda saxlamır: yeni satış yadda saxlanılmamış qalır. Sonra, təsdiqləmə zamanı rədd edilən satış qaralama kimi saxlanılır və mesaj bunu yazır. Satış və qaytarma siyahılarının altındakı cəmlər yalnız təsdiqlənmiş sənədləri sayır.
 

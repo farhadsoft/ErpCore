@@ -202,13 +202,13 @@ Today's prices can be taken out as a file, filled in with new ones and loaded ba
 The same works through the API ([API appendix](api-appendix.md#price-file)).
 
 - **Who:** downloading needs `catalog.read` and `reporting.export` (starter roles Admin and Accountant). Loading needs `catalog.write` (Admin, Accountant, Warehouse).
-- **Columns:** `Kod` (the product code), an optional `Ad` that is not read, and one column per price type, with the name of the type. Any other column refuses the whole file.
+- **Columns:** `Kod` (the product code), an optional `Ad` that is not read, and one column per price type, with the name of the type. The first two are also read under usual names such as "Product code" and "Product name", unless a price type is called that. If the file has another column name, the window asks [which column is which](products.md#which-column-is-which): choose the code, the price type or **Not loaded** for each column, with at least one price type, and press **Load** again.
 - **The download** has every product that is not marked for deletion, with the price in force today. An empty cell means the product has no price of that type. The **Maya** column is there only for members with `inventory.cost.read`.
 - **New prices** are without VAT, with up to 4 decimals, written with a point or a comma. More decimals are refused, never rounded. A value such as `1,200` is refused too, because it can mean 1200 or 1.2: write `1200` or `1,20`. A number cell in XLSX is read as the number it holds. An empty cell changes nothing, and a row without a price is left out.
 - **All or nothing:** an unknown code, a product marked for deletion, a product on two rows or a wrong price saves nothing. The screen lists the bad rows with the reason for each (the first 100).
 - **The draft** is dated today. No price changes until a member with `catalog.prices.post` posts it. While **Do not write zero prices** is ticked (it is at first), a 0 from the file is not written.
 - **Loading the same file twice makes two drafts.** Delete the one you do not need. If the server does not answer a load, look in the list before loading again: the draft may already be there.
-- **In a spreadsheet, work with the XLSX file.** A CSV opened and saved there can lose the leading zeros of a code.
+- **In a spreadsheet, work with the XLSX file.** A CSV opened and saved there can lose the leading zeros of a code. Such a row is refused, and the reason names the code it may be: "It may be this code: 00001."
 - **Limits:** 2 MB, 5,000 products, 20,000 prices and 20 price types with a price in one file.
 - Another company can load the file if it has the same product codes and price type names.
 - **Price type names:** two price types with the same name cannot be loaded from a file. Delete their columns from the downloaded file and set those prices on the screen. A price type named exactly `Kod` makes every file refused, and one named exactly `Ad` does too while the file has an `Ad` column.

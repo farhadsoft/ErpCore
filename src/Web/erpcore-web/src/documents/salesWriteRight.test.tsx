@@ -317,7 +317,8 @@ describe('a draft sales invoice and sales.write', () => {
     api()
     wrap(<InvoiceForm id="i-1" onClose={() => undefined} />)
     const toolbar = await screen.findByRole('toolbar')
-    await screen.findByRole('textbox', { name: 'Qiymət 1' })
+    // A finished line of a phone's sale is folded into one row (ERPCO-964).
+    await screen.findByRole('button', { name: /^Süd 1 L/, expanded: false })
 
     expect(button('Yadda saxla')).not.toBeNull()
     expect(button('Təsdiqlə və bağla')).toBeNull()

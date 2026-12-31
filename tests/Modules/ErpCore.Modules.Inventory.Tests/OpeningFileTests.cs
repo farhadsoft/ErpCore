@@ -2,6 +2,7 @@ using System.Text;
 using ErpCore.Infrastructure.Import;
 using ErpCore.Modules.Catalog.Contracts;
 using ErpCore.Modules.Inventory.Application.OpeningFile;
+using ErpCore.SharedKernel;
 
 namespace ErpCore.Modules.Inventory.Tests;
 
@@ -24,6 +25,9 @@ public sealed class OpeningFileTests
     [InlineData("Anbar,Kod,Miqdar,Vahidin qiyməti (ödədiyiniz),Ad")]
     [InlineData("Склад,Код,Кількість,Ціна за одиницю (яку ви сплатили),Назва")]
     [InlineData("Magazyn,Kod,Ilość,Cena jednostkowa (zapłacona),Nazwa")]
+    // What other programs call the columns (ERPCO-957).
+    [InlineData("Anbar kodu,Malın kodu,Qalıq,Maya dəyəri (ƏDV-siz),Malın adı")]
+    [InlineData("Код склада,Код товара,Остаток,unitCost,Наименование")]
     public void A_header_is_read_in_every_interface_language(string header)
     {
         var row = Assert.Single(Rows($"{header}\nMAIN,P-1,5,\"10,5\",Cable"));
@@ -50,6 +54,68 @@ public sealed class OpeningFileTests
     public void A_file_made_from_an_earlier_template_is_still_read(string header) =>
         Assert.Equal("Ag", Assert.Single(Rows($"warehouse,code,{header},quantity,unitCost\nMAIN,P-1,Ag,5,10")).CharacteristicText);
 
+    /// <summary>A code is only looked up, so digits will do; a series is stored as it is written, so a number is refused there.</summary>
+    [Theory]
+    [InlineData(0, "7", null)]
+    [InlineData(1, "7", null)]
+    [InlineData(2, "7", "characteristic")]
+    [InlineData(0, "7.5", "warehouse")]
+    [InlineData(1, "7.5", "code")]
+    public void A_whole_number_is_taken_for_a_code_and_not_for_a_series(int column, string number, string? refused)
+    {
+        var cells = Cells("MAIN,P-1,Ag,5,10");
+        cells[column] = new ImportCell(ImportCellKind.Number, number);
+
+        var row = Assert.Single(OpeningFileReader.Read(new ImportSheet(Cells("warehouse,code,characteristic,quantity,unitCost"), [new ImportRow(2, cells)])).Value);
+
+        Assert.Equal(refused, row.Errors.SingleOrDefault()?.Field);
+        if (refused is null)
+        {
+            Assert.Equal(number, column == 0 ? row.WarehouseCode : row.ProductCode);
+        }
+    }
+
+    /// <summary>A file of a person's own may have the unit beside the name; neither is read.</summary>
+    [Theory]
+    [InlineData("Vahid")]
+    [InlineData("Ölçü vahidi")]
+    [InlineData("Од. вим.")]
+    [InlineData("J.m.")]
+    public void A_column_with_the_unit_is_taken_and_not_read(string header)
+    {
+        var row = Assert.Single(Rows($"{Header},{header}\nMAIN,P-1,5,10,whatever"));
+
+        Assert.Empty(row.Errors);
+        Assert.Equal((5m, 10m), (row.Quantity, row.UnitCost));
+    }
+
+    /// <summary>What the filled template says is what the load reads: a code letter by letter, a cost in every language.</summary>
+    [Theory]
+    [InlineData("en")]
+    [InlineData("az")]
+    [InlineData("uk")]
+    [InlineData("pl")]
+    public void A_filled_template_is_read_back_as_it_was_written(string language)
+    {
+        string[] codes = ["007", "'7", "=1+1", "12-05", "1,5", "+994"];
+        var file = OpeningStockTemplate.Write(
+            new Currency("AZN"),
+            language,
+            characteristics: true,
+            vatPayer: true,
+            new OpeningGoods("'01", 1, 1, [.. codes.Select(code => new OpeningGoodsRow(code, "=SUM(1)", "XYZ", 1234.5678m)), new("ZERO", "Cable", "KGM", 0m)]));
+
+        var rows = OpeningFileReader.Read(ImportFileReader.ReadXlsx(file.Content, OpeningFileReader.Limits).Value).Value;
+
+        Assert.All(rows, row => Assert.Empty(row.Errors));
+        Assert.Equal([.. codes, "ZERO"], rows.Select(row => row.ProductCode));
+        Assert.All(rows, row => Assert.Equal("'01", row.WarehouseCode));
+        Assert.All(rows, row => Assert.Equal(0m, row.Quantity));
+        Assert.Equal([.. codes.Select(_ => 1234.5678m), 0m], rows.Select(row => row.UnitCost));
+        // A cost of nothing is left to type, not written.
+        Assert.Null(rows[^1].TypedUnitCost);
+    }
+
     [Fact]
     public void Every_wrong_header_is_named_at_once()
     {
@@ -58,6 +124,33 @@ public sealed class OpeningFileTests
         Assert.Equal("metadata.import_header_invalid", refused.Error!.Code);
         var columns = Assert.IsAssignableFrom<IEnumerable<ImportHeaderProblem>>(refused.Error.Extensions!["columns"]);
         Assert.Equal(["code repeated", "stock unknown", "quantity missing"], columns.Select(column => $"{column.Header ?? column.Field} {column.Problem}"));
+    }
+
+    /// <summary>A price of another program may hold VAT, so it is not taken for the cost.</summary>
+    [Fact]
+    public void A_purchase_price_is_not_taken_for_the_cost()
+    {
+        var refused = Read("Anbar,Kod,Qalıq,Alış qiyməti\nMAIN,P-1,1,1");
+
+        var columns = Assert.IsAssignableFrom<IEnumerable<ImportHeaderProblem>>(refused.Error!.Extensions!["columns"]);
+        Assert.Equal(["Alış qiyməti unknown", "unitCost missing"], columns.Select(column => $"{column.Header ?? column.Field} {column.Problem}"));
+    }
+
+    [Theory]
+    [InlineData("1", "001,00001,000001")]
+    [InlineData("1234567890123", "01234567890123")]
+    [InlineData("2", null)]
+    [InlineData("12345678901234", null)]
+    [InlineData("01", null)]
+    [InlineData("1a", null)]
+    [InlineData("", null)]
+    public void A_code_that_may_have_lost_its_zeros_names_the_codes_it_may_be(string code, string? meant)
+    {
+        string[] company = ["001", "00001", "000001", "0000001", "01234567890123", "012345678901234", "000000000000002", "01a"];
+
+        var found = ImportLostZeros.Meant(code, company.Contains);
+
+        Assert.Equal(meant, found is null ? null : string.Join(',', found));
     }
 
     [Theory]
@@ -226,6 +319,37 @@ public sealed class OpeningFileTests
             Rows($"{Header}\nMAIN,P-1,{figures}"),
             new OpeningStockState(new Dictionary<(Guid, Guid, Guid?), OpeningBook> { [(Main.Id, Goods.Id, null)] = book })));
 
+    /// <summary>The stock file of another program has no warehouse and more columns than the load takes (ERPCO-960).</summary>
+    [Fact]
+    public void A_file_without_a_warehouse_is_about_the_one_that_was_named()
+    {
+        var row = Assert.Single(Read("Kod,Barkod,Say,Alış\nP-1,99,5,10\n", "2:-,4:unitCost", "MAIN").Value);
+
+        Assert.Empty(row.Errors);
+        Assert.Equal(("MAIN", "P-1", 5m, 10m), (row.WarehouseCode, row.ProductCode, row.Quantity, row.UnitCost));
+    }
+
+    [Fact]
+    public void A_warehouse_column_says_it_row_by_row_and_an_empty_one_is_not_filled_in()
+    {
+        var rows = Read("warehouse,code,quantity,unitCost\nSHOP,P-1,5,10\n,P-1,5,10\n", null, "MAIN").Value;
+
+        Assert.Equal(["SHOP", null], rows.Select(row => row.WarehouseCode));
+    }
+
+    [Fact]
+    public void Without_a_warehouse_the_column_is_still_missing()
+    {
+        var refused = Read("Kod,Say,Alış\nP-1,5,10\n", "3:unitCost", null);
+
+        var column = Assert.Single((IReadOnlyList<ImportHeaderProblem>)refused.Error!.Extensions!["columns"]!);
+        Assert.Equal(("warehouse", "missing"), (column.Field, column.Problem));
+    }
+
+    private static ErpCore.SharedKernel.Result<IReadOnlyList<OpeningFileRow>> Read(string csv, string? columns, string? warehouse) =>
+        OpeningFileReader.Read(
+            ImportFileReader.ReadCsv(Encoding.UTF8.GetBytes(csv), OpeningFileReader.Limits).Value, ImportChoice.Parse(columns, null).Value, warehouse);
+
     private static OpeningBook Held(decimal quantity, decimal cost) =>
         OpeningBook.Nothing with { Quantity = quantity, ProductQuantity = quantity, Cost = cost };
 
@@ -246,6 +370,8 @@ public sealed class OpeningFileTests
 
     private static ErpCore.SharedKernel.Result<IReadOnlyList<OpeningFileRow>> Read(string csv) =>
         OpeningFileReader.Read(ImportFileReader.ReadCsv(Encoding.UTF8.GetBytes(csv), OpeningFileReader.Limits).Value);
+
+    private static ImportCell[] Cells(string row) => [.. row.Split(',').Select(text => new ImportCell(ImportCellKind.Text, text))];
 
     private static ProductInfo Product(string code, string kind = ProductKinds.Goods, bool isActive = true) =>
         new(Guid.CreateVersion7(), code, kind, "pcs", "18", isActive, code);

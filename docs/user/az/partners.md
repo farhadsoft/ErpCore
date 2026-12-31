@@ -103,6 +103,7 @@ Filtrin yanındakı **CSV** və **XLSX** müştəri və ya təchizatçı siyahı
 6. Bir sətir belə **Səhv** olduqda heç nə yüklənmir: faylı düzəldin və **Başqa fayl seç** basın. Faylda yeni sətir yoxdursa da **Yüklə** sönük olur.
 7. **Yüklə (n)** basın və **Bəli** cavabı verin. Yüklənərkən pəncərəni bağlamayın. Nəticədə hər sətir **Yaradıldı**, **Keçildi** və ya **Alınmadı** kimi göstərilir.
 
+- Başqa proqramın faylında "Alıcı", "Müştərinin adı", "VOEN", "Tel.", "E-mail" kimi işlək sütun adları da oxunur. Ünvan və borc bu fayldan yüklənmir: belə sütun üçün [Hansı sütun nədir](products.md#hansı-sütun-nədir) cədvəlində **Yüklənmir** seçin. Borclar [başlanğıc pul və borclar](old-debts.md) səhifəsində yüklənir.
 - Mövcud müştəri dəyişmir. O, ölkə və VÖEN üzrə, VÖEN yoxdursa ad və telefon üzrə tanınır.
 - Boş ölkə şirkətin ölkəsi olur. Faylda başqası yazılmayıbsa, VÖEN-i olan sətir hüquqi şəxs, olmayan isə fiziki şəxs sayılır.
 - Təchizatçıya aid VÖEN qəbul olunmur: həmin təchizatçının kartında müştəri rolunu əlavə edin (**Müştəri kimi əlavə et**).

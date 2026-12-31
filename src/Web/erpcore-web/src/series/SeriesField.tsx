@@ -122,7 +122,7 @@ export function SeriesField({
   }
 
   return (
-    <div className="series-field">
+    <div className="series-field" data-field="series">
       <span aria-hidden="true">{intl.formatMessage(message('series.label'))}</span>
       <div className="picker">
         <input

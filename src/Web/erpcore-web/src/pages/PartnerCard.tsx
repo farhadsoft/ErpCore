@@ -1,7 +1,8 @@
-import { useState, type ReactNode } from 'react'
+import { useCallback, useState, type ReactNode } from 'react'
 import { useIntl } from 'react-intl'
 import { ProductActions } from '../catalog/ProductActions'
 import { MetadataForm } from '../components/MetadataForm'
+import { usePhone } from '../components/usePhone'
 import { message, type MessageKey } from '../i18n/locale'
 import { useRetailBuyers } from '../documents/useRetailBuyers'
 import { activeFields, pick } from '../metadata/fields'
@@ -75,40 +76,82 @@ export function PartnerCard({
   const { buyers } = useRetailBuyers()
   const buyer = retailBuyer(buyers, record?.id)
   const readOnly = withoutRight || buyer !== undefined
+  // On a phone the card of a customer who owes opens on the debt: what is collected, not what is typed (ERPCO-942). It is
+  // decided once, when the debt is first read: a card that is being typed on, or was just paid, does not change under the hand.
+  const onPhone = usePhone()
+  const [decided, setDecided] = useState<{ id: string; lead: boolean } | null>(null)
+  const id = record?.id ?? ''
+  const owes = useCallback(() => setDecided((was) => (was?.id === id ? was : { id, lead: !typed })), [id, typed])
+  const lead = onPhone && decided?.id === id && decided.lead
+  const [detailsOpen, setDetailsOpen] = useState(false)
+  const [listsOpen, setListsOpen] = useState(false)
+  const [tableSlot, setTableSlot] = useState<HTMLElement | null>(null)
+  const phoneNumber = record && typeof record.data.phone === 'string' ? record.data.phone.trim() : ''
+  // Two numbers in one field would dial as one that does not exist: the first is called.
+  const dialled = phoneNumber.split(/[,;/]/)[0].replace(/[^+\d]/g, '')
+
+  const debt = role === 'customer' && record && (
+    <CustomerDebtSum
+      key={`debt:${record.id}`}
+      customerId={record.id}
+      onOwes={owes}
+      lead={lead ? { detailsOpen, onClose, tableSlot } : undefined}
+    />
+  )
+  const fold = (label: MessageKey, open: boolean, toggle: (open: boolean) => void) => (
+    <button key={label} type="button" className="card-fold-toggle" aria-expanded={open} onClick={() => toggle(!open)}>
+      {t(label)}
+    </button>
+  )
 
   return (
     <section className="records journal product-card partner-card">
       <div className="journal-heading">
         {/* A new card is headed as its window's tab is: the whole phrase is translated, not built around the entity's label. */}
         <h2>{name || (record ? t('record.title.edit', { name: pick(definition.label, form.locale) }) : t(`nav.document.new.${role}`))}</h2>
-        <span className="role-badge">{t(`partner.role.${role}`)}</span>
+        {!lead && <span className="role-badge">{t(`partner.role.${role}`)}</span>}
         {(!record || typed) && <span className="tag">{t('form.unsaved')}</span>}
-        <span className="muted">{t(`partner.catalog.${role}`)}</span>
+        {!lead && <span className="muted">{t(`partner.catalog.${role}`)}</span>}
+        {lead && dialled && (
+          <a className="journal-button partner-call" href={`tel:${dialled}`}>
+            {t('partner.call')}
+          </a>
+        )}
       </div>
+      {lead && phoneNumber && <p className="muted partner-phone">{phoneNumber}</p>}
       {notices}
-      <MetadataForm
-        key={formKey}
-        definition={cardLayout(definition, t('partner.extraFields'))}
-        {...form}
-        className="card-form"
-        readOnly={readOnly}
-        onChanged={onTyped}
-        lead={buyer && <p className="state-locked">{t('retail.card.locked', { shop: shopOfBuyer(buyer) })}</p>}
-        actions={<ProductActions busy={form.busy} readOnly={readOnly} onCopy={buyer ? undefined : onCopy} onClose={onClose} extra={<span ref={setRoleSlot} className="role-slot" />} />}
-      />
-      {role === 'customer' && record && <CustomerDebtSum key={`debt:${record.id}`} customerId={record.id} />}
-      {record ? (
-        <PartyDetails
-          key={record.id}
-          partyId={record.id}
-          country={typeof record.data.country === 'string' ? record.data.country : ''}
-          onRoleAdded={onRoleAdded}
-          roleSlot={roleSlot}
+      {lead && debt}
+      {lead && fold('partner.details', detailsOpen, setDetailsOpen)}
+      {/* Folded, not taken away: what was typed in it stays. */}
+      <div key="details" className="card-fold" hidden={lead && !detailsOpen}>
+        <MetadataForm
+          key={formKey}
+          definition={cardLayout(definition, t('partner.extraFields'))}
+          {...form}
+          className="card-form"
           readOnly={readOnly}
+          onChanged={onTyped}
+          lead={buyer && <p className="state-locked">{t('retail.card.locked', { shop: shopOfBuyer(buyer) })}</p>}
+          actions={<ProductActions busy={form.busy} readOnly={readOnly} onCopy={buyer ? undefined : onCopy} onClose={onClose} extra={<span ref={setRoleSlot} className="role-slot" />} />}
         />
-      ) : (
-        !addsOnly && <p className="muted">{t('partner.saveFirst')}</p>
-      )}
+      </div>
+      {!lead && debt}
+      {lead && fold('partner.lists', listsOpen, setListsOpen)}
+      <div key="lists" className="card-fold" hidden={lead && !listsOpen}>
+        {lead && <div ref={setTableSlot} />}
+        {record ? (
+          <PartyDetails
+            key={record.id}
+            partyId={record.id}
+            country={typeof record.data.country === 'string' ? record.data.country : ''}
+            onRoleAdded={onRoleAdded}
+            roleSlot={roleSlot}
+            readOnly={readOnly}
+          />
+        ) : (
+          !addsOnly && <p className="muted">{t('partner.saveFirst')}</p>
+        )}
+      </div>
     </section>
   )
 }

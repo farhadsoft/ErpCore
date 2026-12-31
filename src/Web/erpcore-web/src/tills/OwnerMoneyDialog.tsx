@@ -19,6 +19,7 @@ import { useCompanyToday, useOwnDayOnly } from '../today'
 import { recordOwnerMoney, type MoveMethod, type OwnerMoney, type OwnerMoneyInput, type Till } from './api'
 import { OWNER_DID, placeName } from './moveText'
 import { AMOUNT, TillAfter, opposite } from './TillAfter'
+import { missingMoney } from '../documents/missingMoney'
 
 const DIRECTIONS = ['in', 'out'] as const
 
@@ -97,7 +98,7 @@ export function OwnerMoneyDialog({ tillId, tills, currency, keys, onChanged, onC
       return
     }
     if (!wire || !date) {
-      setError({ text: label('move.incomplete') })
+      setError({ text: label(missingMoney(event.currentTarget as HTMLFormElement, !wire, !date)) })
       return
     }
     const input: OwnerMoneyInput = {

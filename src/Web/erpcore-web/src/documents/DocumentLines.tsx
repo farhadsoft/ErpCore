@@ -5,19 +5,21 @@ import { MoneyText, useDisplayFormat } from '../i18n/displayFormat'
 import { formatAmount, formatPercent, formatTrimmedQuantity, trimZeros } from '../i18n/format'
 import { message, type MessageKey } from '../i18n/locale'
 import { priceWithVat } from '../journal/decimal'
+import { quantityText } from '../reporting/quantityText'
 import { normalizeDecimal } from '../metadata/fields'
 import { NO_SERIES } from '../series/series'
 import { SeriesField } from '../series/SeriesField'
 import { SeriesText } from '../series/SeriesText'
 import type { SeriesBook } from '../series/useSeries'
 import { LockMark } from '../components/LockMark'
+import type { SelectionRow } from '../components/SelectionDialog'
 import { DecimalInput } from './DecimalInput'
-import { blankLine, showTyped, unitOfLine, type LineDraft } from './draft'
+import { blankLine, isBlankLine, showTyped, unitOfLine, type LineDraft } from './draft'
 import { LineToolbar, useLineTable } from './LineTable'
 import type { PriceAt } from './priceColumn'
 import type { PriceLock } from './usePriceList'
 import { ReferenceSelect } from './ReferenceSelect'
-import type { Refused, RefusedField } from './refusedAt'
+import type { Refused, RefusedField, ShortFigures } from './refusedAt'
 
 /** The server's amounts for one line: saved on the document, or previewed. */
 export type LineAmounts = { net: string; vat: string; gross: string; vatPercent: string }
@@ -52,11 +54,16 @@ type Props = {
   stockWarehouseId?: string
   /** The price list and date a product is chosen at; none for a document that takes no price list. */
   priceAt?: PriceAt
+  /**
+   * A phone's sale (ERPCO-964): a finished line is one row that a tap opens, each line has its own ✕ and one button under
+   * the lines adds goods. `keep` names the lines that stay open because a message points at them.
+   */
+  fold?: { keep: readonly string[] }
 }
 
 /** The product lines of a document, the same for an invoice and an order. */
 export function DocumentLines(props: Props) {
-  const { lines, amounts, totals, currency, readOnly, refused, vatFree, onChange, onProduct, priceHint, priceLock, progress, moved, series, stockWarehouseId, priceAt } = props
+  const { lines, amounts, totals, currency, readOnly, refused, vatFree, onChange, onProduct, priceHint, priceLock, progress, moved, series, stockWarehouseId, priceAt, fold } = props
   const intl = useIntl()
   const lockId = useId()
   const format = useDisplayFormat()
@@ -75,10 +82,14 @@ export function DocumentLines(props: Props) {
   })
   if (changedRates.length > 0) setRates(new Map([...rates, ...changedRates]))
 
-  /** The price of one with VAT, read under the price field, which is without it (decision 197). */
-  const withVat = (line: LineDraft): string | null => {
+  /** The price of one with VAT, or null where there is no VAT or its rate is not known yet. */
+  const grossPrice = (line: LineDraft): string | null => {
     const percent = amounts(line)?.vatPercent ?? (readOnly ? undefined : rates.get(rateKey(line)))
-    const gross = vatFree || percent === undefined ? null : priceWithVat(normalizeDecimal(line.unitPrice.trim()), percent)
+    return vatFree || percent === undefined ? null : priceWithVat(normalizeDecimal(line.unitPrice.trim()), percent)
+  }
+  /** The same, read under the price field, which is without it (decision 197). */
+  const withVat = (line: LineDraft): string | null => {
+    const gross = grossPrice(line)
     return gross === null ? null : intl.formatMessage(message('form.line.withVat'), { price: formatAmount(gross, format) })
   }
 
@@ -97,12 +108,87 @@ export function DocumentLines(props: Props) {
   // With no VAT there is one amount, and it is not "the total with VAT".
   const totalHeader = intl.formatMessage(message(vatFree ? 'form.line.total' : 'form.line.gross'))
 
+  // The one line a phone's sale holds open; a line with something missing or wrong is open without being it.
+  const [openKey, setOpenKey] = useState<string | null>(null)
+  // The line a ✕ took, until the lines change again: what "Undo" puts back.
+  const [removed, setRemoved] = useState<{ line: LineDraft; index: number; left: LineDraft[]; faulted: boolean } | null>(null)
+  // A phone's line is made by the choice of its product, so an empty one is not drawn unless it was asked for by key.
+  const shown = fold ? lines.filter((line) => !isBlankLine(line) || line.key === openKey) : lines
+  /** Opens `key` and ends the offer to undo: something else is being done now. */
+  const holdOpen = (key: string | null) => {
+    setOpenKey(key)
+    setRemoved(null)
+  }
+
   const table = useLineTable({
-    keys: lines.map((line) => line.key),
+    keys: shown.map((line) => line.key),
     readOnly,
-    onAdd: () => onChange([...lines, blankLine()]),
-    onRemove: (key) => onChange(lines.filter((line) => line.key !== key)),
+    onAdd: () => {
+      const line = blankLine()
+      holdOpen(line.key)
+      onChange([...lines, line])
+    },
+    onRemove: (key) => removeLine(key),
   })
+
+  function removeLine(key: string) {
+    const index = lines.findIndex((line) => line.key === key)
+    const left = lines.filter((line) => line.key !== key)
+    if (fold) {
+      setOpenKey(null)
+      const faulted = [refused ?? []].flat().some((one) => 'key' in one && one.key === key)
+      setRemoved(isBlankLine(lines[index]) ? null : { line: lines[index], index, left, faulted })
+      // The button that was pressed is gone with its line.
+      table.tableProps.ref.current?.closest('.line-panel')?.querySelector<HTMLElement>('.line-add button')?.focus({ preventScroll: true })
+    }
+    onChange(left)
+  }
+
+  const focusRow = (key: string) =>
+    requestAnimationFrame(() =>
+      table.tableProps.ref.current?.querySelector<HTMLElement>(`tr[data-line="${key}"]`)?.focus({ preventScroll: true }),
+    )
+
+  function openLine(key: string) {
+    holdOpen(key)
+    focusRow(key)
+  }
+
+  /** Sets the quantity to what is left; the button goes with its words, so the keyboard stays on the line. */
+  function takeLeft(key: string, available: string) {
+    // The server's own text: a quantity box holds a plain number, never a grouped one.
+    editLine(key, { quantity: available })
+    focusRow(key)
+  }
+
+  /** What is said under a short line, and what can be done about it there (ERPCO-966). */
+  function shortWords(line: LineDraft, short: ShortFigures, folded: boolean): ReactNode {
+    const unit = unitOfLine(line)
+    const said = `${lockId}short-${line.key}`
+    const some = Number(short.available) > 0
+    const figures = {
+      available: quantityText(intl, format, short.available, unit),
+      requested: quantityText(intl, format, short.requested, unit),
+    }
+    return (
+      // A folded line has no quantity field: a click on its listed fault comes here.
+      <div className="line-short" data-field={folded ? 'quantity' : undefined}>
+        <p id={said}>{intl.formatMessage(message(some ? 'form.line.short.some' : 'form.line.short.none'), figures)}</p>
+        {!readOnly && (
+          <div className="line-short-actions">
+            {some && (
+              <button type="button" className="journal-button" aria-describedby={said} onClick={() => takeLeft(line.key, short.available)}>
+                {intl.formatMessage(message('form.line.short.take'), { available: figure(short.available) })}
+              </button>
+            )}
+            <button type="button" className="journal-button" aria-describedby={said} onClick={() => removeLine(line.key)}>
+              {intl.formatMessage(message('form.line.delete'))}
+            </button>
+          </div>
+        )}
+      </div>
+    )
+  }
   // The next thing to type after a product is its quantity. The selection window gives the focus back to its field a frame
   // after it closes, so this waits one frame more.
   const focusQuantity = (key: string) =>
@@ -110,6 +196,7 @@ export function DocumentLines(props: Props) {
       requestAnimationFrame(() => {
         const input = table.tableProps.ref.current?.querySelector<HTMLInputElement>(`[data-quantity="${key}"] input`)
         input?.focus()
+        if (fold) input?.scrollIntoView?.({ block: 'center' })
         // Focus turns the shown number back into the stored text, which drops a selection made before it.
         requestAnimationFrame(() => input?.select())
       }),
@@ -117,19 +204,51 @@ export function DocumentLines(props: Props) {
   const lock = readOnly ? null : priceLock
   const locked = lock ? lock.why : undefined
   const nameOf = (line: LineDraft | undefined) => line?.productLabel || intl.formatMessage(message('form.line.noProduct'))
+  // With one card a line, the totals under the lines say what was without VAT and the VAT.
+  const split = !vatFree && !fold
+
+  /** What choosing a product sets on a line. */
+  const chosen = (line: LineDraft, productId: string, productLabel: string, row?: SelectionRow): Partial<LineDraft> => ({
+    productId,
+    productLabel,
+    // A series belongs to its product.
+    ...(productId !== line.productId ? { series: undefined } : {}),
+    ...(row?.unitCode ? { stored: { productId, unitCode: row.unitCode } } : {}),
+    ...onProduct?.(line, productId),
+  })
+  const stockAt = (needed?: string) =>
+    stockWarehouseId === undefined ? undefined : { warehouseId: stockWarehouseId, needed, always: true }
+
+  function addGoods(productId: string, productLabel: string, row?: SelectionRow, left?: boolean) {
+    const blank = blankLine()
+    const line = { ...blank, ...chosen(blank, productId, productLabel, row) }
+    holdOpen(line.key)
+    onChange([...lines.filter((one) => !isBlankLine(one)), line])
+    if (!left) focusQuantity(line.key)
+  }
+
+  function undo() {
+    if (!removed) return
+    setRemoved(null)
+    // The mark went with the line: a refused one comes back open, so that it is seen again.
+    if (removed.faulted) openLine(removed.line.key)
+    onChange([...lines.slice(0, removed.index), removed.line, ...lines.slice(removed.index)])
+  }
 
   return (
     <div className="line-panel">
-      <LineToolbar
-        table={table}
-        removeName={intl.formatMessage(message('form.line.remove'), { product: nameOf(lines.find((line) => line.key === table.current)) })}
-      />
+      {!fold && (
+        <LineToolbar
+          table={table}
+          removeName={intl.formatMessage(message('form.line.remove'), { product: nameOf(lines.find((line) => line.key === table.current)) })}
+        />
+      )}
       {lock?.line && (
         <p className="state-locked price-lock" id={lockId}>
           <LockMark /> {lock.line}
         </p>
       )}
-      <table className="document-lines" data-cards {...table.tableProps}>
+      <table className="document-lines" data-cards data-fold={fold ? '' : undefined} {...table.tableProps}>
         <thead>
           <tr>
             <th>{intl.formatMessage(message('form.line.no'))}</th>
@@ -146,34 +265,92 @@ export function DocumentLines(props: Props) {
             <th className="amount">
               {lock && <LockMark />} {intl.formatMessage(message('form.line.discount'))}
             </th>
-            {!vatFree && <th className="amount">{intl.formatMessage(message('form.line.net'))}</th>}
-            {!vatFree && <th className="amount">{vatHeader}</th>}
+            {split && <th className="amount">{intl.formatMessage(message('form.line.net'))}</th>}
+            {split && <th className="amount">{vatHeader}</th>}
             <th className="amount">{totalHeader}</th>
+            {fold && (
+              <th>
+                <span className="visually-hidden">{intl.formatMessage(message('form.line.delete'))}</span>
+              </th>
+            )}
           </tr>
         </thead>
         <tbody>
           {lines.map((line, index) => {
+            if (!shown.includes(line)) return null
             const priced = amounts(line)
             const unit = unitOfLine(line)
             const marked = [refused ?? []].flat().flatMap((one) => ('key' in one && one.key === line.key ? [one.field] : []))
             const invalid = (field: RefusedField) => marked.includes(field) || undefined
+            const short = [refused ?? []].flat().flatMap((one) => ('key' in one && one.key === line.key && one.short ? [one.short] : []))[0]
             const note = priceHint?.(line)
             const gross = withVat(line)
             const done = progress?.(index)
             const sent = moved?.(index)
             const kept = series?.book.get(line.productId)
+            const newPrice = line.server?.newUnitPrice && (
+              <div className="muted">{intl.formatMessage(message('form.line.newPrice'), { price: price(line.server.newUnitPrice) })}</div>
+            )
+            const removeCell = fold && (
+              <td data-card="remove">
+                <button
+                  type="button"
+                  className="journal-button"
+                  aria-label={intl.formatMessage(message('form.line.remove'), { product: nameOf(line) })}
+                  onClick={() => removeLine(line.key)}
+                >
+                  <span aria-hidden="true">✕</span>
+                </button>
+              </td>
+            )
+            const folded =
+              fold !== undefined &&
+              line.key !== openKey &&
+              // A short line stays one row, with its words under it; anything else wrong opens a line.
+              (short ? marked.every((field) => field === 'quantity') : marked.length === 0 && !fold.keep.includes(line.key)) &&
+              line.productId !== '' &&
+              line.quantity.trim() !== '' &&
+              line.unitPrice.trim() !== '' &&
+              !(kept && !line.series?.id)
+            if (folded) {
+              const each = grossPrice(line)
+              const off = normalizeDecimal(line.discountPercent.trim())
+              return (
+                <tr key={line.key} {...table.rowProps(line.key)} data-folded="" data-refused={marked[0]}>
+                  <td data-card="index">{index + 1}</td>
+                  <td data-card="title" data-field="productId">
+                    <button type="button" className="line-fold" aria-expanded={false} onClick={() => openLine(line.key)}>
+                      <span className="line-name">{nameOf(line)}</span>
+                      <span className="line-fold-sum muted">
+                        {figure(normalizeDecimal(line.quantity.trim()))} {unit ? unitName(intl, unit) : ''} ×{' '}
+                        {each !== null ? money(each) : vatFree ? price(line.unitPrice) : missing}
+                        {/[1-9]/.test(off) && `, −${formatPercent(off, format)}`}
+                      </span>
+                      <span className="line-fold-total">{money(priced?.gross)}</span>
+                    </button>
+                    {line.series?.name && <SeriesText name={line.series.name} />}
+                    {note && <div className="muted">{note}</div>}
+                    {newPrice}
+                    {short && shortWords(line, short, true)}
+                  </td>
+                  {removeCell}
+                </tr>
+              )
+            }
             return (
-              <tr key={line.key} {...table.rowProps(line.key)} data-refused={marked[0]}>
+              <tr
+                key={line.key}
+                {...table.rowProps(line.key)}
+                data-refused={marked[0]}
+                // Typing in a line holds it open, so it does not fold under the fingers once it is complete.
+                onFocus={fold ? (event) => event.target.matches('input, select') && holdOpen(line.key) : undefined}
+              >
                 <td data-card="index">{index + 1}</td>
                 <td data-card="title" data-field="productId" data-label={intl.formatMessage(message('form.line.product'))}>
                   <ReferenceSelect
                     entity="product"
                     forLine
-                    stockAt={
-                      stockWarehouseId === undefined
-                        ? undefined
-                        : { warehouseId: stockWarehouseId, needed: line.quantity, always: true }
-                    }
+                    stockAt={stockAt(line.quantity)}
                     priceAt={priceAt}
                     ariaLabel={`${intl.formatMessage(message('form.line.product'))} ${index + 1}`}
                     value={line.productId}
@@ -181,15 +358,7 @@ export function DocumentLines(props: Props) {
                     disabled={readOnly}
                     inputProps={{ 'aria-invalid': invalid('productId') }}
                     onChange={(productId, productLabel, row, left) => {
-                      const unit = row?.unitCode
-                      editLine(line.key, {
-                        productId,
-                        productLabel,
-                        // A series belongs to its product.
-                        ...(productId !== line.productId ? { series: undefined } : {}),
-                        ...(unit ? { stored: { productId, unitCode: unit } } : {}),
-                        ...onProduct?.(line, productId),
-                      })
+                      editLine(line.key, chosen(line, productId, productLabel, row))
                       if (row && !left) focusQuantity(line.key)
                     }}
                   />
@@ -210,6 +379,7 @@ export function DocumentLines(props: Props) {
                           onChange={(value) => editLine(line.key, { series: value })}
                         />
                       )}
+                  {short && shortWords(line, short, false)}
                 </td>
                 <td className="amount" data-quantity={line.key} data-field="quantity" data-label={intl.formatMessage(message('form.line.quantity'))}>
                   <DecimalInput
@@ -256,7 +426,7 @@ export function DocumentLines(props: Props) {
                   />
                   {gross && <div className="muted with-vat">{gross}</div>}
                   {note && <div className="muted">{note}</div>}
-                  {line.server?.newUnitPrice && <div className="muted">{intl.formatMessage(message('form.line.newPrice'), { price: price(line.server.newUnitPrice) })}</div>}
+                  {newPrice}
                 </td>
                 <td className="amount" data-field="discountPercent" data-locked={lock ? '' : undefined} data-label={intl.formatMessage(message('form.line.discount'))}>
                   {lock && <LockMark />}
@@ -271,24 +441,52 @@ export function DocumentLines(props: Props) {
                     onChange={(discountPercent) => editLine(line.key, { discountPercent })}
                   />
                 </td>
-                {!vatFree && <td className="amount" data-label={intl.formatMessage(message('form.line.net'))}>{money(priced?.net)}</td>}
-                {!vatFree && <td className="amount" data-label={vatHeader}>{money(priced?.vat)}</td>}
+                {split && <td className="amount" data-label={intl.formatMessage(message('form.line.net'))}>{money(priced?.net)}</td>}
+                {split && <td className="amount" data-label={vatHeader}>{money(priced?.vat)}</td>}
                 <td className="amount" data-card="total" data-label={totalHeader}>{money(priced?.gross)}</td>
+                {removeCell}
               </tr>
             )
           })}
         </tbody>
-        <tfoot>
-          <tr>
-            <td />
-            <th scope="row">{intl.formatMessage(message('form.line.total'))}</th>
-            <td colSpan={4 + (progress ? 2 : 0) + (moved ? 2 : 0)} />
-            {!vatFree && <td className="amount">{money(totals?.net)}</td>}
-            {!vatFree && <td className="amount">{money(totals?.vat)}</td>}
-            <td className="amount">{money(totals?.gross)}</td>
-          </tr>
-        </tfoot>
+        {!fold && (
+          <tfoot>
+            <tr>
+              <td />
+              <th scope="row">{intl.formatMessage(message('form.line.total'))}</th>
+              <td colSpan={4 + (progress ? 2 : 0) + (moved ? 2 : 0)} />
+              {split && <td className="amount">{money(totals?.net)}</td>}
+              {split && <td className="amount">{money(totals?.vat)}</td>}
+              <td className="amount">{money(totals?.gross)}</td>
+            </tr>
+          </tfoot>
+        )}
       </table>
+      {fold && !table.readOnly && (
+        <>
+          <div className="line-add">
+            <ReferenceSelect
+              entity="product"
+              forLine
+              ariaLabel={intl.formatMessage(message('form.line.product'))}
+              value=""
+              label=""
+              stockAt={stockAt()}
+              priceAt={priceAt}
+              opener={{ text: intl.formatMessage(message('count.find.add')), className: 'journal-button' }}
+              onChange={addGoods}
+            />
+          </div>
+          {removed && removed.left === lines && (
+            <div className="line-undo" role="status">
+              <span>{intl.formatMessage(message('form.line.removed'), { name: nameOf(removed.line) })}</span>
+              <button type="button" className="journal-button" onClick={undo}>
+                {intl.formatMessage(message('form.line.undo'))}
+              </button>
+            </div>
+          )}
+        </>
+      )}
     </div>
   )
 }

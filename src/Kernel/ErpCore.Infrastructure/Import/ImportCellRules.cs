@@ -6,8 +6,16 @@ namespace ErpCore.Infrastructure.Import;
 /// <summary>What a cell can be wrong about by itself, the same for every module that loads a file.</summary>
 public static class ImportCellRules
 {
-    /// <summary>A code written as a number has lost its leading zeros already.</summary>
+    /// <summary>A date, or a number that is no plain row of digits, where a text belongs.</summary>
     public static Error NotText { get; } = new("metadata.import_cell_not_text", "Format this column as text and write the value again.");
+
+    /// <summary>A code that would be stored as the spreadsheet left it: a number has lost its leading zeros already.</summary>
+    public static Error LostZeros { get; } = new(
+        "metadata.import_cell_not_text",
+        "The cell holds a number, and a number loses the zeros it starts with. Format this column as text and write the value again.");
+
+    /// <summary>A spreadsheet keeps 15 digits of a number and makes the rest zeros.</summary>
+    private const int NumberDigits = 15;
 
     /// <summary>A cell with a value in a column whose first row is empty: nothing says what the value is.</summary>
     public static Error WithoutHeader { get; } = new("metadata.import_cell_without_header", "The cell has a value, but its column has no name in the first row.");
@@ -50,6 +58,17 @@ public static class ImportCellRules
         ImportCellKind.Error => new Error("metadata.import_cell_error", "The cell holds an error value."),
         _ when cell.Text.Any(char.IsControl) || HasLoneSurrogate(cell.Text) =>
             new Error("metadata.import_cell_characters", "The cell holds a line break, a tab or another character that cannot be stored."),
+        _ => null,
+    };
+
+    /// <summary>
+    /// What a cell says where a code or a tax ID is only looked up: its text, or the digits of a whole number. Null for anything a
+    /// spreadsheet may have changed more than by leading zeros: a fraction, a minus, more digits than it keeps, a date.
+    /// </summary>
+    public static string? CodeText(ImportCell cell) => cell.Kind switch
+    {
+        ImportCellKind.Text => cell.Text,
+        ImportCellKind.Number when cell.Text.Length <= NumberDigits && cell.Text.All(char.IsAsciiDigit) => cell.Text,
         _ => null,
     };
 

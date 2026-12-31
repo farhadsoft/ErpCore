@@ -68,6 +68,20 @@ export function useImportText(entity: ImportEntity, definition: EntityDefinition
     return found ? pick(found.label, locale) : field
   }
 
+  /** What the cell holds and what it may hold, for a value that is none of its field's choices. */
+  function choices(error: ImportRowError): string[] {
+    if (!error.allowed?.length) return []
+    const options = definition.fields.find((field) => field.name === error.field)?.options ?? []
+    const names = error.allowed.map((value) => {
+      const option = options.find((candidate) => candidate.value === value)
+      return option ? pick(option.label, locale) : value
+    })
+    return [
+      ...(error.typed ? [text('import.row.typed', { value: error.typed })] : []),
+      text('import.row.allowed', { values: names.join(', ') }),
+    ]
+  }
+
   /** A code this bundle has no words for keeps the server's sentence and the code. */
   function errorText(error: ImportRowError, own: number, warning: boolean): string {
     const unworded = `${error.message} (${error.code})`
@@ -109,7 +123,7 @@ export function useImportText(entity: ImportEntity, definition: EntityDefinition
       : error.column
         ? text('import.columnNumber', { number: error.column })
         : null,
-    text: errorText(error, own, warning),
+    text: [errorText(error, own, warning), ...choices(error)].join(' '),
     ...(warning ? { warning: true as const } : {}),
   })
 

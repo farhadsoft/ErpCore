@@ -19,6 +19,7 @@ import { useCompanyToday, useOwnDayOnly } from '../today'
 import { createTransfer, type MoveMethod, type Till, type Transfer, type TransferInput } from './api'
 import { placeName } from './moveText'
 import { AMOUNT, TillAfter, opposite } from './TillAfter'
+import { missingMoney } from '../documents/missingMoney'
 
 /** A place money is taken from or put into: the bank, a shop's till, or the cash recorded without a shop. */
 type Place = { value: string; method: MoveMethod; warehouseId: string | null; name: string | null; noShop?: true }
@@ -125,6 +126,7 @@ export function MoveMoneyDialog({ tillId, tills, currency, keys, onChanged, onCl
     // The money is on its way: a second Enter must not record it again.
     if (busy || !from || !to) return
     if (!wire || !date) {
+      missingMoney(event.currentTarget as HTMLFormElement, !wire, !date)
       setError({ text: label(date ? 'move.incomplete.amount' : wire ? 'move.incomplete.date' : 'move.incomplete') })
       return
     }

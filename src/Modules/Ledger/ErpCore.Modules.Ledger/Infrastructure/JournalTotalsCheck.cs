@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using ErpCore.Infrastructure.HeavyReads;
 using ErpCore.Infrastructure.Tenancy;
 using ErpCore.Modules.Identity.Contracts;
 using ErpCore.SharedKernel;
@@ -16,6 +18,7 @@ namespace ErpCore.Modules.Ledger.Infrastructure;
 internal sealed partial class JournalTotalsCheck(
     IServiceScopeFactory scopes,
     JournalTotalsStatus status,
+    HeavyReadGate gate,
     ILogger<JournalTotalsCheck> logger)
 {
     /// <summary>False when a company could not be read, so the caller tries again sooner.</summary>
@@ -35,12 +38,14 @@ internal sealed partial class JournalTotalsCheck(
         }
 
         var different = 0L;
-        var failed = false;
+        var failed = 0;
+        var reading = new Stopwatch();
         foreach (var company in companies)
         {
             try
             {
-                var days = await DifferencesAsync(company, cancellationToken);
+                var days = await DifferencesAsync(company, reading, cancellationToken);
+                status.Compared(company, clean: days == 0);
                 if (days > 0)
                 {
                     Different(logger, company.Value, days);
@@ -50,23 +55,38 @@ internal sealed partial class JournalTotalsCheck(
             catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
             {
                 CompanyFailed(logger, exception, company.Value);
-                failed = true;
+                status.Compared(company, clean: false);
+                failed++;
             }
         }
 
-        status.Finish(different, failed);
-        return !failed;
+        status.Finish(different, failed > 0);
+        Finished(logger, companies.Count, different, failed, reading.Elapsed.TotalSeconds);
+        return failed == 0;
     }
 
-    private async Task<long> DifferencesAsync(TenantId company, CancellationToken cancellationToken)
+    private async Task<long> DifferencesAsync(TenantId company, Stopwatch reading, CancellationToken cancellationToken)
     {
+        // It reads the company's whole journal, so it takes its turn with the reports (ERPCO-738), one turn per company.
+        using var turn = await gate.EnterBackgroundAsync(cancellationToken);
         await using var scope = scopes.CreateAsyncScope();
         // Before anything opens a connection, which publishes the company to row-level security.
         scope.ServiceProvider.GetRequiredService<TenantContext>().Current = company;
         var db = scope.ServiceProvider.GetRequiredService<LedgerDbContext>();
         db.Database.SetCommandTimeout(TimeSpan.FromMinutes(5));
-        return await db.Database.SqlQueryRaw<long>(JournalTotalsSql.Differences).SingleAsync(cancellationToken);
+        reading.Start();
+        try
+        {
+            return await db.Database.SqlQueryRaw<long>(JournalTotalsSql.Differences).SingleAsync(cancellationToken);
+        }
+        finally
+        {
+            reading.Stop();
+        }
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The day totals were compared with the journal: {Companies} company(ies), {Different} different, {Failed} could not be compared, {Seconds:F1} s of reading.")]
+    private static partial void Finished(ILogger logger, int companies, long different, int failed, double seconds);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "The companies could not be listed, so no day totals were compared with the journal; the next run tries again.")]
     private static partial void ListFailed(ILogger logger, Exception exception);

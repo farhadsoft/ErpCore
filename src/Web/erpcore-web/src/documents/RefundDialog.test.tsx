@@ -203,7 +203,9 @@ describe('the money-back window', () => {
     const { api, dialog } = await open()
     set(amount(dialog), '')
     fireEvent.click(give(dialog))
-    await within(dialog).findByText('Tarixi və məbləği daxil edin.')
+    // Cash is always today: only the amount is lacking, and the cursor goes to it.
+    await within(dialog).findByText('Məbləği daxil edin.')
+    expect(document.activeElement).toBe(amount(dialog))
     expect(api.sent('POST', REFUNDS)).toHaveLength(0)
   })
 

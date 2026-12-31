@@ -42,8 +42,11 @@ export interface SelectionRow {
 
 export type Search = (query: string, limit: number, group?: string) => Promise<SelectionRow[]>
 
-/** The form behind "+ Yarat": it calls `onCreated` with the row of the record it wrote, which is then the choice. */
-export type CreateForm = (onCreated: (row: SelectionRow) => void) => ReactNode
+/**
+ * The form behind "+ Yarat": it calls `onCreated` with the row of the record it wrote, which is then the choice. `query` is the text
+ * in the search box when it was opened.
+ */
+export type CreateForm = (onCreated: (row: SelectionRow) => void, query: string) => ReactNode
 
 const PAGE = 50
 
@@ -213,7 +216,7 @@ export function SelectionDialog({
             {creating && createForm ? (
               <>
                 <div className="selection-new" ref={form}>
-                  {createForm(onChoose)}
+                  {createForm(onChoose, query)}
                 </div>
                 <div className="selection-foot">
                   <div className="selection-answers">

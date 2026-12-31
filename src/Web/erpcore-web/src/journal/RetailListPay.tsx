@@ -1,8 +1,17 @@
 import { useEffect, useRef, useState } from 'react'
+import { useIntl } from 'react-intl'
+import { useAuth } from '../auth/AuthProvider'
+import { can } from '../auth/session'
+import { draftOf, inputOf } from '../documents/draft'
+import { useTotalChanged, type Named } from '../documents/namedSale'
 import { RetailPayDialog, type Change, type PayRefusal } from '../documents/RetailPayDialog'
+import type { Pinned } from '../documents/ReferenceSelect'
 import { payFigures, type PayFigures } from '../documents/retailPost'
+import { useFailureText } from '../documents/useFailureText'
 import type { EmployeeChoice } from '../employees/useEmployeeChoice'
-import { draftShortage, getInvoice, type InvoiceDetail, type InvoiceSummary } from '../sales/api'
+import { inSentence } from '../i18n/useProblemTitle'
+import { message } from '../i18n/locale'
+import { draftShortage, getInvoice, updateInvoice, type InvoiceDetail, type InvoiceSummary } from '../sales/api'
 import type { PostPayment } from '../sales/retail'
 
 /**
@@ -15,6 +24,7 @@ export function RetailListPay({
   customer,
   shop,
   employee,
+  naming,
   onPost,
   onOrdinary,
   onShort,
@@ -24,7 +34,10 @@ export function RetailListPay({
   customer: string
   shop: string
   employee: EmployeeChoice
-  onPost: (read: InvoiceDetail, payment: PostPayment, change?: Change) => Promise<PayRefusal | null>
+  /** The customer list without the shops' own buyers, for naming who pays a part (ERPCO-965). */
+  naming?: Pinned
+  /** `named` is a customer chosen in the window, already saved on the invoice that is handed on. */
+  onPost: (read: InvoiceDetail, payment: PostPayment, change?: Change, named?: boolean) => Promise<PayRefusal | null>
   onOrdinary: () => void
   /** The goods of this draft are not all there: no money is asked for (ERPCO-801). */
   onShort: (read: InvoiceDetail, cause: unknown) => void
@@ -33,6 +46,10 @@ export function RetailListPay({
 }) {
   const [read, setRead] = useState<{ detail: InvoiceDetail; figures: PayFigures } | null>(null)
   const unsure = useRef(false)
+  const intl = useIntl()
+  const reason = useFailureText()
+  const totalChanged = useTotalChanged()
+  const { user } = useAuth()
 
   useEffect(() => {
     const abort = new AbortController()
@@ -58,6 +75,22 @@ export function RetailListPay({
 
   if (!read) return null
   const { detail, figures } = read
+
+  /** The chosen customer is saved on the invoice first: the server takes no money with a post of theirs. */
+  async function postFor(named: Named, payment: PostPayment, change?: Change): Promise<PayRefusal | null> {
+    let sale = detail
+    if (sale.customerId !== named.id) {
+      try {
+        sale = await updateInvoice(sale.id, { ...inputOf(draftOf(sale), sale.version), customerId: named.id })
+      } catch (cause) {
+        return { said: inSentence(reason(cause), (text) => intl.formatMessage(message('form.postError'), { reason: text })) }
+      }
+      // The list's row is old now, whatever comes next.
+      unsure.current = true
+      setRead({ detail: sale, figures })
+    }
+    return totalChanged(sale.gross, named, sale.currency) ?? onPost(sale, payment, change, true)
+  }
   return (
     <RetailPayDialog
       customer={customer}
@@ -70,8 +103,10 @@ export function RetailListPay({
       note="journal.post.confirm"
       employee={employee}
       warehouseId={detail.warehouseId ?? ''}
-      onPost={async (payment, change) => {
-        const refused = await onPost(detail, payment, change)
+      // An invoice made from an order keeps the order's customer.
+      naming={(detail.orderId ?? null) === null && can(user, 'sales.write') ? naming : undefined}
+      onPost={async (payment, change, named) => {
+        const refused = await (named ? postFor(named, payment, change) : onPost(detail, payment, change))
         if (refused) unsure.current = true
         return refused
       }}

@@ -78,7 +78,8 @@ internal sealed partial class PriceFileService(
         return new PriceFileDownload(today, new ExportTable("Prices", $"prices-{today:yyyy-MM-dd}", columns, rows, null));
     }
 
-    public async Task<Result<PriceFileLoad>> LoadAsync(byte[] content, bool isCsv, CancellationToken cancellationToken)
+    public async Task<Result<PriceFileLoad>> LoadAsync(
+        byte[] content, bool isCsv, ImportChoice choice, CancellationToken cancellationToken)
     {
         if (tenant.Current is not { } tenantId)
         {
@@ -92,7 +93,7 @@ internal sealed partial class PriceFileService(
                 "metadata.import_running", "Another price file is being loaded; wait until it has finished."));
         }
 
-        var read = Parse(content, isCsv, await ListsAsync(cancellationToken));
+        var read = Parse(content, isCsv, await ListsAsync(cancellationToken), choice);
         if (read.IsFailure)
         {
             return Result.Failure<PriceFileLoad>(read.Error!);
@@ -141,6 +142,23 @@ internal sealed partial class PriceFileService(
             : Result.Failure<PriceFileLoad>(draft.Error!);
     }
 
+    public async Task<Result<ImportLook>> LookAsync(
+        byte[] content, bool isCsv, string? language, ImportChoice choice, CancellationToken cancellationToken)
+    {
+        var lists = await ListsAsync(cancellationToken);
+        var seesCost = await cost.CanReadAsync(cancellationToken);
+        return Opened(content, isCsv, sheet => Result.Success(ImportLook.Of(
+            sheet,
+            PriceFileReader.Match(sheet, lists, choice),
+            [
+                new ImportLookField(PriceFileReader.CodeColumn, PriceFileReader.Label(PriceFileReader.CodeColumn, language), Needed: true),
+                new ImportLookField(PriceFileReader.NameColumn, PriceFileReader.Label(PriceFileReader.NameColumn, language), Needed: false),
+                .. lists.Select(list => new ImportLookField(PriceFileReader.FieldOf(list), list.Name, Needed: false)),
+            ],
+            // A column nothing names may hold costs, the cost list's own column above all, which is not named to this caller either.
+            field => seesCost || field is not null)));
+    }
+
     /// <summary>The price types the caller may see, in the order of the download's columns.</summary>
     private async Task<List<PriceFileList>> ListsAsync(CancellationToken cancellationToken)
     {
@@ -153,12 +171,15 @@ internal sealed partial class PriceFileService(
             .ToListAsync(cancellationToken);
     }
 
+    private Result<PriceFile> Parse(byte[] content, bool isCsv, IReadOnlyList<PriceFileList> lists, ImportChoice choice) =>
+        Opened(content, isCsv, sheet => PriceFileReader.Read(sheet, lists, choice));
+
     /// <summary>Reads the file in the one slot every import shares.</summary>
-    private Result<PriceFile> Parse(byte[] content, bool isCsv, IReadOnlyList<PriceFileList> lists)
+    private Result<T> Opened<T>(byte[] content, bool isCsv, Func<ImportSheet, Result<T>> read)
     {
         if (!slot.TryTake())
         {
-            return Result.Failure<PriceFile>(new Error(
+            return Result.Failure<T>(new Error(
                 "metadata.import_busy", "The server is reading another file; try again in a moment."));
         }
 
@@ -167,9 +188,7 @@ internal sealed partial class PriceFileService(
             var sheet = isCsv
                 ? ImportFileReader.ReadCsv(content, PriceFileReader.Limits)
                 : ImportFileReader.ReadXlsx(content, PriceFileReader.Limits);
-            return sheet.IsSuccess
-                ? PriceFileReader.Read(sheet.Value, lists)
-                : Result.Failure<PriceFile>(ForCaller(sheet.Error!));
+            return sheet.IsSuccess ? read(sheet.Value) : Result.Failure<T>(ForCaller(sheet.Error!));
         }
         finally
         {
@@ -192,6 +211,18 @@ internal sealed partial class PriceFileService(
             .Where(product => CellSanitizer.Text(product.Code) != product.Code)
             .ToDictionary(product => CellSanitizer.Text(product.Code), StringComparer.Ordinal);
 
+        string[] padded = 
+        [
+            .. rows.Where(row => row.Code is { } code && (row.IsCodeNumber || !exact.ContainsKey(code)))
+                .SelectMany(row => ImportLostZeros.Candidates(row.Code!)).Distinct(),
+        ];
+        var zeroed = padded.Length == 0
+            ? []
+            : await db.Products.AsNoTracking()
+                .Where(product => padded.Contains(product.Code) && !product.DeletionMarked)
+                .Select(product => product.Code)
+                .ToHashSetAsync(StringComparer.Ordinal, cancellationToken);
+
         var products = new Dictionary<PriceFileRow, Guid>();
         foreach (var row in rows)
         {
@@ -204,13 +235,20 @@ internal sealed partial class PriceFileService(
             {
                 row.Errors.Add(new PriceFileRowError(
                     null, "catalog.price_file.product_unknown", "The company has no product with this code.",
-                    Typed: ImportCellRules.Typed(code)));
+                    Typed: ImportCellRules.Typed(code),
+                    Meant: ImportLostZeros.Meant(code, zeroed.Contains)));
             }
             else if (product.DeletionMarked)
             {
                 row.Errors.Add(new PriceFileRowError(
                     null, "catalog.price_file.product_marked", "The product is marked for deletion.",
                     Typed: ImportCellRules.Typed(code)));
+            }
+            else if (row.IsCodeNumber && ImportLostZeros.Meant(code, zeroed.Contains) is { } meant)
+            {
+                var twoWays = ImportLostZeros.TwoWays(code, meant);
+                row.Errors.Add(new PriceFileRowError(
+                    null, twoWays.Code, twoWays.Message, Typed: ImportCellRules.Typed(code), Meant: meant));
             }
             else
             {

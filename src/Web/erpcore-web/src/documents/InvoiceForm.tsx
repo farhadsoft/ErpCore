@@ -30,7 +30,7 @@ import {
   type InvoiceDetail,
   type WarehouseName,
 } from '../sales/api'
-import { ActionKeys } from '../sales/actionKeys'
+import { ActionKeys, answerLost } from '../sales/actionKeys'
 import { buyerOfShop, retailBuyer, sellsOnCredit, type PostPayment, type RetailBuyer, offerRetailBuyer } from '../sales/retail'
 import { useVatPayerToday } from '../sales/useVatPayerToday'
 import { getReceivable } from '../sales/payments'
@@ -55,8 +55,9 @@ import { RefundDialog } from './RefundDialog'
 import { ReturnMoney } from './ReturnMoney'
 import { PaymentStateLine, isNegative, isPositive, usePaymentState } from './PaymentState'
 import { ReferenceSelect } from './ReferenceSelect'
-import { keptAsDraft, postRefusal } from './postRefusal'
+import { keptAsDraft, postRefusal, shortCells } from './postRefusal'
 import { RetailPayDialog, type Change, type PayRefusal } from './RetailPayDialog'
+import { useRecordNamed, useTotalChanged, type Named, type Unrecorded } from './namedSale'
 import { leftOwed, paymentKey, payFigures, usePayRefusal, type PayFigures } from './retailPost'
 import { RetailFix, RetailHint, RetailUnpaid } from './RetailNotes'
 import { useRetailAdmin } from './useRetailAdmin'
@@ -103,7 +104,7 @@ import { usePrintForm, type Paper } from './usePrintForm'
 type Tab = 'products' | 'extra'
 type Confirm = null | 'leave' | 'openOrder' | 'mark' | 'post' | 'postClose'
 /** What the payment window of a retail invoice shows, as it was when it opened. */
-type Paying = PayFigures & { close: boolean }
+type Paying = PayFigures & { close: boolean; named?: boolean }
 
 /** How long the non-blocking "saved" notice stays on screen. */
 const NOTICE_TIME = 5000
@@ -265,6 +266,10 @@ function InvoiceEditor({
   const [fix, setFix] = useState<Said | null>(null)
   const [swapped, setSwapped] = useState(false)
   const payRefusal = usePayRefusal()
+  const recordNamed = useRecordNamed()
+  const totalChanged = useTotalChanged()
+  // Money that a customer named at the counter paid, and that did not get recorded after the sale was posted.
+  const [unrecorded, setUnrecorded] = useState<Unrecorded | null>(null)
 
   // A new invoice starts with the shop there is no doubt about, and with that shop's retail buyer.
   const presets = useRef<{ warehouses?: WarehouseName[]; buyers?: RetailBuyer[]; done?: boolean }>({})
@@ -471,6 +476,8 @@ function InvoiceEditor({
     posted && standing !== undefined && paymentState !== null && 'receivable' in paymentState &&
     isPositive(paymentState.receivable.outstanding)
   const customerChoice = useShopChoice(retail.buyers, shopBuyer)
+  // The payment window's list has no shop's own buyer: it is there to name somebody else.
+  const namedChoice = useShopChoice(retail.buyers, undefined)
   const warehouseName = (id: string) => warehouses.find((warehouse) => warehouse.id === id)?.name ?? ''
   const { admin, nameFor } = useRetailAdmin()
   const [makingShop, setMakingShop] = useState(false)
@@ -512,11 +519,11 @@ function InvoiceEditor({
     setSwapped(standing !== undefined && next !== undefined && next.id !== standing.id)
   }
 
-  function show(next: InvoiceDetail): Draft {
+  function show(next: InvoiceDetail, from = draft): Draft {
     setDetail(next)
     const fresh = draftOf(next)
     // The name already on screen stays while the customer is the same.
-    if (fresh.customerLabel === '' && fresh.customerId === draft.customerId) fresh.customerLabel = draft.customerLabel
+    if (fresh.customerLabel === '' && fresh.customerId === from.customerId) fresh.customerLabel = from.customerLabel
     setDraft(fresh)
     setSaved(snapshot(fresh))
     prices.settled()
@@ -614,12 +621,13 @@ function InvoiceEditor({
   }
 
   /** Writes the form: a create (POST) for a new draft, an update (PUT with the version) for a stored one. */
-  async function save(): Promise<{ next: InvoiceDetail; shown: Draft }> {
-    const input = inputOf(draft, detail?.version, book)
+  async function save(patch?: Partial<Draft>): Promise<{ next: InvoiceDetail; shown: Draft }> {
+    const edited = patch ? { ...draft, ...patch } : draft
+    const input = inputOf(edited, detail?.version, book)
     const next = detail
       ? await updateInvoice(detail.id, input)
       : await keys.run(`create:${JSON.stringify(input)}`, (key) => createInvoice(input, key))
-    return { next, shown: show(next) }
+    return { next, shown: show(next, edited) }
   }
 
   /** A refused save: what points at a field goes to the box, the rest to the message. */
@@ -649,8 +657,15 @@ function InvoiceEditor({
   /**
    * Posts, with the money of a retail invoice when there is some. Answers what the payment window has to say, if it stays.
    * `take` opens the ordinary payment window once a sale on credit is posted: only a retail buyer's money goes with a post.
+   * `named` is a customer chosen in the payment window: saved on the sale, which is posted before their money is recorded.
    */
-  async function onPost(close: boolean, payment?: PostPayment, take = false, change?: Change): Promise<PayRefusal | null> {
+  async function onPost(
+    close: boolean,
+    payment?: PostPayment,
+    take = false,
+    change?: Change,
+    named?: Named,
+  ): Promise<PayRefusal | null> {
     setConfirm(null)
     setError(null)
     setFix(null)
@@ -664,23 +679,35 @@ function InvoiceEditor({
     let target: InvoiceDetail | null = detail
     // The rows on screen, which the answer to a save replaces.
     let shown = draft
+    const patch = named && { customerId: named.id, customerLabel: named.name }
+    // The window stays although the sale's customer is no longer the shop's buyer.
+    if (named) setPay((current) => current && { ...current, named: true })
     try {
-      if (!target || changed) ({ next: target, shown } = await save())
+      if (!target || changed || (patch && target.customerId !== patch.customerId)) ({ next: target, shown } = await save(patch))
     } catch (cause) {
       setPay(null)
       saveRefused(cause)
       setBusy(false)
       return null
     }
+    const moved = named && totalChanged(target.gross, named, target.currency)
+    if (moved) {
+      setBusy(false)
+      return moved
+    }
     const { id, version } = target
     const { employeeId } = employee
+    // Only the shop's own buyer's money goes with the post.
+    const sent = named ? undefined : payment
     try {
       // Another name, or other money, is another request: it must not meet the key of the refused or lost one.
-      await keys.run(`post:${id}:${version}${employeeId ? `:${employeeId}` : ''}${paymentKey(payment)}`, (key) =>
-        postInvoice(id, version, key, employeeId, payment),
+      await keys.run(`post:${id}:${version}${employeeId ? `:${employeeId}` : ''}${paymentKey(sent)}`, (key) =>
+        postInvoice(id, version, key, employeeId, sent),
       )
     } catch (cause) {
-      const kept = payment ? payRefusal(cause, target.currency) : null
+      // A named customer's money does not go with the post, yet a lost answer keeps their window: the next press asks the same
+      // post again and then records it, instead of dropping what was typed.
+      const kept = sent || (named && answerLost(cause)) ? payRefusal(cause, target.currency) : null
       if (kept) {
         setBusy(false)
         return { ...kept, said: keptAsDraft(intl, kept.said, cause, target.kind) }
@@ -693,15 +720,18 @@ function InvoiceEditor({
       await postRefused(cause, target, shown, close)
       return null
     }
+    const later = named && payment ? await recordNamed(keys, id, payment, employeeId, target.currency) : undefined
     setPay(null)
-    const cash = payment?.method === 'cash' ? { change, close } : undefined
-    if (close && !take && !cash && !(await owesAfter(target))) {
+    const missed = later?.unrecorded
+    const cash = payment?.method === 'cash' && !missed ? { change, close } : undefined
+    if (close && !take && !cash && !missed && !(await owesAfter(target))) {
       onClose()
       return null
     }
     // Posted from here on: the form turns read-only even if reading the number back fails.
     show({ ...target, status: 'posted' })
-    if (payment) setPaid({ of: { invoiceId: id }, cash })
+    if (later?.payment) setPaid({ of: { payment: later.payment }, cash })
+    else if (sent) setPaid({ of: { invoiceId: id }, cash })
     try {
       show(await getInvoice(id))
     } catch (cause) {
@@ -709,7 +739,9 @@ function InvoiceEditor({
     } finally {
       setBusy(false)
     }
-    if (take) {
+    // The sale is posted and owed: the ordinary payment window takes the money from here, saying what went wrong.
+    if (missed) setUnrecorded(missed)
+    if (take || missed) {
       setAfterPost({ close })
       setPanel('payment')
     }
@@ -769,7 +801,13 @@ function InvoiceEditor({
     const { said, refused, itemCells, faults, lead } = postRefusal(intl, inForm, cause, sent, can(user, 'inventory.write'))
     setLackedStock(cause instanceof ProblemError && cause.code === 'inventory.insufficient_stock')
     const cells = refusedCells(cause, sent)
-    setRefused(cells.length > 1 || !refused ? cells : [refused])
+    const marks = cells.length > 1 || !refused ? cells : [refused]
+    // A short line's mark carries what is said under the line, in place of the bare one on its quantity.
+    const shorts = shortCells(cause, sent, refused)
+    setRefused([
+      ...marks.filter((mark) => !shorts.some((short) => 'key' in mark && short.key === mark.key && short.field === mark.field)),
+      ...shorts,
+    ])
     const words = posting ? keptAsDraft(intl, said, cause, posting) : said
     // A credit note's refusals keep the window (the drawing of GH #822).
     if (faults.length > 0 && posting !== 'credit_note') boxed(faults, lead ? { ...words, next: [lead, words.next].filter(Boolean).join(' ') } : words)
@@ -920,8 +958,11 @@ function InvoiceEditor({
   const responsible = detail?.createdBy ? members.get(detail.createdBy) : undefined
   const orderId = detail?.orderId ?? null
 
+  // A phone's open sale has short lines (ERPCO-964); what may only be read stays in full.
+  const folds = phone && !readOnly
   const tabs: [Tab, string][] = [
-    ['products', intl.formatMessage(message('form.tab.products'), { n: draft.lines.length })],
+    // A phone's sale draws no empty line, so none is counted there.
+    ['products', intl.formatMessage(message('form.tab.products'), { n: folds ? draft.lines.filter((line) => !isBlankLine(line)).length : draft.lines.length })],
     ['extra', intl.formatMessage(message('form.tab.extra'))],
   ]
 
@@ -1116,9 +1157,9 @@ function InvoiceEditor({
           onUse={() => edit({ customerId: shopBuyer.id, customerLabel: shopBuyer.name })}
         />
       )}
-      {pay && standing && (
+      {pay && (standing || pay.named) && (
         <RetailPayDialog
-          customer={standing.name}
+          customer={standing?.name ?? ''}
           shop={warehouseName(draft.warehouseId)}
           issueDate={draft.issueDate}
           currency={pay.currency}
@@ -1128,7 +1169,9 @@ function InvoiceEditor({
           note="journal.post.confirm"
           employee={employee}
           warehouseId={draft.warehouseId}
-          onPost={(payment, change) => onPost(pay.close, payment, false, change)}
+          // An invoice made from an order keeps the order's customer.
+          naming={(detail?.orderId ?? null) === null && can(user, 'sales.write') ? namedChoice : undefined}
+          onPost={(payment, change, named) => onPost(pay.close, payment, false, change, named)}
           onClose={() => setPay(null)}
         />
       )}
@@ -1173,15 +1216,18 @@ function InvoiceEditor({
           warehouseId={detail.warehouseId}
           keys={keys}
           afterPost={afterPost !== null}
+          unrecorded={unrecorded}
           // A lost or refused answer can leave the balance old (the money arrived, or someone else paid): read it again.
           onClose={() => {
             setPanel(null)
             setPayments((previous) => previous + 1)
             setAfterPost(null)
+            setUnrecorded(null)
             if (afterPost?.close) onClose()
           }}
           onPaid={(payment) => {
             setPanel(null)
+            setUnrecorded(null)
             setPayments((previous) => previous + 1)
             setPaid({ of: { payment } })
             setAfterPost(null)
@@ -1412,6 +1458,7 @@ function InvoiceEditor({
               series={{ book, warehouseId: draft.warehouseId }}
               stockWarehouseId={priceChange ? undefined : draft.warehouseId}
               priceAt={creditNote ? undefined : { listId: draft.priceListId, on: draft.issueDate }}
+              fold={folds ? { keep: (error?.cells ?? []).flatMap((cell) => (cell ? [cell.key] : [])) } : undefined}
             />
           </div>
         )}

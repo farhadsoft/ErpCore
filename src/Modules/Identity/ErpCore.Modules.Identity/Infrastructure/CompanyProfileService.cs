@@ -350,6 +350,12 @@ internal sealed class CompanyProfileService(
             return Invalid("The company name is longer than 200 characters.");
         }
 
+        // The sign-up rule: the name goes into the subject of the invitation mail, which takes no line break.
+        if (input.Name.Trim().Any(char.IsControl))
+        {
+            return Invalid("The company name has a line break or another control character. Remove it.");
+        }
+
         // 20, not the column's 50: sales.invoices.seller_tax_id and parties.tax_id are varchar(20), so a longer id would be
         // accepted here and then fail every later posting with a database error.
         if (TooLong(input.TaxId, 20)

@@ -122,6 +122,14 @@ public sealed class IdempotencyRouteTests(PostgresFixture postgres, IdempotencyH
             SupplierPaymentCalls.OpeningDebts,
             SupplierPaymentCalls.OpeningDebtsBody((await world.OwedSupplierAsync(), "10.00")),
             () => world.CountAsync($"SELECT count(*) FROM payments.supplier_opening_debts WHERE tenant_id = '{world.Tenant}'"))),
+        ["supplier-opening-debts-file"] = async world =>
+        {
+            await world.OwedSupplierAsync();
+            return ("supplier-opening-debts-file", new RouteCall(
+                $"{SupplierPaymentCalls.OpeningDebts}/import/apply",
+                RouteWorld.SupplierDebtFile,
+                () => world.CountAsync($"SELECT count(*) FROM payments.supplier_opening_debts WHERE tenant_id = '{world.Tenant}'")));
+        },
         ["supplier-opening-debt-undos"] = async world => ("supplier-opening-debt-undos", new RouteCall(
             $"{SupplierPaymentCalls.OpeningDebts}/{await world.SupplierOpeningDebtAsync(undone: true)}/reverse",
             new { reason = "Typed wrong" },
@@ -168,6 +176,15 @@ public sealed class IdempotencyRouteTests(PostgresFixture postgres, IdempotencyH
                 new { reason = "Typed wrong" },
                 () => world.CountAsync($"SELECT count(*) FROM payments.money_openings WHERE tenant_id = '{world.Tenant}'")));
         },
+        ["till-counts"] = async world => ("till-counts", new RouteCall(
+            "/api/payments/till-counts",
+            new { warehouseId = await world.WarehouseAsync(), counted = "-0.01" },
+            () => world.CountAsync($"SELECT count(*) FROM payments.till_counts WHERE tenant_id = '{world.Tenant}'"))),
+        // Inside the reason's transaction, after its lock: the count is explained already.
+        ["till-count-reasons"] = async world => ("till-count-reasons", new RouteCall(
+            $"/api/payments/till-counts/{await world.TillCountAsync(explained: true)}/reason",
+            new { reason = "Another one" },
+            () => world.CountAsync($"SELECT count(*) FROM payments.till_count_reasons WHERE tenant_id = '{world.Tenant}'"))),
         // Inside the debt's transaction, after the customer is locked: the number is already written.
         ["opening-debts"] = async world =>
         {
@@ -176,6 +193,14 @@ public sealed class IdempotencyRouteTests(PostgresFixture postgres, IdempotencyH
             return ("opening-debts", new RouteCall(
                 "/api/payments/opening-debts",
                 RouteWorld.OldDebt(customer),
+                () => world.CountAsync($"SELECT count(*) FROM payments.customer_opening_debts WHERE tenant_id = '{world.Tenant}'")));
+        },
+        ["opening-debts-file"] = async world =>
+        {
+            await world.OpeningDebtAsync();
+            return ("opening-debts-file", new RouteCall(
+                "/api/payments/opening-debts/import/apply",
+                RouteWorld.OldDebtFile,
                 () => world.CountAsync($"SELECT count(*) FROM payments.customer_opening_debts WHERE tenant_id = '{world.Tenant}'")));
         },
         ["opening-debt-undos"] = async world =>
@@ -439,6 +464,16 @@ public sealed class IdempotencyRouteTests(PostgresFixture postgres, IdempotencyH
         if (refusal == "opening-stock-file")
         {
             Assert.Contains("inventory.opening_row_cost", body, StringComparison.Ordinal);
+        }
+
+        if (refusal == "opening-debts-file")
+        {
+            Assert.Contains("payments.opening_debt_duplicate", body, StringComparison.Ordinal);
+        }
+
+        if (refusal == "supplier-opening-debts-file")
+        {
+            Assert.Contains("payments.supplier_debt_exists", body, StringComparison.Ordinal);
         }
 
         if (refusal == "opening-stock-cancel")

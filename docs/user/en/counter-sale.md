@@ -71,6 +71,15 @@ Result: the invoice is posted and paid in full, the goods leave the shop's stock
 - The customer list shows this shop's retail buyer first. Other shops' buyers are not in it.
 - A customer who wants a debt or an invoice in their own name: choose that customer. The payment window does not open. In a shop, **Post** then asks about the debt ([sell on debt from a shop](#sell-on-debt-from-a-shop)).
 
+**The shopper pays only a part.** A retail buyer cannot owe, so the sale needs a named customer. You can name one without leaving the payment window:
+
+1. Type the sum the shopper pays in **Amount**. Under the refusal press **Choose the customer**.
+2. Choose the customer in the list. For a new one press **Create** (Ins): the text you searched for is already in the name. Creating needs the right to add customers; without it the list only searches.
+3. The amount stays as you typed it. The window shows the customer, with **Change** beside the name, and **Will stay owed**.
+4. Press **Post and record payment**.
+
+The customer is saved on the invoice, the invoice is posted and then the payment is recorded. If the payment cannot be recorded, the invoice is already posted: the window says why and offers the payment again. **Choose the customer** is not offered without `sales.write`, or on an invoice made from a customer order.
+
 **From the invoice list.** Select a draft for the shop's retail buyer and press **Post**. The same payment window opens.
 
 **From a customer order.** A new order does not fill in the retail buyer: choose it in the customer list. The invoice made from the order keeps the order's customer. If money is held on the order, the window also shows **From money held on the order** and **To pay** when you post it, and you take only the rest. If nothing is left to pay, you get the usual question instead.
@@ -94,7 +103,7 @@ Nothing is posted and no money is recorded when a sale is refused.
 
 | What happened | What to do |
 |---|---|
-| The amount is less than what is to be paid | Take the whole amount. A retail buyer cannot buy on credit: for a debt, choose a named customer |
+| The amount is less than what is to be paid | Take the whole amount. A retail buyer cannot buy on credit: for a debt, press **Choose the customer** ([how](#sell-at-the-counter)) |
 | The amount is more than what is to be paid | Type exactly the amount to pay. With **Cash**, type what was handed over in **Money received** to see the change. Give the change by hand; it is not recorded |
 | The amount to pay changed while the window was open | The window shows the new amount. Check it and post again |
 | The payment date is before the invoice's date or after today | Choose a day in that range |

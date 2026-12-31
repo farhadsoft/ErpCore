@@ -124,6 +124,32 @@ public sealed class ConfirmLinkTests(PostgresFixture postgres) : IAsyncLifetime,
         Assert.Equal(sent, _harness.Emails.Messages.Count(m => m.To == address));
     }
 
+    [Fact]
+    public async Task Wrong_passwords_for_one_account_are_limited_and_the_password_reset_stays_open()
+    {
+        await using var harness = new BffHarness(postgres, new Dictionary<string, string?>
+        {
+            ["RateLimiting__StrictEmail__PermitLimit"] = "3",
+        });
+        await harness.InitializeAsync();
+        var address = NewAddress("limited");
+        await harness.SignUpAsync(address);
+        var link = harness.ConfirmationLinkFor(address);
+        using var browser = harness.NewBrowser();
+
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            Assert.Contains(Refused, await PageAsync(await BffHarness.PostConfirmationLinkAsync(browser, link, OwnersPassword)), StringComparison.Ordinal);
+        }
+
+        // Even the right password now waits: the limit is about the account, whatever is typed.
+        Assert.Equal(HttpStatusCode.TooManyRequests, (await BffHarness.PostConfirmationLinkAsync(browser, link)).StatusCode);
+
+        var sent = harness.Emails.Messages.Count(m => m.To == address);
+        await PostAsync(browser, "/Account/ForgotPassword", new() { ["Email"] = address });
+        Assert.Equal(sent + 1, harness.Emails.Messages.Count(m => m.To == address));
+    }
+
     private static string NewAddress(string name) => $"{name}-{Guid.NewGuid():N}@example.com";
 
     private static async Task<string> PageAsync(HttpResponseMessage response)

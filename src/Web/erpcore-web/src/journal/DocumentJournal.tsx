@@ -11,11 +11,13 @@ import { draftOf } from '../documents/draft'
 import { PdfScreen } from '../documents/PdfScreen'
 import { keptAsDraft, postRefusal } from '../documents/postRefusal'
 import type { Change, PayRefusal } from '../documents/RetailPayDialog'
+import { useRecordNamed, type Unrecorded } from '../documents/namedSale'
 import { leftOwed, payFigures, paymentKey, usePayRefusal } from '../documents/retailPost'
 import { PaidNotice } from '../documents/PaidNotice'
+import type { ReceiptOf } from '../documents/readReceipt'
 import { PaymentDialog } from '../documents/PaymentDialog'
 import { useFailureText } from '../documents/useFailureText'
-import { useRetailBuyers } from '../documents/useRetailBuyers'
+import { useRetailBuyers, useShopChoice } from '../documents/useRetailBuyers'
 import { useUnmarkRefusal } from '../documents/useUnmarkRefusal'
 import { saveBlob } from '../download'
 import { LoadError } from '../components/states'
@@ -37,7 +39,7 @@ import {
   type InvoiceDetail,
   type InvoiceSummary,
 } from '../sales/api'
-import { ActionKeys } from '../sales/actionKeys'
+import { ActionKeys, answerLost } from '../sales/actionKeys'
 import { retailBuyer, sellsOnCredit, type PostPayment } from '../sales/retail'
 import { ColumnChooser } from './ColumnChooser'
 import { CommentText } from './CommentText'
@@ -115,10 +117,14 @@ export function DocumentJournal({ kind, onOpen, onCreate, onCopy, onOpenOrder, h
   // A sale on credit just posted from the list, whose money is being taken.
   const [taking, setTaking] = useState<InvoiceDetail | null>(null)
   // The sale just paid in cash from the list: its change and receipt (GH #1590).
-  const [sold, setSold] = useState<{ invoiceId: string; change?: Change } | null>(null)
+  const [sold, setSold] = useState<{ invoiceId: string; of: ReceiptOf; change?: Change } | null>(null)
+  // What a customer named in the payment window paid, and did not get recorded after the post.
+  const [unrecorded, setUnrecorded] = useState<Unrecorded | null>(null)
+  const recordNamed = useRecordNamed()
   // A sale posted from its own window too: that buyer's notice is not the next one's (GH #1636).
   useEffect(() => onSalePosted(() => setSold(null)), [])
   const retail = useRetailBuyers()
+  const namedChoice = useShopChoice(retail.buyers, undefined)
   const payRefusal = usePayRefusal()
   /** The document whose PDF a phone has open over the list (GH #895). */
   const [showing, setShowing] = useState<{ row: InvoiceSummary; paper: Paper } | null>(null)
@@ -276,7 +282,8 @@ export function DocumentJournal({ kind, onOpen, onCreate, onCopy, onOpenOrder, h
 
   /**
    * Posts the row as it was read for the question; with money, a refusal about it goes back to the payment window.
-   * `take` opens the ordinary payment window once a sale on credit is posted.
+   * `take` opens the ordinary payment window once a sale on credit is posted. With `named` the money is a customer's who was
+   * chosen in the payment window, and is recorded after the post.
    */
   async function post(
     row: InvoiceSummary,
@@ -284,6 +291,7 @@ export function DocumentJournal({ kind, onOpen, onCreate, onCopy, onOpenOrder, h
     payment?: PostPayment,
     take = false,
     change?: Change,
+    named = false,
   ): Promise<PayRefusal | null> {
     // The payment window stays until the answer.
     if (!payment) setConfirmId(null)
@@ -299,19 +307,29 @@ export function DocumentJournal({ kind, onOpen, onCreate, onCopy, onOpenOrder, h
     }
     markBusy(row.id, true)
     const { employeeId } = employee
+    // Only the shop's own buyer's money goes with the post.
+    const sent = named ? undefined : payment
     try {
-      await postKeys.run(`${row.id}:${read.version}:${employeeId ?? ''}${paymentKey(payment)}`, (key) =>
-        postInvoice(row.id, read.version, key, employeeId, payment),
+      await postKeys.run(`${row.id}:${read.version}:${employeeId ?? ''}${paymentKey(sent)}`, (key) =>
+        postInvoice(row.id, read.version, key, employeeId, sent),
       )
+      const later = named && payment ? await recordNamed(postKeys, row.id, payment, employeeId, read.currency) : undefined
       setConfirmId(null)
       reload()
-      if (payment?.method === 'cash') setSold({ invoiceId: row.id, change })
+      if (payment?.method === 'cash' && !later?.unrecorded) {
+        setSold({ invoiceId: row.id, of: later?.payment ? { payment: later.payment } : { invoiceId: row.id }, change })
+      }
+      if (later?.unrecorded) setUnrecorded(later.unrecorded)
       // Read again for the number the post gave it; without one the window still takes the money.
-      if (take) setTaking(await getInvoice(row.id).catch(() => read))
+      if (take || later?.unrecorded) setTaking(await getInvoice(row.id).catch(() => read))
     } catch (cause) {
-      const kept = payment ? payRefusal(cause, read.currency) : null
+      // A named customer's money does not go with the post, yet a lost answer keeps their window: the next press asks the same
+      // post again and then records it, instead of dropping what was typed.
+      const kept = sent || (named && answerLost(cause)) ? payRefusal(cause, read.currency) : null
       if (kept) return { ...kept, said: keptAsDraft(intl, kept.said, cause, read.kind) }
       setConfirmId(null)
+      // The chosen customer is saved on the draft although it was not posted: the row shows them.
+      if (named) reload()
       await postRefused(row, read, cause)
     } finally {
       markBusy(row.id, false)
@@ -516,7 +534,7 @@ export function DocumentJournal({ kind, onOpen, onCreate, onCopy, onOpenOrder, h
             {sold && (
               <PaidNotice
                 key={sold.invoiceId}
-                of={{ invoiceId: sold.invoiceId }}
+                of={sold.of}
                 change={sold.change}
                 focusClose
                 onClose={() => setSold(null)}
@@ -583,7 +601,8 @@ export function DocumentJournal({ kind, onOpen, onCreate, onCopy, onOpenOrder, h
           customer={takingFrom.name}
           shop={(confirmRow.warehouseId && warehouses.get(confirmRow.warehouseId)) || missing}
           employee={employee}
-          onPost={(read, payment, change) => post(confirmRow, read, payment, false, change)}
+          naming={namedChoice}
+          onPost={(read, payment, change, named) => post(confirmRow, read, payment, false, change, named)}
           onOrdinary={() => setPlainId(confirmRow.id)}
           onShort={(read, cause) => {
             setConfirmId(null)
@@ -620,12 +639,15 @@ export function DocumentJournal({ kind, onOpen, onCreate, onCopy, onOpenOrder, h
           warehouseId={taking.warehouseId}
           keys={postKeys}
           afterPost
+          unrecorded={unrecorded}
           onClose={() => {
             setTaking(null)
+            setUnrecorded(null)
             reload()
           }}
           onPaid={() => {
             setTaking(null)
+            setUnrecorded(null)
             reload()
           }}
         />

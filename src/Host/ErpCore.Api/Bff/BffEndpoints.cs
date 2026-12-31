@@ -9,10 +9,12 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using System.Text.Json;
 
 namespace ErpCore.Api.Bff;
@@ -138,7 +140,24 @@ internal static class BffEndpoints
         }
 
         BffTokenRefresher.StoreTokens(properties, refreshed.Value);
-        await NewSessionAsync(context, refreshed.Value.Principal, properties);
+
+        // The new session replaces this one only if this one is still there: a password reset may have ended it since the request began.
+        context.Items[AuthSchemes.BffReplacedSessionItem] = context.Items[AuthSchemes.BffSessionKeyItem];
+        try
+        {
+            await NewSessionAsync(context, refreshed.Value.Principal, properties);
+        }
+        catch (SessionEndedException)
+        {
+            // The browser keeps its cookie as it is: a second switch in the same browser may have just given it a new one.
+            context.Response.Headers.Remove(Microsoft.Net.Http.Headers.HeaderNames.SetCookie);
+            return Results.Problem(
+                statusCode: StatusCodes.Status409Conflict,
+                title: "The session changed while the company was being switched",
+                detail: "The session changed while the company was being switched. Reload the page and try again.",
+                extensions: new Dictionary<string, object?> { ["code"] = "bff.session_changed" });
+        }
+
         return Results.NoContent();
     }
 
@@ -147,7 +166,8 @@ internal static class BffEndpoints
     /// handler already holds the old id and would only renew it, so the old session is signed out through it (which also stops its
     /// end-of-request renewal) and the new one is signed in through a fresh handler, which finds no stored session behind the request
     /// cookie any more and therefore stores a new one. A sign-in uses the same path (T78-05), so a second login in one browser never
-    /// keeps the session id of the cookie that browser already held.
+    /// keeps the session id of the cookie that browser already held. During a company switch the store does not end the old row at
+    /// the sign-out but together with writing the new one, and writes none if the old one is already gone (GH #1732).
     /// </summary>
     internal static async Task NewSessionAsync(HttpContext context, System.Security.Claims.ClaimsPrincipal principal, AuthenticationProperties properties)
     {
@@ -196,10 +216,52 @@ internal static class BffEndpoints
             await refresher.RevokeAsync(refreshToken, context.RequestAborted);
         }
 
-        // The trail row of the session that ends: the company the cookie names and the user it belongs to. Unlike every other security
-        // event, a failed write does not fail the logout: a session that cannot end is the worse outcome, so the failure is logged and
-        // the sign-out goes ahead (fail-open).
-        var principal = authentication.Principal;
+        await RecordLogoutAsync(context, authentication.Principal, audit, loggers);
+
+        return Results.SignOut(new AuthenticationProperties { RedirectUri = "/" }, [AuthSchemes.Bff, AuthSchemes.BffOidc]);
+    }
+
+    /// <summary>
+    /// Ends the app session of this browser when it belongs to another account than the one that is signing in (ERPCO-931). The
+    /// stored session goes, and the refresh token it held is revoked, as at sign-out.
+    /// </summary>
+    internal static async Task EndSessionOfAnotherAccountAsync(HttpContext context, System.Security.Claims.ClaimsPrincipal signingIn)
+    {
+        var authentication = await context.AuthenticateAsync(AuthSchemes.Bff);
+        if (authentication.Principal is not { } current)
+        {
+            return;
+        }
+
+        var claim = context.RequestServices.GetRequiredService<IOptions<IdentityOptions>>().Value.ClaimsIdentity.UserIdClaimType;
+        if (Guid.TryParse(current.FindFirst(ErpClaims.Subject)?.Value, out var held)
+            && Guid.TryParse(signingIn.FindFirst(claim)?.Value, out var next)
+            && held == next)
+        {
+            return;
+        }
+
+        if (authentication.Properties?.GetTokenValue("refresh_token") is { Length: > 0 } refreshToken)
+        {
+            await context.RequestServices.GetRequiredService<BffTokenRefresher>().RevokeAsync(refreshToken, context.RequestAborted);
+        }
+
+        await RecordLogoutAsync(
+            context,
+            current,
+            context.RequestServices.GetRequiredService<IAuditTrail>(),
+            context.RequestServices.GetRequiredService<ILoggerFactory>());
+        await context.SignOutAsync(AuthSchemes.Bff);
+    }
+
+    /// <summary>
+    /// The trail row of the session that ends: the company the cookie names and the user it belongs to. Unlike every other security
+    /// event, a failed write does not fail the logout: a session that cannot end is the worse outcome, so the failure is logged and
+    /// the sign-out goes ahead (fail-open).
+    /// </summary>
+    private static async Task RecordLogoutAsync(
+        HttpContext context, System.Security.Claims.ClaimsPrincipal? principal, IAuditTrail audit, ILoggerFactory loggers)
+    {
         var actor = Guid.TryParse(principal?.FindFirst(ErpClaims.Subject)?.Value, out var userId) ? userId : (Guid?)null;
         var company = Guid.TryParse(principal?.FindFirst(ErpClaims.TenantId)?.Value, out var tenant) ? new TenantId(tenant) : (TenantId?)null;
         try
@@ -210,7 +272,5 @@ internal static class BffEndpoints
         {
             loggers.CreateLogger("ErpCore.Api.Bff.Logout").LogoutAuditFailed(exception, actor);
         }
-
-        return Results.SignOut(new AuthenticationProperties { RedirectUri = "/" }, [AuthSchemes.Bff, AuthSchemes.BffOidc]);
     }
 }

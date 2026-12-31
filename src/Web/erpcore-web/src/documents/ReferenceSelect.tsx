@@ -136,6 +136,7 @@ export function ReferenceSelect({
   inputProps,
   onQueryChange,
   freeText,
+  onlyWindow,
   opener,
 }: {
   entity: string
@@ -161,6 +162,8 @@ export function ReferenceSelect({
   onQueryChange?: (query: string) => void
   /** The typed text is itself the value: nothing is chosen for the user. */
   freeText?: boolean
+  /** See `LookupField`: the selection window alone, for a button elsewhere. */
+  onlyWindow?: () => void
   /** One button that opens the selection window, in place of the field. */
   opener?: { text: string; className: string }
 }) {
@@ -220,6 +223,7 @@ export function ReferenceSelect({
       inputProps={inputProps}
       onQueryChange={onQueryChange}
       freeText={freeText}
+      onlyWindow={onlyWindow}
       opener={opener}
       coversPhone={forLine}
       // A line is a product's: the window's title names the field, not the line.
@@ -236,10 +240,14 @@ export function ReferenceSelect({
       loadGroups={loadGroups}
       createForm={
         target && creatable && canAddRecord(user, entity)
-          ? (onCreated) => (
+          ? (onCreated, query) => (
               <CreateRecord
                 definition={definitionToAdd(only ? narrowed(target, only) : target, user)}
-                preset={only && { [only.field]: only.value }}
+                preset={{
+                  ...(only && { [only.field]: only.value }),
+                  // A customer looked for and not found is made under the name that was typed (ERPCO-965).
+                  ...(entity === 'customer' && query.trim() ? { name: query.trim() } : {}),
+                }}
                 onCreated={(record) => onCreated(rowOf(target, record, locale, forLine))}
               />
             )

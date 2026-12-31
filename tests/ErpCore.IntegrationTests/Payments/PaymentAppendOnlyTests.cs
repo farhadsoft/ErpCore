@@ -5,7 +5,7 @@ namespace ErpCore.IntegrationTests.Payments;
 
 /// <summary>
 /// <c>payments.payments</c>, <c>payments.refunds</c>, <c>payments.money_out</c>, <c>payments.order_advances</c>,
-/// <c>payments.advance_applications</c> and <c>payments.money_openings</c> are financial records: the runtime role may only read
+/// <c>payments.advance_applications</c>, <c>payments.money_openings</c> and the counts of the tills are financial records: the runtime role may only read
 /// and append, and the trigger refuses UPDATE, DELETE and TRUNCATE for every role, the table owner included. A mistake is corrected by a later counter-entry, never by an edit.
 /// </summary>
 public sealed class PaymentAppendOnlyTests(PostgresFixture postgres) : IClassFixture<PostgresFixture>
@@ -20,6 +20,8 @@ public sealed class PaymentAppendOnlyTests(PostgresFixture postgres) : IClassFix
     [InlineData("advance_applications")]
     [InlineData("money_openings")]
     [InlineData("customer_opening_debts")]
+    [InlineData("till_counts")]
+    [InlineData("till_count_reasons")]
     public async Task The_runtime_role_may_append_and_read_but_not_update_or_delete(string table)
     {
         var tenant = TenantId.New();
@@ -28,7 +30,7 @@ public sealed class PaymentAppendOnlyTests(PostgresFixture postgres) : IClassFix
 
         foreach (var statement in new[]
                  {
-                     $"UPDATE payments.{table} SET amount = 5",
+                     $"UPDATE payments.{table} SET {Changed(table)}",
                      $"DELETE FROM payments.{table}",
                      $"TRUNCATE payments.{table}",
                  })
@@ -55,6 +57,8 @@ public sealed class PaymentAppendOnlyTests(PostgresFixture postgres) : IClassFix
     [InlineData("advance_applications")]
     [InlineData("money_openings")]
     [InlineData("customer_opening_debts")]
+    [InlineData("till_counts")]
+    [InlineData("till_count_reasons")]
     public async Task PreventMutation_refuses_update_and_delete_even_for_the_owner(string table)
     {
         var tenant = TenantId.New();
@@ -63,7 +67,7 @@ public sealed class PaymentAppendOnlyTests(PostgresFixture postgres) : IClassFix
 
         foreach (var (statement, operation) in new[]
                  {
-                     ($"UPDATE payments.{table} SET amount = 5", "UPDATE"),
+                     ($"UPDATE payments.{table} SET {Changed(table)}", "UPDATE"),
                      ($"DELETE FROM payments.{table}", "DELETE"),
                      // CASCADE: a table that others point at is otherwise refused by the foreign key before the trigger speaks.
                      ($"TRUNCATE payments.{table} CASCADE", "TRUNCATE"),
@@ -79,8 +83,39 @@ public sealed class PaymentAppendOnlyTests(PostgresFixture postgres) : IClassFix
         }
     }
 
+    private static string Changed(string table) => table switch
+    {
+        "till_counts" => "counted = 5",
+        "till_count_reasons" => "reason = 'Another one'",
+        _ => "amount = 5",
+    };
+
     private static async Task InsertAsync(NpgsqlConnection connection, string table, TenantId tenant)
     {
+        if (table is "till_counts" or "till_count_reasons")
+        {
+            var count = Guid.CreateVersion7();
+            await TestDatabase.ExecuteAsync(
+                connection,
+                $"""
+                 INSERT INTO payments.till_counts (id, tenant_id, date, counted, expected, currency, created_at, created_by)
+                 VALUES ('{count}', '{tenant.Value}', '2026-11-28', 10.00, 12.00, 'PLN', now(), gen_random_uuid());
+                 """,
+                Ct);
+            if (table == "till_count_reasons")
+            {
+                await TestDatabase.ExecuteAsync(
+                    connection,
+                    $"""
+                     INSERT INTO payments.till_count_reasons (id, tenant_id, count_id, reason, created_at, created_by)
+                     VALUES (gen_random_uuid(), '{tenant.Value}', '{count}', 'Change', now(), gen_random_uuid());
+                     """,
+                    Ct);
+            }
+
+            return;
+        }
+
         if (table == "money_out")
         {
             // An expense points at an article of its own company.

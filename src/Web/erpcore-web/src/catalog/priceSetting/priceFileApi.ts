@@ -1,11 +1,13 @@
 import { apiFetch } from '../../auth/apiFetch'
 import { saveBlob, serverFileName } from '../../download'
 import type { HeaderProblem } from '../../import/api'
+import { choiceQuery, lookAtFile, type FileChoice, type ImportLook } from '../../import/match'
 import { ProblemError, readProblem } from '../../metadata/api'
 
 /* Today's prices as a file, and a file of new prices as one draft price document (ERPCO-642). */
 
 export const PRICE_FILE = '/api/catalog/price-setting/file'
+const IMPORT = '/api/catalog/price-setting/import'
 
 export type PriceFileRowError = {
   /** The column's place in the file, counted from 1; none where the fault is the whole row's. */
@@ -16,6 +18,8 @@ export type PriceFileRowError = {
   rows?: number[] | null
   /** The start of what the cell holds; left out where there is nothing, or the reader may not see it. */
   typed?: string | null
+  /** The company's codes that an unknown one may be: a spreadsheet drops the zeros a code starts with. */
+  meant?: string[] | null
 }
 
 /** A bad row: its number in the file (the header is row 1) and everything wrong with it. */
@@ -46,8 +50,9 @@ export class PriceFileRefusal extends ProblemError {
  * Makes one draft from the file and answers its id. There is no client time limit: giving up on a load would not stop it, and
  * loading again would make a second draft.
  */
-export async function loadPriceFile(upload: { bytes: ArrayBuffer; type: string }): Promise<{ id: string }> {
-  const response = await apiFetch('/api/catalog/price-setting/import', {
+export async function loadPriceFile(upload: { bytes: ArrayBuffer; type: string }, choice?: FileChoice): Promise<{ id: string }> {
+  const query = choiceQuery(choice).toString()
+  const response = await apiFetch(`${IMPORT}${query && `?${query}`}`, {
     method: 'POST',
     headers: { 'Content-Type': upload.type },
     body: upload.bytes,
@@ -55,6 +60,10 @@ export async function loadPriceFile(upload: { bytes: ArrayBuffer; type: string }
   if (response.ok) return (await response.json()) as { id: string }
   const body = (await response.clone().json().catch(() => null)) as RefusalBody | null
   throw new PriceFileRefusal(await readProblem(response), body)
+}
+
+export function lookPriceFile(upload: { bytes: ArrayBuffer; type: string }, language: string): Promise<ImportLook> {
+  return lookAtFile(`${IMPORT}/columns`, upload, new URLSearchParams({ language }))
 }
 
 /** Today's prices as a workbook: the file to fill in, so the load's template. */

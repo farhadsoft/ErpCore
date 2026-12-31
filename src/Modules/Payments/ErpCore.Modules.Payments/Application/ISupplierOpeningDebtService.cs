@@ -19,5 +19,16 @@ internal interface ISupplierOpeningDebtService
 
     Task<Result<SupplierOpeningDebtsSaved>> RecordAsync(IReadOnlyList<SupplierOpeningDebtLine> lines, CancellationToken cancellationToken);
 
+    /// <summary>The same saving for a file, with more suppliers; <paramref name="answer"/> makes what the retry key keeps and what is returned.</summary>
+    Task<Result<T>> RecordFileAsync<T>(
+        IReadOnlyList<SupplierOpeningDebtLine> lines, Func<SupplierOpeningDebtsSaved, T> answer, CancellationToken cancellationToken)
+        where T : class;
+
+    /// <summary>Whether the company can write these debts now, and with what: the rules a saving asks before its lines.</summary>
+    Task<Result<OpeningDebtTerms>> TermsAsync(CancellationToken cancellationToken);
+
+    /// <summary>What these suppliers were owed on the start date, of those that have it written.</summary>
+    Task<IReadOnlyDictionary<Guid, decimal>> StandingAsync(IReadOnlyCollection<Guid> suppliers, CancellationToken cancellationToken);
+
     Task<Result<SupplierOpeningDebtView>> ReverseAsync(Guid id, string? reason, CancellationToken cancellationToken);
 }

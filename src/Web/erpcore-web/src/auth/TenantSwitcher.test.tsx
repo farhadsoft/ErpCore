@@ -151,6 +151,17 @@ describe('TenantSwitcher', () => {
     expect(reload).not.toHaveBeenCalled()
   })
 
+  it('says to reload when the session changed under the switch (409)', async () => {
+    answer(json(200, twoCompanies), json(409, { code: 'bff.session_changed' }))
+    renderSwitcher()
+
+    await choose('Abşeron Servis MMC')
+
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toBe('The session changed while the company was being switched. Reload the page and try again.')
+    expect(reload).not.toHaveBeenCalled()
+  })
+
   it('shows a fixed message when the switch fails for any other reason', async () => {
     answer(json(200, twoCompanies), new Error('network down'))
     renderSwitcher()

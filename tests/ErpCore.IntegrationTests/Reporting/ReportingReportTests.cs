@@ -267,7 +267,7 @@ public sealed class ReportingReportTests(PostgresFixture postgres, GoldenCompany
             var role = await CreateRoleAsync(postgres, company.Tenant, ReportingPermissions.Export);
             var email = $"reports-{Guid.NewGuid():N}@example.com";
             Assert.Equal(HttpStatusCode.Created, (await BffHarness.InviteAsync(company.Client, email, new[] { role })).StatusCode);
-            await company.Handler.AcceptInvitationAsync(company.Client, email);
+            await company.Handler.AcceptInvitationAsync(email);
 
             browser = company.Handler.NewBrowser();
             await BffHarness.LoginAsync(browser, email);
@@ -318,7 +318,7 @@ public sealed class ReportingReportTests(PostgresFixture postgres, GoldenCompany
         {
             var email = $"reports-{Guid.NewGuid():N}@example.com";
             Assert.Equal(HttpStatusCode.Created, (await BffHarness.InviteAsync(company.Client, email, SalesRole)).StatusCode);
-            await company.Handler.AcceptInvitationAsync(company.Client, email);
+            await company.Handler.AcceptInvitationAsync(email);
 
             // The admin's BFF cookie is still what the company browser sends, so the member signs in in a browser of its own.
             browser = company.Handler.NewBrowser();
@@ -551,7 +551,7 @@ public sealed class ReportingReportTests(PostgresFixture postgres, GoldenCompany
         {
             var email = $"reports-{Guid.NewGuid():N}@example.com";
             Assert.Equal(HttpStatusCode.Created, (await BffHarness.InviteAsync(company.Client, email, SalesRole)).StatusCode);
-            await company.Handler.AcceptInvitationAsync(company.Client, email);
+            await company.Handler.AcceptInvitationAsync(email);
 
             // Every right but reporting.sales, the dashboard among them. No starter role is made so; a role made by hand can be.
             var every = company.Handler.Factory.Services.GetRequiredService<PermissionSet>().All;

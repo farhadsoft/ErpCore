@@ -3,6 +3,7 @@ import { useIntl } from 'react-intl'
 import { useAuth } from '../auth/AuthProvider'
 import { isLimited } from '../auth/session'
 import { ProblemText } from '../components/ProblemText'
+import { usePhone } from '../components/usePhone'
 import { CashChange } from '../documents/CashChange'
 import { DecimalInput } from '../documents/DecimalInput'
 import { DocumentDialog } from '../documents/DocumentDialog'
@@ -23,6 +24,7 @@ import type { PaymentMethod } from '../sales/payments'
 import { useCompanyToday } from '../today'
 import { payCustomerDebt, readCustomerDebt, spread, type CustomerDebt, type CustomerPayment } from './customerDebt'
 import { opposite } from './TillAfter'
+import { missingMoney } from '../documents/missingMoney'
 
 const AMOUNT = /^\d+(\.\d{1,2})?$/
 
@@ -51,7 +53,9 @@ export function DebtPaymentDialog({
   const today = useCompanyToday()
   const [debt, setDebt] = useState<CustomerDebt | null>(null)
   const [method, setMethod] = useState<PaymentMethod>('cash')
-  const till = useTill(null, method)
+  const phone = usePhone()
+  // "The till last chosen on this phone": the office screen asks every time.
+  const till = useTill(null, method, { remember: phone })
   const [amount, setAmount] = useState('')
   const [received, setReceived] = useState('')
   const [error, setError] = useState<Said | null>(null)
@@ -91,7 +95,9 @@ export function DebtPaymentDialog({
     // The money is on its way: a second Enter must not send it again. Too much is already said under the box.
     if (busy || !debt || nothingHere || over) return
     if (!valid) {
-      setError({ text: label('payment.incomplete') })
+      // No date on this window; a figure that will not do is told why.
+      const why = missingMoney(event.currentTarget as HTMLFormElement, true, false)
+      setError({ text: label(amount.trim() ? 'refusal.payments.amount_invalid' : why) })
       return
     }
     const input = { method, amount: typed, ...(till.warehouseId && { warehouseId: till.warehouseId }) }
@@ -183,6 +189,7 @@ export function DebtPaymentDialog({
             </select>
           </label>
           {till.tills.length > 1 && <TillField till={till} />}
+          {phone && till.tills.length > 1 && till.fromMemory && <p className="muted">{label('dayTotal.lastTill')}</p>}
           {debt && !nothingHere && (
             <label>
               {label('payment.amount')}
@@ -262,7 +269,8 @@ export function DebtPaymentDialog({
             <kbd>Tab</kbd> {label('dialog.tabHint')}
           </span>
           <button type="submit" className="journal-button primary" disabled={busy || !debt || nothingHere}>
-            {label('debt.pay.title')}
+            {/* A phone has one button under the thumb: it says the sum it takes. */}
+            {phone && !nothingHere && valid && !over && debt ? `${label('debt.pay.title')}: ${money(typed)}` : label('debt.pay.title')}
             <kbd aria-hidden="true">Enter</kbd>
           </button>
           <button type="button" className="journal-button" onClick={onClose}>

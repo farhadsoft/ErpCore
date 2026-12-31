@@ -137,10 +137,22 @@ Type in the **Search** box above the list. The list filters as you type, on the 
 6. While one row is **Bad**, nothing can be loaded: correct the file and press **Choose another file**. **Load** is also greyed when the file has no new row. The reason is written beside the button.
 7. Press **Load (n)** and answer **Yes**. Do not close the window while it loads. The result shows each row as **Created**, **Skipped** or **Failed**.
 
+- **A file from another program.** Its columns need no new names: usual ones such as "Malın kodu", "Adı", "Ölçü vahidi", "Product code" or "Category" are read too, and a unit may be short: "əd", "kq", "qr", "lt", "m", "m2", "pcs". A column whose meaning is not certain (a price, a stock figure, a barcode) is never guessed: the window asks about it, see [Which column is which](#which-column-is-which).
+- A row with a unit, or another choice, that is not in the list is **Bad**. The reason shows what the cell holds and what it may hold: "In the file: … You can write: Piece, …".
 - A row whose article another product already has is marked with a warning, "This article is already on: {products}.", and so is an article on two rows of the file, "This article is also in row {rows} of the file." With **Do not let articles repeat** off these rows still load. With it on they are **Bad**, so nothing loads until you give each row its own article or leave the cell empty.
 - An existing product is never changed. It is recognised by its **Code**, so loading the same file again creates nothing twice. A row may say that the product there is inactive or marked for deletion.
 - An empty unit becomes "Piece", an empty kind "Goods", an empty VAT rate the company's default. A company without a default VAT rate must choose one on the **Tax** tab of **Settings > Company** or fill in the column.
 - If the screen says that loading stopped half way, or gets no clear answer, press **Check the file again** and load the same file: written rows are skipped and the rest are added.
+
+### Which column is which
+
+The same table serves the product, customer, price and opening stock files. The file itself is never changed.
+
+- It opens when the program does not know a column name. For products and customers it also opens when the file has a word that is none of a choice's values, such as an unknown unit. After a check of those two files, or of opening stock, **Change columns** opens it.
+- Each row shows the name **In your file**, its first values, and **In ErpCore**: choose the field, or **Not loaded**. Where two fields or two columns fit, nothing is chosen for you.
+- Under **Words in your file** say what a word means, for example which unit "dənə" is.
+- Everything that still has to be decided is listed under the table. **Check (rows: n)** works once the list is empty. For a price file the button is **Load**.
+- What you chose is kept only while the window has this file.
 
 ## Expected result
 
@@ -156,7 +168,7 @@ Type in the **Search** box above the list. The list filters as you type, on the 
 |---|---|---|
 | `catalog.vat_rate_invalid` (400) | "The VAT rate is not valid." | The rate is not in the country's table. AZ: 18, 0, zw, np. |
 | `catalog.vat_rate_disabled` | "The company does not offer this VAT rate; choose another one or switch it on." | The rate is switched off on the **Tax** tab of **Settings > Company**. |
-| `catalog.unit_invalid` (400) | "The unit of measure is not valid." | The unit was not chosen from the list. |
+| `catalog.unit_invalid` (400) | "The unit of measure is not valid." | The unit was not chosen from the list. When a file is loaded, the units you can write stand beside the reason. |
 | `catalog.unit_in_use` (400) | "This product is on stock movements, counts, orders or posted documents, so its unit cannot change. If only a draft (a stock count, a goods receipt or a transfer) or an open order holds it, remove it there; otherwise create a new product for the new unit." | The unit of a used product cannot change. Remove the product from the draft or open order that holds it, or create a new product. |
 | `numbering.code_series_disabled` (422) | "Codes are not given automatically here; type a code." | The code was left empty, but the company's code rule is off. Type a code. |
 | `numbering.series_busy` (409) | "Another save is taking a code in this catalog; try again." | Another save was taking a code at the same time. Save again. |

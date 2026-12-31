@@ -48,6 +48,26 @@ public sealed class PriceFileReaderTests
         Assert.Equal((3, header, problem), (column.Column, column.Header, column.Problem));
     }
 
+    /// <summary>What the files of other programs call the two columns (ERPCO-957).</summary>
+    [Theory]
+    [InlineData("Malın kodu", "Adı")]
+    [InlineData("Код товара", "Наименование")]
+    [InlineData("KOD TOWARU", "Nazwa towaru")]
+    public void The_code_and_the_name_are_read_under_other_names_too(string code, string name)
+    {
+        var file = Read([code, name, "Sales"], ["00101", "not read", "5"]).Value;
+
+        Assert.Equal(("00101", 5m), (file.Rows[0].Code, Assert.Single(file.Rows[0].Prices).Price));
+    }
+
+    [Fact]
+    public void A_price_type_that_is_called_like_another_programs_column_stays_a_price_type()
+    {
+        var list = new PriceFileList(Guid.CreateVersion7(), "Mal");
+
+        Assert.Equal([(list.Id, 7m)], Assert.Single(Read(["Kod", "Mal"], [list], ["A", "7"]).Value.Rows).Prices);
+    }
+
     [Fact]
     public void A_file_without_the_code_column_is_refused()
     {
@@ -144,19 +164,23 @@ public sealed class PriceFileReaderTests
         Assert.Equal(code, Assert.Single(Assert.Single(file.Rows).Errors).Code);
     }
 
-    [Fact]
-    public void A_code_written_as_a_number_or_left_out_is_refused()
+    [Theory]
+    [InlineData(ImportCellKind.Number, "101", null)]
+    [InlineData(ImportCellKind.Number, "123456789012345", null)]
+    [InlineData(ImportCellKind.Number, "1234567890123450", "metadata.import_cell_not_text")]
+    [InlineData(ImportCellKind.Number, "10.5", "metadata.import_cell_not_text")]
+    [InlineData(ImportCellKind.Number, "-101", "metadata.import_cell_not_text")]
+    [InlineData(ImportCellKind.Number, "1E+30", "metadata.import_cell_not_text")]
+    [InlineData(ImportCellKind.Date, "2026-01-02", "metadata.import_cell_not_text")]
+    [InlineData(ImportCellKind.Formula, "", "metadata.import_cell_formula")]
+    [InlineData(ImportCellKind.Text, "", "catalog.price_file.code_required")]
+    public void A_code_is_a_text_or_the_digits_of_a_whole_number(ImportCellKind kind, string text, string? refused)
     {
-        var file = PriceFileReader.Read(
-            Sheet(
-                ["Kod", "Sales"],
-                new ImportRow(2, [new ImportCell(ImportCellKind.Number, "101"), Text("1")]),
-                new ImportRow(3, [Text(""), Text("1")])),
-            Lists).Value;
+        var row = Assert.Single(PriceFileReader.Read(
+            Sheet(["Kod", "Sales"], new ImportRow(2, [new ImportCell(kind, text), Text("1")])), Lists).Value.Rows);
 
-        Assert.Equal(
-            ["metadata.import_cell_not_text", "catalog.price_file.code_required"],
-            file.Rows.Select(row => Assert.Single(row.Errors).Code));
+        Assert.Equal(refused, row.Errors.SingleOrDefault()?.Code);
+        Assert.Equal(refused is null ? text : null, row.Code);
     }
 
     [Fact]
@@ -175,6 +199,30 @@ public sealed class PriceFileReaderTests
         Assert.Equal(["abc", "7"], row.Errors.Select(error => error.Typed));
         Assert.Equal(["abc", null], row.Errors.Select(error => error.WithoutCost().Typed));
     }
+
+    /// <summary>A person says which column is which price type, by its id: two types may have one name (ERPCO-960).</summary>
+    [Fact]
+    public void A_column_is_the_price_type_it_was_said_to_be_and_one_left_out_is_not_read()
+    {
+        var sheet = Sheet(["Kod", "Satış qiyməti", "Qalıq", "Sales"], new ImportRow(2, [Text("A"), Text("5"), Text("many"), Text("6"), Text("7")]));
+
+        var file = PriceFileReader.Read(sheet, Lists, Said($"2:{Sales.Id},3:-,4:-,5:{Wholesale.Id}")).Value;
+
+        var row = Assert.Single(file.Rows);
+        Assert.Empty(row.Errors);
+        Assert.Equal([(Sales.Id, 5m), (Wholesale.Id, 7m)], row.Prices);
+    }
+
+    [Fact]
+    public void A_column_said_to_be_no_price_type_of_the_company_is_refused()
+    {
+        var refused = PriceFileReader.Read(Sheet(["Kod", "Sales", "X"]), Lists, Said($"2:{Sales.Id},3:{Guid.CreateVersion7()}"));
+
+        var column = Assert.Single((IReadOnlyList<ImportHeaderProblem>)refused.Error!.Extensions!["columns"]!);
+        Assert.Equal((3, "X", null, "unknown"), (column.Column, column.Header, column.Field, column.Problem));
+    }
+
+    private static ImportChoice Said(string columns) => ImportChoice.Parse(columns, null).Value;
 
     private static ImportCell Text(string text) => new(ImportCellKind.Text, text);
 

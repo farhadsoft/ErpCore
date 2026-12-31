@@ -8,7 +8,7 @@ namespace ErpCore.Modules.Inventory.Application.OpeningFile;
 /// <summary>
 /// What is wrong with a row. <c>Field</c> and <c>Column</c> say where, <c>Rows</c> names the other rows of the same product, and
 /// <c>Typed</c> is what the cell holds. A message never repeats a cost, and <see cref="WithoutCost"/> is for a caller who may not
-/// read one.
+/// read one. <c>Meant</c> holds the company's codes that the cell may have held before a spreadsheet dropped their zeros.
 /// </summary>
 internal sealed record OpeningRowError(
     string? Field,
@@ -16,7 +16,8 @@ internal sealed record OpeningRowError(
     string Code,
     string Message,
     IReadOnlyList<int>? Rows = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Typed = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Typed = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Meant = null)
 {
     /// <summary>The same fault without what may be a cost: a cell of the cost column, or one under no column name at all.</summary>
     public OpeningRowError WithoutCost() =>
@@ -37,7 +38,13 @@ internal sealed class OpeningFileRow(int number)
 
     public string? WarehouseCode { get; set; }
 
+    /// <summary>The code was a number in the spreadsheet, so it may have lost the zeros it starts with.</summary>
+    public bool IsWarehouseNumber { get; set; }
+
     public string? ProductCode { get; set; }
+
+    /// <summary>As <see cref="IsWarehouseNumber"/>, for the product.</summary>
+    public bool IsProductNumber { get; set; }
 
     /// <summary>The value of the product's characteristic as the cell writes it, or null when the cell is empty or absent.</summary>
     public string? CharacteristicText { get; set; }

@@ -114,7 +114,7 @@ public sealed class RetailBuyerTests(PostgresFixture postgres, SharedHost host) 
 
         var email = $"retail-{Guid.NewGuid():N}@example.com";
         Assert.Equal(HttpStatusCode.Created, (await BffHarness.InviteAsync(company.Client, email, ["Sales"])).StatusCode);
-        await company.Handler.AcceptInvitationAsync(company.Client, email);
+        await company.Handler.AcceptInvitationAsync(email);
         var seller = company.Handler.NewBrowser();
         await BffHarness.LoginAsync(seller, email);
         var forbidden = await BffHarness.PutJsonAsync(seller, $"{Route}/{shop}", new { offered = false });

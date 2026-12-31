@@ -100,9 +100,9 @@ const IN_TILL = {
   currency: 'AZN',
 }
 
-type Options = { day?: object; status?: number; tills?: boolean; names?: boolean; marks?: boolean; oneWarehouse?: boolean }
+type Options = { day?: object; status?: number; tills?: boolean; names?: boolean; marks?: boolean; oneWarehouse?: boolean; noWarehouses?: boolean }
 
-function api({ day = DAY, status = 200, tills = true, names = true, marks = true, oneWarehouse }: Options = {}) {
+function api({ day = DAY, status = 200, tills = true, names = true, marks = true, oneWarehouse, noWarehouses }: Options = {}) {
   const asked: string[] = []
   vi.stubGlobal(
     'fetch',
@@ -127,7 +127,7 @@ function api({ day = DAY, status = 200, tills = true, names = true, marks = true
               [
                 { id: 'w-1', name: 'Gənclik', isActive: true },
                 { id: 'w-2', name: 'Nizami', isActive: false },
-              ].slice(0, oneWarehouse ? 1 : 2),
+              ].slice(0, noWarehouses ? 0 : oneWarehouse ? 1 : 2),
             )
           : json({ title: 'Forbidden' }, 403)
       if (url.pathname === '/api/payments/tills') return json(BALANCES)
@@ -476,5 +476,59 @@ describe('the day total opens on the drawer (ERPCO-940)', () => {
     await shown()
     expect(folded()).toBeNull()
     expect(server.asked.filter((path) => path.startsWith('/api/payments/tills'))).toEqual([])
+  })
+})
+
+describe("counting the drawer from the day total (ERPCO-975)", () => {
+  const counts = () => screen.queryByRole('button', { name: az['tillCount.title'] })
+  const mayWrite = () => (session.user = { userId: 'u-me', permissions: ['payments.read', 'payments.write'] })
+
+  it('counts the one till shown, for today only, and comes back to the day total', async () => {
+    mayWrite()
+    api()
+    open()
+    await shown()
+    // All the tills together are not one drawer.
+    expect(counts()).toBeNull()
+
+    fireEvent.change(tillBox(), { target: { value: 'w-1' } })
+    fireEvent.click(await screen.findByRole('button', { name: az['tillCount.title'] }))
+    expect(await screen.findByRole('textbox', { name: /^Saydığınız pul/ })).toBeTruthy()
+
+    fireEvent.click(button(az['expense.close']))
+    await shown()
+    fireEvent.change(dateBox(), { target: { value: '2026-12-21' } })
+    await waitFor(() => expect(counts()).toBeNull())
+  })
+
+  it("is not offered for a closed shop's till", async () => {
+    mayWrite()
+    api()
+    open()
+    await shown()
+    // Nizami is closed.
+    fireEvent.change(tillBox(), { target: { value: 'w-2' } })
+    await waitFor(() => expect(tillBox().value).toBe('w-2'))
+    await shown()
+    expect(counts()).toBeNull()
+  })
+
+  it('counts the one till of a company without warehouses', async () => {
+    mayWrite()
+    api({ noWarehouses: true })
+    open()
+    await shown()
+    fireEvent.click(await screen.findByRole('button', { name: az['tillCount.title'] }))
+    expect(await screen.findByRole('textbox', { name: /^Saydığınız pul/ })).toBeTruthy()
+  })
+
+  it('is not offered to who may only read the money', async () => {
+    api()
+    open()
+    await shown()
+    fireEvent.change(tillBox(), { target: { value: 'w-1' } })
+    await waitFor(() => expect(tillBox().value).toBe('w-1'))
+    await shown()
+    expect(counts()).toBeNull()
   })
 })

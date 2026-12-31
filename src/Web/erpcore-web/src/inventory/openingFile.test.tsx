@@ -81,6 +81,19 @@ let sent: Sent[] = []
 let today = TODAY
 let check: () => Response
 let apply: () => Response
+/** What the server reads the columns as. */
+let look: () => Response
+/** The company's warehouses as the list answers them, and what making one and reading the next code answer. */
+let warehouses: object[] = []
+let create: () => Response
+let nextCode: () => Response
+let madeWith: unknown[] = []
+/** What the goods count answers, and the queries the template was asked with. */
+let goods = { goods: 0, rowsPerFile: 2000, files: 1 }
+let templates: string[] = []
+let template: () => Response
+
+const main = { id: 'w-1', code: 'MAIN', name: 'Əsas anbar', isActive: true, kind: 'shop' }
 
 beforeEach(() => {
   resetUnsavedChanges()
@@ -92,10 +105,27 @@ beforeEach(() => {
   vatPayer = true
   check = () => json(200, preview())
   apply = () => json(200, loaded)
+  look = () => json(404, { title: 'Not stubbed' })
+  warehouses = [main]
+  nextCode = () => json(200, { next: 'A-001' })
+  madeWith = []
+  goods = { goods: 0, rowsPerFile: 2000, files: 1 }
+  templates = []
+  template = () => new Response('x', { status: 200 })
+  create = () => {
+    const made = { id: 'w-9', code: 'A-001', name: 'Əsas anbar', isActive: true, kind: 'shop' }
+    warehouses = [made]
+    return json(200, made)
+  }
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const { pathname, search } = new URL(String(input), window.location.origin)
+      if (init?.method === 'POST' && pathname === '/api/inventory/warehouses') {
+        madeWith.push(JSON.parse(String(init.body)))
+        return create()
+      }
+      if (init?.method === 'POST' && pathname === `${PREVIEW}/columns`) return look()
       if (init?.method === 'POST') {
         const headers = new Headers(init.headers)
         sent.push({
@@ -110,7 +140,13 @@ beforeEach(() => {
       if (pathname === '/api/sales/vat-status') return json(200, { isVatPayer: vatPayer })
       if (pathname === '/api/inventory/settings') return json(200, { useCharacteristics })
       if (pathname === '/api/identity/company/calendar') return json(200, { today })
-      if (pathname === '/api/inventory/warehouses') return json(200, [])
+      if (pathname === '/api/inventory/warehouses') return json(200, warehouses)
+      if (pathname === '/api/inventory/settings/warehouse-code/preview') return nextCode()
+      if (pathname === '/api/inventory/opening-stock/import/goods') return json(200, goods)
+      if (pathname === '/api/inventory/opening-stock/import/template') {
+        templates.push(search)
+        return template()
+      }
       if (pathname === '/api/inventory/documents') return json(200, { items: [], nextCursor: null })
       return json(404, { title: 'Not stubbed' })
     }),
@@ -679,9 +715,9 @@ describe('opening stock from a file', () => {
               ...newRow,
               row: 3,
               outcome: 'invalid',
-              productCode: 'NOPE',
+              productCode: '1',
               productName: null,
-              errors: [{ field: 'code', column: 2, code: 'inventory.opening_row_product', message: 'No such product.', typed: 'NOPE' }],
+              errors: [{ field: 'code', column: 2, code: 'inventory.opening_row_product', message: 'No such product.', typed: '1', meant: ['00001'] }],
             },
             {
               ...newRow,
@@ -690,6 +726,7 @@ describe('opening stock from a file', () => {
               errors: [
                 { code: 'inventory.opening_row_cost', message: 'No cost.' },
                 { field: 'quantity', column: 3, code: 'metadata.import_cell_formula', message: 'Formula.' },
+                { field: 'warehouse', code: 'metadata.import_code_two_ways', message: 'Two ways.', typed: '7', meant: ['007'] },
               ],
             },
           ],
@@ -702,10 +739,13 @@ describe('opening stock from a file', () => {
     expect(off()).toBe(true)
     expect(screen.getByRole('alert').textContent).toBe(az['openingFile.blocked'])
     expect(plain(rows)).toContain(
-      `${az['openingFile.error.product']} ${az['import.row.typed'].replace('{value}', 'NOPE')}`,
+      `${az['openingFile.error.product']} ${az['import.row.typed'].replace('{value}', '1')} ${az['import.row.lostZeros'].replace('{codes}', '00001')}`,
     )
     expect(plain(rows)).toContain(az['openingFile.error.cost'])
     expect(plain(rows)).toContain('Miqdar: xanada düstur var.')
+    expect(plain(rows)).toContain(
+      `${az['openingFile.error.codeTwoWays'].replace('{column}', az['openingFile.column.warehouse'])} ${az['import.row.typed'].replace('{value}', '7')} ${az['import.row.lostZeros'].replace('{codes}', '7, 007')}`,
+    )
     expect(plain(rows)).not.toContain('No such product.')
     // Only the rows that need work are listed until all are asked for.
     expect(within(rows).getAllByRole('row')).toHaveLength(3)
@@ -859,5 +899,294 @@ describe('opening stock from a file', () => {
 
     await waitFor(() => expect(sent.map((request) => request.path)).toEqual([PREVIEW, APPLY, PREVIEW]))
     expect(plain(screen.getByRole('alert'))).toContain(az['openingFile.refusal.badRows'])
+  })
+})
+
+/* ERPCO-959: stock is booked into a warehouse, and a new company has none. */
+describe('opening stock with no warehouse yet', () => {
+  const create959 = (code: string) =>
+    az['openingFile.warehouse.create'].replace('{name}', az['openingFile.warehouse.name']).replace('{code}', code)
+  const created = (code: string) =>
+    az['openingFile.warehouse.created'].replace('{name}', az['openingFile.warehouse.name']).replace('{code}', code)
+
+  it('says so, makes the main warehouse as a shop in one press and checks the chosen file again', async () => {
+    warehouses = []
+    await open()
+    await screen.findByText(az['openingFile.warehouse.none'])
+    choose()
+    await checked()
+    expect(sent).toHaveLength(1)
+
+    fireEvent.click(await screen.findByRole('button', { name: create959('A-001') }))
+
+    await screen.findByText(created('A-001'))
+    // The code is left to the company's rule; a company with no shop sells nothing, so it is one.
+    expect(madeWith).toEqual([{ code: '', name: 'Əsas anbar', isActive: true, kind: 'shop' }])
+    expect(screen.queryByText(az['openingFile.warehouse.none'])).toBeNull()
+    await waitFor(() => expect(sent).toHaveLength(2))
+  })
+
+  it('offers a code of its own where the rule for codes is switched off', async () => {
+    warehouses = []
+    nextCode = () => problem(422, 'numbering.code_series_disabled')
+    await open()
+
+    fireEvent.click(await screen.findByRole('button', { name: create959('ANB-1') }))
+
+    await screen.findByText(created('A-001'))
+    expect(madeWith).toEqual([{ code: 'ANB-1', name: 'Əsas anbar', isActive: true, kind: 'shop' }])
+  })
+
+  it('steps over a code of its own that a switched-off warehouse holds', async () => {
+    warehouses = [{ ...main, code: 'ANB-1', isActive: false }]
+    nextCode = () => problem(422, 'numbering.code_series_disabled')
+    await open()
+
+    fireEvent.click(await screen.findByRole('button', { name: create959('ANB-2') }))
+
+    await screen.findByText(created('A-001'))
+    expect(madeWith).toEqual([{ code: 'ANB-2', name: 'Əsas anbar', isActive: true, kind: 'shop' }])
+  })
+
+  it('says why a warehouse was not saved, and keeps the button', async () => {
+    warehouses = []
+    create = () => problem(409, 'inventory.warehouse_code_taken')
+    await open()
+
+    fireEvent.click(await screen.findByRole('button', { name: create959('A-001') }))
+
+    const refused = await screen.findByRole('alert')
+    expect(refused.textContent).toContain(az['warehouse.error'].split('{reason}')[0])
+    expect(button(create959('A-001'))).toBeTruthy()
+  })
+
+  it('names whom to ask where the member may not create warehouses', async () => {
+    warehouses = []
+    permissions = ['inventory.read', 'inventory.opening', 'inventory.cost.read']
+    await open()
+
+    await screen.findByText(az['openingFile.warehouse.none'])
+    expect(document.body.textContent).toContain(az['openingFile.warehouse.ask'])
+    expect(screen.queryByRole('button', { name: create959('A-001') })).toBeNull()
+  })
+
+  it('counts a warehouse that is switched off as none', async () => {
+    warehouses = [{ ...main, isActive: false }]
+    await open()
+
+    await screen.findByText(az['openingFile.warehouse.none'])
+  })
+
+  it('says nothing of it where a warehouse exists', async () => {
+    await open()
+    choose()
+    await checked()
+
+    expect(screen.queryByText(az['openingFile.warehouse.none'])).toBeNull()
+  })
+})
+
+describe('opening stock template with the goods in it', () => {
+  const download = (count: string) => az['openingFile.filled.download'].replace('{count}', count)
+  const part = (number: number, files: number) =>
+    az['openingFile.filled.part'].replace('{part}', String(number)).replace('{files}', String(files))
+  beforeEach(() => {
+    URL.createObjectURL = vi.fn(() => 'blob:x')
+    URL.revokeObjectURL = vi.fn()
+  })
+
+  it('offers it with the count, for the warehouse, and keeps the empty one', async () => {
+    goods = { goods: 10, rowsPerFile: 2000, files: 1 }
+    await open()
+
+    fireEvent.click(await screen.findByRole('button', { name: download('10') }))
+    await waitFor(() => expect(templates).toEqual(['?language=az&warehouseId=w-1&part=1']))
+    expect(document.body.textContent).toContain(az['openingFile.filled.hint'])
+
+    press(az['openingFile.template.empty'])
+    await waitFor(() => expect(templates).toEqual(['?language=az&warehouseId=w-1&part=1', '?language=az']))
+  })
+
+  it('takes the chosen warehouse and one button a file', async () => {
+    warehouses = [main, { id: 'w-2', code: 'SHOP', name: 'Mağaza', isActive: true }, { id: 'w-3', code: 'OLD', name: 'K', isActive: false }]
+    goods = { goods: 4100, rowsPerFile: 2000, files: 3 }
+    await open()
+    const select = (await screen.findByLabelText(az['openingFile.filled.warehouse'])) as HTMLSelectElement
+    expect([...select.options].map((option) => option.value)).toEqual(['w-1', 'w-2'])
+
+    fireEvent.change(select, { target: { value: 'w-2' } })
+    press(part(3, 3))
+
+    await waitFor(() => expect(templates).toEqual(['?language=az&warehouseId=w-2&part=3']))
+    expect(button(part(1, 3))).toBeTruthy()
+  })
+
+  it('promises no cost to who may not see costs', async () => {
+    permissions = ['inventory.read', 'inventory.opening']
+    goods = { goods: 10, rowsPerFile: 2000, files: 1 }
+    await open()
+
+    await screen.findByRole('button', { name: download('10') })
+    expect(document.body.textContent).toContain(az['openingFile.filled.hint.noCost'])
+    expect(document.body.textContent).not.toContain(az['openingFile.filled.hint'])
+  })
+
+  it('offers only the empty one while there are no products', async () => {
+    await open()
+    choose()
+    await checked()
+
+    expect(button(az['openingFile.template'])).toBeTruthy()
+    expect(screen.queryByText(az['openingFile.filled.hint'])).toBeNull()
+  })
+
+  it('says why a file was not given and reads the count again', async () => {
+    goods = { goods: 4100, rowsPerFile: 2000, files: 3 }
+    template = () => {
+      goods = { goods: 1900, rowsPerFile: 2000, files: 1 }
+      return problem(400, 'inventory.opening_template_part', { part: 3, files: 1 })
+    }
+    await open()
+
+    fireEvent.click(await screen.findByRole('button', { name: part(3, 3) }))
+
+    expect((await screen.findByRole('alert')).textContent).toContain(az['refusal.inventory.opening_template_part'])
+    await screen.findByRole('button', { name: download('1\u00a0900') })
+  })
+})
+
+/* ERPCO-960: which column of the file is which field. */
+describe('matching the columns of an opening stock file', () => {
+  const column = (number: number, header: string, field: string | null) => ({
+    column: number,
+    header,
+    samples: ['1'],
+    field,
+    problem: field ? null : 'unknown',
+    elsewhere: [],
+  })
+  const found = () =>
+    json(200, {
+      rows: 1,
+      columns: [column(1, 'Artikul', 'code'), column(2, 'Say', null)],
+      fields: [
+        { name: 'warehouse', label: 'Anbar', needed: true },
+        { name: 'code', label: 'Kod', needed: true },
+        { name: 'quantity', label: 'Miqdar', needed: true },
+      ],
+      words: [],
+      wordCount: 0,
+    })
+  const run = () => screen.getByRole<HTMLButtonElement>('button', { name: az['columnMatch.check'].replace('{count}', '1') })
+  const pick = (name: string, value: string) => fireEvent.change(screen.getByRole('combobox', { name }), { target: { value } })
+
+  it('asks for the columns and the warehouse, and sends both with the check and the load', async () => {
+    warehouses = [main, { ...main, id: 'w-2', code: 'SHOP', name: 'Mağaza' }]
+    look = found
+    check = () =>
+      sent.at(-1)!.query.includes('columns=')
+        ? json(200, preview())
+        : problem(400, 'metadata.import_header_invalid', { columns: [{ column: 2, header: 'Say', problem: 'unknown' }] })
+    await open()
+    choose()
+
+    await screen.findByRole('table', { name: az['columnMatch.columns'] })
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(off()).toBe(true)
+    pick('Say', 'quantity')
+    expect(screen.getByText(az['columnMatch.problem.warehouse'])).toBeTruthy()
+    expect(run().disabled).toBe(true)
+    pick(az['columnMatch.warehouse'], 'w-2')
+    fireEvent.click(run())
+
+    await checked()
+    const asked = new URLSearchParams(sent.at(-1)!.query)
+    expect([asked.get('columns'), asked.get('warehouseId')]).toEqual(['1:code,2:quantity', 'w-2'])
+    confirmLoad()
+    await waitFor(() => expect(applied()).toHaveLength(1))
+    const loadedWith = new URLSearchParams(applied()[0].query)
+    expect([loadedWith.get('columns'), loadedWith.get('warehouseId')]).toEqual(['1:code,2:quantity', 'w-2'])
+  })
+
+  it('takes the only warehouse by itself, and keeps what was said when the columns are opened again', async () => {
+    look = found
+    check = () => json(200, preview())
+    await open()
+    choose()
+    await checked()
+    press(az['columnMatch.change'])
+    await screen.findByRole('table', { name: az['columnMatch.columns'] })
+    // What was checked before is not what would be loaded now.
+    expect(screen.queryByRole('table', { name: az['openingFile.rows'] })).toBeNull()
+    expect(off()).toBe(true)
+    expect(screen.getByRole<HTMLSelectElement>('combobox', { name: az['columnMatch.warehouse'] }).value).toBe('w-1')
+    pick('Say', 'quantity')
+    fireEvent.click(run())
+    await checked()
+    expect(new URLSearchParams(sent.at(-1)!.query).get('warehouseId')).toBe('w-1')
+
+    press(az['columnMatch.change'])
+    expect(screen.getByRole<HTMLSelectElement>('combobox', { name: 'Say' }).value).toBe('quantity')
+  })
+
+  const headerRefusedUntilMatched = (then: () => Response) => () =>
+    sent.at(-1)!.query.includes('columns=')
+      ? then()
+      : problem(400, 'metadata.import_header_invalid', { columns: [{ column: 2, header: 'Say', problem: 'unknown' }] })
+
+  it('leaves out a column the server reads as a field this company does not have', async () => {
+    look = () =>
+      json(200, {
+        rows: 1,
+        columns: [column(1, 'Artikul', 'code'), column(2, 'Say', 'quantity'), column(3, 'Seriya', 'characteristic')],
+        fields: [
+          { name: 'warehouse', label: 'Anbar', needed: true },
+          { name: 'code', label: 'Kod', needed: true },
+          { name: 'quantity', label: 'Miqdar', needed: true },
+        ],
+        words: [],
+        wordCount: 0,
+      })
+    check = headerRefusedUntilMatched(() => json(200, preview()))
+    await open()
+    choose()
+    await screen.findByRole('table', { name: az['columnMatch.columns'] })
+
+    expect(screen.getByRole<HTMLSelectElement>('combobox', { name: 'Seriya' }).value).toBe('-')
+    expect(screen.getByText(az['columnMatch.unsupported'])).toBeTruthy()
+    fireEvent.click(run())
+    await checked()
+    expect(new URLSearchParams(sent.at(-1)!.query).get('columns')).toBe('1:code,2:quantity,3:-')
+  })
+
+  it('goes back to the columns after a refused check, without the warehouse that was switched off', async () => {
+    const second = { ...main, id: 'w-2', code: 'SHOP', name: 'Mağaza' }
+    warehouses = [main, second]
+    look = found
+    check = headerRefusedUntilMatched(() => problem(400, 'inventory.warehouse_inactive'))
+    await open()
+    choose()
+    await screen.findByRole('table', { name: az['columnMatch.columns'] })
+    pick('Say', 'quantity')
+    pick(az['columnMatch.warehouse'], 'w-2')
+    fireEvent.click(run())
+    await screen.findByRole('alert')
+
+    warehouses = [main, { ...second, isActive: false }, { ...main, id: 'w-3', code: 'NEW', name: 'Yeni' }]
+    press(az['columnMatch.change'])
+    await screen.findByRole('option', { name: 'NEW Yeni' })
+    expect(screen.getByRole<HTMLSelectElement>('combobox', { name: az['columnMatch.warehouse'] }).value).toBe('')
+    expect(run().disabled).toBe(true)
+  })
+
+  it('says why the columns of a checked file could not be opened', async () => {
+    look = () => problem(503, 'server.busy')
+    check = () => json(200, preview())
+    await open()
+    choose()
+    await checked()
+    expect(screen.queryByRole('alert')).toBeNull()
+    press(az['columnMatch.change'])
+    expect(await screen.findByRole('alert')).toBeTruthy()
   })
 })

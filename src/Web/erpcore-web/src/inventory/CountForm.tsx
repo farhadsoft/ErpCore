@@ -221,7 +221,9 @@ type Fault =
   | { id: string; name: string }
   | { id: string; key: string; typed: string }
   | { id: string; key: string; first: number }
-  | { id: string; said: string; note: string }
+  | { id: string; said: string }
+  // A line's series: not chosen, or chosen wrongly with why.
+  | { id: string; line: string; reason: string | null }
 
 type EditorProps = { initial: Count | null; onClose: () => void; viewOnly: boolean; openItem: Props['openItem'] }
 
@@ -413,7 +415,7 @@ function CountEditor({ initial, onClose, viewOnly, openItem }: EditorProps) {
     const found: Fault[] = []
     const gap = (id: string, name: string) => found.push({ id, name })
     if (!draft.warehouseId) gap('warehouse', intl.formatMessage(message('form.field.warehouse')))
-    const said = (id: string, text: string) => found.push({ id, said: text, note: text })
+    const said = (id: string, text: string) => found.push({ id, said: text })
     if (countedLines.length === 0) said('nothing', intl.formatMessage(message('count.nothing')))
     else if (countedLines.length > MAX_LINES) {
       const filled = countedLines.length
@@ -436,10 +438,9 @@ function CountEditor({ initial, onClose, viewOnly, openItem }: EditorProps) {
         if (first < index) found.push({ id: `twice:${line.key}`, key: line.key, first: first + 1 })
       }
       if (!series) return
-      const wrongSeries = (id: string, text: string) =>
-        found.push({ id: `${id}:${line.key}`, said: `${atLine('series.label', index + 1)}: ${text}`, note: text })
+      const wrongSeries = (id: string, reason: string) => found.push({ id: `${id}:${line.key}`, line: line.key, reason })
       const fault = countFault(line.series, unnamedOf(series), quantity)
-      if (fault === 'missing') gap(`series:${line.key}`, atLine('series.label', index + 1))
+      if (fault === 'missing') found.push({ id: `series:${line.key}`, line: line.key, reason: null })
       else if (fault === 'countDownOnly') wrongSeries('seriesDown', intl.formatMessage(message('series.countDownOnly')))
       const identity = seriesIdentity(line.series)
       const first = draft.lines.findIndex(
@@ -457,6 +458,7 @@ function CountEditor({ initial, onClose, viewOnly, openItem }: EditorProps) {
   const invalid = wrong.left.flatMap((fault) => ('typed' in fault ? [fault] : []))
   const twice = wrong.left.flatMap((fault) => ('first' in fault ? [fault] : []))
   const refused = wrong.left.flatMap((fault) => ('said' in fault ? [fault.said] : []))
+  const badSeries = wrong.left.flatMap((fault) => ('line' in fault ? [fault] : []))
   /** "Line 2, Sugar, P-1": how a list names a row, with what the row holds where a product is chosen. */
   const rowOf = (key: string) => {
     const index = draft.lines.findIndex((line) => line.key === key)
@@ -480,6 +482,12 @@ function CountEditor({ initial, onClose, viewOnly, openItem }: EditorProps) {
     ...twice.map((fault) => ({
       text: intl.formatMessage(message('stockRefusal.countedTwice'), { ...rowOf(fault.key), first: fault.first }),
       cell: { key: fault.key, field: 'productId' as const },
+    })),
+    ...badSeries.map((fault) => ({
+      text: fault.reason
+        ? intl.formatMessage(message('stockRefusal.named'), { ...rowOf(fault.line), reason: fault.reason })
+        : intl.formatMessage(message('stockRefusal.noSeries'), rowOf(fault.line)),
+      cell: { key: fault.line, field: 'series' as const },
     })),
   ]
   const listed: (Said & { cells?: StockCell[] }) | null =
@@ -536,7 +544,7 @@ function CountEditor({ initial, onClose, viewOnly, openItem }: EditorProps) {
   function seriesNote(key: string) {
     for (const fault of wrong.left) {
       if (fault.id === `series:${key}`) return intl.formatMessage(message('series.missing'))
-      if ('note' in fault && fault.id.endsWith(`:${key}`)) return fault.note
+      if ('line' in fault && fault.line === key) return fault.reason
     }
     return null
   }
