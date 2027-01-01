@@ -277,7 +277,9 @@ public sealed class DeletionMarkTests(PostgresFixture postgres) : IAsyncLifetime
 
         var created = await PostAsync("/api/sales/orders", Body(null));
         Assert.Equal(HttpStatusCode.BadRequest, created.StatusCode);
-        Assert.Equal("sales.product_invalid", await SalesHarness.CodeOf(created));
+        var said = await created.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken);
+        Assert.Equal("sales.product_invalid", said.GetProperty("code").GetString());
+        Assert.Matches(@"^Line 2 \(.+\) names a product", said.GetProperty("title").GetString()!);
 
         var version = (await ReadAsync($"/api/sales/orders/{order}")).GetProperty("version").GetInt32();
         var edited = await _sales.PutJsonAsync($"/api/sales/orders/{order}", Body(version));

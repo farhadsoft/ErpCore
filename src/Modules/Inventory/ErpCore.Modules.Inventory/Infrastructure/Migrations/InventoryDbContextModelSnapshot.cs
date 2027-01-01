@@ -643,6 +643,11 @@ namespace ErpCore.Modules.Inventory.Infrastructure.Migrations
                         .HasDatabaseName("ux_stock_movements_source_line")
                         .HasFilter("source_key IS NOT NULL");
 
+                    b.HasIndex("TenantId", "WarehouseId", "ProductId", "OccurredAt", "LineNo")
+                        .IsDescending(false, false, false, true, true)
+                        .HasDatabaseName("ix_stock_movements_tenant_warehouse_product_incoming")
+                        .HasFilter("quantity > 0");
+
                     b.ToTable("stock_movements", "inventory");
                 });
 

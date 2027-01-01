@@ -8,6 +8,7 @@ export type View =
   | 'reports'
   | 'incomeByProduct'
   | 'salesByProduct'
+  | 'monthEnd'
   | 'trialBalance'
   | 'accountCard'
   | 'postingFailures'
@@ -85,6 +86,12 @@ export type NavItem = {
    * permissions: one menu word, a screen that fits what the member may read.
    */
   otherwise?: { dest: Destination; requiresAll: readonly string[] }
+  /** A cashier without this right has nothing to do on the screen: the menu does not list it for them (ERPCO-1026). */
+  cashierNeeds?: string
+  /** Set for such a member: left out of the drawn menu, while a document of its kind still opens from a report. */
+  unlisted?: true
+  /** A second line to a screen that belongs to another section: neither sign-in nor a click on the section starts there. */
+  secondDoor?: true
 }
 
 export type NavGroup = {
@@ -126,6 +133,11 @@ const stockLookup: NonNullable<NavItem['otherwise']> = {
 /** "Stock balances" under Sales and Warehouse; the Reports section keeps the report alone. */
 function stockItem(id: string): NavItem {
   return { ...item(id, 'nav.item.stockBalances', stockReport, 'reporting.stock'), otherwise: stockLookup }
+}
+
+/** The same item, listed for a cashier only when they also hold `permission`. */
+function forCashierWith(permission: string, listed: NavItem): NavItem {
+  return { ...listed, cashierNeeds: permission }
 }
 
 /** A live item a member needs every one of `permissions` for (the form posts and also reads a list). */
@@ -194,6 +206,11 @@ export const SECTIONS: readonly Section[] = [
         id: 'purchases.documents',
         label: 'nav.group.documents',
         items: [
+          // The delivery is bought goods coming in, so purchases lead to it as the warehouse does (decision 222).
+          {
+            ...forCashierWith('inventory.write', item('purchases.receipt', 'nav.item.goodsReceipt', { view: 'goodsReceipt' }, 'inventory.read')),
+            secondDoor: true,
+          },
           item('purchases.documents', 'nav.item.purchaseDocuments'),
           item('purchases.orders', 'nav.item.supplierOrders'),
           item('purchases.returns', 'nav.item.supplierReturns'),
@@ -203,7 +220,7 @@ export const SECTIONS: readonly Section[] = [
         id: 'purchases.catalogs',
         label: 'nav.section.catalogs',
         items: [
-          item('purchases.suppliers', 'nav.item.suppliers', suppliers, 'parties.read'),
+          forCashierWith('parties.write', item('purchases.suppliers', 'nav.item.suppliers', suppliers, 'parties.read')),
           item('purchases.products', 'nav.item.products', products, 'catalog.read'),
         ],
       },
@@ -226,12 +243,12 @@ export const SECTIONS: readonly Section[] = [
         id: 'warehouse.documents',
         label: 'nav.group.documents',
         items: [
-          item('warehouse.receipt', 'nav.item.goodsReceipt', { view: 'goodsReceipt' }, 'inventory.read'),
-          item('warehouse.issue', 'nav.item.goodsIssue', { view: 'goodsIssue' }, 'inventory.read'),
+          forCashierWith('inventory.write', item('warehouse.receipt', 'nav.item.goodsReceipt', { view: 'goodsReceipt' }, 'inventory.read')),
+          forCashierWith('inventory.write', item('warehouse.issue', 'nav.item.goodsIssue', { view: 'goodsIssue' }, 'inventory.read')),
           item('warehouse.transfer', 'nav.item.transfer', { view: 'goodsTransfer' }, 'inventory.read'),
           item('warehouse.orderShipments', 'nav.item.orderShipments', { view: 'orderShipments' }, 'sales.order_transfer'),
           item('warehouse.onTheWay', 'nav.item.goodsOnTheWay', { view: 'goodsOnTheWay' }, 'inventory.read'),
-          item('warehouse.stocktaking', 'nav.item.stocktaking', { view: 'stocktaking' }, 'inventory.read'),
+          forCashierWith('inventory.write', item('warehouse.stocktaking', 'nav.item.stocktaking', { view: 'stocktaking' }, 'inventory.read')),
           itemAll('warehouse.opening', 'nav.item.openingStock', { view: 'openingStock' }, 'inventory.opening', 'inventory.read'),
         ],
       },
@@ -316,6 +333,7 @@ export const SECTIONS: readonly Section[] = [
         id: 'reports.accounting',
         label: 'nav.section.accounting',
         items: [
+          item('reports.monthEnd', 'nav.item.monthEnd', { view: 'monthEnd' }, 'ledger.read'),
           item('reports.trialBalance', 'nav.item.trialBalance', { view: 'trialBalance' }, 'ledger.read'),
           item('reports.accountCard', 'nav.item.accountCard', { view: 'accountCard' }, 'ledger.read'),
           item('reports.postingFailures', 'nav.item.postingFailures', { view: 'postingFailures' }, 'ledger.read'),
@@ -364,9 +382,13 @@ export const ALL_ITEMS: readonly NavItem[] = SECTIONS.flatMap((section) =>
   section.groups.flatMap((group) => group.items),
 )
 
-/** The first item of a section that has a destination (what a click on the section opens), or undefined. */
+/**
+ * The first item of a section that has a destination (what a click on the section opens), or undefined. A second door to another
+ * section's screen is taken only when the member has nothing else there (ERPCO-1039).
+ */
 export function firstLiveItem(section: Section): NavItem | undefined {
-  return section.groups.flatMap((group) => group.items).find((candidate) => candidate.dest !== undefined)
+  const live = section.groups.flatMap((group) => group.items).filter((candidate) => candidate.dest !== undefined)
+  return live.find((candidate) => !candidate.secondDoor) ?? live.at(0)
 }
 
 /**
@@ -387,6 +409,7 @@ const COMPANY_WIDE: ReadonlySet<Destination['view']> = new Set([
   'expenseArticles',
   'incomeByProduct',
   'members',
+  'monthEnd',
   'openingMoney',
   'openingStock',
   'payables',
@@ -415,8 +438,12 @@ export function visibleTo(user: SessionUser | null, candidate: NavItem): boolean
  * left with no item disappears. It is presentation only (R1): a hidden item is not a control, and the host checks every call.
  */
 export function visibleNavigation(user: SessionUser | null): readonly Section[] {
+  const cashier = isCashier(user)
   const shown = (candidate: NavItem): NavItem[] => {
     if (candidate.dest === undefined) return []
+    if (cashier && candidate.cashierNeeds && !can(user, candidate.cashierNeeds)) {
+      if (!menuFollowsPermissions() || visibleTo(user, candidate)) return [{ ...candidate, unlisted: true }]
+    }
     if (!menuFollowsPermissions() || visibleTo(user, candidate)) return [candidate]
     const { otherwise, ...rest } = candidate
     if (!otherwise?.requiresAll.every((permission) => can(user, permission))) return []
@@ -457,13 +484,21 @@ export function menuOf(sections: readonly Section[], cashier = false): Menu {
           sectionId: section.id,
           itemId: candidate.id,
           // "Goods on the way" reads the transfers and is empty for a company that moves in one step: nobody starts there.
-          document: group.id === `${section.id}.documents` && candidate.dest?.view !== 'goodsOnTheWay',
+          document: group.id === `${section.id}.documents` && candidate.dest?.view !== 'goodsOnTheWay' && !candidate.secondDoor,
         })),
     ),
   )
   const first = cashier ? undefined : (live.find((entry) => entry.document) ?? live.at(0))
+  const listed = sections
+    .map((section) => ({
+      ...section,
+      groups: section.groups
+        .map((group) => ({ ...group, items: group.items.filter((candidate) => !candidate.unlisted) }))
+        .filter((group) => group.items.length > 0),
+    }))
+    .filter((section) => section.groups.length > 0)
   return {
-    sections,
+    sections: listed,
     items: sections.flatMap((candidate) => candidate.groups.flatMap((group) => group.items)),
     landing: first ? { sectionId: first.sectionId, itemId: first.itemId } : null,
   }

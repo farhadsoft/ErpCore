@@ -12,6 +12,7 @@ import { firstLiveItem, isCashier } from '../navigation'
 import { useNavigation } from '../useNavigation'
 import { EmptyState } from '../components/states'
 import { useCompanyToday } from '../today'
+import { KeptStrips } from '../kept/KeptStrips'
 import { CashierHome } from './CashierHome'
 
 /** The screens "Most used" suggests while it is empty: sales documents, customers and the key figures. */
@@ -89,6 +90,7 @@ function SectionsHome({ userId, tenantId, onOpen, onStep }: HomeProps) {
         <span className="muted">{t('home.subtitle')}</span>
         <span className="home-date">{formatDate(today, format)}</span>
       </div>
+      <KeptStrips />
       <FirstDayCard userId={userId} tenantId={tenantId} today={today} items={items} onOpen={onOpen} onStep={onStep} />
       <TodayCard onOpen={onOpen} />
       <div className="home-columns">

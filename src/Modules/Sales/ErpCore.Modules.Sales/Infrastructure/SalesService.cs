@@ -126,6 +126,48 @@ internal sealed partial class SalesService(
         "The comment is at most 1000 characters.",
         new Dictionary<string, IReadOnlyList<string>> { ["/comment"] = ["The comment is at most 1000 characters."] });
 
+    private static readonly Error CommentCharacters = new(
+        "sales.comment_characters",
+        "The comment holds a character that cannot be saved. Delete the comment and type it again.",
+        new Dictionary<string, IReadOnlyList<string>>
+        {
+            ["/comment"] = ["The comment holds a character that cannot be saved. Delete the comment and type it again."],
+        });
+
+    private static Error? CommentRefusal(string? comment) =>
+        !DocumentComment.IsValid(comment) ? CommentTooLong : DocumentComment.HasControlCharacters(comment) ? CommentCharacters : null;
+
+    /// <summary>
+    /// Every date of the request that is past <see cref="DocumentDate.Latest"/>, all at once (decision 174), each under its own
+    /// field, with the values the screen words them by.
+    /// </summary>
+    private static Error? FarDateRefusal(params (string Field, string Name, DateOnly? Date)[] dates)
+    {
+        var far = dates.Where(entry => entry.Date > DocumentDate.Latest).ToList();
+        if (far.Count == 0)
+        {
+            return null;
+        }
+
+        var said = far.ToDictionary(
+            entry => entry.Field,
+            entry => string.Create(
+                CultureInfo.InvariantCulture,
+                $"The {entry.Name} {entry.Date:yyyy-MM-dd} is after {DocumentDate.Latest:yyyy-MM-dd}, the latest date allowed. Check the year and correct the date."));
+        var facts = far.ToDictionary(entry => entry.Field, entry => (object?) entry.Date);
+        facts["latestDate"] = DocumentDate.Latest;
+        return new Error(
+            "sales.date_too_far",
+            string.Join(" ", said.Values),
+            said.ToDictionary(entry => $"/{entry.Key}", entry => (IReadOnlyList<string>) [entry.Value]),
+            facts);
+    }
+
+    private static Error? FarOrderDate(DateOnly orderDate) => FarDateRefusal(("orderDate", "order date", orderDate));
+
+    private static Error? FarInvoiceDates(DateOnly? issueDate, DateOnly? saleDate = null, DateOnly? dueDate = null) =>
+        FarDateRefusal(("issueDate", "document date", issueDate), ("saleDate", "sale date", saleDate), ("dueDate", "due date", dueDate));
+
     public async Task<Result<IReadOnlyList<OrderView>>> ListOrdersAsync(OrderFilter filter, CancellationToken cancellationToken)
     {
         if (SearchInvalid(filter.Query))
@@ -180,9 +222,9 @@ internal sealed partial class SalesService(
         if (Search(filter.Query) is { } text)
         {
             var matching = await partyNames.EveryIdByNameAsync(text, cancellationToken);
-            var pattern = LikePattern.ContainsSearch(text);
+            var patterns = LikePattern.ContainsWords(text);
             query = query.Where(order =>
-                matching.Contains(order.CustomerId) || EF.Functions.Like(LikePattern.Folded(order.Number), pattern, "\\"));
+                matching.Contains(order.CustomerId) || patterns.All(pattern => EF.Functions.Like(LikePattern.Folded(order.Number), pattern)));
         }
 
         // Newest first: the ids are version-7 GUIDs, so the id order is the creation order, and the cursor is the last id of a page.
@@ -245,7 +287,7 @@ internal sealed partial class SalesService(
             return Result.Failure<OrderView>(invalid);
         }
 
-        if (await OrderLinesRefusalAsync(input.Lines, cancellationToken) is { } wrongLines)
+        if (await OrderLinesRefusalAsync(input.Lines, input.OrderDate, cancellationToken) is { } wrongLines)
         {
             return Result.Failure<OrderView>(wrongLines);
         }
@@ -272,9 +314,14 @@ internal sealed partial class SalesService(
             return Result.Failure<OrderView>(unlisted);
         }
 
-        if (!DocumentComment.IsValid(input.Comment))
+        if (FarOrderDate(input.OrderDate) is { } farAhead)
         {
-            return Result.Failure<OrderView>(CommentTooLong);
+            return Result.Failure<OrderView>(farAhead);
+        }
+
+        if (CommentRefusal(input.Comment) is { } badComment)
+        {
+            return Result.Failure<OrderView>(badComment);
         }
 
         var selling = Selling(input.Lines);
@@ -357,7 +404,7 @@ internal sealed partial class SalesService(
             return Result.Failure<OrderView>(Stale);
         }
 
-        if (await OrderLinesRefusalAsync(input.Lines, cancellationToken) is { } wrongLines)
+        if (await OrderLinesRefusalAsync(input.Lines, input.OrderDate, cancellationToken) is { } wrongLines)
         {
             return Result.Failure<OrderView>(wrongLines);
         }
@@ -382,9 +429,14 @@ internal sealed partial class SalesService(
             return Result.Failure<OrderView>(unlisted);
         }
 
-        if (!DocumentComment.IsValid(input.Comment))
+        if (FarOrderDate(input.OrderDate) is { } farAhead)
         {
-            return Result.Failure<OrderView>(CommentTooLong);
+            return Result.Failure<OrderView>(farAhead);
+        }
+
+        if (CommentRefusal(input.Comment) is { } badComment)
+        {
+            return Result.Failure<OrderView>(badComment);
         }
 
         // What an invoice was made from stays as it was. An invoiced order is refused below, with its own code.
@@ -799,15 +851,63 @@ internal sealed partial class SalesService(
         {
             var matching = await partyNames.EveryIdByNameAsync(text, cancellationToken);
             // Without the letters of Azerbaijani too, so sefeq finds Şəfəq; the stored columns are folded the same way.
-            var pattern = LikePattern.ContainsSearch(text);
-            query = query.Where(invoice =>
-                matching.Contains(invoice.CustomerId)
-                || EF.Functions.Like(EF.Property<string>(invoice, SalesDbContext.SearchNumber), pattern, "\\")
-                || EF.Functions.Like(EF.Property<string>(invoice, SalesDbContext.SearchBuyer), pattern, "\\"));
+            var patterns = LikePattern.ContainsWords(text);
+            // Goods and amounts are not in the search index, so they are asked only when the text can be one of them (decision 221):
+            // a buyer without the paper knows what was bought and for how much. A number alone is an amount, never goods: "50"
+            // would otherwise find every sale of a 50 kg sack.
+            if (AmountText.Read(text) is { } amount)
+            {
+                var ofTotal = db.Invoices.AsNoTracking().Where(invoice => invoice.GrossAmount == amount).Select(invoice => invoice.Id);
+                query = query.Where(invoice =>
+                    matching.Contains(invoice.CustomerId)
+                    || patterns.All(pattern => EF.Functions.Like(EF.Property<string>(invoice, SalesDbContext.SearchNumber), pattern))
+                    || patterns.All(pattern => EF.Functions.Like(EF.Property<string>(invoice, SalesDbContext.SearchBuyer), pattern))
+                    || ofTotal.Contains(invoice.Id));
+            }
+            else if (await GoodsNamedAsync(text, cancellationToken) is { Length: > 0 } goods)
+            {
+                // Asked of each invoice through the index of its lines. A list of the invoices that hold the goods outgrows
+                // work_mem when the word is common, and PostgreSQL then reads that list again for every invoice.
+                query = query.Where(invoice =>
+                    matching.Contains(invoice.CustomerId)
+                    || patterns.All(pattern => EF.Functions.Like(EF.Property<string>(invoice, SalesDbContext.SearchNumber), pattern))
+                    || patterns.All(pattern => EF.Functions.Like(EF.Property<string>(invoice, SalesDbContext.SearchBuyer), pattern))
+                    || db.InvoiceLines.Any(line => line.InvoiceId == invoice.Id && goods.Contains(line.ProductId)));
+            }
+            else
+            {
+                query = query.Where(invoice =>
+                    matching.Contains(invoice.CustomerId)
+                    || patterns.All(pattern => EF.Functions.Like(EF.Property<string>(invoice, SalesDbContext.SearchNumber), pattern))
+                    || patterns.All(pattern => EF.Functions.Like(EF.Property<string>(invoice, SalesDbContext.SearchBuyer), pattern)));
+            }
         }
 
         return Result.Success(query);
     }
+
+    /// <summary>
+    /// The products of this name; none for a text too short to ask. The product's own name is stored folded: folding the name on
+    /// every line takes seconds in a large company. The search answers codes too, and a row shows none.
+    /// </summary>
+    private async Task<Guid[]> GoodsNamedAsync(string text, CancellationToken cancellationToken)
+    {
+        if (text.Length < MinGoodsText)
+        {
+            return [];
+        }
+
+        var words = LikePattern.SearchWords(text);
+        return
+        [
+            .. (await products.SearchAsync(text, int.MaxValue, cancellationToken))
+                .Where(product => LikePattern.HasWords(product.Name, words))
+                .Select(product => product.Id),
+        ];
+    }
+
+    /// <summary>The shortest text searched among the goods: one letter is in most of their names.</summary>
+    private const int MinGoodsText = 2;
 
     public async Task<Result<InvoiceView>> GetInvoiceAsync(Guid id, CancellationToken cancellationToken)
     {
@@ -1053,6 +1153,11 @@ internal sealed partial class SalesService(
             return Result.Failure<InvoiceView>(SalesScope.OutOfScope);
         }
 
+        if (FarInvoiceDates(input.IssueDate, input.SaleDate, input.DueDate) is { } farAhead)
+        {
+            return Result.Failure<InvoiceView>(farAhead);
+        }
+
         var priced = await PriceAsync(input, cancellationToken);
         if (priced.IsFailure)
         {
@@ -1077,9 +1182,10 @@ internal sealed partial class SalesService(
             return Result.Failure<InvoiceView>(unlisted);
         }
 
-        if (!DocumentComment.IsValid(input.Comment))
+        // An order's comment was checked when the order was saved, and is copied as it is: an older one still sells.
+        if ((orderId is null ? CommentRefusal(input.Comment) : null) is { } badComment)
         {
-            return Result.Failure<InvoiceView>(CommentTooLong);
+            return Result.Failure<InvoiceView>(badComment);
         }
 
         // The closing date holds until the draft commits: on the conversion's transaction, else on one of its own.
@@ -1247,6 +1353,11 @@ internal sealed partial class SalesService(
             return Result.Failure<InvoiceView>(CustomerFixed);
         }
 
+        if (FarInvoiceDates(input.IssueDate, input.SaleDate, input.DueDate) is { } farAhead)
+        {
+            return Result.Failure<InvoiceView>(farAhead);
+        }
+
         var priced = await PriceAsync(input, cancellationToken);
         if (priced.IsFailure)
         {
@@ -1328,9 +1439,9 @@ internal sealed partial class SalesService(
             return Result.Failure<InvoiceView>(updateBasisError);
         }
 
-        if (!DocumentComment.IsValid(input.Comment))
+        if (CommentRefusal(input.Comment) is { } badComment)
         {
-            return Result.Failure<InvoiceView>(CommentTooLong);
+            return Result.Failure<InvoiceView>(badComment);
         }
 
         var previousInvoiceList = invoice.PriceListId;
@@ -1487,6 +1598,11 @@ internal sealed partial class SalesService(
             && await TodayAsync(cancellationToken) is { } writtenOn)
         {
             input = input with { IssueDate = writtenOn };
+        }
+
+        if (FarInvoiceDates(input.IssueDate) is { } farAhead)
+        {
+            return Result.Failure<InvoiceView>(farAhead);
         }
 
         if (input.IssueDate is { } chosen && await DayRefusalAsync(chosen, null, cancellationToken) is { } backDated)
@@ -2101,9 +2217,11 @@ internal sealed partial class SalesService(
             .Sum(line => line.NetAmount);
         if (exemptAmount > 0m && string.IsNullOrWhiteSpace(invoice.ExemptionBasis))
         {
+            var rows = string.Join(", ", lines.Where(line => line.VatCategory == VatCategory.Exempt).Select(line => line.LineNo).Order());
             return Refuse(invoice, new Error(
                 "sales.exemption_basis_missing",
-                "The document has exempt lines, so it must state why they are exempt."));
+                $"Exempt lines: {rows}. The document must state why they are exempt from VAT: fill in the exemption basis.",
+                Extensions: new Dictionary<string, object?> { ["rows"] = rows }));
         }
 
         invoice.SetExemptionBasis(exemptAmount > 0m ? invoice.ExemptionBasis : null);
@@ -2153,18 +2271,19 @@ internal sealed partial class SalesService(
             // A code of its own, with the date to use (decision 117). A credit-note draft cannot be changed, so its advice differs.
             // The latest date may be after today (the company's time zone moved), so neither message says it can be used now.
             var facts = new Dictionary<string, object?> { ["lastDate"] = last.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) };
-            var number = invoice.Kind == InvoiceKind.CreditNote ? await NumberSeenOnAsync(tenantId, last, cancellationToken) : null;
+            var number = await NumberSeenOnAsync(tenantId, invoice.Kind, last, cancellationToken);
             if (number is not null)
             {
                 facts["lastNumber"] = number;
             }
 
             var note = number is null ? "credit note" : $"credit note {number}";
+            var newest = number is null ? "invoice" : $"invoice {number}";
             var (code, message) = invoice.Kind == InvoiceKind.CreditNote
                 ? ("sales.credit_note_date_before_last",
                     $"The credit note's date {invoice.IssueDate:yyyy-MM-dd} is before the latest posted {note} ({last:yyyy-MM-dd}): create a new credit note dated that day or later and mark this one for deletion.")
                 : ("sales.issue_date_before_last",
-                    $"The issue date {invoice.IssueDate:yyyy-MM-dd} is before the latest posted invoice ({last:yyyy-MM-dd}): use that date or a later one.");
+                    $"The issue date {invoice.IssueDate:yyyy-MM-dd} is before the latest posted {newest} ({last:yyyy-MM-dd}): use that date or a later one.");
             return Refuse(invoice, new Error(code, message, Extensions: facts));
         }
 
@@ -2570,11 +2689,11 @@ internal sealed partial class SalesService(
         return faults.Count == 0 ? null : LineFaults([.. faults.OrderBy(fault => fault.Row)]);
     }
 
-    /// <summary>The number of a posted credit note of that day that the caller may see; another shop's is not named.</summary>
-    private async Task<string?> NumberSeenOnAsync(TenantId tenantId, DateOnly day, CancellationToken cancellationToken)
+    /// <summary>The number of a posted document of this kind and day that the caller may see; another shop's is not named.</summary>
+    private async Task<string?> NumberSeenOnAsync(TenantId tenantId, InvoiceKind kind, DateOnly day, CancellationToken cancellationToken)
     {
         var notes = db.Invoices.AsNoTracking().Where(other => other.TenantId == tenantId
-            && other.Kind == InvoiceKind.CreditNote
+            && other.Kind == kind
             && other.Status == InvoiceStatus.Posted
             && other.IssueDate == day);
         var scope = await dataScope.GetAsync(cancellationToken);
@@ -2712,12 +2831,14 @@ internal sealed partial class SalesService(
 
         var found = new List<ProductInfo>(requested.Count);
         var retired = new List<int>();
+        var retiredNames = new Dictionary<int, string>();
         // Every wrong value of every line, so one answer names them all, as an order's does (decision 174).
         var wrong = new Dictionary<string, IReadOnlyList<string>>();
         string? firstWrong = null;
         foreach (var (index, line) in requested.Index())
         {
-            foreach (var (field, sentence) in OutOfRange(line.Quantity, line.UnitPrice, line.DiscountPercent))
+            foreach (var (field, sentence) in OutOfRange(line.Quantity, line.UnitPrice, line.DiscountPercent)
+                .Concat(Unstorable(index + 1, line.Quantity, line.UnitPrice)))
             {
                 firstWrong ??= sentence;
                 wrong[$"/lines/{index}/{field}"] = [sentence];
@@ -2727,6 +2848,11 @@ internal sealed partial class SalesService(
             if (product is null || !product.IsActive)
             {
                 retired.Add(index);
+                if (product is not null)
+                {
+                    retiredNames[index] = product.Name;
+                }
+
                 continue;
             }
 
@@ -2746,11 +2872,9 @@ internal sealed partial class SalesService(
 
         if (retired.Count > 0)
         {
-            // The first line's words, and a pointer at every such line (decision 174).
-            return Result.Failure<(IReadOnlyList<LineDraft>, InvoiceTotals, bool)>(ProductInvalid(retired[0]) with
-            {
-                Fields = retired.SelectMany(index => ProductInvalid(index).Fields!).ToDictionary(),
-            });
+            // Every such line, with its product (decision 174).
+            return Result.Failure<(IReadOnlyList<LineDraft>, InvoiceTotals, bool)>(ProductsInvalid(
+                [.. retired.Select(index => (index, retiredNames.GetValueOrDefault(index)))]));
         }
 
         // Read once per save: the same answer prices the lines and is stored on the document (GH #89).
@@ -2837,10 +2961,15 @@ internal sealed partial class SalesService(
             : await productCharacteristics.GetAsync(named, cancellationToken);
     }
 
-    private static Error ProductInvalid(int index) => new(
+    private static Error ProductInvalid(int index, string? name = null) => new(
         "sales.product_invalid",
-        $"Line {index + 1} names a product that is not an active product of this company.",
+        $"Line {index + 1}{(name is null ? string.Empty : $" ({name})")} names a product that is not an active product of this company: choose another product.",
         new Dictionary<string, IReadOnlyList<string>> { [$"/lines/{index}/productId"] = ["The product is not active."] });
+
+    private static Error ProductsInvalid(IReadOnlyList<(int Index, string? Name)> lines) => new(
+        "sales.product_invalid",
+        string.Join(' ', lines.Select(line => ProductInvalid(line.Index, line.Name).Message)),
+        lines.ToDictionary(line => $"/lines/{line.Index}/productId", _ => (IReadOnlyList<string>)["The product is not active."]));
 
     /// <summary>
     /// An order's warehouse is optional, but one it names must be a warehouse of this company; an invoice draft's too.
@@ -2978,9 +3107,17 @@ internal sealed partial class SalesService(
         }
 
         var party = await parties.GetAsync(customerId, cancellationToken);
-        return party is { IsCustomer: true, IsActive: true }
-            ? null
-            : new Error("sales.customer_invalid", "The customer is not an active customer of this company.");
+        if (party is { IsCustomer: true, IsActive: true })
+        {
+            return null;
+        }
+
+        return party is null
+            ? new Error("sales.customer_invalid", "The customer is not an active customer of this company: choose another customer.")
+            : new Error(
+                "sales.customer_invalid",
+                $"\"{party.Name}\" is not an active customer of this company: choose another customer, or mark \"{party.Name}\" in Parties as an active customer.",
+                Extensions: new Dictionary<string, object?> { ["customerName"] = party.Name });
     }
 
     /// <summary>
@@ -3079,7 +3216,10 @@ internal sealed partial class SalesService(
     /// The refusal of an order whose lines are out of range or name a product that is no longer sold, pointing at every wrong field of
     /// every line at once (decision 174); creating and changing an order ask the same.
     /// </summary>
-    private async Task<Error?> OrderLinesRefusalAsync(IReadOnlyList<OrderLineInput>? lines, CancellationToken cancellationToken)
+    private async Task<Error?> OrderLinesRefusalAsync(
+        IReadOnlyList<OrderLineInput>? lines,
+        DateOnly orderDate,
+        CancellationToken cancellationToken)
     {
         const string Code = "sales.lines_invalid";
         const string Message = "An order line needs a quantity, a price and a discount between 0 and 100.";
@@ -3090,7 +3230,9 @@ internal sealed partial class SalesService(
 
         var fields = new Dictionary<string, IReadOnlyList<string>>();
         var outOfRange = false;
-        Error? retired = null;
+        string? unstorable = null;
+        var retired = new List<(int Index, string? Name)>();
+        var rateCodes = new List<string>(lines.Count);
         foreach (var (index, line) in lines.Index())
         {
             foreach (var (field, _) in OutOfRange(line.Quantity, line.UnitPrice, line.DiscountPercent))
@@ -3099,11 +3241,21 @@ internal sealed partial class SalesService(
                 outOfRange = true;
             }
 
-            if (await products.GetAsync(line.ProductId, cancellationToken) is not { IsActive: true })
+            foreach (var (field, sentence) in Unstorable(index + 1, line.Quantity, line.UnitPrice))
             {
-                var one = ProductInvalid(index);
-                retired ??= one;
-                foreach (var (field, messages) in one.Fields!)
+                fields[$"/lines/{index}/{field}"] = [sentence];
+                unstorable ??= sentence;
+            }
+
+            var product = await products.GetAsync(line.ProductId, cancellationToken);
+            if (product is { IsActive: true })
+            {
+                rateCodes.Add(product.VatRateCode);
+            }
+            else
+            {
+                retired.Add((index, product?.Name));
+                foreach (var (field, messages) in ProductInvalid(index).Fields!)
                 {
                     fields[field] = messages;
                 }
@@ -3112,10 +3264,46 @@ internal sealed partial class SalesService(
 
         if (fields.Count == 0)
         {
-            return null;
+            return await OrderAmountRefusalAsync(lines, rateCodes, orderDate, cancellationToken);
         }
 
-        return outOfRange ? new Error(Code, Message, fields) : retired! with { Fields = fields };
+        if (outOfRange)
+        {
+            return new Error(Code, Message, fields);
+        }
+
+        return unstorable is not null ? new Error(Code, unstorable, fields) : ProductsInvalid(retired);
+    }
+
+    /// <summary>
+    /// An order stores no amount, but it is summed wherever it is read, with the VAT of its own date, and an invoice is made from it
+    /// (ERPCO-992): what that sum cannot hold is refused. The lines are in range and name active products.
+    /// </summary>
+    private async Task<Error?> OrderAmountRefusalAsync(
+        IReadOnlyList<OrderLineInput> lines,
+        List<string> rateCodes,
+        DateOnly orderDate,
+        CancellationToken cancellationToken)
+    {
+        if (await vatPolicies.GetAsync(orderDate, cancellationToken) is { } policy
+            && await profiles.GetCurrentAsync(cancellationToken) is { } profile)
+        {
+            var valued = VatCalculator.Calculate(
+                [.. lines.Select((line, index) => new LineInput(
+                    line.Quantity, line.UnitPrice, line.DiscountPercent ?? 0m, rateCodes[index]))],
+                policy,
+                profile.BaseCurrency,
+                await vatStatuses.IsPayerOnAsync(orderDate, cancellationToken));
+            if (valued.IsSuccess || valued.Error!.Code == VatCalculator.AmountTooLarge)
+            {
+                return valued.Error;
+            }
+        }
+
+        // No policy or no rate on that date: the order is saved without a total, as before, and its amounts before VAT must still fit.
+        decimal[] amounts = [.. lines.Select(line => line.Quantity * line.UnitPrice * (1m - ((line.DiscountPercent ?? 0m) / 100m)))];
+        return VatCalculator.TooLargeLines(amounts)
+            ?? (amounts.Sum() > VatCalculator.MaxAmount ? VatCalculator.TotalTooLarge : null);
     }
 
     /// <summary>A line's values that are out of range, each with its sentence; an order and an invoice keep the same limits.</summary>
@@ -3134,6 +3322,30 @@ internal sealed partial class SalesService(
         if (discountPercent is < 0m or > 100m)
         {
             yield return ("discountPercent", "A discount is between 0 and 100 percent.");
+        }
+    }
+
+    /// <summary>
+    /// A line's quantity or price the columns cannot keep as typed: too large for them (ERPCO-992), or a quantity finer than 4
+    /// decimals, which would be priced as typed and stored rounded (ERPCO-971). A finer price is rounded before it is priced.
+    /// </summary>
+    private static IEnumerable<(string Field, string Sentence)> Unstorable(int row, decimal quantity, decimal unitPrice)
+    {
+        if (quantity >= PriceFloor.BeyondStorage)
+        {
+            yield return ("quantity", string.Create(
+                CultureInfo.InvariantCulture, $"Line {row}: {quantity} is typed, a quantity is at most 99999999999999.9999."));
+        }
+        else if (quantity > 0m && decimal.Round(quantity, 4) != quantity)
+        {
+            yield return ("quantity", string.Create(
+                CultureInfo.InvariantCulture, $"Line {row}: {quantity} is typed, a quantity has at most 4 decimals."));
+        }
+
+        if (unitPrice >= PriceFloor.BeyondStorage)
+        {
+            yield return ("unitPrice", string.Create(
+                CultureInfo.InvariantCulture, $"Line {row}: {unitPrice} is typed, a unit price is at most 99999999999999.9999."));
         }
     }
 
@@ -3428,6 +3640,48 @@ internal sealed partial class SalesService(
                 new Error(code, message, new Dictionary<string, IReadOnlyList<string>> { [field] = [message] }));
     }
 
+    /// <summary>
+    /// Every product a marked invoice sells more of than its order still has, under the invoice's first line of it (decision 174). The
+    /// first one's facts stand at the top; several are also listed in <c>priceLines</c>, which the web words one line each.
+    /// </summary>
+    private static Error NoLongerLeft(
+        IReadOnlyList<InvoiceLine> returning, IReadOnlyList<SalesOrderLine> ordered, Dictionary<Guid, decimal> open)
+    {
+        const string Code = "sales.order_quantity_exceeded";
+        var lacking = (
+            from product in returning.GroupBy(line => line.ProductId)
+            let sold = product.Sum(line => line.Quantity)
+            let lines = ordered.Where(line => line.ProductId == product.Key).ToList()
+            let left = lines.Sum(line => open[line.Id.Value])
+            where Math.Min(sold, lines.Sum(line => line.Quantity)) > left
+            let first = product.First()
+            orderby first.LineNo
+            select (first.LineNo, first.ProductName, Sold: sold, Left: left)).ToList();
+
+        static Dictionary<string, object?> Facts((int LineNo, string ProductName, decimal Sold, decimal Left) one) => new()
+        {
+            ["line"] = one.LineNo - 1,
+            ["code"] = Code,
+            ["productName"] = one.ProductName,
+            ["holds"] = one.Sold.ToString("0.####", CultureInfo.InvariantCulture),
+            ["left"] = one.Left.ToString("0.####", CultureInfo.InvariantCulture),
+        };
+
+        var sentences = lacking.Select(one => string.Create(
+            CultureInfo.InvariantCulture,
+            $"Line {one.LineNo}, {one.ProductName}: this invoice sells {one.Sold:0.####}, the order has only {one.Left:0.####} left to sell."));
+        var facts = Facts(lacking[0]);
+        facts.Remove("line");
+        facts.Remove("code");
+        if (lacking.Count > 1)
+        {
+            facts["priceLines"] = lacking.Select(Facts).ToList();
+        }
+
+        return new Error(
+            Code, $"{string.Join(' ', sentences)} Make a new invoice from the order for what is left.", Extensions: facts);
+    }
+
     private static SaleLine Sale(
         SalesOrderLine line,
         decimal quantity,
@@ -3476,8 +3730,7 @@ internal sealed partial class SalesService(
             <= product.Sum(line => open[line.Id.Value]));
         if (!fits)
         {
-            return Result.Failure<ReturnedSale>(
-                new Error("sales.order_quantity_exceeded", "The order no longer has this much left to sell."));
+            return Result.Failure<ReturnedSale>(NoLongerLeft(returning, sales.Lines, open));
         }
 
         if (await TodayAsync(cancellationToken) is not { } today)

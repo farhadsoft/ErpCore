@@ -37,6 +37,10 @@ function type(form: HTMLElement, amount: string, date?: string) {
   fireEvent.submit(form)
 }
 
+const question = () => screen.findByRole('alertdialog', { name: az['opening.confirm.title'] })
+/** A figure is saved only after the question about it is answered. */
+const confirm = async () => fireEvent.click(within(await question()).getByRole('button', { name: az['form.action.save'] }))
+
 describe('the opening money', () => {
   // Poland takes no old debts from customers: there the screen goes to the suppliers'.
   it.each([
@@ -81,6 +85,7 @@ describe('the opening money', () => {
     serveTills({ openings: started(), answer: () => json({ title: code, status: 409, code, earliest: '2026-11-20' }, 409) })
     open('payments.opening')
     type(await row(GENCLIK), '10', '2026-12-05')
+    await confirm()
 
     expect((await screen.findByRole('alert')).textContent).toMatch(/Əvvəlcə 20\.11\.2026 tarixli nağd pul yazılışını/)
   })
@@ -96,12 +101,55 @@ describe('the opening money', () => {
     expect((await screen.findByRole('alert')).textContent).toMatch(/^20\.11\.2026 tarixli yazılış var/)
   })
 
+  it('says what to do with a start date still to come, with no support code (ERPCO-1068)', async () => {
+    const code = 'payments.date_future'
+    serveTills({ answer: () => json({ title: code, status: 409, code, traceId: 'trace-1068' }, 409) })
+    open('payments.opening')
+    const field = await screen.findByLabelText(az['opening.start.label'])
+    fireEvent.change(field, { target: { value: '2027-01-01' } })
+    fireEvent.submit(field.closest('form')!)
+
+    const said = (await screen.findByRole('alert')).textContent
+    expect(said).toBe('01.01.2027 hələ gəlməyib. Bu tarixi 01.01.2027 günü daxil edin və ya bu gündən gec olmayan bir gün seçin.')
+    expect(document.body.textContent).not.toContain(code)
+    expect(document.body.textContent).not.toContain('trace-1068')
+  })
+
+  it('shows a figure back before it is saved, and saves nothing when the question is refused (ERPCO-1040)', async () => {
+    const { sent } = serveTills({ openings: started() })
+    open('payments.opening')
+    type(await row(GENCLIK), '1000,50', '2026-12-05')
+
+    const asked = await question()
+    expect(asked.textContent?.replace(/\s/g, ' ')).toContain('05.12.2026')
+    expect(asked.textContent?.replace(/\s/g, ' ')).toContain('1 000,50')
+    expect(asked.textContent).toContain(GENCLIK)
+    fireEvent.click(within(asked).getByRole('button', { name: az['journal.confirm.cancel'] }))
+
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    expect(within(await row(GENCLIK)).getByLabelText<HTMLInputElement>(az['payment.amount']).value).toMatch(/000,50/)
+    expect(sent).toEqual([])
+  })
+
+  it('offers to take a figure back once the journal has it, without the screen being opened again (ERPCO-1040)', async () => {
+    let looks = 0
+    const rows = () => [opening('1', { books: looks++ ? 'posted' : 'pending' })]
+    serveTills({ openings: () => ({ startDate: '2026-12-01', currency: 'AZN', rows: rows() }) })
+    open('payments.opening')
+
+    expect(await screen.findByText(az['expense.books.pending'])).toBeTruthy()
+    expect(screen.queryByRole('button', { name: REVERSE })).toBeNull()
+    expect(await screen.findByRole('button', { name: REVERSE }, { timeout: 3000 })).toBeTruthy()
+  })
+
   it('sends a till with its shop and its own day, and the bank with neither', async () => {
     const { sent } = serveTills({ openings: started() })
     open('payments.opening')
     type(await row(GENCLIK), '1000,50', '2026-12-05')
+    await confirm()
     await waitFor(() => expect(sent).toHaveLength(1))
     type(await row(az['opening.bank']), '0')
+    await confirm()
     await waitFor(() => expect(sent).toHaveLength(2))
 
     expect(sent.map(({ path, body }) => [path, body])).toEqual([
@@ -114,10 +162,16 @@ describe('the opening money', () => {
   it('refuses a figure that is no amount without asking the server', async () => {
     const { sent } = serveTills({ openings: started() })
     open('payments.opening')
-    for (const wrong of ['', '-5', '1,234']) {
+    for (const wrong of ['', '-5']) {
       type(await row(GENCLIK), wrong)
       expect(within(await row(GENCLIK)).getByRole('alert').textContent).toBe(az['opening.amount.invalid'])
     }
+    // Decision 217: a thousand or a fraction. The one refusal under the figure says which two amounts it could be.
+    type(await row(GENCLIK), '1,250')
+    expect(within(await row(GENCLIK)).getByRole('alert').textContent).toBe(
+      az['record.amountMark'].replace('{typed}', '1,250').replace('{whole}', '1250').replace('{fraction}', '1,25'),
+    )
+    expect(within(await row(GENCLIK)).getByLabelText<HTMLInputElement>(az['payment.amount']).value).toBe('1,250')
     expect(sent).toEqual([])
   })
 
@@ -127,6 +181,7 @@ describe('the opening money', () => {
     const bank = await row(az['opening.bank'])
     fireEvent.change(within(bank).getByLabelText(az['payment.amount']), { target: { value: '7' } })
     type(await row(GENCLIK), '5')
+    await confirm()
 
     expect((await within(await row(GENCLIK)).findByRole('alert')).textContent).toBe(az['refusal.payments.opening_exists'])
     expect(within(bank).queryByRole('alert')).toBeNull()
@@ -143,9 +198,11 @@ describe('the opening money', () => {
     })
     open('payments.opening')
     type(await row(GENCLIK), '5')
+    await confirm()
     expect((await within(await row(GENCLIK)).findByRole('alert')).textContent).toContain(az['lost.unknown'])
     await waitFor(() => expect(reads.filter((read) => read === '/api/payments/openings')).toHaveLength(2))
     fireEvent.submit(await row(GENCLIK))
+    await confirm()
 
     await waitFor(() => expect(sent).toHaveLength(2))
     expect(sent[1].key).toBe(sent[0].key)
@@ -216,6 +273,7 @@ describe('the opening money', () => {
     const form = await row(`Kassa · ${az['till.noShop']}`)
     expect(within(form).queryByLabelText(az['opening.date'])).toBeNull()
     type(form, '5')
+    await confirm()
     await waitFor(() => expect(sent[0]?.body).toEqual({ method: 'cash', amount: '5' }))
   })
 })

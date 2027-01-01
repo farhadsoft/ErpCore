@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { SessionUser } from './auth/session'
-import { ALL_ITEMS, firstLiveItem, menuOf, SECTIONS, visibleNavigation, visibleTo, type Destination } from './navigation'
+import { ALL_ITEMS, firstLiveItem, isCashier, menuOf, SECTIONS, visibleNavigation, visibleTo, type Destination } from './navigation'
 
 /*
  * The redesign moves screens between sections; none may drop out of the menu. The list is what the menu reached before the
@@ -23,6 +23,7 @@ const REACHABLE = [
   'goodsTransfer',
   'incomeByProduct',
   'members',
+  'monthEnd',
   'movements',
   'oldPriceSales',
   'openingMoney',
@@ -89,7 +90,7 @@ describe('the menu follows permissions', () => {
 
     expect(idsOf(menu)).toEqual(ALL_ITEMS.filter((item) => item.dest !== undefined).map((item) => item.id))
     expect(menu.map((section) => section.id)).toEqual(['sales', 'purchases', 'warehouse', 'cash', 'reports', 'settings'])
-    expect(menu[1].groups.map((group) => group.id)).toEqual(['purchases.catalogs', 'purchases.reports'])
+    expect(menu[1].groups.map((group) => group.id)).toEqual(['purchases.documents', 'purchases.catalogs', 'purchases.reports'])
   })
 
   it('cuts the menu to the member\'s permissions: an item with no sales.read is gone, one with a listed permission stays', () => {
@@ -150,6 +151,19 @@ describe('the menu follows permissions', () => {
     expect(firstLiveItem(SECTIONS[0])?.id).toBe('sales.documents')
   })
 
+  it('leads to the delivery from purchases too, by the same rights, and lands nobody there (ERPCO-1039)', () => {
+    const delivery = (user: SessionUser) => idsOf(visibleNavigation(user)).filter((id) => id.endsWith('.receipt'))
+
+    expect(delivery(member('inventory.read'))).toEqual(['purchases.receipt', 'warehouse.receipt'])
+    expect(delivery(member('parties.read', 'catalog.read'))).toEqual([])
+    expect(menuOf(visibleNavigation(member('inventory.read'))).landing).toEqual({ sectionId: 'warehouse', itemId: 'warehouse.receipt' })
+
+    // A click on the section starts at its own screens, and at the delivery only where there is nothing else.
+    const opens = (user: SessionUser) => firstLiveItem(visibleNavigation(user).find((section) => section.id === 'purchases')!)?.id
+    expect(opens(member('parties.read', 'inventory.read'))).toBe('purchases.suppliers')
+    expect(opens(member('inventory.read'))).toBe('purchases.receipt')
+  })
+
   it('lands a stock worker on a stock screen, though they may read customers, and keeps a catalog for one with no document screen', () => {
     const stock = member('parties.read', 'catalog.read', 'catalog.write', 'inventory.read', 'inventory.write')
     expect(menuOf(visibleNavigation(stock)).landing).toEqual({ sectionId: 'warehouse', itemId: 'warehouse.receipt' })
@@ -160,6 +174,30 @@ describe('the menu follows permissions', () => {
 
 /* GH #893: "Stock balances" is one menu word with two screens. The report needs `reporting.stock`; without it a member who
  * reads stock and the catalog gets the look-up screen, under Sales and Warehouse only. */
+describe('the menu of a cashier (ERPCO-1026)', () => {
+  const cashier = ['parties.read', 'catalog.read', 'inventory.read', 'sales.read', 'sales.write', 'payments.read']
+  const idle = ['purchases.receipt', 'purchases.suppliers', 'warehouse.receipt', 'warehouse.issue', 'warehouse.stocktaking']
+  const menuFor = (user: SessionUser) => menuOf(visibleNavigation(user), isCashier(user))
+
+  it('does not list the screens a cashier can do nothing on', () => {
+    const listed = idsOf(menuFor(member(...cashier)).sections)
+
+    expect(listed.filter((id) => idle.includes(id))).toEqual([])
+    expect(listed).toContain('warehouse.transfer')
+  })
+
+  it('still opens their documents, as from a report', () => {
+    const openable = menuFor(member(...cashier)).items.map((item) => item.id)
+
+    expect(openable).toEqual(expect.arrayContaining(idle))
+  })
+
+  it('lists them for a cashier who may write there, and for a member who is no cashier', () => {
+    expect(idsOf(menuFor(member(...cashier, 'inventory.write', 'parties.write')).sections)).toEqual(expect.arrayContaining(idle))
+    expect(idsOf(menuFor(member(...cashier, 'reporting.sales')).sections)).toEqual(expect.arrayContaining(idle))
+  })
+})
+
 describe('stock balances', () => {
   const stockItems = (user: SessionUser) =>
     menuOf(visibleNavigation(user))

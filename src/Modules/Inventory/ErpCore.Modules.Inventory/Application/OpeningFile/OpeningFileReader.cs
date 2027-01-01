@@ -76,11 +76,68 @@ internal static class OpeningFileReader
     {
         ArgumentNullException.ThrowIfNull(sheet);
         var matches = Match(sheet, choice ?? ImportChoice.None);
-        var columns = Bind(matches, warehouse is not null);
+        var columns = Bind(matches, warehouse is not null, sheet.HeaderRow);
         return columns.IsFailure
             ? Result.Failure<IReadOnlyList<OpeningFileRow>>(columns.Error!)
             : Result.Success<IReadOnlyList<OpeningFileRow>>([.. sheet.Rows.Select(row => Read(row, columns.Value, warehouse))]);
     }
+
+    /// <summary>How many warehouses a refusal names; a company with more reads them in the list of warehouses.</summary>
+    private const int NamedWarehouses = 10;
+
+    /// <summary>Whether the cell is a column name of an opening stock file, or one that another load takes.</summary>
+    public static bool IsColumn(ImportCell cell) =>
+        ImportName.Find(cell.Text, Columns).Count > 0 || ImportWords.IsArticle(cell.Text) || ImportWords.Elsewhere(cell.Text).Count > 0;
+
+    /// <summary>
+    /// The matches with what a person is asked to confirm. A purchase price does not say whether VAT is in it, so it is proposed for the
+    /// cost and never read as one by its name.
+    /// </summary>
+    public static IReadOnlyList<ImportMatch> Suggest(IReadOnlyList<ImportMatch> matches, ImportChoice choice) =>
+        ImportSuggestion.Of(matches, choice, (header, readAs) =>
+            readAs is not null ? null
+            : ImportWords.IsArticle(header) ? Code
+            : ImportWords.IsPurchasePrice(header) ? UnitCost
+            : null);
+
+    /// <summary>What was said about the file, and for the rest what the company chose for an earlier one.</summary>
+    public static ImportChoice Complete(ImportMemory memory, ImportSheet sheet, ImportChoice said)
+    {
+        ArgumentNullException.ThrowIfNull(memory);
+        return memory.Complete(sheet, said, NamedBy, Takes);
+    }
+
+    /// <summary>
+    /// What of the choices is worth keeping for the next file. A warehouse column that is left out, since one warehouse was taken for
+    /// every row, is left out of this file only: a later file may hold the stock of two. A caller who may not see costs changes
+    /// nothing about the cost: not which column holds it, not what a purchase price is, and a column they leave out is not remembered,
+    /// since it may be the cost.
+    /// </summary>
+    public static IReadOnlyList<ImportRemembered> New(ImportMemory memory, ImportSheet sheet, ImportChoice said, bool seesCost)
+    {
+        ArgumentNullException.ThrowIfNull(memory);
+        ArgumentNullException.ThrowIfNull(sheet);
+        var known = Complete(memory, sheet, ImportChoice.None);
+        var warehouses = HeadersOf(Warehouse);
+        var costs = seesCost ? [] : HeadersOf(UnitCost);
+        var purchase = sheet.Header
+            .Where(cell => ImportWords.IsPurchasePrice(ImportText.Fold(cell.Text)))
+            .Select(cell => ImportRemembered.MarkOf(cell.Text))
+            .ToHashSet(StringComparer.Ordinal);
+        return [.. memory.New(sheet, said, NamedBy, field => Takes(field) && (seesCost || field != UnitCost), keepsHidden: !seesCost)
+            .Where(choice => choice.Field.Length > 0
+                || ((seesCost || (choice.Value != UnitCost && !costs.Contains(choice.Mark) && !purchase.Contains(choice.Mark)))
+                    && (choice.Value != ImportChoice.NotLoaded || !warehouses.Contains(choice.Mark))))];
+
+        HashSet<string> HeadersOf(string field) => sheet.Header.Index()
+            .Where(column => (known.Column(column.Index) ?? NamedBy(column.Item)) == field)
+            .Select(column => ImportRemembered.MarkOf(column.Item.Text))
+            .ToHashSet(StringComparer.Ordinal);
+    }
+
+    /// <summary>The sheet without its total rows: a row without a product code cannot be loaded, so one may stand anywhere.</summary>
+    public static ImportSheet WithoutTotals(ImportSheet sheet, ImportChoice choice) =>
+        ImportTotals.Without(sheet, Match(sheet, choice), Code, choice);
 
     /// <summary>
     /// Gives every row its warehouse, product and value, and refuses the ones that cannot take stock and a product and value that are
@@ -98,23 +155,13 @@ internal static class OpeningFileReader
         ArgumentNullException.ThrowIfNull(products);
         values ??= OpeningValues.None;
         var created = new Dictionary<(Guid Product, string Key), Guid>();
+        OpeningWarehouse[] active = [.. warehouses.Values.Where(found => found.IsActive).OrderBy(found => found.Code, StringComparer.Ordinal)];
+        var byName = active.ToLookup(found => ImportText.Fold(found.Name), StringComparer.Ordinal);
         foreach (var row in rows)
         {
-            if (row.WarehouseCode is { } warehouse)
+            if (row.WarehouseCode is not null)
             {
-                row.Warehouse = warehouses.GetValueOrDefault(warehouse);
-                var meant = ImportLostZeros.Meant(warehouse, padded => warehouses.GetValueOrDefault(padded) is { IsActive: true });
-                if (row.Warehouse is not { IsActive: true })
-                {
-                    row.Errors.Add(new OpeningRowError(
-                        Warehouse, null, "inventory.opening_row_warehouse", "The company has no active warehouse with this code.",
-                        Typed: ImportCellRules.Typed(warehouse),
-                        Meant: meant));
-                }
-                else if (row.IsWarehouseNumber && meant is not null)
-                {
-                    row.Errors.Add(TwoWays(Warehouse, warehouse, meant));
-                }
+                ResolveWarehouse(row, warehouses, active, byName);
             }
 
             if (row.ProductCode is not { } code)
@@ -168,6 +215,67 @@ internal static class OpeningFileReader
             }
         }
     }
+
+    /// <summary>
+    /// The row's warehouse, written as its code or as its name: the reports of other programs name it. A code wins over a name; a
+    /// number that may have lost its zeros, and a name that two warehouses bear, say none and are refused.
+    /// </summary>
+    private static void ResolveWarehouse(
+        OpeningFileRow row,
+        IReadOnlyDictionary<string, OpeningWarehouse> warehouses,
+        OpeningWarehouse[] active,
+        ILookup<string, OpeningWarehouse> byName)
+    {
+        var written = row.WarehouseCode!;
+        row.Warehouse = warehouses.GetValueOrDefault(written);
+        var meant = ImportLostZeros.Meant(written, padded => warehouses.GetValueOrDefault(padded) is { IsActive: true });
+        if (row.Warehouse is { IsActive: true })
+        {
+            if (row.IsWarehouseNumber && meant is not null)
+            {
+                row.Errors.Add(TwoWays(Warehouse, written, meant));
+            }
+
+            return;
+        }
+
+        OpeningWarehouse[] named = row.Warehouse is null && meant is null ? [.. byName[ImportText.Fold(written)]] : [];
+        if (named.Length == 1)
+        {
+            // From here the row says the code, as the screen and the documents do.
+            row.Warehouse = named[0];
+            row.WarehouseCode = named[0].Code;
+        }
+        else if (named.Length > 1)
+        {
+            Refuse(
+                "inventory.opening_row_warehouse_name",
+                $"More than one warehouse has this name. Write the code instead: {string.Join(", ", Named(named))}.",
+                named);
+        }
+        else
+        {
+            Refuse(
+                "inventory.opening_row_warehouse",
+                active.Length == 0
+                    ? "The company has no active warehouse. Add one, then check the file again."
+                    : $"No active warehouse has this code or name. Write one of these codes or its name: {string.Join(", ", Named(active))}.",
+                active);
+        }
+
+        void Refuse(string code, string message, OpeningWarehouse[] offered) => row.Errors.Add(new OpeningRowError(
+            Warehouse, null, code, message,
+            Typed: ImportCellRules.Typed(written),
+            Meant: meant,
+            Warehouses: offered.Length == 0 ? null : Named(offered)));
+    }
+
+    /// <summary>Each warehouse as its code and name, the first of them and a mark that there are more.</summary>
+    private static string[] Named(OpeningWarehouse[] warehouses) =>
+    [
+        .. warehouses.Take(NamedWarehouses).Select(found => $"{found.Code} ({found.Name})"),
+        .. warehouses.Length > NamedWarehouses ? ["…"] : Array.Empty<string>(),
+    ];
 
     /// <summary>
     /// The row's value. A tracked product's row with pieces names one; a row of nothing without one is about the product as a whole.
@@ -231,19 +339,25 @@ internal static class OpeningFileReader
             sheet.Header,
             ImportMatch.WidthOf(sheet),
             choice,
-            cell =>
-            {
-                var found = cell.Text.Length == 0 ? [] : ImportName.Find(cell.Text, Columns);
-                return found.Count == 1 ? (found[0], null) : (null, found.Count == 0 ? "unknown" : "ambiguous");
-            },
-            field => Columns.Any(column => column.Name == field) ? null : "unknown");
+            ByHeader,
+            field => Takes(field) ? null : "unknown");
     }
+
+    private static (string? Field, string? Problem) ByHeader(ImportCell cell)
+    {
+        var found = cell.Text.Length == 0 ? [] : ImportName.Find(cell.Text, Columns);
+        return found.Count == 1 ? (found[0], null) : (null, found.Count == 0 ? "unknown" : "ambiguous");
+    }
+
+    private static string? NamedBy(ImportCell cell) => ByHeader(cell).Field;
+
+    private static bool Takes(string field) => Columns.Any(column => column.Name == field);
 
     /// <summary>
     /// The column every cell belongs to, or a refusal that names every wrong header: a column that is guessed or dropped would load a file
     /// that says something else. A column without a header has no field; a row that has a value there is refused for it.
     /// </summary>
-    private static Result<IReadOnlyList<ImportMatch>> Bind(IReadOnlyList<ImportMatch> matches, bool hasWarehouse)
+    private static Result<IReadOnlyList<ImportMatch>> Bind(IReadOnlyList<ImportMatch> matches, bool hasWarehouse, int headerRow)
     {
         List<ImportHeaderProblem> problems = [.. matches.Where(match => match.Problem is not null).Select(ImportHeaderProblem.Of)];
         problems.AddRange(Columns
@@ -253,7 +367,7 @@ internal static class OpeningFileReader
             .Select(column => new ImportHeaderProblem(null, null, column.Name, "missing")));
         return problems.Count == 0
             ? Result.Success(matches)
-            : Result.Failure<IReadOnlyList<ImportMatch>>(ImportHeaderProblem.Refusal(problems));
+            : Result.Failure<IReadOnlyList<ImportMatch>>(ImportHeaderProblem.Refusal(problems, headerRow));
     }
 
     private static OpeningFileRow Read(ImportRow cells, IReadOnlyList<ImportMatch> columns, string? warehouse)
@@ -308,7 +422,7 @@ internal static class OpeningFileReader
     {
         if (cell.IsEmpty)
         {
-            row.Errors.Add(At(field, index, new Error("inventory.opening_row_required", "A row needs a warehouse code and a product code."), cell));
+            row.Errors.Add(At(field, index, new Error("inventory.opening_row_required", "A row needs a warehouse, by its code or name, and a product code."), cell));
             return null;
         }
 
@@ -346,6 +460,18 @@ internal static class OpeningFileReader
                 || !DecimalText.TryParse(ImportCellRules.DecimalPoint(cell.Text), out written)))
         {
             problem = new Error("inventory.opening_row_number", "The cell does not hold a number.");
+        }
+
+        // A cost is money, and "1.250" is refused rather than guessed (decision 217). Text only: a number cell of a workbook says
+        // one value, whatever it looks like. The message quotes nothing, as no message about a cost does.
+        if (problem is null && field == UnitCost && cell.Kind == ImportCellKind.Text
+            && DecimalText.TwoReadings(cell.Text, StockCosting.UnitDecimals) is { } meant)
+        {
+            row.Errors.Add(At(field, index, new Error(
+                "inventory.opening_row_amount_mark",
+                "The cost has one point or comma and three digits after it: a thousand or a fraction, so it is not guessed. "
+                + "Write it without the mark, or as a fraction with two or four decimals."), cell) with { Meant = meant });
+            return 0m;
         }
 
         if (problem is null && written < 0)

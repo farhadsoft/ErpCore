@@ -12,7 +12,7 @@ import { MoneyText, useDisplayFormat } from '../i18n/displayFormat'
 import { formatDate, formatMoney } from '../i18n/format'
 import { message, type MessageKey } from '../i18n/locale'
 import { inSentence, type Said } from '../i18n/useProblemTitle'
-import { normalizeDecimal } from '../metadata/fields'
+import { amountWire } from '../components/amountMark'
 import type { ActionKeys } from '../sales/actionKeys'
 import { listWarehouses, type WarehouseName } from '../sales/api'
 import { useCompanyToday, useOwnDayOnly } from '../today'
@@ -114,7 +114,7 @@ export function MoveMoneyDialog({ tillId, tills, currency, keys, onChanged, onCl
   const to =
     offered.to.find((place) => place.value === toChosen) ?? usual ?? offered.to.find((place) => place.value !== from?.value)
 
-  const wire = normalizeDecimal(amount.trim())
+  const wire = amountWire(amount)
   const typed = AMOUNT.test(wire) ? wire : null
   // After a lost answer the balances are read again and may hold this very move: no "after" until the form says something else.
   const said = JSON.stringify([from?.value, to?.value, wire, date, comment.trim()])
@@ -224,7 +224,7 @@ export function MoveMoneyDialog({ tillId, tills, currency, keys, onChanged, onCl
           {picker('move.to', offered.to, to?.value, setTo)}
           <label>
             {label('payment.amount')}
-            <DecimalInput label={label('payment.amount')} value={amount} show={(text) => showTyped(text, format)} onChange={setAmount} />
+            <DecimalInput money label={label('payment.amount')} value={amount} show={(text) => showTyped(text, format)} onChange={setAmount} />
           </label>
           <label>
             {label('payment.date')}

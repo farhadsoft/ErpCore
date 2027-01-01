@@ -1,6 +1,6 @@
 import { ForbiddenError } from '../auth/apiFetch'
 import { getJson, withQuery, type Payment } from '../journal/api'
-import { getInvoice } from '../sales/api'
+import { getInvoice, type InvoiceLine } from '../sales/api'
 import { getReceivable } from '../sales/payments'
 import { readOpeningDebts } from '../tills/api'
 import { readPaymentTake, type PaidDocument } from '../tills/customerDebt'
@@ -20,6 +20,8 @@ type Paid = {
   target: { kind: 'invoice' | 'debt' | 'order'; number: string | null; date?: string; amount?: string }
   /** What is left to pay on it now; null for an order, and for someone who may not see it. */
   left: string | null
+  /** The goods of the invoice paid (ERPCO-1026); an old debt and an order have none to list. */
+  lines?: InvoiceLine[]
 }
 
 /** What a receipt says. */
@@ -31,9 +33,9 @@ export type Receipt = {
   /** What the customer has left to pay in all; null when the paper does not say it. */
   owedInAll: string | null
 } & (
-  | (Pick<Paid, 'target' | 'left'> & { documents: null })
+  | (Pick<Paid, 'target' | 'left' | 'lines'> & { documents: null })
   /** One take that paid several documents. */
-  | { documents: PaidDocument[]; target: null; left: null }
+  | { documents: PaidDocument[]; target: null; left: null; lines?: undefined }
 )
 
 /** The money was given back or the payment undone since the receipt was offered. */
@@ -108,5 +110,6 @@ async function readPaid(of: ReceiptOf, payment: Payment, signal: AbortSignal): P
     customer: invoice.buyerName ?? invoice.customerName ?? null,
     target: { kind: 'invoice', number: invoice.number, date: invoice.issueDate, amount: invoice.gross },
     left: receivable?.outstanding ?? null,
+    lines: invoice.lines,
   }
 }

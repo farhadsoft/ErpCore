@@ -6,22 +6,29 @@ import { inForm } from './DocumentChrome'
 
 const FIELDS = 'input:not(:disabled), select:not(:disabled)'
 
+/** A box of a figure (DecimalInput). A product field keeps Enter and the arrows for its own list. */
+const FIGURE = 'input[inputmode="decimal"]'
+
 /** Where focus goes once the lines have been rendered again: a row, or the first field of a new one. */
 type Pending = { index: number; field: boolean }
 
 /**
  * The keyboard of a line table: the current row and column, Ins to add, Del to delete the current row, the arrows to move,
- * F2 or Enter to edit a cell and Esc to leave it. Every key has a button or a click that does the same.
+ * F2 or Enter to edit a cell and Esc to leave it. Every key has a button or a click that does the same. In a table filled by
+ * columns (`byColumn`) Enter and ↓ in a figure go to the same column of the next line, and ↑ to the one before (decision 222).
  */
 export function useLineTable({
   keys,
   readOnly,
+  byColumn = false,
   onAdd,
   onRemove,
 }: {
   /** The keys of the lines, in the order they are shown. */
   keys: string[]
   readOnly: boolean
+  /** Many figures are typed one under another: a price document, a stock count. */
+  byColumn?: boolean
   onAdd: () => void
   onRemove: (key: string) => void
 }) {
@@ -92,6 +99,20 @@ export function useLineTable({
     if (cell?.querySelector(FIELDS)) choose(cell)
   }
 
+  /** The figure in the same column of the nearest line above or below that has one; on the last line the cursor stays. */
+  function step(row: HTMLTableRowElement, box: HTMLElement, by: 1 | -1) {
+    const column = box.closest('td')?.cellIndex ?? -1
+    const lines = rows()
+    for (let index = row.sectionRowIndex + by; index >= 0 && index < lines.length; index += by) {
+      const next = lines[index].cells[column]?.querySelector<HTMLElement>(`${FIGURE}:not(:disabled)`)
+      if (!next) continue
+      next.focus()
+      // Focus alone counts a box under the foot's key hints as seen.
+      next.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+      return
+    }
+  }
+
   function onKeyDown(event: KeyboardEvent<HTMLTableElement>) {
     const target = event.target as HTMLElement
     if (readOnly || !ref.current?.contains(target) || event.defaultPrevented) return
@@ -102,6 +123,8 @@ export function useLineTable({
     if (target !== row) {
       if (event.key === 'F2' && target instanceof HTMLInputElement) target.select()
       else if (event.key === 'Escape') row.focus()
+      else if (byColumn && target.matches(FIGURE) && (event.key === 'Enter' || event.key === 'ArrowDown')) step(row, target, 1)
+      else if (byColumn && target.matches(FIGURE) && event.key === 'ArrowUp') step(row, target, -1)
       else return
       event.preventDefault()
       return

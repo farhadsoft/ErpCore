@@ -115,7 +115,7 @@ public sealed class InvoicePostingTests(PostgresFixture postgres) : IAsyncLifeti
         await _sales.PostAndReadAsync((await note.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetGuid());
 
         await SwitchCustomerAsync(customer, true);
-        Assert.Equal("FV/2026/0002", (await _sales.PostAndReadAsync(draft)).GetProperty("number").GetString());
+        Assert.Equal($"FV/{_sales.Today[..4]}/0002", (await _sales.PostAndReadAsync(draft)).GetProperty("number").GetString());
     }
 
     private async Task SwitchCustomerAsync(Guid customer, bool on)
@@ -179,7 +179,7 @@ public sealed class InvoicePostingTests(PostgresFixture postgres) : IAsyncLifeti
         {
             acceptedPosting = await _sales.PostAndReadAsync(accepted);
         });
-        Assert.Equal("FV/2026/0001", acceptedPosting.GetProperty("number").GetString());
+        Assert.Equal($"FV/{_sales.Today[..4]}/0001", acceptedPosting.GetProperty("number").GetString());
 
         // And the accepted one reaches the ledger through the production route; without this, "no entry" above would prove nothing.
         Assert.Single(posting.Executed.MessagesOf<SalesInvoicePosted>());

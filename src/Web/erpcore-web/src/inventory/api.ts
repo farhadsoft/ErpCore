@@ -301,6 +301,13 @@ export type StockDraftInput = {
 
 const DRAFTS = '/api/inventory/documents/drafts'
 
+/**
+ * The drafts a state filter leaves: those marked for deletion or those not, dated within the period. A draft's only date is that of
+ * its last save. The list and the month end count both read through here, so they cannot disagree.
+ */
+export const draftsWithin = (drafts: StockDraftRow[], marked: boolean, from?: string | null, to?: string | null): StockDraftRow[] =>
+  drafts.filter((draft) => draft.deletionMarked === marked && (!from || draft.savedOn >= from) && (!to || draft.savedOn <= to))
+
 /** Every draft of a kind, newest first; a warehouse is either side of a transfer. */
 export async function listStockDrafts(kind: DraftKind, warehouseId: string, signal: AbortSignal): Promise<StockDraftRow[]> {
   const rows: StockDraftRow[] = []

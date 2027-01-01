@@ -23,8 +23,10 @@ public interface IStockQuery
     /// <summary>
     /// What a comparison of the stock at the end of <paramref name="asOf"/> with the ledger needs, over the same movements as
     /// <see cref="AsOfAsync"/>. It names every movement and sale the ledger should hold, so it is read apart from the rows.
+    /// <paramref name="recordedSince"/> spares naming what is known to be booked: of the movements and sales only those recorded from
+    /// that moment on are named, whatever their date. The values are always those of the whole stock, and the counts are always all named.
     /// </summary>
-    Task<StockBooks> BooksAsOfAsync(DateOnly asOf, CancellationToken cancellationToken);
+    Task<StockBooks> BooksAsOfAsync(DateOnly asOf, DateTimeOffset? recordedSince, CancellationToken cancellationToken);
 
     /// <summary>
     /// The company's stock at the end of <paramref name="asOf"/> in a few figures, added up in the database: the same value, goods on

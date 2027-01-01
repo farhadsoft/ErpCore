@@ -932,6 +932,17 @@
     display: none;
   }
 
+  /* An open sale's dates, warehouse and price type are one row until pressed, or until one needs a look (ERPCO-1009). */
+  .invoice-header[data-head-folded] > :is([data-field='date'], [data-field='warehouse'], [data-field='saleDate'], [data-field='priceList']) {
+    display: none;
+  }
+
+  .invoice-header > .head-fold {
+    justify-content: space-between;
+    min-height: 44px;
+    text-align: start;
+  }
+
   /* The sale's line is on the first screen (ERPCO-888): what only explains it, or adds another, stands under it. */
   .sale-lines,
   .sale-lines .line-panel {
@@ -946,6 +957,17 @@
 
   .sale-lines .line-toolbar {
     margin-block: var(--space-2) 0;
+  }
+
+  /* The lock on the sale's own prices is said by the sign at each field; the sentence stays for a screen reader. */
+  .sale-lines .price-lock {
+    position: absolute;
+    overflow: hidden;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 
   .line-position {
@@ -1150,6 +1172,22 @@
     box-sizing: border-box;
     width: 100%;
     min-height: 44px;
+  }
+
+  /* The box shows where the cursor is; a frame round its cell would go round the label too (ERPCO-993). */
+  .document-lines[data-cards] tbody td:is([data-current], :focus-within) {
+    box-shadow: none;
+  }
+
+  /* A locked price: what the buyer pays is the large figure, the one without VAT stays quiet under it. */
+  .document-lines[data-cards] td .with-vat.large {
+    font-size: var(--text-20);
+    line-height: var(--line-20);
+    font-weight: 600;
+  }
+
+  .document-lines[data-cards] td .with-vat.large ~ input {
+    color: var(--ink-3);
   }
 
   .document-lines[data-cards] .quantity-entry {
@@ -3280,6 +3318,19 @@
 }
 
 @media screen and (max-width: 600px) {
+  /* A price's card has one row per price type: the current price on the left, the new one on the right (decision 222). */
+  .document-lines.price-lines[data-cards] tbody td[data-price='unit'] {
+    grid-column: 1 / -1;
+  }
+
+  .document-lines.price-lines[data-cards] tbody td[data-price='now'] {
+    grid-column: 1;
+  }
+
+  .document-lines.price-lines[data-cards] tbody td[data-price='new'] {
+    grid-column: 2;
+  }
+
   /* A count's line is one short row (ERPCO-805): the product, then its quantity and unit. */
   .document .document-lines.count-lines[data-cards] tbody tr {
     grid-template-columns: minmax(0, 1fr) auto;
@@ -3313,11 +3364,6 @@
   /* A line with no product has no unit to make room for: the product box gets it. */
   .document-lines.count-lines[data-cards] td[data-field='quantity'] .quantity-unit:empty {
     display: none;
-  }
-
-  /* The box shows where the cursor is; a frame round its cell would go round the unit too. */
-  .document-lines.count-lines[data-cards] tbody td[data-field='quantity']:is([data-current], :focus-within) {
-    box-shadow: none;
   }
 
   /* The sum is the first row of the pinned bar, over the buttons (ERPCO-810). */
@@ -3520,5 +3566,82 @@
   .day-count .journal-button {
     inline-size: 100%;
     min-height: 44px;
+  }
+}
+
+/* Month end: each check is a card, its two sides one under the other with their figures. */
+@media screen and (max-width: 600px) {
+  .journal .journal-table.month-end-checks,
+  .journal .journal-table.month-end-checks tbody {
+    display: block;
+    width: 100%;
+  }
+
+  .journal .journal-table.month-end-checks thead {
+    position: absolute;
+    overflow: hidden;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .journal .journal-table.month-end-checks tbody tr {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: var(--space-2);
+    padding: var(--space-2);
+    border-bottom: 1px solid var(--rule);
+  }
+
+  .journal .journal-table.month-end-checks tbody td {
+    grid-column: 2;
+    height: auto;
+    padding: 2px var(--space-1);
+    border: 0;
+  }
+
+  .journal .journal-table.month-end-checks tbody td.month-end-number {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .journal .journal-table.month-end-checks tbody td.amount {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--space-3);
+  }
+
+  .journal .journal-table.month-end-checks tbody td.amount::before {
+    content: attr(data-label);
+    color: var(--ink-3);
+  }
+
+  .month-end .link-button {
+    min-height: 32px;
+  }
+
+  /* The month takes its own line: the two arrows and its name do not fit one column of two. */
+  .journal-filters.month-end-controls .month-end-month {
+    grid-column: 1 / -1;
+    justify-content: space-between;
+  }
+
+  .journal-filters.month-end-controls .month-end-month .journal-button {
+    flex: none;
+    width: 44px;
+  }
+
+  /* A check that differs is shaded as one card, not cell by cell. */
+  .journal .journal-table.month-end-checks tbody tr.month-end-differs {
+    background: var(--red-tint);
+  }
+
+  .journal .journal-table.month-end-checks tbody tr.month-end-differs td {
+    background: transparent;
+  }
+
+  .month-end-todo {
+    flex-direction: column;
   }
 }

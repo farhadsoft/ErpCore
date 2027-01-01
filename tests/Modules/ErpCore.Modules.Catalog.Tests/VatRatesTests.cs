@@ -71,6 +71,20 @@ public sealed partial class VatRatesTests
     public void Ukraine_has_twenty_percent() =>
         Assert.Equal(20m, VatRates.Find("UA", "20", new DateOnly(2026, 1, 1))?.Percent);
 
+    [Theory]
+    [InlineData("UA", "7", 7)]
+    [InlineData("UA", "0", 0)]
+    [InlineData("DE", "7", 7)]
+    [InlineData("DE", "0", 0)]
+    public void Ukraine_and_Germany_have_their_reduced_and_zero_rates(string country, string code, int percent)
+    {
+        var rate = VatRates.Find(country, code, new DateOnly(2026, 1, 1));
+
+        Assert.NotNull(rate);
+        Assert.Equal(percent, rate.Percent);
+        Assert.Equal(VatCategory.Taxable, rate.Category);
+    }
+
     [Fact]
     public void A_rate_becomes_valid_on_its_first_day_and_not_before() =>
         Assert.Null(VatRates.Find("DE", "19", new DateOnly(2020, 12, 31)));

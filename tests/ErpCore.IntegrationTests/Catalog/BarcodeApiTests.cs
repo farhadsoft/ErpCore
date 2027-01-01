@@ -10,6 +10,8 @@ public sealed class BarcodeApiTests(PostgresFixture postgres, SharedHost host) :
 {
     private const string Ean13 = "4006381333931";
 
+    private SharedHost.Company _company = null!;
+
     private HttpClient _client = null!;
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -17,7 +19,8 @@ public sealed class BarcodeApiTests(PostgresFixture postgres, SharedHost host) :
     public async ValueTask InitializeAsync()
     {
         await host.EnsureStartedAsync(postgres);
-        _client = (await host.OpenCompanyAsync("barcodes")).Browser;
+        _company = await host.OpenCompanyAsync("barcodes");
+        _client = _company.Browser;
     }
 
     public ValueTask DisposeAsync()
@@ -34,10 +37,42 @@ public sealed class BarcodeApiTests(PostgresFixture postgres, SharedHost host) :
         var added = await AddAsync(holder, Ean13, "ean13");
         Assert.Equal(HttpStatusCode.Created, added.StatusCode);
 
-        await AssertRefusedAsync(await AddAsync(other, Ean13, "ean13"), HttpStatusCode.Conflict, "catalog.barcode_taken", "/code");
+        var refused = await AddAsync(other, Ean13, "ean13");
+        await AssertRefusedAsync(refused, HttpStatusCode.Conflict, "catalog.barcode_taken", "/code");
+        Assert.Equal(
+            $"The barcode {Ean13} is already on P-1 Widget. Remove it from that product, or use another barcode.",
+            await TitleAsync(refused));
 
         var kept = Assert.Single((await ByCodeAsync(Ean13)).EnumerateArray());
         Assert.Equal(holder, kept.GetProperty("productId").GetGuid());
+    }
+
+    [Fact]
+    public async Task A_barcode_the_product_already_has_says_there_is_nothing_to_add()
+    {
+        var product = await ProductAsync("P-1");
+        Assert.Equal(HttpStatusCode.Created, (await AddAsync(product, Ean13, "ean13")).StatusCode);
+
+        var refused = await AddAsync(product, Ean13, "ean13");
+
+        await AssertRefusedAsync(refused, HttpStatusCode.Conflict, "catalog.barcode_taken", "/code");
+        Assert.Equal($"This product already has the barcode {Ean13}. There is nothing to add.", await TitleAsync(refused));
+    }
+
+    [Fact]
+    public async Task A_member_who_may_not_read_products_is_not_told_which_one_holds_the_barcode()
+    {
+        var holder = await ProductAsync("P-1");
+        var other = await ProductAsync("P-2");
+        Assert.Equal(HttpStatusCode.Created, (await AddAsync(holder, Ean13, "ean13")).StatusCode);
+        using var writer = await MemberWithAsync("catalog.write");
+
+        var refused = await BffHarness.PostJsonAsync(
+            writer, $"/api/catalog/products/{other}/barcodes", new { code = Ean13, kind = "ean13" });
+
+        await AssertRefusedAsync(refused, HttpStatusCode.Conflict, "catalog.barcode_taken", "/code");
+        Assert.Equal($"Another product already carries the barcode {Ean13}. Use another barcode.", await TitleAsync(refused));
+        Assert.DoesNotContain("Widget", await refused.Content.ReadAsStringAsync(Ct), StringComparison.Ordinal);
     }
 
     [Theory]
@@ -51,6 +86,35 @@ public sealed class BarcodeApiTests(PostgresFixture postgres, SharedHost host) :
         await AssertRefusedAsync(await AddAsync(product, code, kind), HttpStatusCode.BadRequest, "catalog.barcode_invalid", field);
 
         Assert.Equal(0, (await ByCodeAsync(code)).GetArrayLength());
+    }
+
+    private static async Task<string?> TitleAsync(HttpResponseMessage response) =>
+        (await response.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("title").GetString();
+
+    private async Task<HttpClient> MemberWithAsync(params string[] permissions)
+    {
+        var role = $"r-{Guid.NewGuid():N}";
+        await using (var owner = await TestDatabase.OpenOwnerConnectionAsync(postgres.MigrationsConnectionString, Ct))
+        {
+            await TestDatabase.ExecuteAsync(
+                owner,
+                $"INSERT INTO identity.tenant_roles (id, tenant_id, name) VALUES (gen_random_uuid(), '{_company.Tenant.Value}', '{role}')",
+                Ct);
+            foreach (var permission in permissions)
+            {
+                await TestDatabase.ExecuteAsync(
+                    owner,
+                    $"INSERT INTO identity.tenant_role_permissions (role_id, permission, tenant_id) SELECT id, '{permission}', tenant_id FROM identity.tenant_roles WHERE name = '{role}'",
+                    Ct);
+            }
+        }
+
+        var email = $"barcodes-{Guid.NewGuid():N}@example.com";
+        Assert.Equal(HttpStatusCode.Created, (await BffHarness.InviteAsync(_company.Browser, email, [role])).StatusCode);
+        await host.Harness.AcceptInvitationAsync(email);
+        var browser = host.Harness.NewBrowser();
+        await BffHarness.LoginAsync(browser, email);
+        return browser;
     }
 
     private Task<HttpResponseMessage> AddAsync(Guid product, string code, string kind) =>

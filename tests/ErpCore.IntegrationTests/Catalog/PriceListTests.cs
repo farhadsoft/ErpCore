@@ -81,6 +81,24 @@ public sealed class PriceListTests(PostgresFixture postgres, SharedHost host) : 
             await TestDatabase.CountAsync(owner, $"SELECT count(*) FROM catalog.price_list_items WHERE product_id = '{product}'", Ct));
     }
 
+    [Theory]
+    [InlineData("a\u0000b")]
+    [InlineData("a\u0001b")]
+    [InlineData("two\nlines")]
+    public async Task A_name_with_a_control_character_is_refused_and_no_list_is_made(string name)
+    {
+        var before = await Client.GetStringAsync("/api/catalog/price-lists", Ct);
+
+        var response = await BffHarness.PostJsonAsync(Client, "/api/catalog/price-lists", new { name, isDefault = false });
+
+        var body = await response.Content.ReadAsStringAsync(Ct);
+        Assert.True(response.StatusCode == HttpStatusCode.BadRequest, $"{(int) response.StatusCode}: {body}");
+        using var problem = JsonDocument.Parse(body);
+        Assert.Equal("catalog.price_list_name_characters", problem.RootElement.GetProperty("code").GetString());
+        Assert.True(problem.RootElement.GetProperty("errors").TryGetProperty("/name", out _), body);
+        Assert.Equal(before, await Client.GetStringAsync("/api/catalog/price-lists", Ct));
+    }
+
     [Fact]
     public async Task The_price_on_a_date_is_the_item_with_the_latest_valid_from_not_after_it()
     {

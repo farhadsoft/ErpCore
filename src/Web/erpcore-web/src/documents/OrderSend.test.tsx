@@ -170,6 +170,17 @@ describe('sending an order to its shop', () => {
     expect(calls.sent('POST', SEND)).toHaveLength(0)
   })
 
+  it('refuses a quantity finer than 4 decimals without asking the server (ERPCO-971)', async () => {
+    const calls = api(() => order())
+    await openOrder()
+    const dialog = await sendWindow()
+    await waitFor(() => expect(within(dialog).getByRole<HTMLSelectElement>('combobox').value).toBe('w-1'))
+    fireEvent.change(quantity(dialog, 'Mal 2'), { target: { value: '1,00005' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: /^Göndər/ }))
+    expect(await within(dialog).findByText('Ən çoxu 4 onluq rəqəmi olan miqdar yazın.')).toBeTruthy()
+    expect(calls.sent('POST', SEND)).toHaveLength(0)
+  })
+
   it('reads the order again when the server says less is left, and cuts what was typed', async () => {
     let current = order()
     api(() => current, {

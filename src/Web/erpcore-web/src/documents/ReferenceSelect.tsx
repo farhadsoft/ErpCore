@@ -57,13 +57,19 @@ function rowOf(definition: EntityDefinition, record: RecordView, locale: string,
   const name = record.data.name
   const first = displayField(definition)
   const label = typeof name === 'string' && name !== '' ? name : first ? cell(first) : ''
-  const row = { id: record.id, label: label || '—', cells: columnsOf(definition, forLine).map(cell) }
-  if (!forLine) return row
+  const columns = columnsOf(definition, forLine)
+  const row = { id: record.id, label: label || '—', cells: columns.map(cell) }
+  if (!forLine) {
+    // Two customers with one name are told apart by the phone, beside the name (ERPCO-1026).
+    const phone = definition.name === 'customer' ? activeFields(definition).find((field) => field.name === 'phone') : undefined
+    const text = phone ? cell(phone) : ''
+    return text ? { ...row, note: { at: columns.findIndex((field) => field.name === 'name'), text } } : row
+  }
   const unit = record.data.unit
   const quick = namedFields(definition, LINE_QUICK_COLUMNS).map((field) => (field ? cell(field) : ''))
   // A product with no name is labelled by its code: the code is not said a second time beside it (GH #990).
   const code = quick[0] && quick[0] !== row.label ? quick[0] : undefined
-  const unitAt = columnsOf(definition, true).findIndex((field) => field.name === 'unit')
+  const unitAt = columns.findIndex((field) => field.name === 'unit')
   const service = record.data.kind === 'service'
   return { ...row, quick, unitCode: typeof unit === 'string' ? unit : undefined, code, service, unitAt }
 }
@@ -228,6 +234,7 @@ export function ReferenceSelect({
       coversPhone={forLine}
       // A line is a product's: the window's title names the field, not the line.
       titleName={forLine ? intl.formatMessage(message('form.line.product')) : undefined}
+      offersNew={entity === 'supplier'}
       stock={
         stockAt && user && can(user, 'inventory.read')
           ? { ...stockAt, userId: user.userId, own: isLimited(user) ? (user.warehouseIds ?? []) : null }
@@ -245,8 +252,8 @@ export function ReferenceSelect({
                 definition={definitionToAdd(only ? narrowed(target, only) : target, user)}
                 preset={{
                   ...(only && { [only.field]: only.value }),
-                  // A customer looked for and not found is made under the name that was typed (ERPCO-965).
-                  ...(entity === 'customer' && query.trim() ? { name: query.trim() } : {}),
+                  // A customer or supplier looked for and not found is made under the name that was typed (ERPCO-965, ERPCO-1039).
+                  ...((entity === 'customer' || entity === 'supplier') && query.trim() ? { name: query.trim() } : {}),
                 }}
                 onCreated={(record) => onCreated(rowOf(target, record, locale, forLine))}
               />

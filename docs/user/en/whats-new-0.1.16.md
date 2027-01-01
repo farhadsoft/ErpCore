@@ -52,6 +52,14 @@ docker compose -f deploy/docker-compose.yml --env-file .env down -v && # deletes
 scripts/restore.sh <backup folder> --set-aside
 ```
 
+**Behind a reverse proxy, set the network range again.** `down -v` also removes the Docker network, and Docker can give the new one another range. Sign-in is then refused while `/health` stays green. Read the range:
+
+```sh
+docker network inspect deploy_default -f '{{(index .IPAM.Config 0).Subnet}}'
+```
+
+Put it in `FORWARDED_KNOWN_NETWORK` in `.env` (the one the restore brought back), run `docker compose -f deploy/docker-compose.yml --env-file .env up -d` and sign in.
+
 - Everyone signs in again.
 - `--set-aside` renames your `.env`, `certs`, `data/files` and `plugins` to `.before-restore-<time>` copies first, and nothing is deleted. The copies hold secrets and company files: do not commit them, and delete them when you no longer need them.
 - The restore script stops before it changes anything if the folder is not at the backup's version, and it builds the app from the folder.

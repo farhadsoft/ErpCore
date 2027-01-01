@@ -4,6 +4,7 @@ import type { Said } from '../i18n/useProblemTitle'
 import { onePrice, priceLines, ProblemError } from '../metadata/api'
 import { isBlankLine, type Draft } from './draft'
 import { refusedAt, refusedCells, type Refused, type RefusedCell } from './refusedAt'
+import { unstorable } from './storable'
 
 /** The codes that refuse a value as typed: the sentence says what was typed and what is allowed. */
 const BAD_VALUE = new Set(['sales.lines_invalid', 'sales.amount_format'])
@@ -13,6 +14,13 @@ const VALUE_WORDS = {
   unitPrice: 'lineRefusal.unitPrice',
   discountPercent: 'lineRefusal.discountPercent',
 } satisfies Record<string, MessageKey>
+
+/** The words about a refused value: too large or too fine a number is above 0, so it has its own. */
+function valueWords(field: keyof typeof VALUE_WORDS, typed: string): MessageKey {
+  const why = field === 'discountPercent' ? null : unstorable(typed)
+  if (why === 'large') return field === 'quantity' ? 'lineRefusal.quantityTooLarge' : 'lineRefusal.unitPriceTooLarge'
+  return why === 'fine' && field === 'quantity' ? 'lineRefusal.quantityDecimals' : VALUE_WORDS[field]
+}
 
 /**
  * What a refusal that points at a line says about it (decision 174): the value that was typed where the value is the fault, and the
@@ -26,7 +34,7 @@ export function lineSaid(intl: IntlShape, said: Said, cause: unknown, refused: R
   const typed =
     cause instanceof ProblemError && BAD_VALUE.has(cause.code ?? '') &&
     (field === 'quantity' || field === 'unitPrice' || field === 'discountPercent')
-      ? intl.formatMessage(message(VALUE_WORDS[field]), { typed: line[field].slice(0, 40) })
+      ? intl.formatMessage(message(valueWords(field, line[field])), { typed: line[field].slice(0, 40) })
       : undefined
   // In the box the field's name already stands in front of the sentence, so the words about the value drop theirs.
   const text = (bare ? typed?.slice(typed.indexOf(': ') + 2) : typed) ?? said.text

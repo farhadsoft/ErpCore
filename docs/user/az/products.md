@@ -119,7 +119,7 @@ Maya dəyəri göstərilmir. Bu iki sütun **CSV** və **XLSX** fayllarına dü�
 
 ## Siyahıda axtarış
 
-Siyahının üstündəki **Axtarış** qutusuna yazın. Siyahı yazdıqca serverdə süzülür, ona görə bütün səhifələrdə axtarılır. **Axtarış sahəsi**-ndə **Bütün sahələr** və ya bir mətn sahəsi seçilir. `i`, `ı`, `I` və `İ` eyni hərf sayılır; `e` və `ə`, `s` və `ş`, `c` və `ç`, `o` və `ö`, `u` və `ü`, `g` və `ğ` də eyni sayılır: "sefeq" yazanda "Şəfəq" tapılır. **CSV** və **XLSX** süzülmüş siyahını yükləyir. Uyğun qeyd yoxdursa, "Heç nə tapılmadı." yazılır.
+Siyahının üstündəki **Axtarış** qutusuna yazın. Siyahı yazdıqca serverdə süzülür, ona görə bütün səhifələrdə axtarılır. **Axtarış sahəsi**-ndə **Bütün sahələr** və ya bir mətn sahəsi seçilir. `i`, `ı`, `I` və `İ` eyni hərf sayılır; `e` və `ə`, `s` və `ş`, `c` və `ç`, `o` və `ö`, `u` və `ü`, `g` və `ğ` də eyni sayılır: "sefeq" yazanda "Şəfəq" tapılır. Bir neçə söz istənilən sıra ilə yazıla bilər: hər biri eyni sahənin istənilən yerində tapılır, məsələn, "boya 10" yazanda "Boya ağ 10 l" tapılır. **CSV** və **XLSX** süzülmüş siyahını yükləyir. Uyğun qeyd yoxdursa, "Heç nə tapılmadı." yazılır.
 
 ## Siyahını yükləmək
 
@@ -137,7 +137,7 @@ Siyahının üstündəki **Fayldan yüklə** bir fayldan çoxlu məhsul yaradır
 6. Bir sətir belə **Səhv** olduqda heç nə yüklənmir: faylı düzəldin və **Başqa fayl seç** basın. Faylda yeni sətir yoxdursa da **Yüklə** sönük olur. Səbəb düymənin yanında yazılır.
 7. **Yüklə (n)** basın və **Bəli** cavabı verin. Yüklənərkən pəncərəni bağlamayın. Nəticədə hər sətir **Yaradıldı**, **Keçildi** və ya **Alınmadı** kimi göstərilir.
 
-- **Başqa proqramın faylı.** Sütunların adını dəyişmək lazım deyil: "Malın kodu", "Adı", "Ölçü vahidi", "Kateqoriya" kimi işlək adlar da oxunur, vahid isə qısa yazıla bilər: "əd", "kq", "qr", "lt", "m", "m2". Mənası dəqiq olmayan sütun (qiymət, qalıq, barkod) təxmin edilmir: pəncərə onu soruşur, bax [Hansı sütun nədir](#hansı-sütun-nədir).
+- **Başqa proqramın faylı.** Sütunların adını dəyişmək lazım deyil: "Malın kodu", "Adı", "Nomenklatura", "Qrup adı", "Ölçü vahidi", "Kateqoriya" kimi işlək adlar da oxunur, vahid isə qısa yazıla bilər: "əd", "kq", "qr", "lt", "m", "m2". Sütun adlarından yuxarıdakı başlıq və yekun sətri faylda qala bilər. Mənası dəqiq olmayan sütun (qiymət, qalıq, barkod) təxmin edilmir: pəncərə onu soruşur, bax [Hansı sütun nədir](#hansı-sütun-nədir).
 - Siyahıda olmayan vahid və ya başqa seçim olan sətir **Səhv** sayılır. Səbəbdə xanada nə yazıldığı və nə yazıla biləcəyi göstərilir: "Faylda yazılıb: … Yazıla bilər: Ədəd, …".
 - Artikulu başqa məhsulda olan sətirdə "Bu artikul artıq var: {products}." xəbərdarlığı, faylın iki sətrində olan artikulda isə "Bu artikul faylda başqa sətirdə də var (sətir {rows})." xəbərdarlığı görünür. **Artikul təkrarlanmasın** söndürülü olanda bu sətirlər yüklənir. Yandırılıbsa, onlar **Səhv** sayılır: hər sətrə ayrı artikul yazmayınca və ya xananı boşaltmayınca heç nə yüklənmir.
 - Mövcud məhsul dəyişmir. O, **Kod** üzrə tanınır, ona görə eyni faylı təkrar yükləmək ikinci dəfə yaratmır. Sətirdə həmin məhsulun aktiv olmadığı və ya silinməyə işarəli olduğu yazıla bilər.
@@ -146,13 +146,17 @@ Siyahının üstündəki **Fayldan yüklə** bir fayldan çoxlu məhsul yaradır
 
 ### Hansı sütun nədir
 
-Məhsul, müştəri, qiymət və ilkin qalıq fayllarında eyni cədvəl işləyir. Faylın özü dəyişdirilmir.
+Məhsul, müştəri, qiymət, ilkin qalıq və köhnə borc fayllarında eyni cədvəl işləyir. Faylın özü dəyişdirilmir.
 
-- Proqram sütun adını tanımayanda açılır. Məhsul və müştəri fayllarında, seçim dəyərlərindən heç birinə uymayan söz (məsələn, tanınmayan vahid) olanda da açılır. Bu iki faylın və ya ilkin qalığın yoxlanmasından sonra onu **Sütunları dəyiş** açır.
+- Proqram sütun adını tanımayanda açılır. Məhsul, müştəri və təchizatçı fayllarında, seçim dəyərlərindən heç birinə uymayan söz (məsələn, tanınmayan vahid) olanda da açılır. Bu üç faylın, ilkin qalığın və ya köhnə borcların yoxlanmasından sonra onu **Sütunları dəyiş** açır.
 - Hər sətirdə **Faylınızda** yazılan ad, ilk dəyərlər və **ErpCore-da** görünür: sahəni və ya **Yüklənmir** seçin. İki sahə və ya iki sütun uyğun gələndə sizin yerinizə heç nə seçilmir.
 - **Fayldakı sözlər** bölməsində sözün mənasını deyin, məsələn "dənə" hansı vahiddir.
 - Hələ həll olunmalı hər şey cədvəlin altında sadalanır. Siyahı boşalanda **Yoxla (sətir sayı: n)** işləyir. Qiymət faylında düymə **Yüklə** düyməsidir.
-- Seçdikləriniz yalnız pəncərədə bu fayl olduğu müddətdə saxlanır.
+- **Növbəti fayl üçün yadda qalır.** Sütun və ya söz üçün seçdiyiniz, **Yüklənmir** də daxil olmaqla, faylı yoxlayanda (qiymət faylında yükləyəndə) şirkət üçün yadda saxlanır. Eyni növ növbəti faylda həmin adlı sütun, faylı kim yükləsə də, eyni cür oxunur və pəncərə bunu yazır: "Sütunlar və sözlər əvvəlki fayl üçün seçildiyi kimi oxunur." Seçimi dəyişmək üçün **Sütunları dəyiş** basıb yenidən seçin: sonuncu seçim keçərlidir. Məhsul, müştəri, təchizatçı, qiymət, ilkin qalıq, müştəri borcları və təchizatçı borcları fayllarının hər biri öz seçimlərini saxlayır. Sütun adlarının hansı sətirdə olduğu yadda saxlanmır.
+- **Təklif olunan sahə.** Proqram sütunun nə olduğunu yalnız ehtimal edəndə (məsələn, faylda kod sütunu yoxdursa, "Artikul" koddur) sahəni seçir və yazır: "Sütunun adına görə təklif olunub. Davam etməzdən əvvəl yoxlayın."
+- **Sütun adlarından yuxarıdakı başlıq.** Proqram sütun adlarını faylın ilk 10 sətrində axtarır və hansı sətri götürdüyünü yazır: "Sütun adları olan sətir: 3. Ondan yuxarıdakı 2 sətir yüklənmir." Sətir səhvdirsə, **Başqa sətri seç** basın və düzgün sətri seçin. O biri sətrin sütunları üçün etdiyiniz seçimlər silinir.
+- **Yekun sətirləri.** İçində yalnız "Cəmi", "Yekun", "Total" kimi söz və rəqəmlər olan sətir yüklənmir və pəncərə onu göstərir. O, əsl sətirdirsə, işarəni götürün, onda yüklənir. Müştəri və ya təchizatçı faylında yalnız sonuncu sətir yekun sayıla bilər. Qrupun adı ilə yazılmış aralıq cəm tanınmır: həmin sətri fayldan silin.
+- Yoxlamada və nəticədə oxunmayan sətirlər **Buraxılan sətir** və ya **Yüklənmir** yazısı ilə göstərilir. Sətir nömrələri fayldakı nömrələrdir.
 
 ## Gözlənilən nəticə
 

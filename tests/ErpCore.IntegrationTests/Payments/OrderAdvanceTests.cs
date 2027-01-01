@@ -156,6 +156,23 @@ public sealed class OrderAdvanceTests(PostgresFixture postgres, RefundHost host)
     }
 
     [Fact]
+    public async Task An_amount_with_one_mark_and_three_digits_is_refused_with_what_to_write_and_records_nothing()
+    {
+        var order = await OrderAsync();
+
+        var taken = await SupplierPaymentCalls.ProblemAsync(_sales.TakeAsync(order, "1.250"), HttpStatusCode.BadRequest, "payments.amount_mark");
+        Assert.Equal(("1.250", "1250", "1.25"), (Text(taken, "typed"), Text(taken, "whole"), Text(taken, "fraction")));
+
+        // A fraction of three decimals is no amount of money, so only the whole one is offered.
+        var given = await SupplierPaymentCalls.ProblemAsync(_sales.GiveBackAsync(order, "10,005"), HttpStatusCode.BadRequest, "payments.amount_mark");
+        Assert.Equal(("10,005", "10005"), (Text(given, "typed"), Text(given, "whole")));
+        Assert.False(given.TryGetProperty("fraction", out _));
+
+        // The whole order is still open: neither refusal took anything.
+        await _sales.TakenAsync(order, "100.00");
+    }
+
+    [Fact]
     public async Task Nothing_is_recorded_on_a_closed_day()
     {
         var order = await OrderAsync();

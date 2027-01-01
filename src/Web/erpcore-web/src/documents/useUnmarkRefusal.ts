@@ -14,6 +14,8 @@ export function useUnmarkRefusal(): (cause: unknown) => string | null {
   const intl = useIntl()
   const format = useDisplayFormat()
   return (cause) => {
+    // Goods the order no longer has are not a price: an Admin cannot take that mark off either, and the lines say what to do.
+    if (cause instanceof ProblemError && cause.price?.code === 'sales.order_quantity_exceeded') return null
     if (priceLines(cause)) return intl.formatMessage(message('refusalFacts.sales.price_below_minimum.unmark.several'))
     return cause instanceof ProblemError && cause.price?.code === 'sales.price_below_minimum'
       ? intl.formatMessage(message('refusalFacts.sales.price_below_minimum.unmark'), {

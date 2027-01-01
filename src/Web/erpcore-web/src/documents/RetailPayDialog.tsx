@@ -9,7 +9,7 @@ import { formatMoney } from '../i18n/format'
 import { message, type MessageKey } from '../i18n/locale'
 import type { Said } from '../i18n/useProblemTitle'
 import { addDecimals } from '../journal/decimal'
-import { normalizeDecimal } from '../metadata/fields'
+import { amountWire, useAmountMark } from '../components/amountMark'
 import type { PaymentMethod } from '../sales/payments'
 import type { PostPayment } from '../sales/retail'
 import { useCompanyToday, useOwnDayOnly } from '../today'
@@ -106,7 +106,8 @@ export function RetailPayDialog({
     [atDesk],
   )
 
-  const typed = normalizeDecimal(amount.trim())
+  const typed = amountWire(amount)
+  const marked = useAmountMark()(amount) !== null
   const apart = due === null || !typed ? null : addDecimals([typed, `-${due}`])
   const short = apart !== null && !ZERO.test(apart) && apart.startsWith('-')
   // A named customer may owe the rest, but the money taken is more than nothing.
@@ -126,6 +127,12 @@ export function RetailPayDialog({
   async function post() {
     // The money is on its way: a second press must not send it again.
     if (busy || mismatch) return
+    // No form to hold back here: the box says what is wrong with the amount, and the cursor goes to it.
+    if (marked) {
+      setError(null)
+      fields?.querySelector<HTMLInputElement>('[data-amount-mark]')?.focus()
+      return
+    }
     if (!date || !typed) {
       setError({ text: label(missingMoney(fields, !typed, !date)) })
       return
@@ -251,6 +258,7 @@ export function RetailPayDialog({
           <label>
             {label('payment.amount')}
             <DecimalInput
+              money
               label={label('payment.amount')}
               value={amount}
               invalid={mismatch !== null}

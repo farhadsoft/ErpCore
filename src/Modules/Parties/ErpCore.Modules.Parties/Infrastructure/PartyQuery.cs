@@ -97,10 +97,9 @@ internal sealed class PartyQuery(PartiesDbContext db) : IPartyQuery, IPartyNameQ
     public async Task<IReadOnlyList<Guid>> IdsByNameAsync(string text, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
-        var pattern = LikePattern.ContainsSearch(text.Trim());
-        // The same pattern without its leading wildcard: the names that start with the text.
-        var start = pattern[1..];
-        return await Named(pattern)
+        // The whole text without the leading wildcard: the names that start with it come first.
+        var start = LikePattern.ContainsSearch(text.Trim())[1..];
+        return await Named(LikePattern.ContainsWords(text))
             .OrderByDescending(party => EF.Functions.Like(LikePattern.Folded(party.Name), start, "\\"))
             // Folded here too: as a letter of its own "ı" sorts after "i", and "Alı" would come behind every "Aliyev".
             .ThenBy(party => LikePattern.Folded(party.Name))
@@ -114,11 +113,11 @@ internal sealed class PartyQuery(PartiesDbContext db) : IPartyQuery, IPartyNameQ
     public async Task<IReadOnlyList<Guid>> EveryIdByNameAsync(string text, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
-        return await Named(LikePattern.ContainsSearch(text.Trim())).Select(party => party.Id.Value).ToListAsync(cancellationToken);
+        return await Named(LikePattern.ContainsWords(text)).Select(party => party.Id.Value).ToListAsync(cancellationToken);
     }
 
-    private IQueryable<Party> Named(string pattern) =>
-        db.Parties.AsNoTracking().Where(party => EF.Functions.Like(LikePattern.Folded(party.Name), pattern, "\\"));
+    private IQueryable<Party> Named(string[] patterns) =>
+        db.Parties.AsNoTracking().Where(party => patterns.All(pattern => EF.Functions.Like(LikePattern.Folded(party.Name), pattern)));
 
     public async Task<IReadOnlyList<PartySearchHit>> SearchAsync(
         string text,
@@ -127,10 +126,10 @@ internal sealed class PartyQuery(PartiesDbContext db) : IPartyQuery, IPartyNameQ
         CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
-        var pattern = LikePattern.ContainsSearch(text.Trim());
+        var patterns = LikePattern.ContainsWords(text);
         return await InRole(role)
-            .Where(party => EF.Functions.Like(LikePattern.Folded(party.Name), pattern, "\\")
-                || (party.TaxId != null && EF.Functions.Like(LikePattern.Folded(party.TaxId), pattern, "\\")))
+            .Where(party => patterns.All(pattern => EF.Functions.Like(LikePattern.Folded(party.Name), pattern))
+                || (party.TaxId != null && patterns.All(pattern => EF.Functions.Like(LikePattern.Folded(party.TaxId), pattern))))
             .OrderBy(party => party.Name)
             .ThenBy(party => party.Id)
             .Take(limit)

@@ -41,7 +41,7 @@ internal static class PriceDocumentCheck
         CatalogDbContext db,
         PriceDocumentContent content,
         TenantProfile? profile,
-        DateOnly utcToday,
+        DateOnly today,
         CancellationToken cancellationToken)
     {
         var date = content.Document.DocumentDate;
@@ -99,10 +99,10 @@ internal static class PriceDocumentCheck
             writtenRows.Add((i, named, writes));
         }
 
-        // The date rule is the UTC day, as on the card; the post reads the setting here, after the lock.
-        if (date < utcToday && !((await db.PriceSettings.AsNoTracking().FirstOrDefaultAsync(cancellationToken))?.AllowPastDates ?? false))
+        // The date rule is the company's day, as on the card; the post reads the setting here, after the lock.
+        if (date < today && !((await db.PriceSettings.AsNoTracking().FirstOrDefaultAsync(cancellationToken))?.AllowPastDates ?? false))
         {
-            faults.Add(PriceFaults.DatePast(date, utcToday));
+            faults.Add(PriceFaults.DatePast(date, today));
         }
 
         var writtenLists = written.Select(pair => pair.Cell.PriceListId).Distinct().ToList();

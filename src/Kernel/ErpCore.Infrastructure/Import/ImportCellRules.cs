@@ -17,8 +17,8 @@ public static class ImportCellRules
     /// <summary>A spreadsheet keeps 15 digits of a number and makes the rest zeros.</summary>
     private const int NumberDigits = 15;
 
-    /// <summary>A cell with a value in a column whose first row is empty: nothing says what the value is.</summary>
-    public static Error WithoutHeader { get; } = new("metadata.import_cell_without_header", "The cell has a value, but its column has no name in the first row.");
+    /// <summary>A cell with a value in a column without a name: nothing says what the value is.</summary>
+    public static Error WithoutHeader { get; } = new("metadata.import_cell_without_header", "The cell has a value, but its column has no name.");
 
     /// <summary>How much of a cell a refusal sends back: enough to know it in the file.</summary>
     public const int TypedLength = 50;

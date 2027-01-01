@@ -13,6 +13,7 @@ using ErpCore.IntegrationTests.Identity;
 using ErpCore.Modules.Identity.Application;
 using ErpCore.Modules.Identity.Contracts;
 using ErpCore.Modules.Inventory.Infrastructure;
+using ErpCore.Modules.Reporting.Infrastructure;
 using ErpCore.SharedKernel;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.Extensions.DependencyInjection;
@@ -166,9 +167,10 @@ internal sealed partial class BffHarness : IAsyncLifetime
                     options.TimeProvider = Clock;   // the same clock the app reads, so expiry and refresh agree
                 });
 
-                // It compares the stock balances two minutes after a start and would switch the stock reports over in the middle of a
-                // class. A test that needs the comparison runs it itself.
+                // They compare the stock with its balances and with the journal minutes after a start and would switch the stock reports
+                // over in the middle of a class. A test that needs a comparison runs it itself.
                 services.Remove(services.Single(service => service.ImplementationType == typeof(StockBalancesCheckService)));
+                services.Remove(services.Single(service => service.ImplementationType == typeof(StockBooksCheckService)));
                 _configureServices?.Invoke(services);
             });
 

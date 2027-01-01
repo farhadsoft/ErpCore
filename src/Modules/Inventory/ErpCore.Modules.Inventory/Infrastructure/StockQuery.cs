@@ -120,7 +120,7 @@ internal sealed class StockQuery(
             parts.Count == 0 ? null : parts);
     }
 
-    public async Task<StockBooks> BooksAsOfAsync(DateOnly asOf, CancellationToken cancellationToken)
+    public async Task<StockBooks> BooksAsOfAsync(DateOnly asOf, DateTimeOffset? recordedSince, CancellationToken cancellationToken)
     {
         db.Database.SetCommandTimeout(TimeSpan.FromSeconds(60));
         var currency = await BaseCurrencyAsync(cancellationToken);
@@ -146,17 +146,19 @@ internal sealed class StockQuery(
         // that did not come from a sales document and that carried a cost. The rule posts nothing for a zero-value movement (free goods,
         // an issue off a zero-cost balance) and the ledger writes no entry for an empty posting, so counting one here would show a posting
         // in flight forever.
-        var postable = await movements
+        var postable = movements
             .Where(movement => (movement.Kind == StockMovementKinds.Receipt || movement.Kind == StockMovementKinds.ReceiptCancel
                     || movement.Kind == StockMovementKinds.Issue
                     || movement.Kind == StockMovementKinds.Opening || movement.Kind == StockMovementKinds.OpeningCancel)
                 && movement.TotalCost != 0m
-                && (movement.SourceKey == null || !movement.SourceKey.StartsWith("sales:")))
-            .Select(movement => new { movement.Id, movement.TotalCost })
-            .ToListAsync(cancellationToken);
+                && (movement.SourceKey == null || !movement.SourceKey.StartsWith("sales:")));
+        var named = recordedSince is { } since
+            ? await RecordedSinceAsync(postable, since, cancellationToken)
+            : await NamedAsync(postable, cancellationToken);
 
         // The sales documents whose movements carried a cost: the ledger books it with the document's own entry.
         var sold = await movements
+            .Where(movement => recordedSince == null || movement.OccurredAt >= recordedSince)
             .Where(movement => movement.SourceKey != null && movement.SourceKey.StartsWith("sales:"))
             .GroupBy(movement => movement.SourceKey!)
             .Where(group => group.Sum(movement => movement.TotalCost) != 0m)
@@ -176,7 +178,7 @@ internal sealed class StockQuery(
         return new StockBooks(
             new Money((totals?.Value ?? 0m) + onTheWayValue, currency),
             new Money((totals?.Transfers ?? 0m) + onTheWayValue, currency),
-            [.. postable.Select(movement => new PostableMovement(movement.Id.Value, movement.TotalCost))],
+            named,
             [.. counts.Select(movement => new CountMovement(movement.Id.Value, movement.TotalCost, movement.OccurredAt))],
             // sales:invoice:{id} and sales:credit:{id}. A key typed by hand, before such keys were refused, may name no document.
             [.. sold.Select(key => Guid.TryParse(key.AsSpan(key.LastIndexOf(':') + 1), out var id) ? id : (Guid?) null).OfType<Guid>()]);
@@ -264,6 +266,46 @@ internal sealed class StockQuery(
         var cutoff = new DateTimeOffset(asOf.AddDays(1).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
         return db.Movements.AsNoTracking().Where(movement => movement.MovementDate <= asOf
             || (movement.MovementDate == null && movement.OccurredAt < cutoff));
+    }
+
+    /// <summary>
+    /// The movements recorded from a moment on. An opening carries the day it stands for as its time, and so does its cancellation:
+    /// when each was recorded is on the document, as in <see cref="StockJournalDue"/>.
+    /// </summary>
+    private async Task<IReadOnlyList<PostableMovement>> RecordedSinceAsync(
+        IQueryable<StockMovement> postable, DateTimeOffset since, CancellationToken cancellationToken)
+    {
+        var openings = await db.Documents.AsNoTracking()
+            .Where(document => document.Kind == StockMovementKinds.Opening
+                && (document.PostedAt >= since || document.CancelledAt >= since))
+            .Select(document => new { document.Id, document.PostedAt, document.CancelledAt, document.ReversalDocumentId })
+            .ToListAsync(cancellationToken);
+        var ids = openings.Where(document => document.PostedAt >= since).Select(document => document.Id.Value)
+            .Concat(openings.Where(document => document.CancelledAt >= since).Select(document => document.ReversalDocumentId).OfType<Guid>())
+            .ToList();
+
+        var named = new List<PostableMovement>(await NamedAsync(
+            postable.Where(movement => movement.OccurredAt >= since
+                && movement.Kind != StockMovementKinds.Opening && movement.Kind != StockMovementKinds.OpeningCancel),
+            cancellationToken));
+        if (ids.Count > 0)
+        {
+            named.AddRange(await NamedAsync(
+                postable.Where(movement => ids.Contains(movement.DocumentId)
+                    && (movement.Kind == StockMovementKinds.Opening || movement.Kind == StockMovementKinds.OpeningCancel)),
+                cancellationToken));
+        }
+
+        return named;
+    }
+
+    private static async Task<IReadOnlyList<PostableMovement>> NamedAsync(
+        IQueryable<StockMovement> movements, CancellationToken cancellationToken)
+    {
+        var rows = await movements
+            .Select(movement => new { movement.Id, movement.TotalCost })
+            .ToListAsync(cancellationToken);
+        return [.. rows.Select(movement => new PostableMovement(movement.Id.Value, movement.TotalCost))];
     }
 
     /// <summary>The movements <see cref="MovementsUpTo"/> leaves out: every movement is in exactly one of the two.</summary>

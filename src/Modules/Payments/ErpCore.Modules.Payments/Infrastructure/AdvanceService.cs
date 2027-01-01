@@ -373,8 +373,9 @@ internal sealed class AdvanceService(
         }
 
         var today = CompanyTime.Today(clock.UtcNow, profile.TimeZone);
+        // An old order too large to value still shows its money (ERPCO-992): nothing more can be taken on it.
         var open = await orders.OpenValueAsync(orderId, today, cancellationToken);
-        if (open.IsFailure)
+        if (open.IsFailure && open.Error!.Code != "sales.amount_too_large")
         {
             return Result.Failure<OrderAdvancesView>(open.Error!);
         }
@@ -385,7 +386,8 @@ internal sealed class AdvanceService(
         var applications = await db.AdvanceApplications.AsNoTracking().Where(row => row.OrderId == orderId).ToListAsync(cancellationToken);
         var takenBack = applications.Where(row => row.ReversesId is not null).ToDictionary(row => row.ReversesId!.Value, row => row.Id.Value);
         // A missing account for advances is not looked at: taking the money then refuses and names the account (decision 152).
-        var takes = !order.DeletionMarked
+        var takes = open.IsSuccess
+            && !order.DeletionMarked
             && order.WarehouseId is not null
             && !await vatStatuses.IsPayerOnAsync(today, cancellationToken);
         return Result.Success(new OrderAdvancesView(

@@ -55,6 +55,12 @@ public interface IAccountService
     Task<Result> ConfirmEmailAsync(Guid userId, string? code, string password, CancellationToken cancellationToken);
 
     /// <summary>
+    /// The address a confirmation link was sent for, so that the pages can show it to whoever holds the link; null when the link
+    /// does not verify. A forged or spoiled link learns nothing about any account.
+    /// </summary>
+    Task<string?> ConfirmationLinkAddressAsync(Guid userId, string? code, CancellationToken cancellationToken);
+
+    /// <summary>
     /// Emails a password reset link to an account that has a password or a confirmed address. Always succeeds: the caller shows the
     /// same answer whether the address exists or is unknown, so the page cannot be used to find out.
     /// </summary>

@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using ErpCore.Infrastructure.Import;
 using ErpCore.Modules.Inventory.Application.OpeningFile;
 using ErpCore.SharedKernel;
 
@@ -23,7 +24,10 @@ internal static class OpeningStockImportWire
             [.. preview.NotInFile.Select(product => new OpeningNotInFileResponse(
                 product.WarehouseCode, product.ProductCode, product.ProductName, DecimalText.Format(product.Quantity),
                 product.Characteristic))],
-            preview.NotInFileCount);
+            preview.NotInFileCount,
+            preview.HeaderRow,
+            preview.Totals,
+            preview.Remembered);
 
     public static OpeningLoadResponse Load(OpeningFileLoad load, bool seesCost) =>
         new(
@@ -92,7 +96,8 @@ internal static class OpeningStockImportWire
 
 /// <summary>
 /// The check of a file. <c>Warehouses</c> is what the owner compares with the old system; <c>NotInFile</c> is what the book holds there
-/// and the file does not name.
+/// and the file does not name. <c>HeaderRow</c> is the row of the column names, and <c>Totals</c> the total rows that are not loaded.
+/// <c>Remembered</c> says that a column was read as the company chose it for an earlier file.
 /// </summary>
 internal sealed record OpeningPreviewResponse(
     DateOnly AsOf,
@@ -101,7 +106,10 @@ internal sealed record OpeningPreviewResponse(
     IReadOnlyList<OpeningWarehouseResponse> Warehouses,
     IReadOnlyList<OpeningRowResponse> Rows,
     IReadOnlyList<OpeningNotInFileResponse> NotInFile,
-    int NotInFileCount);
+    int NotInFileCount,
+    int HeaderRow,
+    IReadOnlyList<ImportTotalRow> Totals,
+    bool Remembered);
 
 /// <summary>A product to count: the book holds it at the date and the file says nothing of it.</summary>
 internal sealed record OpeningNotInFileResponse(

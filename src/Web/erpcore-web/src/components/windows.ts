@@ -28,7 +28,12 @@ export type CardType = 'customer' | 'supplier' | 'product'
 export const isCard = (type: DocumentType): type is CardType => type === 'customer' || type === 'supplier' || type === 'product'
 
 /** What a document window is opened with: a stored document, or a new one. */
-export type DocumentOpening =
+export type DocumentOpening = Opening & {
+  /** A new sale or opening stock that goes on with what was kept on the device. */
+  kept?: string
+}
+
+type Opening =
   | { type: DocumentType; id: string }
   /** A receipt or a transfer that is saved and not posted. */
   | { type: 'receipt' | 'transfer'; id: string; draft: true }

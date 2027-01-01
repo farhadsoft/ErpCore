@@ -13,6 +13,7 @@ import { message, type MessageKey } from '../../i18n/locale'
 import { referenceOf } from '../../i18n/useProblemTitle'
 import type { HeaderProblem } from '../../import/api'
 import { ColumnMatch, useColumnMatchText } from '../../import/ColumnMatch'
+import { LeftOut, leftOutCount } from '../../import/LeftOut'
 import { choiceOf, newMatch, type Match } from '../../import/match'
 import { addDecimals } from '../../journal/decimal'
 import { ProblemError } from '../../metadata/api'
@@ -27,6 +28,7 @@ import {
   loadPriceFile,
   lookPriceFile,
   PriceFileRefusal,
+  type PriceFileDraft,
   type PriceFileRow,
   type PriceFileRowError,
 } from './priceFileApi'
@@ -114,6 +116,8 @@ export function PriceFileLoad({ onClose, onLoaded }: { onClose: (unsure: boolean
   const [unsure, setUnsure] = useState(false)
   // Which column is which, asked once the server does not know the headers.
   const [match, setMatch] = useState<Match | null>(null)
+  // The draft is made, and rows were left out or columns read as before: that is said before the draft opens.
+  const [made, setMade] = useState<PriceFileDraft | null>(null)
   const matchText = useColumnMatchText()
   const picks = useRef(0)
   const sending = useRef(false)
@@ -157,7 +161,9 @@ export function PriceFileLoad({ onClose, onLoaded }: { onClose: (unsure: boolean
     setFailed(null)
     setLoading(true)
     try {
-      onLoaded((await loadPriceFile(chosen, match ? choiceOf(match) : undefined)).id)
+      const draft = await loadPriceFile(chosen, match ? choiceOf(match) : undefined)
+      if (leftOutCount(draft) > 0 || draft.remembered) setMade(draft)
+      else onLoaded(draft.id)
     } catch (cause) {
       // Unknown headers are matched on screen; where the columns cannot be read, the refusal names them.
       const found =
@@ -172,6 +178,19 @@ export function PriceFileLoad({ onClose, onLoaded }: { onClose: (unsure: boolean
     } finally {
       sending.current = false
       setLoading(false)
+    }
+  }
+
+  /** The columns before the load: ones remembered wrongly would otherwise load every time without a question. */
+  async function openColumns(chosen: Chosen) {
+    if (sending.current) return
+    const id = picks.current
+    setFailed(null)
+    try {
+      const found = newMatch(await lookPriceFile(chosen, intl.locale.split('-')[0]))
+      if (picks.current === id && !sending.current) setMatch((latest) => latest ?? found)
+    } catch (cause) {
+      if (picks.current === id && !sending.current) setFailed({ cause })
     }
   }
 
@@ -212,8 +231,11 @@ export function PriceFileLoad({ onClose, onLoaded }: { onClose: (unsure: boolean
   /** A code this bundle has no words for keeps the server's sentence and the code. What the cell holds follows. */
   function rowError(error: PriceFileRowError, own: number): string {
     const said = rowFault(error, own)
-    // A number that is a code as it stands may be that one too.
-    const codes = [...(error.code === 'metadata.import_code_two_ways' && error.typed ? [error.typed] : []), ...(error.meant ?? [])]
+    // A number that is a code as it stands may be that one too. What is meant by a price is in its sentence, and is no code.
+    const codes =
+      error.code === 'catalog.price_file.price_ambiguous'
+        ? []
+        : [...(error.code === 'metadata.import_code_two_ways' && error.typed ? [error.typed] : []), ...(error.meant ?? [])]
     return [
       said,
       ...(error.typed ? [text('import.row.typed', { value: error.typed })] : []),
@@ -226,11 +248,16 @@ export function PriceFileLoad({ onClose, onLoaded }: { onClose: (unsure: boolean
       const others = (error.rows ?? []).filter((row) => row !== own)
       return text('priceSetting.file.row.duplicate', { rows: (others.length > 0 ? others : (error.rows ?? [])).join(', ') })
     }
+    if (error.code === 'catalog.price_file.price_ambiguous') {
+      const [whole = '', fraction = ''] = error.meant ?? []
+      return text(ROW_ERRORS[error.code], { whole, fraction: formatQuantity(fraction, format) })
+    }
     return Object.hasOwn(ROW_ERRORS, error.code) ? text(ROW_ERRORS[error.code]) : `${error.message} (${error.code})`
   }
 
   const close = () => {
-    if (!loading) onClose(unsure)
+    // A draft that was made is in the list, opened or not.
+    if (!loading) onClose(unsure || made !== null)
   }
 
   // In a window that is not on screen the dialog waits (GH #477).
@@ -279,126 +306,147 @@ export function PriceFileLoad({ onClose, onLoaded }: { onClose: (unsure: boolean
             </div>
 
             <div className="import-body">
-              {/* The browser words its own file button in its own language, so the input is hidden behind one of ours. */}
-              <input
-                ref={picker}
-                className="visually-hidden"
-                type="file"
-                accept=".xlsx,.csv"
-                tabIndex={-1}
-                aria-label={text('import.choose')}
-                onChange={(event) => {
-                  const picked = event.target.files?.[0]
-                  // Cleared, so the same file can be chosen again once it is corrected.
-                  event.target.value = ''
-                  if (picked) void choose(picked)
-                }}
-              />
-              <p>{text('priceSetting.file.intro')}</p>
-              {payer === true && (
-                <p>
-                  {text('priceSetting.file.vat')}
-                  {percent &&
-                    ` ${text('priceSetting.file.vatExample', {
-                      rate: formatPercent(percent, format),
-                      gross: number(Number(addDecimals(['100', percent]))),
-                    })}`}
-                </p>
-              )}
-              {mayDownload && (
+              {made ? (
+                <div role="status">
+                  <p>{text('priceSetting.file.made')}</p>
+                  <LeftOut headerRow={made.headerRow} totals={made.totals} remembered={made.remembered} />
+                </div>
+              ) : (
                 <>
-                  <p className="import-link">
-                    <Button className="link-button" isDisabled={loading} onPress={() => void template()}>
-                      {text('import.template')}
-                    </Button>
-                  </p>
-                  <p className="muted import-hint">{text('priceSetting.file.templateHint')}</p>
-                  {templateFailure && (
-                    <p role="alert" className="error">
-                      {templateRefused(templateFailure.cause)}
+                  {/* The browser words its own file button in its own language, so the input is hidden behind one of ours. */}
+                  <input
+                    ref={picker}
+                    className="visually-hidden"
+                    type="file"
+                    accept=".xlsx,.csv"
+                    tabIndex={-1}
+                    aria-label={text('import.choose')}
+                    onChange={(event) => {
+                      const picked = event.target.files?.[0]
+                      // Cleared, so the same file can be chosen again once it is corrected.
+                      event.target.value = ''
+                      if (picked) void choose(picked)
+                    }}
+                  />
+                  <p>{text('priceSetting.file.intro')}</p>
+                  {payer === true && (
+                    <p>
+                      {text('priceSetting.file.vat')}
+                      {percent &&
+                        ` ${text('priceSetting.file.vatExample', {
+                          rate: formatPercent(percent, format),
+                          gross: number(Number(addDecimals(['100', percent]))),
+                        })}`}
                     </p>
                   )}
+                  {mayDownload && (
+                    <>
+                      <p className="import-link">
+                        <Button className="link-button" isDisabled={loading} onPress={() => void template()}>
+                          {text('import.template')}
+                        </Button>
+                      </p>
+                      <p className="muted import-hint">{text('priceSetting.file.templateHint')}</p>
+                      {templateFailure && (
+                        <p role="alert" className="error">
+                          {templateRefused(templateFailure.cause)}
+                        </p>
+                      )}
+                    </>
+                  )}
+                  {lines.length > 0 && (
+                    <div role="alert" className="state-error import-problem">
+                      <WarningIcon />
+                      <div>
+                        {lines.map((line) => (
+                          <div key={line}>{line}</div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  <p className="import-step">
+                    <Button className="journal-button import-pick" isDisabled={loading || unsure} onPress={() => picker.current?.click()}>
+                      <UploadIcon />
+                      {text('import.choose')}
+                    </Button>
+                    {file && (
+                      <span className="import-picked">
+                        <FileIcon />
+                        <strong>{file.name}</strong>
+                      </span>
+                    )}
+                    {file && !match && !loading && !unsure && (
+                      <Button className="link-button" onPress={() => void openColumns(file)}>
+                        {text('columnMatch.change')}
+                      </Button>
+                    )}
+                  </p>
+                  <p className="muted import-hint">{text('priceSetting.file.limit')}</p>
+                  {loading && (
+                    <p role="status" className="import-busy">
+                      {text('import.loading')}
+                    </p>
+                  )}
+                  {match && file && (
+                    <ColumnMatch
+                      match={match}
+                      onChange={(change) => setMatch((latest) => latest && change(latest))}
+                      relook={(choice) => lookPriceFile(file, intl.locale.split('-')[0], choice)}
+                      problems={unmatched}
+                      disabled={loading || unsure}
+                    />
+                  )}
+                  {rows.length > 0 && (
+                    <div className="import-rows">
+                      <table aria-label={text('import.rows')}>
+                        <thead>
+                          <tr>
+                            <th>{text('import.column.row')}</th>
+                            <th>{text('import.column.reason')}</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {rows.map((row) => (
+                            <tr key={row.row} className="import-invalid">
+                              <td className="import-number" data-label={text('import.column.row')}>
+                                {row.row}
+                              </td>
+                              <td className="import-reasons">
+                                {row.errors.map((error, index) => (
+                                  <div key={index}>
+                                    {error.column ? <b>{`${text('import.columnNumber', { number: error.column })}: `}</b> : null}
+                                    {rowError(error, row.row)}
+                                  </div>
+                                ))}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
                 </>
-              )}
-              {lines.length > 0 && (
-                <div role="alert" className="state-error import-problem">
-                  <WarningIcon />
-                  <div>
-                    {lines.map((line) => (
-                      <div key={line}>{line}</div>
-                    ))}
-                  </div>
-                </div>
-              )}
-              <p className="import-step">
-                <Button className="journal-button import-pick" isDisabled={loading || unsure} onPress={() => picker.current?.click()}>
-                  <UploadIcon />
-                  {text('import.choose')}
-                </Button>
-                {file && (
-                  <span className="import-picked">
-                    <FileIcon />
-                    <strong>{file.name}</strong>
-                  </span>
-                )}
-              </p>
-              <p className="muted import-hint">{text('priceSetting.file.limit')}</p>
-              {loading && (
-                <p role="status" className="import-busy">
-                  {text('import.loading')}
-                </p>
-              )}
-              {match && (
-                <ColumnMatch
-                  match={match}
-                  onChange={(change) => setMatch((latest) => latest && change(latest))}
-                  problems={unmatched}
-                  disabled={loading || unsure}
-                />
-              )}
-              {rows.length > 0 && (
-                <div className="import-rows">
-                  <table aria-label={text('import.rows')}>
-                    <thead>
-                      <tr>
-                        <th>{text('import.column.row')}</th>
-                        <th>{text('import.column.reason')}</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {rows.map((row) => (
-                        <tr key={row.row} className="import-invalid">
-                          <td className="import-number" data-label={text('import.column.row')}>
-                            {row.row}
-                          </td>
-                          <td className="import-reasons">
-                            {row.errors.map((error, index) => (
-                              <div key={index}>
-                                {error.column ? <b>{`${text('import.columnNumber', { number: error.column })}: `}</b> : null}
-                                {rowError(error, row.row)}
-                              </div>
-                            ))}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
               )}
             </div>
 
             <div className="selection-foot">
               <div className="selection-answers">
                 <Button className="journal-button" isDisabled={loading} onPress={close}>
-                  {text(unsure ? 'form.close' : 'journal.confirm.cancel')}
+                  {text(unsure || made ? 'form.close' : 'journal.confirm.cancel')}
                 </Button>
-                <Button
-                  className="journal-button primary"
-                  isDisabled={loading || !file || unsure || unmatched.length > 0}
-                  onPress={() => file && void load(file)}
-                >
-                  {text('import.load')}
-                </Button>
+                {made ? (
+                  <Button className="journal-button primary" autoFocus onPress={() => onLoaded(made.id)}>
+                    {text('priceSetting.file.open')}
+                  </Button>
+                ) : (
+                  <Button
+                    className="journal-button primary"
+                    isDisabled={loading || !file || unsure || unmatched.length > 0}
+                    onPress={() => file && void load(file)}
+                  >
+                    {text('import.load')}
+                  </Button>
+                )}
               </div>
             </div>
           </div>

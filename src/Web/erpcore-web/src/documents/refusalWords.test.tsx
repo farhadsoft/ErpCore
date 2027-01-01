@@ -54,8 +54,8 @@ const next = () => text(document.querySelector('.problem-next'))
 const sentence = () => text(screen.getByRole('alertdialog').querySelector('.confirm-text p')?.firstChild as Element)
 
 /** Posts the stored draft and returns once the refusal is on screen. */
-async function refusedPost(refusal: () => Response, show = () => void wrap(<InvoiceForm id="i-1" onClose={() => undefined} />), post = 'Təsdiqlə', yes = 'Bəli') {
-  stubApi({ [`GET ${INVOICE}`]: () => json(200, stored({ lines: [milk] })), [`POST ${INVOICE}/post`]: refusal })
+async function refusedPost(refusal: () => Response, show = () => void wrap(<InvoiceForm id="i-1" onClose={() => undefined} />), post = 'Təsdiqlə', yes = 'Bəli', lines = [milk]) {
+  stubApi({ [`GET ${INVOICE}`]: () => json(200, stored({ lines })), [`POST ${INVOICE}/post`]: refusal })
   show()
   fireEvent.click(await screen.findByRole('button', { name: post }))
   fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: new RegExp(`^${yes}`) }))
@@ -63,20 +63,24 @@ async function refusedPost(refusal: () => Response, show = () => void wrap(<Invo
   await waitFor(() => expect(screen.queryByRole('group')).toBeNull())
 }
 
+/* A short stock that points at one line is said under it, with no window (ERPCO-993). Two rows of the goods name neither: the window says it. */
+const twice = [milk, { ...milk, id: 'l-2', lineNo: 2 }]
+const refusedShort = (refusal: () => Response, show?: () => undefined, post?: string, yes?: string) => refusedPost(refusal, show, post, yes, twice)
+
 describe('a refusal on a document says the sentence first and keeps code and trace id apart (GH #814)', () => {
   it('words a short stock in az, with the unit, the next step and the reference on their own lines', async () => {
-    await refusedPost(() => shortage(PARENT))
+    await refusedShort(() => shortage(PARENT))
 
-    expect(sentence()).toBe('Sənəd təsdiqlənmədi (sətir 1): Süd 1 L (S-1): anbarda kifayət qədər yoxdur. Mövcud: 2 Litr, tələb olunan: 5 Litr.')
+    expect(sentence()).toBe('Sənəd təsdiqlənmədi: Süd 1 L (S-1): anbarda kifayət qədər yoxdur. Mövcud: 2 Litr, tələb olunan: 5 Litr.')
     expect(next()).toBe('Satış qaralama kimi saxlanılıb. Miqdarı azaldın və ya başqa anbar seçin. Mal gəlibsə, əvvəlcə onu anbara mədaxil etmək lazımdır.')
     expect(reference()).toBe(`Dəstək üçün: inventory.insufficient_stock · ${TRACE}`)
     expect(screen.getByRole('alertdialog').textContent).not.toContain('[')
   })
 
   it('says the same in en', async () => {
-    await refusedPost(() => shortage(PARENT), () => void inEnglish(), 'Post', 'Yes')
+    await refusedShort(() => shortage(PARENT), () => void inEnglish(), 'Post', 'Yes')
 
-    expect(sentence()).toBe('The document was not posted (line 1): Not enough stock of Süd 1 L (S-1): 2 Litre available, 5 Litre requested.')
+    expect(sentence()).toBe('The document was not posted: Not enough stock of Süd 1 L (S-1): 2 Litre available, 5 Litre requested.')
     expect(next()).toBe('The sale is saved as a draft. Reduce the quantity or choose another warehouse. If the goods have arrived, receive them into stock first.')
     expect(reference()).toBe(`For support: inventory.insufficient_stock · ${TRACE}`)
   })
@@ -92,7 +96,7 @@ describe('a refusal on a document says the sentence first and keeps code and tra
   })
 
   it('draws no reference line for an answer without a valid trace id', async () => {
-    await refusedPost(() => shortage('<img src=x>'))
+    await refusedShort(() => shortage('<img src=x>'))
 
     expect(next()).toBeDefined()
     expect(document.querySelector('.problem-reference')).toBeNull()
@@ -337,9 +341,19 @@ describe('a member who cannot receive goods is told whom to ask (GH #1139)', () 
 
   it('under a refused post', async () => {
     seller()
-    await refusedPost(() => shortage(PARENT), () => void inEnglish(), 'Post', 'Yes')
+    await refusedShort(() => shortage(PARENT), () => void inEnglish(), 'Post', 'Yes')
 
     expect(next()).toBe(`The sale is saved as a draft. ${advice}`)
+  })
+
+  it('under the short line of a refused post, which has no window (ERPCO-993)', async () => {
+    seller()
+    stubApi({ [`GET ${INVOICE}`]: () => json(200, stored({ lines: [milk] })), [`POST ${INVOICE}/post`]: () => shortage(PARENT) })
+    inEnglish()
+    fireEvent.click(await screen.findByRole('button', { name: 'Post' }))
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: /^Yes/ }))
+
+    await waitFor(() => expect(text(document.querySelector('.line-short'))).toContain(`The sale is saved as a draft. ${advice}`))
   })
 
   it('in the warning before posting', async () => {

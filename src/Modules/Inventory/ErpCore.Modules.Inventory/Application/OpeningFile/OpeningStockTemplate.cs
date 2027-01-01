@@ -83,12 +83,16 @@ internal static class OpeningStockTemplate
             OpeningFileReader.ProductName => CellSanitizer.Text(row.Name),
             OpeningFileReader.Unit => words.UnitName(row.UnitCode),
             // More than zero, as a row has to be: a list may hold a price of nothing.
-            OpeningFileReader.UnitCost => row.UnitCost is > 0m and var cost ? cost.ToString("0.00##", point) : "",
+            OpeningFileReader.UnitCost => row.UnitCost is > 0m and var cost ? CostText(cost, point) : "",
             _ => "",
         })]).ToList();
         return ImportTemplateWriter.Write(
             goods is { Parts: > 1 } ? $"opening-stock-{goods.Part}" : "opening-stock", words.Sheet, headers, texts.Sheet, notes, rows);
     }
+
+    /// <summary>Two decimals, else four: the reader refuses a cost written with three, which has two readings.</summary>
+    private static string CostText(decimal cost, CultureInfo culture) =>
+        cost.ToString(decimal.Round(cost, 2) == cost ? "0.00" : "0.0000", culture);
 
     /// <summary>The fields a file may carry, called as the template calls them.</summary>
     public static IReadOnlyList<ImportLookField> Fields(string? language, bool characteristics, bool vatPayer)
@@ -152,7 +156,7 @@ internal sealed record OpeningTemplateWords
     private static readonly OpeningTemplateWords English = new()
     {
         Sheet = "Opening stock",
-        Warehouse = "The code of a warehouse you already have.",
+        Warehouse = "The code or the name of a warehouse you already have.",
         Product = "The code of a product you already have.",
         Characteristic = "Only for a product kept by series: the series. Leave it empty for other products.",
         Decimals = "It is rounded to 4 decimals.",
@@ -170,7 +174,7 @@ internal sealed record OpeningTemplateWords
     private static readonly OpeningTemplateWords Azerbaijani = new()
     {
         Sheet = "İlkin qalıqlar",
-        Warehouse = "Şirkətdə artıq olan anbarın kodu.",
+        Warehouse = "Şirkətdə artıq olan anbarın kodu və ya adı.",
         Product = "Şirkətdə artıq olan malın kodu.",
         Characteristic = "Yalnız seriyası izlənən mal üçün: seriya. Başqa mallarda boş saxlayın.",
         Decimals = "4 onluq rəqəmə qədər yuvarlaqlaşdırılır.",
@@ -188,7 +192,7 @@ internal sealed record OpeningTemplateWords
     private static readonly OpeningTemplateWords Ukrainian = new()
     {
         Sheet = "Початкові залишки",
-        Warehouse = "Код складу, який уже є в компанії.",
+        Warehouse = "Код або назва складу, який уже є в компанії.",
         Product = "Код товару, який уже є в компанії.",
         Characteristic = "Лише для товару, який обліковується за серіями: серія. Для інших товарів залиште порожнім.",
         Decimals = "Округлюється до 4 знаків після коми.",
@@ -206,7 +210,7 @@ internal sealed record OpeningTemplateWords
     private static readonly OpeningTemplateWords Polish = new()
     {
         Sheet = "Stany początkowe",
-        Warehouse = "Kod magazynu, który firma już ma.",
+        Warehouse = "Kod lub nazwa magazynu, który firma już ma.",
         Product = "Kod produktu, który firma już ma.",
         Characteristic = "Tylko dla produktu prowadzonego według serii: seria. Dla innych produktów zostaw puste.",
         Decimals = "Zaokrąglana do 4 miejsc po przecinku.",

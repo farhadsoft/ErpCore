@@ -141,9 +141,9 @@ const ticked = async () => (await lines()).map((line) => line.hasAttribute('data
 const line = async (title: string) => (await lines()).find((one) => one.querySelector('.home-first-name')?.textContent === title)!
 /** Home has drawn the company's day, so the card has started whatever it was going to read. */
 const dated = () => waitFor(() => expect(document.querySelector('.home-date')?.textContent).toBeTruthy())
-/** What this list asked for: Home asks for its date, and "Today" above the sections for the day and whether there is VAT. */
-const reads = () =>
-  asked.filter((path) => !['/api/identity/company/calendar', '/api/reporting/dashboard/day', '/api/sales/vat-status'].includes(path))
+/** What this list asked for: Home asks for its date, and "Today" above the sections for the day, the tills and whether there is VAT. */
+const HOMES_OWN = ['/api/identity/company/calendar', '/api/reporting/dashboard/day', '/api/payments/tills', '/api/sales/vat-status']
+const reads = () => asked.filter((path) => !HOMES_OWN.includes(path))
 
 const ALL = [
   'Şirkətin ünvanını və telefonunu yazın',
@@ -385,7 +385,7 @@ describe('the optional lines under the first-day list (ERPCO-962)', () => {
 
     expect(await moreNames()).toEqual(MORE)
     expect(await moreTicked()).toEqual([false, false, false])
-    expect(within(await moreList()).getByText('müştərilər və təchizatçılar')).toBeTruthy()
+    expect(within(await moreList()).getByText('əvvəlcə müştəri və təchizatçıları əlavə edin')).toBeTruthy()
     expect(within(await card()).getByText('Hazır: 0 / 7')).toBeTruthy()
   })
 
@@ -450,7 +450,7 @@ describe('the optional lines under the first-day list (ERPCO-962)', () => {
     renderHome()
 
     expect(await moreNames()).toEqual(MORE)
-    expect((await moreLines())[1].querySelector('.home-first-hint')?.textContent).toBe('təchizatçılar')
+    expect((await moreLines())[1].querySelector('.home-first-hint')?.textContent).toBe('əvvəlcə təchizatçıları əlavə edin')
 
     cleanup()
     data.supplierDebts = 1

@@ -196,11 +196,11 @@ internal sealed class ProductReports(
         var sums = all;
         if (query.Search is { } search)
         {
-            var needle = LikePattern.FoldSearch(search);
+            var words = LikePattern.SearchWords(search);
             var scanned = await products.FindByBarcodeAsync(search, cancellationToken);
             rows = [.. rows.Where(row => row.ProductId == scanned
-                || LikePattern.FoldSearch(row.Name).Contains(needle, StringComparison.Ordinal)
-                || LikePattern.FoldSearch(row.Code).Contains(needle, StringComparison.Ordinal))];
+                || LikePattern.HasWords(row.Name, words)
+                || LikePattern.HasWords(row.Code, words))];
             var found = rows.Select(row => row.ProductId).ToHashSet();
             sums = [.. all.Where(sum => found.Contains(sum.ProductId!.Value))];
         }

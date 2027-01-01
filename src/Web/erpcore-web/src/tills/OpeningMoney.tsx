@@ -1,13 +1,15 @@
-import { useId, useState, type FormEvent } from 'react'
+import { useEffect, useId, useState, type FormEvent } from 'react'
 import { useIntl } from 'react-intl'
 import { useAuth } from '../auth/AuthProvider'
 import { can, isLimited } from '../auth/session'
 import { OPENING_BALANCE_COUNTRIES } from '../catalog/openingBalanceCountries'
+import { ConfirmDialog } from '../components/ConfirmDialog'
 import { ProblemText } from '../components/ProblemText'
 import { LoadError, Skeleton } from '../components/states'
 import { DecimalInput } from '../documents/DecimalInput'
 import { showTyped } from '../documents/draft'
 import { useFailureText } from '../documents/useFailureText'
+import { ProblemError } from '../metadata/api'
 import { useLostAnswer } from '../documents/useLostAnswer'
 import { MoneyText, useDisplayFormat } from '../i18n/displayFormat'
 import { formatDate } from '../i18n/format'
@@ -17,7 +19,7 @@ import { addDecimals } from '../journal/decimal'
 import { ReverseForm } from '../journal/ReverseForm'
 import { useReason } from '../i18n/useProblemTitle'
 import { useRead } from '../ledger/useRead'
-import { normalizeDecimal } from '../metadata/fields'
+import { amountWire, useAmountMark } from '../components/amountMark'
 import { OpeningSupplierDebts } from '../payables/OpeningSupplierDebts'
 import { ActionKeys } from '../sales/actionKeys'
 import {
@@ -42,6 +44,9 @@ type Figure = { key: string; method: 'cash' | 'bank'; warehouseId: string | null
 
 const AMOUNT = /^\d+(\.\d{1,2})?$/
 
+/** How often the figures are read again while the journal has not taken one, each wait twice the last: about half a minute. */
+const JOURNAL_LOOKS = 5
+
 /** The figure that counts: not a reversal, and not taken back. */
 const liveOf = (rows: readonly Opening[], method: Opening['method'], warehouseId: string | null) =>
   rows.find((row) => row.method === method && row.warehouseId === warehouseId && !row.reversesId && !row.reversedById)
@@ -56,7 +61,8 @@ export function OpeningMoney({ atDebts }: { atDebts?: boolean }) {
   const [keys] = useState(() => new ActionKeys())
   const [reversing, setReversing] = useState<Figure | null>(null)
   const [said, setSaid] = useState<MessageKey | null>(null)
-  const read = useRead(`openings:${version}`, async (signal) => {
+  const [looks, setLooks] = useState(0)
+  const read = useRead(`openings:${version}:${looks}`, async (signal) => {
     const [openings, tills] = await Promise.all([readOpenings(signal), listTills(signal)])
     return { openings, tills: tills.rows }
   })
@@ -76,8 +82,18 @@ export function OpeningMoney({ atDebts }: { atDebts?: boolean }) {
   // Where customers' old debts are not entered, a screen opened for the old debts goes to the suppliers'.
   const suppliersOnly = !!debts?.country && !OPENING_BALANCE_COUNTRIES.includes(debts.country)
 
+  // The journal takes a figure a moment after it is saved, and only then can it be taken back: the figures are read again until
+  // it has, so the button appears without the screen being opened again.
+  const waits = !!shown?.openings.rows.some((row) => row.books === 'pending' && !row.reversesId && !row.reversedById)
+  useEffect(() => {
+    if (!waits || read.loading || looks >= JOURNAL_LOOKS) return
+    const timer = setTimeout(() => setLooks(looks + 1), 1000 * 2 ** looks)
+    return () => clearTimeout(timer)
+  }, [waits, read.loading, looks])
+
   function changed(text: MessageKey | null) {
     setSaid(text)
+    setLooks(0)
     setVersion((current) => current + 1)
   }
 
@@ -95,6 +111,7 @@ export function OpeningMoney({ atDebts }: { atDebts?: boolean }) {
         <DebtFile
           side={fileOf}
           startDate={shown.openings.startDate}
+          noCustomerDebts={suppliersOnly}
           onClose={() => {
             setFileOf(null)
             setLoads((current) => current + 1)
@@ -253,7 +270,7 @@ function Figures({ openings, tills, enters, keys, owes, onChanged, onReverse }: 
                 {figure.live ? (
                   <Entered figure={figure} opening={figure.live} reverses={enters} onReverse={() => onReverse(figure)} />
                 ) : enters ? (
-                  <Enter figure={figure} startDate={startDate} keys={keys} onChanged={onChanged} />
+                  <Enter figure={figure} startDate={startDate} currency={currency} keys={keys} onChanged={onChanged} />
                 ) : (
                   <>
                     <strong>{figure.name}</strong>
@@ -295,7 +312,10 @@ function StartDate({ date, changes, onSaved }: { date: string | null; changes: b
       setOpen(false)
       onSaved()
     } catch (cause) {
-      setError(failure(cause))
+      // A day still to come is no fault to report to support: it is said what to do, with no code.
+      if (cause instanceof ProblemError && cause.code === 'payments.date_future')
+        setError({ text: intl.formatMessage(message('opening.start.future'), { date: formatDate(typed, format) }) })
+      else setError(failure(cause))
     } finally {
       setBusy(false)
     }
@@ -375,14 +395,21 @@ function Entered({ figure, opening, reverses, onReverse }: { figure: Figure; ope
   )
 }
 
-type EnterProps = { figure: Figure; startDate: string; keys: ActionKeys; onChanged: (said: MessageKey | null) => void }
+type EnterProps = {
+  figure: Figure
+  startDate: string
+  currency: string
+  keys: ActionKeys
+  onChanged: (said: MessageKey | null) => void
+}
 
 /** The fields of one figure. A shop's till may start later than the company; the bank starts with it. */
-function Enter({ figure, startDate, keys, onChanged }: EnterProps) {
+function Enter({ figure, startDate, currency, keys, onChanged }: EnterProps) {
   const intl = useIntl()
   const format = useDisplayFormat()
   const failure = useFailureText()
   const lostAnswer = useLostAnswer()
+  const amountMark = useAmountMark()
   const id = useId()
   const label = (key: MessageKey) => intl.formatMessage(message(key))
   const dated = figure.warehouseId !== null
@@ -391,14 +418,16 @@ function Enter({ figure, startDate, keys, onChanged }: EnterProps) {
   const [amount, setAmount] = useState('')
   const [error, setError] = useState<Said | null>(null)
   const [busy, setBusy] = useState(false)
+  // A figure is entered once, so it is shown back before it is saved.
+  const [asked, setAsked] = useState<OpeningInput | null>(null)
 
-  async function save(event: FormEvent) {
+  function ask(event: FormEvent) {
     event.preventDefault()
     // The figure is on its way: a second Enter must not send it again.
     if (busy) return
-    const wire = normalizeDecimal(amount.trim())
+    const wire = amountWire(amount)
     if (!AMOUNT.test(wire) || (dated && !date)) {
-      setError({ text: label(AMOUNT.test(wire) ? 'refusal.payments.date_invalid' : 'opening.amount.invalid') })
+      setError({ text: AMOUNT.test(wire) ? label('refusal.payments.date_invalid') : (amountMark(amount) ?? label('opening.amount.invalid')) })
       return
     }
     const input: OpeningInput = {
@@ -407,6 +436,11 @@ function Enter({ figure, startDate, keys, onChanged }: EnterProps) {
       ...(figure.warehouseId !== null && { date, warehouseId: figure.warehouseId }),
     }
     setError(null)
+    setAsked(input)
+  }
+
+  async function save(input: OpeningInput) {
+    setAsked(null)
     setBusy(true)
     try {
       await keys.run(`opening:${JSON.stringify(input)}`, (key) => recordOpening(input, key))
@@ -422,7 +456,7 @@ function Enter({ figure, startDate, keys, onChanged }: EnterProps) {
   }
 
   return (
-    <form className="opening-form" noValidate aria-label={figure.name} onSubmit={(event) => void save(event)}>
+    <form className="opening-form" noValidate aria-label={figure.name} onSubmit={ask}>
       <strong>{figure.name}</strong>
       {dated && (
         <label>
@@ -433,6 +467,7 @@ function Enter({ figure, startDate, keys, onChanged }: EnterProps) {
       <label>
         {label('payment.amount')}
         <DecimalInput
+          money="listed"
           label={label('payment.amount')}
           value={amount}
           invalid={error !== null}
@@ -453,6 +488,21 @@ function Enter({ figure, startDate, keys, onChanged }: EnterProps) {
         <p id={`${id}error`} role="alert" className="field-error">
           <ProblemText said={error} />
         </p>
+      )}
+      {asked && (
+        <ConfirmDialog
+          title={label('opening.confirm.title')}
+          details={[
+            [label('opening.where'), figure.name],
+            [label('opening.date'), formatDate(asked.date ?? startDate, format)],
+            [label('payment.amount'), <MoneyText key="amount" amount={asked.amount} currency={currency} />],
+          ]}
+          message={label('opening.once')}
+          confirmLabel={label('form.action.save')}
+          cancelLabel={label('journal.confirm.cancel')}
+          onConfirm={() => void save(asked)}
+          onCancel={() => setAsked(null)}
+        />
       )}
     </form>
   )

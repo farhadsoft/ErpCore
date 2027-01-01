@@ -68,6 +68,12 @@ type Server = {
   logoRefusal?: string
   /** The ledger postings that failed and are not resolved. */
   postingFailures: unknown[]
+  /** What is still open when the books are closed: how many of each (ERPCO-1049). */
+  stillOpen: { differences: number; salesDrafts: number; stockDrafts: number; counts: number; unposted: number }
+  /** Check 1's figures are held back from this member: it comes without an answer. */
+  withheld: boolean
+  /** Reads answered 500, as their path. */
+  broken: Set<string>
   /** Requests answered 403, as `METHOD path`. */
   denied: Set<string>
   calls: { method: string; path: string; body: unknown }[]
@@ -97,9 +103,50 @@ const json = (body: unknown, status = 200) =>
 const noContent = () => new Response(null, { status: 204 })
 const problem = (status: number, title: string, code?: string) => json({ title, code }, status)
 
+/** The open receipts, and one saved after the closing day, which is not counted (ERPCO-1048). */
+function stockDrafts(kind: string | null): Response {
+  if (server.broken.has('/api/inventory/documents/drafts')) return problem(500, 'Something failed.')
+  const days = kind === 'receipt' ? [...Array<string>(server.stillOpen.stockDrafts).fill('2026-11-30'), '2026-12-05'] : []
+  return json({ items: days.map((savedOn, n) => ({ id: `sd-${n}`, kind, savedOn, deletionMarked: false })), nextCursor: null })
+}
+
 function answer(method: string, path: string, body: unknown): Response {
   if (server.denied.has(`${method} ${path}`)) return problem(403, 'Forbidden')
+  if (server.broken.has(path)) return problem(500, 'Something failed.')
   const tenant = session.tenantId
+
+  const checks = (numbers: number[], differing: number) =>
+    numbers.map((number, index) => ({
+      number,
+      key: `check-${number}`,
+      documents: '10.00',
+      journal: '10.00',
+      difference: '0.00',
+      matches: index >= differing,
+    }))
+  if (path === '/api/reporting/month-end') {
+    const answered = checks([1, 2, 3, 4], server.stillOpen.differences)
+    return json({ currency: 'AZN', checks: answered.map((check) => (server.withheld && check.number === 1 ? { ...check, matches: null } : check)) })
+  }
+  if (path === '/api/payments/month-end') {
+    return json({ currency: 'AZN', checks: checks([5, 6, 7], 0), tillsBelowZero: [], counts: { total: 0, differing: [] } })
+  }
+  if (path === '/api/sales/invoices/drafts/count') return json({ count: server.stillOpen.salesDrafts })
+  if (path === '/api/ledger/unposted') return json({ total: server.stillOpen.unposted, documents: [] })
+  if (path === '/api/inventory/counts') {
+    return json(
+      Array.from({ length: server.stillOpen.counts }, (_, n) => ({
+        id: `cn-${n}`,
+        number: null,
+        status: 'draft',
+        warehouseId: 'w-1',
+        createdAt: '2026-11-30T10:00:00Z',
+        documentDate: null,
+        lineCount: 1,
+        employeeName: null,
+      })),
+    )
+  }
 
   if (path === '/api/identity/company') {
     if (method === 'GET') return json(server.companies[tenant])
@@ -210,6 +257,9 @@ beforeEach(() => {
     lifetimeBounds: { minHours: 2, maxHours: 100 },
     closedUntil: null,
     postingFailures: [],
+    stillOpen: { differences: 0, salesDrafts: 0, stockDrafts: 0, counts: 0, unposted: 0 },
+    withheld: false,
+    broken: new Set(),
     denied: new Set(),
     calls: [],
   }
@@ -224,6 +274,7 @@ beforeEach(() => {
       const path = input.split('?')[0]
       const body = typeof init.body === 'string' ? (JSON.parse(init.body) as unknown) : init.body
       if (method !== 'GET') server.calls.push({ method, path, body })
+      if (path === '/api/inventory/documents/drafts') return stockDrafts(new URLSearchParams(input.split('?')[1]).get('kind'))
       return answer(method, path, body)
     }),
   )
@@ -441,10 +492,124 @@ describe('Company tab', () => {
 
     change(await closingBox(), '2026-11-30')
     click('Save closing date')
+    // Nothing of what may be open can be read with this right alone, so the question says so (ERPCO-1049).
+    expect(await screen.findByText('Not everything could be checked.')).toBeTruthy()
+    click('Yes')
 
     await waitFor(() => expect(server.closedUntil).toBe('2026-11-30'))
     expect(screen.queryByText(unresolvedWarning)).toBeNull()
     expect(vi.mocked(fetch).mock.calls.map(([url]) => String(url)).join()).not.toContain('posting-failures')
+  })
+
+  const asked = () => vi.mocked(fetch).mock.calls.map(([url]) => String(url))
+  /** The question's lines without their links. */
+  const openLines = (question: HTMLElement) => Array.from(question.querySelectorAll('li > span:first-child'), (line) => line.textContent)
+
+  /** Asks to close up to 30 November with something of every kind open. */
+  async function askToClose(stillOpen: Partial<Server['stillOpen']> = {}) {
+    server.stillOpen = { differences: 2, salesDrafts: 4, stockDrafts: 2, counts: 1, unposted: 1, ...stillOpen }
+    await openSettings('Company')
+    const day = await closingBox()
+    change(day, '2026-11-30')
+    click('Save closing date')
+    return { day, question: await screen.findByRole('alertdialog') }
+  }
+
+  it('lists what is still open before closing and asks, the safe answer first (ERPCO-1049)', async () => {
+    const { day, question } = await askToClose()
+
+    expect(openLines(question)).toEqual([
+      'November 2026: checks with a difference: 2',
+      'Draft sales documents: 4',
+      'Draft stock documents: 2',
+      'Unfinished stock counts: 1',
+      'Not in the journal: 1',
+    ])
+    expect(within(question).getByText(/Nothing can then be dated on 2026-11-30 or earlier\. Close anyway\?/)).toBeTruthy()
+    expect(within(question).queryByText('Not everything could be checked.')).toBeNull()
+    await waitFor(() => expect(document.activeElement?.textContent).toMatch(/^No/))
+    expect(asked()).toContain('/api/reporting/month-end?month=2026-11')
+    expect(asked()).toContain('/api/payments/month-end?month=2026-11')
+    expect(asked()).toContain('/api/sales/invoices/drafts/count?to=2026-11-30')
+    expect(asked()).toContain('/api/inventory/counts?status=draft&to=2026-11-30')
+
+    click('No')
+    expect(server.calls).toEqual([])
+    expect(day.value).toBe('2026-11-30')
+
+    await waitFor(() => expect(day.disabled).toBe(false))
+    click('Save closing date')
+    await screen.findByRole('alertdialog')
+    click('Yes')
+    await waitFor(() => expect(server.closedUntil).toBe('2026-11-30'))
+    expect(await screen.findByText('Saved.')).toBeTruthy()
+  })
+
+  it.each([
+    ['a difference', { differences: 1 }, 'November 2026: checks with a difference: 1'],
+    ['a sales draft', { salesDrafts: 1 }, 'Draft sales documents: 1'],
+    ['a stock draft', { stockDrafts: 1 }, 'Draft stock documents: 1'],
+    ['an unfinished count', { counts: 1 }, 'Unfinished stock counts: 1'],
+    ['an entry missing from the journal', { unposted: 1 }, 'Not in the journal: 1'],
+  ])('asks when %s is all that is open (ERPCO-1049)', async (_, one, line) => {
+    const { question } = await askToClose({ differences: 0, salesDrafts: 0, stockDrafts: 0, counts: 0, unposted: 0, ...one })
+
+    expect(openLines(question)).toEqual([line])
+    expect(server.calls).toEqual([])
+  })
+
+  it('asks, and does not save by itself, when a check cannot be read (ERPCO-1049)', async () => {
+    server.broken.add('/api/sales/invoices/drafts/count')
+    const { question } = await askToClose({ differences: 0, salesDrafts: 0, stockDrafts: 0, counts: 0, unposted: 0 })
+
+    expect(within(question).getByText('Not everything could be checked.')).toBeTruthy()
+    expect(within(question).getByRole('button', { name: 'Month end' })).toBeTruthy()
+    expect(server.calls).toEqual([])
+    click('Yes')
+    await waitFor(() => expect(server.closedUntil).toBe('2026-11-30'))
+  })
+
+  it('asks when the figures of a check are held back, though nothing else is open (ERPCO-1049)', async () => {
+    server.withheld = true
+    const { question } = await askToClose({ differences: 0, salesDrafts: 0, stockDrafts: 0, counts: 0, unposted: 0 })
+
+    expect(within(question).getByText('Not everything could be checked.')).toBeTruthy()
+    expect(openLines(question)).toEqual([])
+    expect(server.calls).toEqual([])
+  })
+
+  it('saves nothing when the page is left while the stored date is read (ERPCO-1049)', async () => {
+    await openSettings('Company')
+    change(await closingBox(), '2026-11-30')
+    let release = () => {}
+    const answered = vi.mocked(fetch).getMockImplementation()!
+    vi.mocked(fetch).mockImplementationOnce(
+      (...request) =>
+        new Promise((resolve) => {
+          release = () => resolve(answered(...request))
+        }),
+    )
+    click('Save closing date')
+    cleanup()
+    release()
+    await new Promise((resolve) => setTimeout(resolve, 100))
+
+    expect(server.calls).toEqual([])
+  })
+
+  it.each([
+    ['Sales documents', '/api/sales/invoices?', ['kind=invoice', 'status=draft', 'to=2026-11-30']],
+    ['Returns', '/api/sales/invoices?', ['kind=credit_note', 'status=draft', 'to=2026-11-30']],
+    ['Stocktaking', '/api/inventory/counts?', ['status=draft', 'to=2026-11-30', 'limit=']],
+    ['Month end', '/api/reporting/month-end?', ['month=2026-11']],
+  ])('leads from the question to %s and saves nothing (ERPCO-1049)', async (name, path, query) => {
+    const { question } = await askToClose()
+    vi.mocked(fetch).mockClear()
+    fireEvent.click(within(question).getByRole('button', { name }))
+
+    await waitFor(() => expect(asked().some((url) => url.startsWith(path) && query.every((part) => url.includes(part)))).toBe(true))
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(server.calls).toEqual([])
   })
 
   it('shows the saved profile, saves every field and shows it after a reload', async () => {

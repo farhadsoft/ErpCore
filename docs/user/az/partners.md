@@ -85,7 +85,7 @@ Satış sifarişində və ya qaimədə müştəri seçiləndə sahənin yanında
 
 ## Siyahıda axtarış
 
-Siyahının üstündəki **Axtarış** qutusuna yazın. Siyahı yazdıqca serverdə süzülür, ona görə bütün səhifələrdə axtarılır. **Axtarış sahəsi**-ndə **Bütün sahələr** və ya bir mətn sahəsi seçilir. `i`, `ı`, `I` və `İ` eyni hərf sayılır; `e` və `ə`, `s` və `ş`, `c` və `ç`, `o` və `ö`, `u` və `ü`, `g` və `ğ` də eyni sayılır: "sefeq" yazanda "Şəfəq" tapılır. **CSV** və **XLSX** süzülmüş siyahını yükləyir. Uyğun qeyd yoxdursa, "Heç nə tapılmadı." yazılır.
+Siyahının üstündəki **Axtarış** qutusuna yazın. Siyahı yazdıqca serverdə süzülür, ona görə bütün səhifələrdə axtarılır. **Axtarış sahəsi**-ndə **Bütün sahələr** və ya bir mətn sahəsi seçilir. `i`, `ı`, `I` və `İ` eyni hərf sayılır; `e` və `ə`, `s` və `ş`, `c` və `ç`, `o` və `ö`, `u` və `ü`, `g` və `ğ` də eyni sayılır: "sefeq" yazanda "Şəfəq" tapılır. Bir neçə söz istənilən sıra ilə yazıla bilər: hər biri eyni sahənin istənilən yerində tapılır, məsələn, "boya 10" yazanda "Boya ağ 10 l" tapılır. **CSV** və **XLSX** süzülmüş siyahını yükləyir. Uyğun qeyd yoxdursa, "Heç nə tapılmadı." yazılır.
 
 ## Siyahını yükləmək
 
@@ -93,11 +93,11 @@ Filtrin yanındakı **CSV** və **XLSX** müştəri və ya təchizatçı siyahı
 
 ## Müştəriləri fayldan yükləmək
 
-**Müştəri** siyahısının üstündəki **Fayldan yüklə** bir fayldan çoxlu müştəri yaradır. `parties.write` icazəsi lazımdır; o yoxdursa düymə görünmür. Təchizatçılar bu yolla yüklənmir.
+**Müştəri** siyahısının üstündəki **Fayldan yüklə** bir fayldan çoxlu müştəri yaradır. `parties.write` icazəsi lazımdır; o yoxdursa düymə görünmür. Təchizatçılar da eyni yolla yüklənir: [Təchizatçıları fayldan yükləmək](#təchizatçıları-fayldan-yükləmək).
 
 1. **Satış > Müştərilər** açın və **Fayldan yüklə** basın.
 2. **Nümunə (XLSX)** basın. Sütun adları və icazə verilən dəyərlər nümunənin içindədir; şirkətinizin əlavə etdiyi hər sahə üçün də sütun var.
-3. Doldurun: hər sətirdə bir müştəri. Əvvəldəki sıfırlar itməsin deyə **VÖEN** sütununu mətn kimi formatlayın. `.xlsx` (birinci vərəq) və ya UTF-8 `.csv` faylı qəbul olunur, ən çox 2 MB və 2 000 sətir.
+3. Doldurun: hər sətirdə bir müştəri. Əvvəldəki sıfırlar itməsin deyə **VÖEN** sütununu mətn kimi formatlayın; ədəd xanası yalnız ölkənin bütün rəqəmləri yerində olanda oxunur (Azərbaycanda 10). VÖEN qısadırsa, sətir **Səhv** olur və neçə rəqəm olduğunu, neçə rəqəm lazım olduğunu yazır. `.xlsx` (birinci vərəq) və ya UTF-8 `.csv` faylı qəbul olunur, ən çox 2 MB və 2 000 sətir.
 4. **Fayl seç** basın. Fayl dərhal yoxlanılır və **heç nə yazılmır**.
 5. Nəticəni oxuyun. Saylar və cədvəl hər sətri **Səhv**, **Yeni** və ya **Artıq var** kimi göstərir; səhv sətirlər səbəbi ilə birlikdə əvvəldə durur.
 6. Bir sətir belə **Səhv** olduqda heç nə yüklənmir: faylı düzəldin və **Başqa fayl seç** basın. Faylda yeni sətir yoxdursa da **Yüklə** sönük olur.
@@ -105,9 +105,19 @@ Filtrin yanındakı **CSV** və **XLSX** müştəri və ya təchizatçı siyahı
 
 - Başqa proqramın faylında "Alıcı", "Müştərinin adı", "VOEN", "Tel.", "E-mail" kimi işlək sütun adları da oxunur. Ünvan və borc bu fayldan yüklənmir: belə sütun üçün [Hansı sütun nədir](products.md#hansı-sütun-nədir) cədvəlində **Yüklənmir** seçin. Borclar [başlanğıc pul və borclar](old-debts.md) səhifəsində yüklənir.
 - Mövcud müştəri dəyişmir. O, ölkə və VÖEN üzrə, VÖEN yoxdursa ad və telefon üzrə tanınır.
-- Boş ölkə şirkətin ölkəsi olur. Faylda başqası yazılmayıbsa, VÖEN-i olan sətir hüquqi şəxs, olmayan isə fiziki şəxs sayılır.
-- Təchizatçıya aid VÖEN qəbul olunmur: həmin təchizatçının kartında müştəri rolunu əlavə edin (**Müştəri kimi əlavə et**).
+- Boş ölkə şirkətin ölkəsi olur. Faylda başqası yazılmayıbsa, VÖEN-i olan sətir hüquqi şəxs, olmayan isə fiziki şəxs sayılır. Yoxlama hər yeni kartın növünü **Növ** sütununda göstərir.
+- VÖEN-siz sətrin adı və telefonu bir təchizatçınınkı ilə eynidirsə, ona ayrıca müştəri kartı yaradılır; heç nə birləşdirilmir. Yoxlama həmin təchizatçının kartını göstərir. Bu, eyni tərəfdaşdırsa, həmin kartda müştəri rolunu əlavə edin və faylı yenidən yoxlayın.
+- Şirkətinizin əlavə etdiyi pul sahəsində məbləği minlik ayırıcısı olmadan yazın: `1250` və ya `1250,40`. `1.250` və ya `1,250` kimi yazı həm minlik, həm də onluq hissə ola bilər, ona görə təxmin edilmir: sətir **Səhv** olur və nə yazmaq lazım olduğunu deyir. Eyni qayda məhsul faylında da keçərlidir. Kredit limiti fayldan yüklənmir.
+- Təchizatçıya aid VÖEN həmin təchizatçını həm də müştəri edir. Yoxlama sətri **Rol əlavə olunacaq** kimi göstərir və kartın adını yazır; yalnız rol əlavə olunur, kartda başqa heç nə dəyişmir. Mağazanın pərakəndə alıcısı qəbul olunmur.
 - Ekran yükləmənin yarıda kəsildiyini yazırsa və ya aydın cavab almırsa, **Faylı yenidən yoxla** basıb eyni faylı yükləyin: yazılan sətirlər keçiləcək, qalanları əlavə olunacaq.
+
+## Təchizatçıları fayldan yükləmək
+
+**Təchizatçı** siyahısının üstündəki **Fayldan yüklə** (**Alış > Təchizatçılar**) müştərilərdə olduğu kimi işləyir: eyni `parties.write` icazəsi, eyni addımlar və eyni hədlər.
+
+- Sütunlar: **Ad**, **Növ**, **VÖEN**, **Ölkə**, **E-poçt**, **Telefon** və şirkətinizin əlavə etdiyi sahələr. Başqa proqramların "Təchizatçı", "Malsatan", "Malsatanın adı", "Təchizatçının adı", "Kontragent" kimi sütun adları da oxunur.
+- Sizin borcunuz bu fayldan yüklənmir: həmin sütun üçün **Yüklənmir** seçin. Onu [təchizatçılara ilkin borclar](supplier-payments.md#təchizatçılara-ilkin-borclar) səhifəsində yükləyin. Sütunlar ekranı və yükləmədən sonrakı ekran da bunu **Pul vəsaitləri > Başlanğıc pul və borclar** keçidi ilə yazır, müştəri faylında da.
+- Müştəriyə aid VÖEN həmin müştərini həm də təchizatçı edir: sətirdə **Rol əlavə olunacaq** yazılır. VÖEN yoxdursa, eyni ad və telefonla müştəri olsa da, sətir yeni təchizatçıdır. Yoxlama həmin müştərinin kartını göstərir; bir kart qalsın deyə onda təchizatçı rolunu əlavə edin və faylı yenidən yoxlayın.
 
 ## Müştəri məlumatlarının silinməsini istəyəndə
 

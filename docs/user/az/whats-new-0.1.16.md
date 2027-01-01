@@ -52,6 +52,14 @@ docker compose -f deploy/docker-compose.yml --env-file .env down -v && # deletes
 scripts/restore.sh <backup folder> --set-aside
 ```
 
+**Əks proksi arxasındasınızsa, şəbəkə aralığını yenidən yazın.** `down -v` Docker şəbəkəsini də silir və Docker yenisinə başqa aralıq verə bilər. Onda `/health` yaşıl qalsa da, sistemə daxil olmaq rədd edilir. Aralığı oxuyun:
+
+```sh
+docker network inspect deploy_default -f '{{(index .IPAM.Config 0).Subnet}}'
+```
+
+Onu `.env` faylında (bərpanın qaytardığı faylda) `FORWARDED_KNOWN_NETWORK` dəyərinə yazın, `docker compose -f deploy/docker-compose.yml --env-file .env up -d` işlədin və daxil olun.
+
 - Hamı yenidən daxil olur.
 - `--set-aside` əvvəlcə `.env`, `certs`, `data/files` və `plugins`-i `.before-restore-<vaxt>` adlı nüsxələrə çevirir, heç nə silinmir. Bu nüsxələrdə sirlər və şirkət faylları var: onları commit etməyin, lazım olmayanda silin.
 - Qovluq nüsxənin versiyasında deyilsə, bərpa skripti heç nəyi dəyişmədən dayanır. Proqramı həmin qovluqdan yığır.

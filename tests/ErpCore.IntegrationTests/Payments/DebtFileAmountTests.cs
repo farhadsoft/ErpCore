@@ -58,6 +58,6 @@ public sealed class DebtFileAmountTests
             new(ImportCellKind.Text, "amount"),
         ];
         var sheet = new ImportSheet(header, [new ImportRow(2, [new ImportCell(ImportCellKind.Text, "Sahil"), amount])]);
-        return Assert.Single(DebtFileReader.Read(sheet, role).Value);
+        return Assert.Single(DebtFileReader.Read(sheet, DebtFileReader.Match(sheet, ImportChoice.None, role), role).Value);
     }
 }

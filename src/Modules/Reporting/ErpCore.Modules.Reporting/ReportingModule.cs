@@ -23,6 +23,11 @@ public sealed class ReportingModule : IModule
     {
         services.AddPermissions(ReportingPermissions.All);
         services.AddScoped<IReportService, ReportService>();
+        services.AddScoped<StockBooksComparison>();
+        services.AddSingleton<StockBooksStatus>();
+        services.AddSingleton<StockBooksCheck>();
+        services.AddHostedService<StockBooksCheckService>();
+        services.AddHealthChecks().AddCheck<StockBooksStatus>("stock_books", tags: ["ready"]);
         services.AddSingleton<ISharedDashboard, SharedDashboard>();
         services.AddScoped<IProductReports, ProductReports>();
         services.AddScoped<CostReads>();

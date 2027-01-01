@@ -18,7 +18,7 @@ internal static class PriceFileEndpoints
 {
     /// <summary>How a person's matching is sent with a file.</summary>
     private const string Choice =
-        "`columns=1:Kod,2:Ad,6:<price type id>,7:-` says which field a column is, by its number, and with `-` that it is not loaded; a column that is not in the list is read by its header. Anything else there is 400 metadata.import_choice_invalid. ";
+        "`columns=1:Kod,2:Ad,6:<price type id>,7:-` says which field a column is, by its number, and with `-` that it is not loaded; a column that is not in the list is read by its header. `headerRow=3` says which of the first ten rows holds the column names (without it they are looked for there; the rows above are never loaded). A row that only adds up the others, such as `Cəmi`, is not loaded unless `keepTotals=true`. Anything else there is 400 metadata.import_choice_invalid. What is chosen here is remembered for the company once every column is settled, so the next file of this kind with the same column names needs no choice; a choice that is sent always wins. ";
 
     public static RouteGroupBuilder MapPriceFile(this RouteGroupBuilder group)
     {
@@ -41,11 +41,13 @@ internal static class PriceFileEndpoints
 
         group.MapPost("/price-setting/import", async (
                 string? columns,
+                string? headerRow,
+                string? keepTotals,
                 HttpRequest request,
                 IPriceFileService prices,
                 CancellationToken cancellationToken) =>
             {
-                var choice = ImportChoice.Parse(columns, null);
+                var choice = ImportChoice.Parse(columns, null, headerRow, keepTotals);
                 if (choice.IsFailure)
                 {
                     return CatalogProblems.Failure(choice.Error!);
@@ -69,16 +71,18 @@ internal static class PriceFileEndpoints
             .LimitBody(PriceFileReader.MaxBytes, CatalogProblems.Failure)
             .RequirePermission(CatalogPermissions.Write)
             .WithSummary("Loads a file of prices into one new draft price document")
-            .WithDescription("The body is the file itself, XLSX or CSV (UTF-8), at most 2 MB and 5000 rows: `Kod`, an optional `Ad` that is not read, and one column per price type, named as the type is. An empty cell changes nothing and a row without a price is left out. No price changes until the draft is posted. An unknown column is 400 metadata.import_header_invalid; any bad row is 422 metadata.import_rows_invalid with the first 100 of them, each error with `typed`, the start of what the cell holds (left out for a column with no name from a caller without the cost permission); nothing is saved then. " + Choice + "Every call that succeeds makes a new draft.");
+            .WithDescription("The body is the file itself, XLSX or CSV (UTF-8), at most 2 MB and 5000 rows: `Kod`, an optional `Ad` that is not read, and one column per price type, named as the type is. An empty cell changes nothing and a row without a price is left out. No price changes until the draft is posted. An unknown column is 400 metadata.import_header_invalid; any bad row is 422 metadata.import_rows_invalid with the first 100 of them, each error with `typed`, the start of what the cell holds (left out for a column with no name from a caller without the cost permission); nothing is saved then. " + Choice + "The answer names the draft, `headerRow`, the row the column names were read from, `totals`, the total rows that were not loaded, and `remembered`, true when a column was read as it was chosen for an earlier file. Every call that succeeds makes a new draft.");
 
         group.MapPost("/price-setting/import/columns", async (
                 string? columns,
+                string? headerRow,
+                string? keepTotals,
                 string? language,
                 HttpRequest request,
                 IPriceFileService prices,
                 CancellationToken cancellationToken) =>
             {
-                var choice = ImportChoice.Parse(columns, null);
+                var choice = ImportChoice.Parse(columns, null, headerRow, keepTotals);
                 if (choice.IsFailure)
                 {
                     return CatalogProblems.Failure(choice.Error!);
@@ -100,7 +104,7 @@ internal static class PriceFileEndpoints
             .LimitBody(PriceFileReader.MaxBytes, CatalogProblems.Failure)
             .RequirePermission(CatalogPermissions.Write)
             .WithSummary("Says what the columns of a price file would be, and saves nothing")
-            .WithDescription("The body is the file itself, as for the load. `columns` lists each column with its number, header, up to three `samples`, the `field` it would be and what is wrong with it (`unknown`, `ambiguous`, `repeated`, `unnamed`); `fields` lists what a file may carry: `Kod`, `Ad` and each price type by its id. Without the cost permission the cost list is not named and a column that is no field has no samples. " + Choice + "`language` is en, az, uk or pl (en for anything else) for the labels.");
+            .WithDescription("The body is the file itself, as for the load. `columns` lists each column with its number, header, up to three `samples`, the `field` it would be and what is wrong with it (`unknown`, `ambiguous`, `repeated`, `unnamed`, or `suggested` for a field that has to be confirmed by sending it); `fields` lists what a file may carry: `Kod`, `Ad` and each price type by its id. Without the cost permission the cost list is not named and a column that is no field has no samples. `headerRow` is the row the column names are in, `firstRows` the first ten rows to pick another from, `totals` the rows that look like totals, and `remembered` is true when a column is as it was chosen for an earlier file. " + Choice + "`language` is en, az, uk or pl (en for anything else) for the labels.");
 
         return group;
     }

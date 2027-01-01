@@ -4,7 +4,7 @@
 
 Register your company in ErpCore, confirm your email address and sign in for the first time. All screenshots on this page were taken on the fictitious AZ company **"Az Demo Trading MMC"** (AZN, VÖEN 1234567890, owner@az-demo.example.com).
 
-**Language note:** the account pages have their own **Azərbaycanca / English** switch at the foot of every page. Your choice is kept in this browser; until you choose, the pages open in Azerbaijani when the browser prefers it over English, and in English otherwise. The app's **EN / AZ** [language switch](navigation.md) does not change these pages. This page quotes the English texts.
+**Language note:** the account pages have their own **Azərbaycanca / English** switch at the foot of every page. Your choice is kept in this browser; until you choose, the pages open in Azerbaijani when the browser prefers it over English, and in English otherwise. The app's **EN / AZ** [language switch](navigation.md) does not change these pages. The other way round it does carry over (same browser). Until you choose a language in the app, the app opens in the language you chose on these pages (from the version after 0.1.16). If you have just clicked the language switch on one of these pages, the app opens in that language, even if you chose another one in the app before. This page quotes the English texts.
 
 ## Prerequisites
 

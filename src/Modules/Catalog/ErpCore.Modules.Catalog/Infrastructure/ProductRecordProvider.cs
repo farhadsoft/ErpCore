@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json.Nodes;
 using ErpCore.Infrastructure.Authorization;
 using ErpCore.Infrastructure.Persistence;
@@ -357,19 +358,48 @@ internal sealed class ProductRecordProvider(
             return null;
         }
 
+        var uses = new List<ProductUse>();
         foreach (var module in usage)
         {
-            if (await module.IsUsedAsync(product.Id.Value, ct))
-            {
-                return Field(
-                    "catalog.unit_in_use",
-                    "This product is on stock movements, counts, orders or posted documents, so its unit cannot change. If only a draft (a stock count, a goods receipt or a transfer) or an open order holds it, remove it there; otherwise create a new product for the new unit.",
-                    "/unit");
-            }
+            uses.AddRange(await module.UsesAsync(product.Id.Value, ct));
         }
 
-        return null;
+        return uses.Count == 0 ? null : UnitInUse(uses);
     }
+
+    /// <summary>The refusal of a new unit names every document that holds the product and what to do (decision 174).</summary>
+    private static Error UnitInUse(List<ProductUse> uses)
+    {
+        var held = string.Join("; ", uses.Select(use =>
+        {
+            var named = string.Join(", ", use.Documents.Select(document =>
+                document.Number ?? string.Create(CultureInfo.InvariantCulture, $"of {document.Date:yyyy-MM-dd} ({document.Warehouse})")));
+            var words = UseWords[use.Kind];
+            return named.Length == 0 ? words : $"{words} {named}{(use.More ? " and more" : string.Empty)}";
+        }));
+        var what = !uses.All(use => ProductUseKinds.IsRemovable(use.Kind))
+            ? "Posted documents keep their unit: create a new product for the new unit."
+            : uses.All(use => use.Documents.Count > 0)
+                ? "Remove its line there, then change the unit."
+                : "Remove its line in each of them; for those you cannot see, ask someone who can. Then change the unit.";
+        var message = $"This unit cannot change. The product is on: {held}. {what}";
+        return new Error(
+            "catalog.unit_in_use",
+            message,
+            new Dictionary<string, IReadOnlyList<string>> { ["/unit"] = [message] },
+            new Dictionary<string, object?> { ["uses"] = uses });
+    }
+
+    private static readonly Dictionary<string, string> UseWords = new(StringComparer.Ordinal)
+    {
+        [ProductUseKinds.CountDraft] = "draft stock count",
+        [ProductUseKinds.ReceiptDraft] = "draft goods receipt",
+        [ProductUseKinds.TransferDraft] = "draft transfer",
+        [ProductUseKinds.OpenOrder] = "open sales order",
+        [ProductUseKinds.Count] = "posted stock count",
+        [ProductUseKinds.Stock] = "stock document",
+        [ProductUseKinds.Sale] = "posted sales document",
+    };
 
     private static Error VatRateInvalid(string? vatRate, string country, DateOnly on) => Field(
         "catalog.vat_rate_invalid",

@@ -175,6 +175,8 @@ public sealed partial class LocationScopeTests
                 Same("drafts of B", (await PageAsync(member, $"{Drafts}?warehouseId={b}")).Ids);
                 Same("drafts to C", (await PageAsync(member, $"{Drafts}?warehouseId={c}")).Ids, draftA);
             },
+            ["GET /inventory/documents/drafts/count"] = async () =>
+                Assert.Equal(1, (await member.GetFromJsonAsync<JsonElement>($"{Drafts}/count", Ct)).GetProperty("count").GetInt32()),
             ["GET /inventory/documents/drafts/{id:guid}"] = async () =>
             {
                 await GetsAsync($"{Drafts}/{draftA}", HttpStatusCode.OK);

@@ -65,6 +65,16 @@ describe('a price refusal in the app language', () => {
     expect(hidden).not.toContain('137')
   })
 
+  it('adds no digit to the fraction to write, or with 3 money decimals it would be refused again (decision 217)', async () => {
+    const three: DisplayFormat = { ...presetOf('az'), money: { ...presetOf('az').money, decimals: 3 } }
+    const told = await said({ code: 'payments.amount_mark', typed: '1.250', whole: '1250', fraction: '1.25' }, 'az', three)
+
+    expect(told).toContain(
+      az['refusalFacts.payments.amount_mark'].replace('{typed}', '1.250').replace('{whole}', '1250').replace('{fraction}', '1,25'),
+    )
+    expect(told).not.toContain('1,250')
+  })
+
   it('says the product and the lowest price a limited member may sell it at, with every decimal', async () => {
     const two: DisplayFormat = { ...presetOf('az'), money: { ...presetOf('az').money, decimals: 2 } }
 
@@ -252,6 +262,30 @@ describe('a sales refusal that names what was typed against what is allowed (GH 
   it('says the plain sentence when a value is missing', async () => {
     expect(await said({ ...LATE, latestSaleDate: undefined })).toBe(en['refusal.sales.sale_date_out_of_range'])
     expect(await said({ ...MONEY, listCurrency: '<b>' })).toBe(en['refusal.sales.price_list_currency'])
+  })
+})
+
+describe('a sales document dated far ahead (ERPCO-1008)', () => {
+  const az: DisplayFormat = presetOf('az')
+  const FAR = { code: 'sales.date_too_far', latestDate: '2100-12-31', issueDate: '9999-12-31', dueDate: '2101-02-03' }
+
+  it('names every faulty date with its value and the latest day allowed, and no other date', async () => {
+    const text = await said(FAR, 'en', az)
+
+    expect(text).toContain('Document date: 31.12.9999 is after the latest date allowed, 31.12.2100.')
+    expect(text).toContain('Due date: 03.02.2101 is after')
+    expect(text).not.toContain('Sale date')
+    expect(text).not.toContain('Order date')
+  })
+
+  it.each(Object.keys(catalogs) as (keyof typeof catalogs)[])('keeps every value in %s', async (locale) => {
+    const text = await said(FAR, locale, az)
+
+    for (const value of ['31.12.9999', '03.02.2101', '31.12.2100']) expect(text).toContain(value)
+  })
+
+  it('says the plain sentence when the latest day is missing', async () => {
+    expect(await said({ ...FAR, latestDate: undefined })).toBe(en['refusal.sales.date_too_far'])
   })
 })
 

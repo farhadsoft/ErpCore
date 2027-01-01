@@ -6,7 +6,7 @@ import { formatMoney } from '../i18n/format'
 import { message, type MessageKey } from '../i18n/locale'
 import { inSentence, type Said } from '../i18n/useProblemTitle'
 import { priceLines, ProblemError } from '../metadata/api'
-import { normalizeDecimal } from '../metadata/fields'
+import { amountWire } from '../components/amountMark'
 import type { ActionKeys } from '../sales/actionKeys'
 import { getAdvances, giveBackAdvance, takeAdvance, type OrderAdvances } from '../sales/advances'
 import type { PaymentMethod } from '../sales/payments'
@@ -88,7 +88,7 @@ export function OrderMoneyDialog({ kind, orderId, warehouseId, number, money, to
     if (back && !why.trim()) return setError({ text: label('refusal.payments.reason_invalid') })
     const input = {
       method,
-      amount: normalizeDecimal(amount.trim()),
+      amount: amountWire(amount),
       ...(till.warehouseId && { warehouseId: till.warehouseId }),
     }
     const action = `advance-${kind}:${orderId}:${JSON.stringify(input)}:${back ? why.trim() : ''}`
@@ -213,6 +213,7 @@ export function OrderMoneyDialog({ kind, orderId, warehouseId, number, money, to
           <label>
             {label('payment.amount')}
             <DecimalInput
+              money
               label={label('payment.amount')}
               value={amount}
               invalid={tooMuch !== null}

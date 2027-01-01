@@ -1,5 +1,6 @@
 import { apiFetch } from '../auth/apiFetch'
 import { saveBlob, serverFileName } from '../download'
+import type { LeftOutRows } from '../import/LeftOut'
 import { choiceQuery, lookAtFile, type FileChoice, type ImportLook } from '../import/match'
 import { ProblemError, readProblem } from '../metadata/api'
 import { withTimeout } from './api'
@@ -19,6 +20,8 @@ export type OpeningRowError = {
   typed?: string | null
   /** The company's codes that an unknown one may be: a spreadsheet drops the zeros a code starts with. */
   meant?: string[] | null
+  /** The warehouses a row may name instead of the one it wrote, each as its code and name. */
+  warehouses?: string[] | null
 }
 
 /**
@@ -109,7 +112,7 @@ export type OpeningPreview = {
   /** The first of them; `notInFileCount` is how many there are. */
   notInFile: OpeningUnnamed[]
   notInFileCount: number
-}
+} & LeftOutRows
 
 export type OpeningDocumentSummary = {
   id: string
@@ -128,7 +131,7 @@ export type OpeningLoad = {
   totalCost?: string
 }
 
-/** One wrong name in the first row of a file; `column` is null when the column is not there at all. */
+/** One wrong column name of a file; `column` is null when the column is not there at all. */
 export type HeaderProblem = { column?: number | null; header?: string | null; field?: string | null; problem: string }
 
 /** A refused file, with what its problem body says about the file: `ProblemError` carries nothing else of a body. */
@@ -174,8 +177,8 @@ export async function downloadOpeningTemplate(language: string, filled?: FilledT
   saveBlob(await response.blob(), serverFileName(response.headers.get('Content-Disposition')) ?? 'opening-stock.xlsx')
 }
 
-export function lookOpeningFile(upload: OpeningUpload, language: string, abort?: AbortSignal): Promise<ImportLook> {
-  return lookAtFile(`${PATH}/columns`, upload, new URLSearchParams({ language }), abort)
+export function lookOpeningFile(upload: OpeningUpload, language: string, abort?: AbortSignal, choice?: FileChoice): Promise<ImportLook> {
+  return lookAtFile(`${PATH}/columns`, upload, choiceQuery(choice, new URLSearchParams({ language })), abort)
 }
 
 export async function previewOpeningFile(

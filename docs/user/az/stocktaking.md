@@ -51,7 +51,7 @@ Saydıqdan sonra rəqəmləri aşağıdakı kimi daxil edin.
 
 1. **Anbar > İnventarizasiya** bəndini açın.
 2. **Yarat** basıb anbarı seçin. Sonra dəyişdirilmir.
-3. Hər məhsul üçün sətir əlavə edin (altında kodu, xananın yanında vahidi görünür) və **Faktiki miqdar** daxil edin (sıfır və ya çox, ən çox 4 onluq rəqəm). Mənfi ədəd həm ekranda, həm API-də rədd edilir. Məhsul və ya anbarı yazmaq da olar: siz yazarkən **Enter** siyahıda seçilmiş sətri götürür, xanadan çıxsanız isə yalnız tam ad və ya kod götürülür ([anbar sənədləri](stock-documents.md)).
+3. Hər məhsul üçün sətir əlavə edin (altında kodu, xananın yanında vahidi görünür) və **Faktiki miqdar** daxil edin (sıfır və ya çox, ən çox 4 onluq rəqəm). Mənfi ədəd həm ekranda, həm API-də rədd edilir. Miqdar xanasında **Enter** və ya **↓** növbəti sətrin miqdarına, **↑** isə əvvəlkinə keçir. Məhsul və ya anbarı yazmaq da olar: siz yazarkən **Enter** siyahıda seçilmiş sətri götürür, xanadan çıxsanız isə yalnız tam ad və ya kod götürülür ([anbar sənədləri](stock-documents.md)).
 
    **Uzun siyahıda məhsulu tapmaq.** Siyahıda iki və ya daha çox mal olanda üstündə axtarış xanası görünür. Adın və ya artikulun bir hissəsini yazın, Azərbaycan hərfləri ilə və ya onlarsız: yalnız uyğun sətirlər qalır və neçə maldan neçəsinin göstərildiyi yazılır. Qalan sətirlər yalnız gizlənir: yazdığınız rəqəmlər qalır və saxlanılır. Malı seçilməmiş sətir həmişə görünür. **Escape** xananı təmizləyir, sətirdəki səhvə görə **Yadda saxla** alınmadıqda da xana təmizlənir. Siyahıda olmayan mal üçün **+ Sətir əlavə et** basın; telefonda bu, siyahının altındakı **+ Mal əlavə et** düyməsidir.
 

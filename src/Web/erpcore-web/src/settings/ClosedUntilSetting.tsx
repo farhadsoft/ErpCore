@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { useIntl } from 'react-intl'
 import { useAuth } from '../auth/AuthProvider'
 import { can } from '../auth/session'
@@ -9,6 +9,8 @@ import { message, type MessageKey } from '../i18n/locale'
 import { useReason } from '../i18n/useProblemTitle'
 import { listPostingFailures } from '../ledger/api'
 import { getCalendar, saveClosedUntil } from './api'
+import { nothingOpen, readOpenBeforeClosing, type OpenBeforeClosing } from './openBeforeClosing'
+import { StillOpenDialog } from './StillOpenDialog'
 
 /** The day before a `yyyy-MM-dd` day. */
 const dayBefore = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10)
@@ -16,9 +18,10 @@ const dayBefore = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) - 86_
 /**
  * The last closed day of the company's books (GH #786). Stored by its own button, not on every keystroke in the date box. A date box
  * reads as empty while a date is only partly typed, so an empty box is never saved: reopening everything has a button of its own.
- * Moving the date back opens days again, so it asks first, as reopening everything does.
+ * Moving the date back opens days again, so it asks first, as reopening everything does. Moving it forward with work still open
+ * asks too, and lists what is open (decision 224).
  */
-export function ClosedUntilSetting() {
+export function ClosedUntilSetting({ onOpen }: { onOpen: (sectionId: string, itemId: string, recordId?: string) => void }) {
   const intl = useIntl()
   const heading = useId()
   const hint = useId()
@@ -32,6 +35,10 @@ export function ClosedUntilSetting() {
   const [busy, setBusy] = useState(false)
   const [reopening, setReopening] = useState(false)
   const [movingBack, setMovingBack] = useState(false)
+  // The day asked for and what is still open up to it, while the question is on screen.
+  const [stillOpen, setStillOpen] = useState<{ day: string; open: OpenBeforeClosing } | null>(null)
+  // The reads before a closing, dropped with the page: a company switch must not save or ask after them.
+  const checking = useRef<AbortController>(null)
   const [error, setError] = useState<string | null>(null)
   const [justSaved, setJustSaved] = useState(false)
   const seesLedger = can(user, 'ledger.read')
@@ -48,6 +55,8 @@ export function ClosedUntilSetting() {
     )
     return () => abort.abort()
   }, [])
+
+  useEffect(() => () => checking.current?.abort(), [])
 
   useEffect(() => {
     if (!seesLedger) return
@@ -71,11 +80,21 @@ export function ClosedUntilSetting() {
     setBusy(true)
     setJustSaved(false)
     setError(null)
+    // Made before the first read, so that leaving during it drops the rest too.
+    const abort = new AbortController()
+    checking.current = abort
     try {
       const stored = (await getCalendar()).closedUntil ?? ''
+      if (abort.signal.aborted) return
       setCalendar((now) => now && { ...now, closedUntil: stored })
-      if (draft < stored) setMovingBack(true)
-      else await save(draft)
+      if (draft < stored) {
+        setMovingBack(true)
+        return
+      }
+      const open = await readOpenBeforeClosing(draft, user, abort.signal)
+      if (abort.signal.aborted) return
+      if (nothingOpen(open)) await save(draft)
+      else setStillOpen({ day: draft, open })
     } catch (cause) {
       fail(cause)
     } finally {
@@ -168,6 +187,18 @@ export function ClosedUntilSetting() {
             void save(draft)
           }}
           onCancel={() => setMovingBack(false)}
+        />
+      )}
+      {stillOpen && (
+        <StillOpenDialog
+          day={stillOpen.day}
+          open={stillOpen.open}
+          onOpen={onOpen}
+          onConfirm={() => {
+            setStillOpen(null)
+            void save(stillOpen.day)
+          }}
+          onCancel={() => setStillOpen(null)}
         />
       )}
     </section>

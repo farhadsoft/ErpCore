@@ -37,7 +37,9 @@ public sealed class ExemptInvoiceTests(PostgresFixture postgres) : IAsyncLifetim
         var refused = await _sales.PostAsync(invoice);
 
         Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
-        Assert.Equal("sales.exemption_basis_missing", await SalesHarness.CodeOf(refused));
+        var body = await refused.Content.ReadFromJsonAsync<JsonElement>(Ct);
+        Assert.Equal("sales.exemption_basis_missing", body.GetProperty("code").GetString());
+        Assert.Equal("1", body.GetProperty("rows").GetString());
 
         // The refusal released the number: the next document takes the first one.
         var normalProduct = await _sales.CreateProductAsync("P-1");

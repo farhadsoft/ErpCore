@@ -54,17 +54,38 @@ internal sealed class ImportFields
             header,
             width,
             choice,
-            cell =>
-            {
-                var found = cell.Text.Length == 0 ? [] : ImportName.Find(cell.Text, _names);
-                return found.Count switch
-                {
-                    0 => (null, "unknown"),
-                    > 1 => (null, "ambiguous"),
-                    _ => (found[0], ProblemOf(found[0])),
-                };
-            },
+            ByHeader,
             ProblemOf);
+
+    /// <summary>The matches with what a person is asked to confirm: an old program's article is often the only code its goods have.</summary>
+    public IReadOnlyList<ImportMatch> Suggest(IReadOnlyList<ImportMatch> matches, ImportChoice choice) =>
+        _profile.Key != "code"
+            ? matches
+            : ImportSuggestion.Of(
+                matches, choice, (header, readAs) => readAs is null or "article" && ImportWords.IsArticle(header) ? _profile.Key : null);
+
+    /// <summary>What was said about the file, and for the rest what the company chose for an earlier one.</summary>
+    public ImportChoice Complete(ImportMemory memory, ImportSheet sheet, ImportChoice said) =>
+        memory.Complete(sheet, said, FieldOf, Takes, (name, value) =>
+            All.Any(field => field.Name == name && field.Options.Any(option => option.Name == value)));
+
+    /// <summary>What of the choices is worth keeping for the next file.</summary>
+    public IReadOnlyList<ImportRemembered> New(ImportMemory memory, ImportSheet sheet, ImportChoice said) =>
+        memory.New(sheet, said, FieldOf, Takes);
+
+    /// <summary>Whether the cell is a column name this load knows, or one that another load takes.</summary>
+    public bool IsColumn(ImportCell cell) =>
+        ImportName.Find(cell.Text, _names).Count > 0 || Elsewhere(cell.Text).Count > 0;
+
+    /// <summary>The other loads that take a column of this name.</summary>
+    public IReadOnlyList<string> Elsewhere(string header) => ImportWords.Elsewhere(header, ofParties: _profile.Entity is "customer" or "supplier");
+
+    /// <summary>
+    /// The sheet without its total rows. A product without a code cannot be loaded, so a total may stand anywhere; a party may have no
+    /// tax ID and any name, so there only the last row may be one.
+    /// </summary>
+    public ImportSheet WithoutTotals(ImportSheet sheet, IReadOnlyList<ImportMatch> matches, ImportChoice choice) =>
+        ImportTotals.Without(sheet, matches, _profile.Key, choice, anywhere: _profile.Needed.Contains(_profile.Key));
 
     /// <summary>The refusal of the words that are given a value their field does not have, every one named; null when there is none.</summary>
     public Error? WordProblem(ImportChoice choice)
@@ -84,7 +105,7 @@ internal sealed class ImportFields
     /// The field of every column, or a refusal that names every header that is wrong: a column that is guessed or dropped would load
     /// a file that says something else. A column without a header is left null; a row that has a value there is refused for it.
     /// </summary>
-    public Result<IReadOnlyList<ImportField?>> Bind(IReadOnlyList<ImportCell> header, ImportChoice? choice = null, int width = 0)
+    public Result<IReadOnlyList<ImportField?>> Bind(IReadOnlyList<ImportCell> header, ImportChoice? choice = null, int width = 0, int headerRow = 1)
     {
         choice ??= ImportChoice.None;
         if (WordProblem(choice) is { } wrong)
@@ -105,8 +126,23 @@ internal sealed class ImportFields
 
         return problems.Count == 0
             ? Result.Success<IReadOnlyList<ImportField?>>(columns)
-            : Result.Failure<IReadOnlyList<ImportField?>>(ImportHeaderProblem.Refusal(problems));
+            : Result.Failure<IReadOnlyList<ImportField?>>(ImportHeaderProblem.Refusal(problems, headerRow));
     }
+
+    private (string? Field, string? Problem) ByHeader(ImportCell cell)
+    {
+        var found = cell.Text.Length == 0 ? [] : ImportName.Find(cell.Text, _names);
+        return found.Count switch
+        {
+            0 => (null, "unknown"),
+            > 1 => (null, "ambiguous"),
+            _ => (found[0], ProblemOf(found[0])),
+        };
+    }
+
+    private string? FieldOf(ImportCell cell) => ByHeader(cell) is (var field, null) ? field : null;
+
+    private bool Takes(string name) => ProblemOf(name) is null;
 
     private string? ProblemOf(string name) =>
         All.FirstOrDefault(field => field.Name == name) is not { } field ? "unknown" : field.IsSupported ? null : "unsupported";

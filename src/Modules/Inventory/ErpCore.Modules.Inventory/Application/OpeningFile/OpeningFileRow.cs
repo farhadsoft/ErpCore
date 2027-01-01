@@ -8,7 +8,9 @@ namespace ErpCore.Modules.Inventory.Application.OpeningFile;
 /// <summary>
 /// What is wrong with a row. <c>Field</c> and <c>Column</c> say where, <c>Rows</c> names the other rows of the same product, and
 /// <c>Typed</c> is what the cell holds. A message never repeats a cost, and <see cref="WithoutCost"/> is for a caller who may not
-/// read one. <c>Meant</c> holds the company's codes that the cell may have held before a spreadsheet dropped their zeros.
+/// read one. <c>Meant</c> holds what to write in place of a cost with two readings, or the company's codes that the cell may have
+/// held before a spreadsheet dropped their zeros, and
+/// <c>Warehouses</c> the warehouses a row may name instead of the one it wrote, each as its code and name.
 /// </summary>
 internal sealed record OpeningRowError(
     string? Field,
@@ -17,11 +19,12 @@ internal sealed record OpeningRowError(
     string Message,
     IReadOnlyList<int>? Rows = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Typed = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Meant = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Meant = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Warehouses = null)
 {
     /// <summary>The same fault without what may be a cost: a cell of the cost column, or one under no column name at all.</summary>
     public OpeningRowError WithoutCost() =>
-        Field == OpeningFileReader.UnitCost || Code == ImportCellRules.WithoutHeader.Code ? this with { Typed = null } : this;
+        Field == OpeningFileReader.UnitCost || Code == ImportCellRules.WithoutHeader.Code ? this with { Typed = null, Meant = null } : this;
 }
 
 /// <summary>A warehouse as a row names it.</summary>

@@ -77,6 +77,17 @@ describe('the receipt of a payment', () => {
     expect(document.querySelector('.print-sheet')).toBeNull()
   })
 
+  it('lists the goods of the invoice paid (ERPCO-1026)', async () => {
+    stubApi(answers)
+    offer()
+    press()
+    await isPrinted()
+
+    for (const copy of copies()) {
+      for (const { productName } of posted().lines) expect(copy).toContain(productName!)
+    }
+  })
+
   it('waits for a slow answer, and prints once by itself when it is there', async () => {
     let answer!: (response: Response) => void
     stubApi({ ...answers, [OWED]: () => new Promise<Response>((resolve) => (answer = resolve)) })

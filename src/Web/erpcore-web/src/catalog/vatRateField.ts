@@ -24,6 +24,11 @@ export function useVatRates(enabled: boolean): VatRate[] | 'failed' | null {
   return rates
 }
 
+/** The codes a product may be given today, as a file writes them. */
+export function offeredRateCodes(rates: VatRate[], today: string): string[] {
+  return rates.filter((rate) => offeredOn(rate, today)).map((rate) => rate.code)
+}
+
 /** The code a new product starts with: the company's standard rate, when that one is on. */
 export function defaultVatRate(rates: VatRate[], today: string): string | undefined {
   return rates.find((rate) => offeredOn(rate, today) && rate.isDefault)?.code

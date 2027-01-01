@@ -111,6 +111,8 @@ function stubApi(
     warehouses?: Response
     markAnswer?: () => Promise<Response>
     members?: Response
+    /** The names alone, which the audit log's right gives. */
+    names?: Response
     /** One invoice by id, which the post question reads for its lines. */
     detailAnswer?: () => Promise<Response>
   } = {},
@@ -127,6 +129,7 @@ function stubApi(
     // The customer filter reads its definition; `pages` are the list's alone.
     if (url.pathname.startsWith('/api/metadata/')) return json(404, { title: 'Not found' })
     if (url.pathname === '/api/identity/members') return options.members ?? json(200, [{ userId: 'u-9', email: 'seller@example.com' }])
+    if (url.pathname === '/api/identity/members/names') return options.names ?? json(403, { title: 'Forbidden' })
     // The journal's question whether this member may export; `pages` are the list's alone.
     if (url.pathname.endsWith('/export')) return json(403, { title: 'Forbidden' })
     if (url.pathname.endsWith('/pdf')) return (options.pdfAnswer ?? (async () => pdf('x.pdf')))()
@@ -291,6 +294,16 @@ describe('DocumentJournal', () => {
     expect(comment.title).toBe('Günortadan əvvəl çatdırın')
     await screen.findByText('seller@example.com')
     expect(screen.queryByText('u-unknown')).toBeNull()
+  })
+
+  it('names who entered a sale to a member who reads the audit log but not the members (decision 224)', async () => {
+    stubApi([[{ ...postedInvoice, createdBy: 'u-9' }]], {
+      members: json(403, { title: 'Forbidden' }),
+      names: json(200, [{ userId: 'u-9', email: 'seller@example.com' }]),
+    })
+    renderPage('az')
+
+    expect(await screen.findByText('seller@example.com')).toBeTruthy()
   })
 
   it('shows the dash as the creator to a user who may not read the members', async () => {
@@ -773,6 +786,12 @@ describe('DocumentJournal', () => {
 
     expect(said).toContain(sentence)
     expect(said).not.toContain('Only 1234.5')
+  })
+
+  it('names the sale by its date and says both ways out when the books are closed (decision 224)', async () => {
+    const said = await refusedPost({ title: 'Refused.', code: 'identity.period_closed', closedUntil: '2026-12-31' })
+
+    expect(said).toContain(az['form.postClosed.sale'].replace('{of}', '05.12.2026').replace('{closed}', '31.12.2026'))
   })
 
   it('prints the shortage quantities in the company display format, not the language preset', async () => {

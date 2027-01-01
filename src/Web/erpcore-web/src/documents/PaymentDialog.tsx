@@ -6,7 +6,7 @@ import { message, type MessageKey } from '../i18n/locale'
 import { addDecimals } from '../journal/decimal'
 import type { Payment } from '../journal/api'
 import { ProblemError } from '../metadata/api'
-import { normalizeDecimal } from '../metadata/fields'
+import { amountWire } from '../components/amountMark'
 import type { ActionKeys } from '../sales/actionKeys'
 import { createPayment, getReceivable, type PaymentInput, type PaymentMethod, type PaymentTarget } from '../sales/payments'
 import { readOpeningDebts, type OpeningDebt } from '../tills/api'
@@ -155,7 +155,7 @@ export function PaymentDialog({
       ...target,
       paymentDate: date,
       method,
-      amount: normalizeDecimal(amount.trim()),
+      amount: amountWire(amount),
       ...(till.warehouseId && { warehouseId: till.warehouseId }),
       // Who took the money at the counter took it on a second attempt too.
       ...(sent?.employeeId && { employeeId: sent.employeeId }),
@@ -301,6 +301,7 @@ export function PaymentDialog({
           <label>
             {label('payment.amount')}
             <DecimalInput
+              money
               label={label('payment.amount')}
               value={amount}
               show={(wire) => showTyped(wire, format)}
@@ -309,7 +310,7 @@ export function PaymentDialog({
           </label>
           {method === 'cash' && owed && (
             <CashChange
-              amount={normalizeDecimal(amount.trim())}
+              amount={amountWire(amount)}
               currency={owed.currency}
               received={received}
               onReceived={setReceived}

@@ -14,6 +14,7 @@ import {
 import { useIntl } from 'react-intl'
 import { ChevronUpDown } from '../components/icons'
 import { LeaveDialog } from '../components/LeaveDialog'
+import { forgetKept } from '../kept/keptForm'
 import { message } from '../i18n/locale'
 import type { ThemeChoice } from '../theme'
 import { hasUnsavedChanges } from '../unsaved'
@@ -59,6 +60,7 @@ export function SessionBar({ user, themeChoice, onChooseTheme }: SessionBarProps
     // The next person on a shared device does not inherit the name or the warehouse chosen on documents.
     forgetEmployeeChoices()
     forgetWarehouses()
+    if (user) forgetKept(user.userId)
     logout.current?.requestSubmit()
   }
 
@@ -107,7 +109,12 @@ export function SessionBar({ user, themeChoice, onChooseTheme }: SessionBarProps
           </Menu>
         </Popover>
       </MenuTrigger>
-      {asking && <LeaveDialog onLeave={signOut} onStay={() => setAsking(false)} />}
+      {asking && (
+        <LeaveDialog
+          onLeave={signOut}
+          onStay={() => setAsking(false)}
+        />
+      )}
       <form ref={logout} method="post" action="/bff/logout" hidden>
         <input type="hidden" name="__RequestVerificationToken" value={token ?? ''} />
       </form>

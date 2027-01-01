@@ -593,6 +593,48 @@ describe('the comparison with the journal comes after the rows (ERPCO-728)', () 
   })
 })
 
+describe('a stock difference, to a member who reads the journal (decision 224)', () => {
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+    localStorage.clear()
+    member.permissions = ['*']
+  })
+
+  const differs = { ...reconciliation, matches: false, subLedger: '990.00', ledger: '900.00', difference: '90.00' }
+
+  function openDiffering(onOpenMonthEnd: () => void) {
+    stubApi()
+    const report = vi.mocked(fetch).getMockImplementation()!
+    vi.mocked(fetch).mockImplementation((input, init) =>
+      String(input).includes('/reconciliation') ? Promise.resolve(new Response(JSON.stringify({ reconciliation: differs }))) : report(input, init),
+    )
+    render(
+      <IntlProvider locale="en" messages={en} defaultLocale="en">
+        <ReportsPage initialTab="stock" userId="u-1" tenantId="t-1" onOpenMonthEnd={onOpenMonthEnd} />
+      </IntlProvider>,
+    )
+  }
+
+  it('offers Month end and no longer says to tell an accountant', async () => {
+    const onOpenMonthEnd = vi.fn()
+    openDiffering(onOpenMonthEnd)
+
+    fireEvent.click(await screen.findByRole('button', { name: en['nav.item.monthEnd'] }))
+
+    expect(onOpenMonthEnd).toHaveBeenCalled()
+    expect(document.body.textContent).not.toMatch(/tell your accountant/i)
+  })
+
+  it('keeps the advice for a member who cannot read the journal', async () => {
+    member.permissions = ['reporting.stock', 'inventory.cost.read']
+    openDiffering(() => undefined)
+
+    await waitFor(() => expect(document.body.textContent).toMatch(/tell your accountant/i))
+    expect(screen.queryByRole('button', { name: en['nav.item.monthEnd'] })).toBeNull()
+  })
+})
+
 describe('Stock report without the right to see costs (GH #1036)', () => {
   afterEach(() => {
     cleanup()

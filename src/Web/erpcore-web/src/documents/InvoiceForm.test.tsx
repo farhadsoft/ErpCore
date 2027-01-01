@@ -230,6 +230,58 @@ describe('InvoiceForm', () => {
     expect(calls.some((c) => c.method === 'PUT')).toBe(false)
   })
 
+  it('names the invoice by date and buyer and says both ways out when the books are closed (decision 224)', async () => {
+    stubApi({
+      'GET /api/sales/invoices/i-1': () => json(200, stored()),
+      'POST /api/sales/invoices/i-1/post': () => json(409, { title: 'Refused.', code: 'identity.period_closed', closedUntil: '2026-12-31' }),
+    })
+    wrap(<InvoiceForm id="i-1" onClose={() => undefined} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Təsdiqlə' }))
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Bəli' }))
+
+    const said = az['form.postClosed.sale'].replace('{of}', '05.12.2026, Demo Müştəri MMC').replace('{closed}', '31.12.2026')
+    await waitFor(() => expect(document.body.textContent).toContain(said))
+  })
+
+  it('keeps the refusal’s own words when it is the day of the money that is closed (decision 224)', async () => {
+    stubApi({
+      'GET /api/sales/invoices/i-1': () => json(200, stored()),
+      'POST /api/sales/invoices/i-1/post': () =>
+        json(400, { title: 'Refused.', code: 'identity.period_closed', closedUntil: '2026-12-31', errors: { '/payment/date': ['Refused.'] } }),
+    })
+    wrap(<InvoiceForm id="i-1" onClose={() => undefined} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Təsdiqlə' }))
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Bəli' }))
+
+    const own = az['refusalFacts.identity.period_closed'].replace('{date}', '31.12.2026')
+    await waitFor(() => expect(document.body.textContent).toContain(own))
+    const sale = az['form.postClosed.sale'].replace('{of}', '05.12.2026, Demo Müştəri MMC').replace('{closed}', '31.12.2026')
+    expect(document.body.textContent).not.toContain(sale)
+  })
+
+  // The server marks the date too: what stands under the field must not advise the wrong fix either. A changed sale is
+  // saved before it is posted, and that save is what refuses it.
+  it.each([
+    ['the post itself', 'POST /api/sales/invoices/i-1/post', false],
+    ['the save before the post', 'PUT /api/sales/invoices/i-1', true],
+  ] as const)('says the same under the date when %s is refused for a closed period', async (_, route, change) => {
+    stubApi({
+      'GET /api/sales/invoices/i-1': () => json(200, stored()),
+      [route]: () =>
+        json(400, { title: 'Refused.', code: 'identity.period_closed', closedUntil: '2026-12-31', errors: { '/issueDate': ['Refused.'] } }),
+    })
+    wrap(<InvoiceForm id="i-1" onClose={() => undefined} />)
+    await screen.findByRole('button', { name: 'Təsdiqlə' })
+    if (change) fireEvent.change(screen.getByRole('textbox', { name: 'Şərh' }), { target: { value: 'x' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Təsdiqlə' }))
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Bəli' }))
+
+    const said = az['form.postClosed.sale'].replace('{of}', '05.12.2026, Demo Müştəri MMC').replace('{closed}', '31.12.2026')
+    await waitFor(() => expect(document.querySelector('.field-error')?.textContent).toBe(said))
+    expect(document.body.textContent).not.toContain(az['refusal.identity.period_closed'])
+    expect(document.body.textContent).not.toContain(az['refusalFacts.identity.period_closed'].replace('{date}', '31.12.2026'))
+  })
+
   it.each(['sales.order_advance_customer_mismatch', 'sales.order_advance_other_shop'] as const)('says in the app language why the order’s money stops the posting: %s', async (code) => {
     stubApi({
       'GET /api/sales/invoices/i-1': () => json(200, stored()),
@@ -283,6 +335,37 @@ describe('InvoiceForm', () => {
       'Sətir 1: «Yağ filtri» üçün ən aşağı qiymətiniz: 12,50.',
       'Sətir 2: «Çay» üçün ən aşağı qiymətiniz: 12,50.',
     ])
+  })
+
+  it('says which quantities the order no longer has, and asks no Admin, when the mark cannot be taken off', async () => {
+    const lacking = ['Yağ filtri', 'Çay'].map((productName, line) => ({
+      line,
+      code: 'sales.order_quantity_exceeded',
+      productName,
+      holds: '10',
+      left: '7',
+    }))
+    stubApi({
+      'GET /api/sales/invoices/i-1': () => json(200, stored({ markedForDeletion: true })),
+      'POST /api/sales/invoices/i-1/unmark-for-deletion': () =>
+        json(409, {
+          title: 'Refused.',
+          code: 'sales.order_quantity_exceeded',
+          productName: 'Yağ filtri',
+          holds: '10',
+          left: '7',
+          priceLines: lacking,
+        }),
+    })
+    wrap(<InvoiceForm id="i-1" onClose={() => undefined} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'İşarəni götür' }))
+
+    const dialog = await screen.findByRole('alertdialog')
+    expect(dialog.textContent).not.toContain(az['refusalFacts.sales.price_below_minimum.unmark.several'])
+    const items = within(dialog).getAllByRole('listitem').map((item) => item.textContent)
+    expect(items).toHaveLength(2)
+    expect(items[0]).toContain('Yağ filtri')
+    expect(items[1]).toContain('Çay')
   })
 
   it('saves a changed draft with its version before posting it', async () => {
@@ -343,7 +426,7 @@ describe('InvoiceForm', () => {
     expect(onClose).not.toHaveBeenCalled()
   })
 
-  it('marks every short line of a refused post and goes to the one clicked', async () => {
+  it('marks every short line of a refused post and goes to the first', async () => {
     const second = { ...line, id: 'l-2', lineNo: 2, productId: 'p-2', productName: 'Yağ' }
     const short = (at: number, productId: string, productName: string) => ({
       productId,
@@ -370,13 +453,11 @@ describe('InvoiceForm', () => {
     await screen.findByRole('heading', { name: 'Qaimə (qaralama)' })
     fireEvent.click(screen.getByRole('button', { name: 'Təsdiqlə' }))
     fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Bəli' }))
-    const failure = await screen.findByRole('alertdialog', { name: 'Xəta' })
-    const box = (name: string) => screen.getByRole('textbox', { name, hidden: true })
-    expect(box('Miqdar 1').getAttribute('aria-invalid')).toBe('true')
+    const box = (name: string) => screen.getByRole('textbox', { name })
+    await waitFor(() => expect(box('Miqdar 1').getAttribute('aria-invalid')).toBe('true'))
     expect(box('Miqdar 2').getAttribute('aria-invalid')).toBe('true')
-
-    fireEvent.click(within(failure).getByRole('button', { name: /^Sətir 2:/ }))
-    await waitFor(() => expect(document.activeElement).toBe(box('Miqdar 2')))
+    // No window: the first short line of the table takes the focus (ERPCO-993).
+    await waitFor(() => expect(document.activeElement).toBe(box('Miqdar 1')))
     expect(screen.queryByRole('alertdialog')).toBeNull()
 
     // Correcting one line leaves the other marked.
@@ -611,7 +692,7 @@ describe('InvoiceForm availability warning (ERPCO-289)', () => {
     ])
   })
 
-  it('says a refused post once: no warning beside the message, and afterwards none that says it will be refused', async () => {
+  it('says a refused post once: under the line, with no window and no warning beside it', async () => {
     stubApi({
       'GET /api/sales/invoices/i-1': () => json(200, stored()),
       [`GET ${PATH}`]: () => availability(true),
@@ -631,13 +712,9 @@ describe('InvoiceForm availability warning (ERPCO-289)', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Təsdiqlə' }))
     fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Bəli' }))
-    const failure = await screen.findByRole('alertdialog', { name: 'Xəta' })
+    await waitFor(() => expect(document.querySelector('.line-short p')?.textContent).toContain('Anbarda 4'))
+    expect(screen.queryByRole('alertdialog')).toBeNull()
     expect(warning()).toBeNull()
-
-    fireEvent.click(within(failure).getByRole('button', { name: az['dialog.ok'] }))
-    await waitFor(() => expect(warning()).not.toBeNull())
-    expect(warning()!.textContent).toContain('Süd 1 L: anbarda 4 L var, bu sənəddə 5 L tələb olunur.')
-    expect(warning()!.textContent).not.toContain(az['form.availability.short.outcome'])
   })
 
   it('waits while the draft has unsaved changes and asks again after the save', async () => {

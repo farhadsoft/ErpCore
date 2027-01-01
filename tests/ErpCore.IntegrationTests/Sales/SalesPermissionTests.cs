@@ -78,7 +78,7 @@ public sealed class SalesPermissionTests(PostgresFixture postgres) : IAsyncLifet
 
         var posted = await BffHarness.PostJsonAsync(browser, $"/api/sales/invoices/{invoice}/post", new { });
         Assert.Equal(HttpStatusCode.OK, posted.StatusCode);
-        Assert.Equal("FV/2026/0001", (await posted.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("number").GetString());
+        Assert.Equal($"FV/{_sales.Today[..4]}/0001", (await posted.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("number").GetString());
     }
 
     [Fact]
@@ -119,7 +119,7 @@ public sealed class SalesPermissionTests(PostgresFixture postgres) : IAsyncLifet
         var returnNote = (await returned.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetGuid();
         var posted = await BffHarness.PostJsonAsync(sales, $"/api/sales/invoices/{returnNote}/post", new { });
         Assert.Equal(HttpStatusCode.OK, posted.StatusCode);
-        Assert.Equal("KOR/2026/0001", (await posted.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("number").GetString());
+        Assert.Equal($"KOR/{_sales.Today[..4]}/0001", (await posted.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("number").GetString());
     }
 
     /// <summary>An invited member with the given role, signed in from their own browser.</summary>

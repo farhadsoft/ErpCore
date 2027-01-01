@@ -103,7 +103,12 @@ internal sealed partial class StockPostingService
         var planned = plan(sent);
         if (planned.IsFailure)
         {
-            return Result.Failure<IReadOnlyList<StockMoved>>(planned.Error!);
+            // Planned again with the products named, so the refusal says them; read only for a refusal (decision 174).
+            var named = await products.GetManyAsync([.. sent.Select(line => line.ProductId).Distinct()], cancellationToken);
+            sent = [.. sent.Select(line => named.TryGetValue(line.ProductId, out var product)
+                ? line with { Product = $"{product.Code} {product.Name}" }
+                : line)];
+            return Result.Failure<IReadOnlyList<StockMoved>>(plan(sent).Error!);
         }
 
         foreach (var productId in namedProducts)

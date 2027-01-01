@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text.RegularExpressions;
 using ErpCore.Infrastructure.Import;
 using ErpCore.Modules.Parties.Contracts;
 using ErpCore.SharedKernel;
@@ -11,7 +10,7 @@ namespace ErpCore.Modules.Payments.Application.DebtFile;
 /// or its label in any interface language, or what other programs usually call it. A word for a balance that can go both ways, such as
 /// "Saldo", is not taken for the debt.
 /// </summary>
-internal static partial class DebtFileReader
+internal static class DebtFileReader
 {
     public const string Customer = "customer";
 
@@ -26,6 +25,12 @@ internal static partial class DebtFileReader
     public const string DocumentDate = "documentDate";
 
     public const string DueDate = "dueDate";
+
+    /// <summary>What is wrong with a column of balances: either side may owe one, so only a person says that it is the debt.</summary>
+    private const string Balance = "balance";
+
+    /// <summary>What a look says of a supplier's document numbers and dates.</summary>
+    private const string NotKept = "not_kept";
 
     /// <summary>The largest upload; <see cref="Limits"/> bounds what it unpacks to.</summary>
     public const int MaxBytes = 2 * 1024 * 1024;
@@ -75,7 +80,7 @@ internal static partial class DebtFileReader
     private static readonly IReadOnlyList<ImportName> SupplierColumns =
     [
         Column(Supplier, "Supplier", "Təchizatçı", "Постачальник", "Dostawca", [
-            "Təchizatçının adı", "Təchizatçı adı", "Malsatan", "Satıcı", "Kontragent", "Kontragentin adı", "Ad", "Adı",
+            "Təchizatçının adı", "Təchizatçı adı", "Malsatan", "Malsatanın adı", "Satıcı", "Kontragent", "Kontragentin adı", "Ad", "Adı",
             "Supplier name", "Vendor", "Name",
             "Поставщик", "Продавець", "Контрагент", "Назва постачальника", "Назва", "Наименование",
             "Kontrahent", "Nazwa dostawcy", "Nazwa",
@@ -114,79 +119,121 @@ internal static partial class DebtFileReader
     /// <summary>The columns in the order of the template.</summary>
     public static IReadOnlyList<ImportName> Columns(PartyRole role) => role == PartyRole.Customer ? CustomerColumns : SupplierColumns;
 
-    /// <summary>The rows, or the refusal of the header, which names every wrong column.</summary>
-    public static Result<IReadOnlyList<DebtFileRow>> Read(ImportSheet sheet, PartyRole role)
+    /// <summary>The fields a column may be given: a supplier has one total, so the documents behind it have no place.</summary>
+    public static bool Takes(string field, PartyRole role) =>
+        Columns(role).Any(column => column.Name == field) && (role == PartyRole.Customer || !IsOfDocument(field));
+
+    /// <summary>Whether the cell is a column name of a file of debts, a balance among them.</summary>
+    public static bool IsColumn(ImportCell cell, PartyRole role) =>
+        ImportName.Find(cell.Text, Columns(role)).Count > 0 || ImportWords.IsPartyBalance(cell.Text);
+
+    /// <summary>The field of every column: what was chosen for it, or what its header says.</summary>
+    public static IReadOnlyList<ImportMatch> Match(ImportSheet sheet, ImportChoice choice, PartyRole role)
     {
         ArgumentNullException.ThrowIfNull(sheet);
-        var columns = Bind(sheet.Header, role);
-        return columns.IsFailure
-            ? Result.Failure<IReadOnlyList<DebtFileRow>>(columns.Error!)
-            : Result.Success<IReadOnlyList<DebtFileRow>>([.. sheet.Rows.Select(row => Read(row, columns.Value, role))]);
+        return ImportMatch.Of(
+            sheet.Header,
+            ImportMatch.WidthOf(sheet),
+            choice,
+            cell => ByHeader(cell, role),
+            field => Takes(field, role) ? null : "unknown");
+    }
+
+    /// <summary>The matches for a person to change. A column of a supplier's documents is read past, so it is shown as one that is not kept.</summary>
+    public static IReadOnlyList<ImportMatch> Shown(IReadOnlyList<ImportMatch> matches, PartyRole role)
+    {
+        ArgumentNullException.ThrowIfNull(matches);
+        return
+        [
+            .. matches.Select(match => match.Field is { } field && !Takes(field, role) && Columns(role).Any(column => column.Name == field)
+                ? match with { Field = null, Problem = NotKept }
+                : match),
+        ];
+    }
+
+    /// <summary>What was said about the file, and for the rest what the company chose for an earlier one.</summary>
+    public static ImportChoice Complete(ImportMemory memory, ImportSheet sheet, ImportChoice said, PartyRole role)
+    {
+        ArgumentNullException.ThrowIfNull(memory);
+        return memory.Complete(sheet, said, cell => ByHeader(cell, role).Field, field => Takes(field, role));
+    }
+
+    /// <summary>What of the choices is worth keeping. That a supplier's documents are left out needs no memory: they always are.</summary>
+    public static IReadOnlyList<ImportRemembered> New(ImportMemory memory, ImportSheet sheet, ImportChoice said, PartyRole role)
+    {
+        ArgumentNullException.ThrowIfNull(memory);
+        return memory.New(
+            sheet,
+            said,
+            cell => ByHeader(cell, role).Field is { } field ? Takes(field, role) ? field : ImportChoice.NotLoaded : null,
+            field => Takes(field, role));
+    }
+
+    /// <summary>The sheet without its total rows: a debt is somebody's, so a row that names nobody may be a total anywhere in the file.</summary>
+    public static ImportSheet WithoutTotals(ImportSheet sheet, IReadOnlyList<ImportMatch> matches, ImportChoice choice, PartyRole role)
+    {
+        var party = PartyColumn(role);
+        return ImportTotals.Without(sheet, matches, matches.Any(match => match.Bound == party) ? party : TaxId, choice);
+    }
+
+    /// <summary>The rows, or the refusal of the header, which names every wrong column.</summary>
+    public static Result<IReadOnlyList<DebtFileRow>> Read(ImportSheet sheet, IReadOnlyList<ImportMatch> matches, PartyRole role)
+    {
+        ArgumentNullException.ThrowIfNull(sheet);
+        ArgumentNullException.ThrowIfNull(matches);
+        return HeaderProblems(matches, role) is { Count: > 0 } problems
+            ? Result.Failure<IReadOnlyList<DebtFileRow>>(ImportHeaderProblem.Refusal(problems, sheet.HeaderRow))
+            : Result.Success<IReadOnlyList<DebtFileRow>>([.. sheet.Rows.Select(row => Read(row, matches, role))]);
+    }
+
+    private static bool IsOfDocument(string field) => field is Number or DocumentDate or DueDate;
+
+    private static (string? Field, string? Problem) ByHeader(ImportCell cell, PartyRole role)
+    {
+        var found = cell.Text.Length == 0 ? [] : ImportName.Find(cell.Text, Columns(role));
+        return found.Count switch
+        {
+            1 => (found[0], null),
+            0 => (null, ImportWords.IsPartyBalance(cell.Text) ? Balance : "unknown"),
+            _ => (null, "ambiguous"),
+        };
     }
 
     /// <summary>
-    /// The column every cell belongs to, or a refusal that names every wrong header: a column that is guessed or dropped would load a file
-    /// that says something else. A column without a header stays null; a row that has a value there is refused for it.
+    /// Every wrong column: one that is guessed or dropped would load a file that says something else. A column without a header is not
+    /// wrong by itself; a row that has a value there is refused for it.
     /// </summary>
-    private static Result<IReadOnlyList<string?>> Bind(IReadOnlyList<ImportCell> header, PartyRole role)
+    private static List<ImportHeaderProblem> HeaderProblems(IReadOnlyList<ImportMatch> matches, PartyRole role)
     {
-        var known = Columns(role);
-        var columns = new List<string?>();
-        var problems = new List<ImportHeaderProblem>();
-        foreach (var (index, cell) in header.Index())
-        {
-            columns.Add(null);
-            if (cell.IsEmpty)
-            {
-                continue;
-            }
-
-            var found = cell.Text.Length == 0 ? [] : ImportName.Find(cell.Text, known);
-            var name = found.Count == 1 ? found[0] : null;
-            var problem = found.Count switch
-            {
-                0 => "unknown",
-                > 1 => "ambiguous",
-                _ => columns.Contains(name) ? "repeated" : null,
-            };
-            if (problem is null)
-            {
-                columns[index] = name;
-            }
-            else
-            {
-                problems.Add(new ImportHeaderProblem(index + 1, cell.Text, name, problem));
-            }
-        }
+        List<ImportHeaderProblem> problems = [.. matches.Where(match => match.Problem is not null).Select(ImportHeaderProblem.Of)];
 
         // A tax id names a customer as well as the name does.
-        if (!columns.Contains(PartyColumn(role)) && !columns.Contains(TaxId))
+        if (!matches.Any(match => match.Bound == PartyColumn(role) || match.Bound == TaxId))
         {
             problems.Add(new ImportHeaderProblem(null, null, PartyColumn(role), "missing"));
         }
 
-        if (!columns.Contains(Amount))
+        if (!matches.Any(match => match.Bound == Amount))
         {
             problems.Add(new ImportHeaderProblem(null, null, Amount, "missing"));
         }
 
-        return problems.Count == 0
-            ? Result.Success<IReadOnlyList<string?>>(columns)
-            : Result.Failure<IReadOnlyList<string?>>(ImportHeaderProblem.Refusal(problems));
+        return problems;
     }
 
-    private static DebtFileRow Read(ImportRow cells, IReadOnlyList<string?> columns, PartyRole role)
+    private static DebtFileRow Read(ImportRow cells, IReadOnlyList<ImportMatch> columns, PartyRole role)
     {
         var row = new DebtFileRow(cells.Number);
         for (var index = 0; index < Math.Max(cells.Cells.Count, columns.Count); index++)
         {
             var cell = cells[index];
-            if (cell.IsEmpty)
+            var column = index < columns.Count ? columns[index] : null;
+            if (cell.IsEmpty || column is { IsLeftOut: true })
             {
                 continue;
             }
 
-            switch (index < columns.Count ? columns[index] : null)
+            switch (column?.Bound)
             {
                 case Customer or Supplier:
                     row.Name = TextOf(row, PartyColumn(role), index, cell);
@@ -245,23 +292,10 @@ internal static partial class DebtFileReader
         return null;
     }
 
-    /// <summary>
-    /// "1.250" and "1,250": 1250 to whoever leaves out the decimals of 1.250,00 or 1,250.00, one and a quarter as a plain decimal.
-    /// </summary>
-    [GeneratedRegex(@"^\+?[1-9][0-9]{0,2}[.,][0-9]{3}\z", RegexOptions.CultureInvariant)]
-    private static partial Regex OneMarkThreeDigits();
-
-    /// <summary>Such an amount is not guessed (decision 217): refused with what to write in its place.</summary>
-    private static DebtRowError AmountWithOneMark(int index, ImportCell cell)
+    /// <summary>An amount with two readings is not guessed (decision 217): refused with what to write in its place.</summary>
+    private static DebtRowError AmountWithOneMark(int index, ImportCell cell, IReadOnlyList<string> meant)
     {
-        var digits = cell.Text.TrimStart('+');
-        var whole = string.Concat(digits.Where(char.IsAsciiDigit));
-        var fraction = decimal.Parse(digits.Replace(',', '.'), NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture);
-
         // Where the third digit is not 0, the fraction is no amount of money and is not offered.
-        IReadOnlyList<string> meant = decimal.Round(fraction, 2) == fraction
-            ? [whole, fraction.ToString("0.##", CultureInfo.InvariantCulture)]
-            : [whole];
         var write = meant.Count == 2 ? $"{meant[0]} or {meant[1]}" : $"{meant[0]}, or an amount with at most two decimals";
         var problem = new Error(
             "payments.opening_row_amount_mark",
@@ -274,9 +308,9 @@ internal static partial class DebtFileReader
         var problem = ImportCellRules.Unreadable(cell);
 
         // Text only: a number cell of a workbook says one value, whatever it looks like.
-        if (problem is null && cell.Kind == ImportCellKind.Text && OneMarkThreeDigits().IsMatch(cell.Text))
+        if (problem is null && cell.Kind == ImportCellKind.Text && DecimalText.TwoReadings(cell.Text) is { } meant)
         {
-            row.Errors.Add(AmountWithOneMark(index, cell));
+            row.Errors.Add(AmountWithOneMark(index, cell, meant));
             return 0m;
         }
 

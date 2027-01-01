@@ -16,6 +16,8 @@ Read, filter and group the three reports (sales, stock, receivables), and downlo
 
 The three reports, **Trial balance** and **Account card** have one layout: the parameters, then **Generate** (Ctrl+Enter), **Print** (the browser's print window) and, where the report has them, **CSV** and **XLSX**. Above the table a summary line shows when the figures were made and how many lines there are. The three reports also show what the figures are of; Account card shows the period and the account, and Trial balance shows the period.
 
+On paper, each of these reports and **Month end** starts with the company name, its tax number and the time of printing; **Month end** also names the month.
+
 The printed page holds the title, the summary line and the table. The top bar, the window strip, the side menu, the report tabs, the parameters with their buttons, the status line and the update banner are left out. It prints in the light theme, also when the screen is dark. A grand total is printed once, after the last line, not at the foot of every page (`components.css`, `screenFixes.test.ts`).
 
 ## Large reports wait their turn
@@ -81,7 +83,7 @@ The **Sales** tab has two optional boxes, **Customer** and **Product**. The **Re
 3. For a longer list, press the **…** button or **F4**. A selection window opens with a **Search** box and shows up to 50 records. It says **{count} found**, or **First 50 results** when the page is full: then type more to narrow the list. If your company has groups, you can also browse by group. Select a row and press **Enter**, double-click it, or press **Choose**. You cannot create a record from this window.
 4. To remove the filter, delete the text in the box.
 
-**What the search matches.** Products: code, article and name. Customers: name and tax ID. Your company's own text fields are also searched if they are marked filterable. The text may be anywhere in the field. Letter case is ignored, and `i`, `ı`, `I` and `İ` count as the same letter, and so do `e` and `ə`, `s` and `ş`, `c` and `ç`, `o` and `ö`, `u` and `ü`, `g` and `ğ`: "sefeq" finds "Şəfəq". The list is not in alphabetical order. Inactive records and products marked for deletion are listed too.
+**What the search matches.** Products: code, article and name. Customers: name and tax ID. Your company's own text fields are also searched if they are marked filterable. Several words may be typed in any order: each is found anywhere in the same field, so "boya 10" finds "Boya ağ 10 l". Letter case is ignored, and `i`, `ı`, `I` and `İ` count as the same letter, and so do `e` and `ə`, `s` and `ş`, `c` and `ç`, `o` and `ö`, `u` and `ü`, `g` and `ğ`: "sefeq" finds "Şəfəq". The list is not in alphabetical order. Inactive records and products marked for deletion are listed too.
 
 **Typed text.** While the list is showing, **Enter** takes the highlighted row (step 2). If you leave the box, or press **Enter** when no list is showing, the text is taken only when it is the whole name or whole code of exactly one record (the tax ID is not enough). Otherwise the box is shown empty with the note **Not chosen: “…”. Pick from the list.**, and the report is not filtered. Check the summary line: a filter is applied only when it names the customer or product. Typing again after a choice removes the choice, and the report reloads without it.
 
@@ -163,7 +165,7 @@ On the **Stock** tab the rows appear first, and the comparison with the journal 
 An unfiltered report compares the stock value with the journal:
 - "Stock value matches the journal: X AZN" — there is no difference.
 - "The difference of X AZN comes from stock counts" — a count explains all of it. The count is already in the stock figures; the journal does not record the difference, and counts posted before this was added are never booked, so tell your accountant.
-- "Stock and journal differ by X AZN" — the cause of all or part of it is not shown. Open the report again in a few minutes; if it stays, tell your accountant.
+- "Stock and journal differ by X AZN" — the cause of all or part of it is not shown. Open the report again in a few minutes; if it stays, tell your accountant. Who may read the journal is given a **Month end** link instead of "try again later" and "tell your accountant", under this message and the one above.
 
 With a warehouse or product filter this comparison is not shown.
 - Note: "Reconciliation is shown for the unfiltered report only."

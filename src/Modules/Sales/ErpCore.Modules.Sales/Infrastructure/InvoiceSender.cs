@@ -138,18 +138,21 @@ internal sealed partial class InvoiceSender(
         return Result.Success();
     }
 
-    private static EmailMessage Message(Invoice invoice, string recipient, InvoiceFile pdf)
+    /// <summary>Both names are typed by the company that sends, so neither may bring a web address into the mail (ERPCO-1001).</summary>
+    internal static EmailMessage Message(Invoice invoice, string recipient, InvoiceFile pdf)
     {
-        var buyer = WebUtility.HtmlEncode(invoice.BuyerName ?? "customer");
-        var seller = WebUtility.HtmlEncode(invoice.SellerName ?? "the seller");
+        var buyerName = MailText.WithoutWebAddress(invoice.BuyerName ?? "customer");
+        var sellerName = invoice.SellerName is { } name ? MailText.WithoutWebAddress(name) : null;
+        var buyer = WebUtility.HtmlEncode(buyerName);
+        var seller = WebUtility.HtmlEncode(sellerName ?? "the seller");
         var number = invoice.Number!;
         var amount = invoice.GrossAmount.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
         return new EmailMessage(
             recipient,
-            $"Invoice {number} from {invoice.SellerName ?? "ErpCore"}",
-            $"Dear {invoice.BuyerName ?? "customer"},\r\n\r\n"
+            $"Invoice {number} from {sellerName ?? "ErpCore"}",
+            $"Dear {buyerName},\r\n\r\n"
             + $"Please find invoice {number} for {amount} {invoice.Currency} attached.\r\n\r\n"
-            + $"{invoice.SellerName ?? "The seller"}",
+            + $"{sellerName ?? "The seller"}",
             $"<p>Dear {buyer},</p><p>Please find invoice <strong>{number}</strong> for {amount} {invoice.Currency} attached.</p><p>{seller}</p>",
             [new EmailAttachment(pdf.FileName, "application/pdf", pdf.Content)]);
     }

@@ -88,7 +88,9 @@ public sealed class RecordSearchTests(PostgresFixture postgres) : IAsyncLifetime
         var product = await _sales.CreateProductAsync();
         var refused = await _sales.DraftInvoiceAsync(customer, warehouse, product, 1m, 10m);
         Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
-        Assert.Equal("sales.customer_invalid", await SalesHarness.CodeOf(refused));
+        var body = await refused.Content.ReadFromJsonAsync<JsonElement>(Ct);
+        Assert.Equal("sales.customer_invalid", body.GetProperty("code").GetString());
+        Assert.Equal("Acme 2", body.GetProperty("customerName").GetString());
     }
 
     [Fact]

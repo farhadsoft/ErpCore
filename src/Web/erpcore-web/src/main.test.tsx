@@ -29,6 +29,7 @@ describe('the language the app starts in (GH #815)', () => {
 
   afterEach(() => {
     document.cookie = 'erpcore.lang.picked=; Max-Age=0; Path=/'
+    document.cookie = 'erpcore.lang=; Max-Age=0; Path=/'
     vi.restoreAllMocks()
   })
 
@@ -61,5 +62,29 @@ describe('the language the app starts in (GH #815)', () => {
 
     expect(await start()).toBe('az')
     expect(document.cookie).not.toContain('erpcore.lang.picked')
+  })
+
+  // The account pages keep their language in `erpcore.lang` (PageText.cs), clicked or not.
+  it('is the one of the account pages when nothing is chosen in the app (ERPCO-999)', async () => {
+    document.cookie = 'erpcore.lang=az; Path=/'
+
+    expect(await start()).toBe('az')
+  })
+
+  it('keeps a choice made in the app, and a fresh pick, over the account pages', async () => {
+    document.cookie = 'erpcore.lang=az; Path=/'
+    localStorage.setItem(LOCALE_STORAGE_KEY, 'en')
+    expect(await start()).toBe('en')
+
+    localStorage.setItem(LOCALE_STORAGE_KEY, 'az')
+    pickOnSignInPage('en')
+    expect(await start()).toBe('en')
+  })
+
+  it('follows the browser when the account pages were in a language the app does not offer', async () => {
+    vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['az-AZ'])
+    document.cookie = 'erpcore.lang=uk; Path=/'
+
+    expect(await start()).toBe('az')
   })
 })

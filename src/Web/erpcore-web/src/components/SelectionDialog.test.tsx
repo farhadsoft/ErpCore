@@ -72,7 +72,26 @@ async function open(creatable = true) {
 }
 
 describe('the selection window (ERPCO-270)', () => {
-  afterEach(cleanup)
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+  })
+
+  it('highlights the row with the words as typed, not an older one that only has each of them (ERPCO-1020)', async () => {
+    const paints: SelectionRow[] = [
+      { id: '10', label: 'Boya ağ 10 l', cells: ['Boya ağ 10 l'] },
+      { id: '1', label: 'Boya 1 l', cells: ['Boya 1 l'] },
+    ]
+    const onChoose = vi.fn()
+    wrap(
+      <SelectionDialog title="Mal" columns={['Ad']} search={() => Promise.resolve(paints)} initialQuery="boya 1" onChoose={onChoose} onClose={() => undefined} />,
+    )
+    await screen.findByRole('row', { name: /Boya 1 l/ })
+
+    fireEvent.keyDown(box(), { key: 'Enter' })
+
+    expect(onChoose).toHaveBeenCalledWith(paints[1])
+  })
 
   it('starts in the search box; the arrows and Enter choose a row', async () => {
     const { opener, onChoose } = await open()
@@ -82,6 +101,33 @@ describe('the selection window (ERPCO-270)', () => {
 
     expect(onChoose).toHaveBeenCalledWith(rows[1])
     await waitFor(() => expect(document.activeElement).toBe(opener))
+  })
+
+  const screenIs = (phone: boolean) =>
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === 'screen and (max-width: 600px)' && phone,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }))
+
+  it('chooses a row on one tap on a phone (ERPCO-993)', async () => {
+    screenIs(true)
+    const { onChoose } = await open()
+
+    fireEvent.click(screen.getByRole('row', { name: /Beta MMC/ }))
+
+    expect(onChoose).toHaveBeenCalledWith(rows[1])
+  })
+
+  it('only marks a row on one click on a computer (ERPCO-993)', async () => {
+    screenIs(false)
+    const { onChoose } = await open()
+
+    fireEvent.click(screen.getByRole('row', { name: /Beta MMC/ }))
+
+    expect(onChoose).not.toHaveBeenCalled()
+    fireEvent.doubleClick(screen.getByRole('row', { name: /Beta MMC/ }))
+    expect(onChoose).toHaveBeenCalledWith(rows[1])
   })
 
   it('closes on Escape without a choice and gives the focus back', async () => {

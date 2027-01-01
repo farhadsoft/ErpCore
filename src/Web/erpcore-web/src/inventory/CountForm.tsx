@@ -9,14 +9,14 @@ import { useWindowState } from '../components/windowContext'
 import { useShownRefusal } from '../components/useShownRefusal'
 import { DecimalInput } from '../documents/DecimalInput'
 import { DocumentHeading, FormButton, useDocumentKeys } from '../documents/DocumentChrome'
-import { foldSearch } from '../documents/foldSearch'
+import { matchesSearch } from '../documents/foldSearch'
 import { newLineKey } from '../documents/draft'
 import { LineToolbar, useLineTable } from '../documents/LineTable'
 import { ReferenceSelect } from '../documents/ReferenceSelect'
 import { WarehouseSelect } from '../documents/WarehouseSelect'
 import { useDisplayFormat } from '../i18n/displayFormat'
 import { formatDate, formatTrimmedQuantity, trimZeros } from '../i18n/format'
-import { message } from '../i18n/locale'
+import { message, type MessageKey } from '../i18n/locale'
 import { ProblemError } from '../metadata/api'
 import { PendingField } from '../documents/PendingField'
 import { useAsked } from '../documents/useAsked'
@@ -133,6 +133,23 @@ const STOCKED = { field: 'kind', value: 'goods' }
 
 /** The most lines the server takes on one count. */
 const MAX_LINES = 500
+/** What is wrong with a line of a refused count and what to do, by the code of the line's fault. */
+const COUNT_FAULTS: Record<string, MessageKey> = {
+  'inventory.product_not_found': 'count.fault.product_not_found',
+  'inventory.product_not_stocked': 'count.fault.product_not_stocked',
+  'inventory.characteristics_off': 'count.fault.characteristics_off',
+  'inventory.characteristic_not_tracked': 'count.fault.characteristic_not_tracked',
+  'inventory.characteristic_not_found': 'count.fault.characteristic_not_found',
+  'inventory.characteristic_required': 'count.fault.characteristic_required',
+  'inventory.characteristic_inactive': 'count.fault.characteristic_inactive',
+  'inventory.count_moved': 'count.fault.count_moved',
+}
+/** The field a click on a listed fault goes to; the product where the line has to be removed. */
+const COUNT_FAULT_FIELDS: Record<string, StockCell['field']> = {
+  'inventory.characteristic_required': 'series',
+  'inventory.characteristic_inactive': 'quantity',
+  'inventory.count_moved': 'quantity',
+}
 
 /** The lines of the warehouse's goods that the form does not have yet. */
 function missingLines(goods: readonly CountGoods[], lines: readonly LineDraft[], book: SeriesBook): LineDraft[] {
@@ -257,7 +274,8 @@ function CountEditor({ initial, onClose, viewOnly, openItem }: EditorProps) {
   // The lines given their product while the list was searched: they stay, whatever they are called.
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set())
   // `cells`: the lines a refusal speaks of, in the order of its list.
-  const [error, setError] = useState<(Said & { cells?: StockCell[]; warehouse?: boolean }) | null>(null)
+  // `reasons`: what is wrong with each of those lines, for a refusal that says it line by line.
+  const [error, setError] = useState<(Said & { cells?: StockCell[]; reasons?: MessageKey[]; warehouse?: boolean }) | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   // The lines of the products the last refused post named: their stock moved after they were counted.
   const [moved, setMoved] = useState<string[]>([])
@@ -339,9 +357,9 @@ function CountEditor({ initial, onClose, viewOnly, openItem }: EditorProps) {
       ? intl.formatMessage(message('count.progress'), { done: countedLines.length, total: lineCount })
       : null
   // A count that cannot be changed has no search box, so nothing typed before posting hides its lines.
-  const wanted = readOnly ? '' : foldSearch(find.trim())
+  const wanted = readOnly ? '' : find.trim()
   const found = (line: LineDraft) =>
-    !wanted || !line.productId || chosen.has(line.key) || foldSearch(`${nameOf(line)} ${codeOf(line) ?? ''}`).includes(wanted)
+    !wanted || !line.productId || chosen.has(line.key) || matchesSearch(`${nameOf(line)} ${codeOf(line) ?? ''}`, wanted)
   const visible = draft.lines.filter((line) => !hidden?.has(line.key) && found(line))
   const goodsCount = draft.lines.filter((line) => line.productId).length
   const searchable = !readOnly && (goodsCount > 1 || find !== '')
@@ -504,7 +522,14 @@ function CountEditor({ initial, onClose, viewOnly, openItem }: EditorProps) {
     ? {
         ...error,
         items:
-          error.cells?.map(({ key, own }) => {
+          error.cells?.map(({ key, own }, index) => {
+            const worded = error.reasons?.[index]
+            if (worded) {
+              const line = draft.lines.find((one) => one.key === key)
+              const row = rowOf(key)
+              const product = [row.product, line && seriesSaid(line)].filter(Boolean).join(', ')
+              return intl.formatMessage(message('stockRefusal.named'), { ...row, product, reason: intl.formatMessage(message(worded)) })
+            }
             if (!own) return intl.formatMessage(message('stockRefusal.row'), rowOf(key))
             const line = draft.lines.find((one) => one.key === key)
             return intl.formatMessage(message('lineRefusal.item'), { ...rowOf(key), reason: reason(own, line && unitOf(line)).text })
@@ -700,8 +725,15 @@ function CountEditor({ initial, onClose, viewOnly, openItem }: EditorProps) {
       // An answer under 500 says nothing was posted; no answer, or a server fault, leaves the outcome unknown.
       const answered =
         cause instanceof ForbiddenError || (cause instanceof ProblemError && cause.status < 500 && cause.code !== 'idempotency.in_progress')
-      if (cause instanceof ProblemError && cause.moved) {
-        const products = cause.moved
+      // Every faulty line at once (decision 174); the server numbers them in the stored count's order.
+      const faulty = (cause instanceof ProblemError ? (cause.lineFaults ?? []) : []).flatMap(({ index, code }) => {
+        const line = counted[index]
+        const worded = COUNT_FAULTS[code]
+        return line && worded ? [{ line, code, worded }] : []
+      })
+      const stale = faulty.filter((fault) => fault.code === 'inventory.count_moved').map((fault) => fault.line.productId)
+      const products = cause instanceof ProblemError ? (cause.moved ?? (stale.length > 0 ? stale : undefined)) : undefined
+      if (products) {
         setMoved(lines.filter((line) => products.includes(line.productId)).map((line) => line.key))
         // "Recounted" stands on the line itself.
         showAll()
@@ -727,16 +759,26 @@ function CountEditor({ initial, onClose, viewOnly, openItem }: EditorProps) {
       // A stored count keeps its warehouse, and warehouses are never deleted: the way out is to switch it on again.
       const off = refusesWarehouse(cause)
       const why =
-        off && warehouseName
+        faulty.length > 0
+          ? { text: intl.formatMessage(message('count.fault.lead')) }
+          : off && warehouseName
           ? { text: intl.formatMessage(message('count.warehouseOff'), { warehouse: warehouseName }) }
           : reason(cause, short && unitOf(short))
       const failed = inSentence(why, (said) =>
         intl.formatMessage(message(answered ? 'form.postError' : 'posting.unknownOutcome'), { reason: said, journal }),
       )
       // The post sends no lines: its field pointers count the stored count's order, not the one on screen.
-      const cells = refusedRows(cause, lines, counted)
+      const cells =
+        faulty.length > 0
+          ? faulty.map(({ line, code }): StockCell => ({ key: line.key, field: COUNT_FAULT_FIELDS[code] ?? 'productId' }))
+          : refusedRows(cause, lines, counted)
       if (cells.length > 0) showAll()
-      setError({ ...withTrace(failed, cause), ...(cells.length > 0 ? { cells } : {}), warehouse: off })
+      setError({
+        ...withTrace(failed, cause),
+        ...(cells.length > 0 ? { cells } : {}),
+        ...(faulty.length > 0 ? { reasons: faulty.map((fault) => fault.worded) } : {}),
+        warehouse: off,
+      })
     }
     setBusy(false)
   }
@@ -796,6 +838,7 @@ function CountEditor({ initial, onClose, viewOnly, openItem }: EditorProps) {
   const table = useLineTable({
     keys: visible.map((line) => line.key),
     readOnly,
+    byColumn: true,
     onAdd: () => edit({ lines: [...draft.lines, blankLine()] }),
     onRemove: (key) => edit({ lines: draft.lines.filter((line) => line.key !== key) }),
   })

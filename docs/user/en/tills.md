@@ -26,7 +26,7 @@ Do this once, before you rely on the balances. Only the Admin can.
 2. Choose the **Start date** and press **Save**. The company keeps its money here from the start of that day. It cannot be in the future.
 3. For each till type the cash that was in it, and under **Counts from** the day it starts: the start date or later. The figure is the cash at the **start** of that day, before the first sale. Zero is allowed.
 4. For the **Bank** type the figure from the bank statement at the start of the start date.
-5. Press **Save** next to each figure.
+5. Press **Save** next to each figure. The program shows the till, the day and the amount back to you: check them and press **Save** again.
 
 After that:
 
@@ -57,10 +57,12 @@ Below it are the cash expenses of this month from that till. **Record expense** 
 
 Whoever takes payments can count the cash of one till and keep the result. No money moves and nothing is written in the journal.
 
-1. Press **Count the drawer**: here, after you choose the shop, or in **Day total** under **Should be in the till (cash)**, for today.
+1. Press **Count the drawer**: here, after you choose the shop, or in **Day total**, for today (with more than one till, choose it first in **Till**). In **Day total** the button shows also when you do not see the **Should be in the till (cash)** block: only a member limited to shops, or with the permission `payments.out`, sees that block.
 2. Count the money, type the sum and press **Compare**. The program's figure is not shown before that. The typed sum is saved and cannot be changed.
 3. You see what you counted, what the program expects, and **Short**, **Over** or **Matched**.
 4. If there is a difference, write the reason and press **Save the reason**. It can be written once.
+
+If the program has the till **below zero**, what you counted above it is not a surplus: it reads **Money not recorded**. Some money that came into the till is not recorded, or an expense, a payment or the opening cash is wrong. With the right to pay money out, **Record the owner's money** opens the owner's money window from here; the count itself does not change, so write the reason and then count again.
 
 **Counts** lists the counts of the till, newest first: the sum, the difference with its reason, who counted and when. Made a mistake? Press **Count again**: it adds a new row. A member limited to shops sees every count of their own tills, whoever may see money paid out sees all, and anyone else sees their own.
 

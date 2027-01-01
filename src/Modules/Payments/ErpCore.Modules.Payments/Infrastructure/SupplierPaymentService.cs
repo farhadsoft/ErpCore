@@ -302,6 +302,11 @@ internal sealed class SupplierPaymentService(
     public async Task<Result<IReadOnlyList<SupplierPaymentView>>> ListAsync(
         SupplierPaymentFilter filter, CancellationToken cancellationToken)
     {
+        if (MethodFilter.Refusal(filter.Method, PaymentMethods.OfMoves) is { } refused)
+        {
+            return Result.Failure<IReadOnlyList<SupplierPaymentView>>(refused);
+        }
+
         var payments = Asked(filter);
         var rows = await payments.ToListAsync(cancellationToken);
 
@@ -324,6 +329,11 @@ internal sealed class SupplierPaymentService(
     public async Task<Result<SupplierPaymentPage>> ListPageAsync(
         SupplierPaymentFilter filter, int size, PaymentCursor? after, CancellationToken cancellationToken)
     {
+        if (MethodFilter.Refusal(filter.Method, PaymentMethods.OfMoves) is { } refused)
+        {
+            return Result.Failure<SupplierPaymentPage>(refused);
+        }
+
         var payments = Asked(filter);
 
         // One row more than the page proves there is another one. Rows entered in the same moment as the last one shown are told
@@ -365,11 +375,35 @@ internal sealed class SupplierPaymentService(
         return Result.Success(new SupplierPaymentPage(views, next));
     }
 
+    public async Task<Result<MethodTotals>> TotalsAsync(SupplierPaymentFilter filter, CancellationToken cancellationToken)
+    {
+        if (MethodFilter.Refusal(filter.Method, PaymentMethods.OfMoves) is { } refused)
+        {
+            return Result.Failure<MethodTotals>(refused);
+        }
+
+        if (await profiles.GetCurrentAsync(cancellationToken) is not { } profile)
+        {
+            return Result.Failure<MethodTotals>(PaymentsService.TenantRequired);
+        }
+
+        // An undo is a row with a negative amount, so it takes its payment off by itself.
+        var totals = await Asked(filter)
+            .GroupBy(row => row.Method)
+            .Select(group => new { Method = group.Key, Count = group.Count(), Amount = group.Sum(row => row.Amount) })
+            .ToListAsync(cancellationToken);
+        return Result.Success(MethodTotals.Of(
+            profile.BaseCurrency.Code,
+            PaymentMethods.OfMoves,
+            [.. totals.Select(row => new MethodTotal(row.Method, row.Count, row.Amount))]));
+    }
+
     private IQueryable<MoneyOut> Asked(SupplierPaymentFilter filter) =>
         db.MoneyOut.AsNoTracking().Where(row => row.Kind == MoneyOutKinds.Supplier
             && (filter.From == null || row.Date >= filter.From)
             && (filter.To == null || row.Date <= filter.To)
-            && (filter.SupplierId == null || row.SupplierId == filter.SupplierId));
+            && (filter.SupplierId == null || row.SupplierId == filter.SupplierId)
+            && (filter.Method == null || row.Method == filter.Method));
 
     /// <summary>The rows as they are listed, each with where it stands in the books of the days asked for.</summary>
     private async Task<IReadOnlyList<SupplierPaymentView>> ViewsAsync(

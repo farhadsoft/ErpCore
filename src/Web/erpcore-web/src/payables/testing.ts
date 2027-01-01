@@ -67,6 +67,18 @@ type Server = {
   vatPayer?: boolean
   answer?: (sent: Sent, attempt: number) => Response
   tills?: Till[]
+  /** The whole period added up by method, by the query asked; without it both methods are zero. */
+  totals?: (query: URLSearchParams) => unknown
+}
+
+const noTotals = {
+  currency: 'AZN',
+  count: 0,
+  total: '0.00',
+  methods: [
+    { method: 'cash', count: 0, amount: '0.00' },
+    { method: 'bank', count: 0, amount: '0.00' },
+  ],
 }
 
 const answered = (body: unknown) => (body instanceof Response ? body : json(body))
@@ -80,11 +92,14 @@ export function serveSuppliers({
   vatPayer = false,
   answer,
   tills = [till('w-1', 'Gənclik', { balance: '1450.00' })],
+  totals = () => noTotals,
 }: Server = {}) {
   const sent: Sent[] = []
   const reads: string[] = []
   /** The query of each read of the payments, as it was asked. */
   const pages: string[] = []
+  /** The query of each read of the totals. */
+  const sums: string[] = []
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -114,6 +129,9 @@ export function serveSuppliers({
           if (start + limit < payments.length) response.headers.set('Next-Cursor', String(start + limit))
           return response
         }
+        case '/api/payments/supplier-payments/totals':
+          sums.push(url.search)
+          return answered(totals(url.searchParams))
         case '/api/payments/supplier-opening-debts':
           return json({ rows: debts() })
         case '/api/payments/tills':
@@ -129,7 +147,7 @@ export function serveSuppliers({
       }
     }),
   )
-  return { sent, reads, pages }
+  return { sent, reads, pages, sums }
 }
 
 /** The screen's text with the separators of a sum as plain spaces. */

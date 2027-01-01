@@ -29,6 +29,9 @@ public sealed class ImportTestHost : IAsyncDisposable
     /// <summary>Runs inside a load, after its check and right before the folders of its rows are made.</summary>
     internal Func<Task>? BeforeFolders { get; set; }
 
+    /// <summary>Runs before a party gets its second role.</summary>
+    internal Func<Task>? BeforeJoin { get; set; }
+
     /// <summary>Runs inside the check of a file, right before the records that are there already are looked up.</summary>
     internal Action? BeforeFind { get; set; }
 
@@ -37,6 +40,7 @@ public sealed class ImportTestHost : IAsyncDisposable
         BeforeCreate = null;
         BeforeFind = null;
         BeforeFolders = null;
+        BeforeJoin = null;
         if (Harness is not null)
         {
             return;
@@ -129,6 +133,8 @@ public sealed class ImportTestHost : IAsyncDisposable
 
         public string WritePermission => inner.WritePermission;
 
+        public int? DigitsOf(string field, JsonObject data, string country) => inner.DigitsOf(field, data, country);
+
         public Task<RecordSnapshot?> GetAsync(Guid id, CancellationToken ct) => inner.GetAsync(id, ct);
 
         public Task<bool> ExistsAsync(Guid id, CancellationToken ct) => inner.ExistsAsync(id, ct);
@@ -159,6 +165,16 @@ public sealed class ImportTestHost : IAsyncDisposable
             inner.DisplayNamesAsync(field, ct);
 
         public Task<RecordCheck> CheckAsync(JsonObject data, string country, CancellationToken ct) => inner.CheckAsync(data, country, ct);
+
+        public async Task<Result<bool>> JoinAsync(Guid id, CancellationToken ct)
+        {
+            if (host.BeforeJoin is { } before)
+            {
+                await before();
+            }
+
+            return await inner.JoinAsync(id, ct);
+        }
 
         public Task<IReadOnlyList<RecordMatch>> FindExistingAsync(IReadOnlyList<JsonObject> rows, CancellationToken ct)
         {

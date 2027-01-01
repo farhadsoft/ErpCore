@@ -1,6 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
+    <Compile Include="..\..\ErpCore.IntegrationTests\Eventually.cs" Link="Eventually.cs" />
+    <Compile Include="..\..\ErpCore.IntegrationTests\TestTimeouts.cs" Link="TestTimeouts.cs" />
     <ProjectReference Include="..\..\..\src\Modules\Reporting\ErpCore.Modules.Reporting\ErpCore.Modules.Reporting.csproj" />
   </ItemGroup>
 

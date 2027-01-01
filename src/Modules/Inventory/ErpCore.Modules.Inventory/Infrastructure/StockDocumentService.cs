@@ -321,7 +321,7 @@ internal sealed partial class StockDocumentService(
             {
                 return Result.Failure<StockDocumentDetail>(new Error(
                     "inventory.cancel_already_cancelled",
-                    "The document is already cancelled."));
+                    $"{document.Number} of {document.DocumentDate:yyyy-MM-dd} is already cancelled; there is nothing to do."));
             }
 
             var reversed = await stock.ReverseOpeningAsync(document, closing, cancellationToken);
@@ -400,7 +400,7 @@ internal sealed partial class StockDocumentService(
             {
                 return Result.Failure<StockDocumentDetail>(new Error(
                     "inventory.cancel_already_cancelled",
-                    "The document is already cancelled."));
+                    $"{document.Number} of {document.DocumentDate:yyyy-MM-dd} is already cancelled; there is nothing to do."));
             }
 
             var reversed = await stock.ReverseReceiptAsync(document, closing, supplierDebts, ledgerBalances, cancellationToken);
@@ -548,7 +548,7 @@ internal sealed partial class StockDocumentService(
             {
                 return Result.Failure<StockDocumentDetail>(new Error(
                     "inventory.transfer_closed",
-                    "Nothing of this transfer is on the way any more."));
+                    $"Transfer {document.Number} of {document.DocumentDate:yyyy-MM-dd}: nothing of it is on the way any more; open it to see what was recorded."));
             }
 
             var acted = await act(document, employee.Value, closing);

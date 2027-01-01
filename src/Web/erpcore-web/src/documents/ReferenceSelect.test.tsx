@@ -17,7 +17,10 @@ vi.mock('../metadata/references', () => ({
     label: { en: entity },
     fields: [
       ...(entity === 'customer'
-        ? [{ name: 'country', type: 'enum', required: true, label: { en: 'Country', az: 'Ölkə' }, options: ['PL', 'AZ'].map((value) => ({ value, label: { en: value } })) }]
+        ? [
+            { name: 'country', type: 'enum', required: true, label: { en: 'Country', az: 'Ölkə' }, options: ['PL', 'AZ'].map((value) => ({ value, label: { en: value } })) },
+            { name: 'phone', type: 'string', label: { en: 'Phone', az: 'Telefon' } },
+          ]
         : []),
       { name: 'code', type: 'string', required: true, label: { en: 'Code', az: 'Kod' } },
       { name: 'name', type: 'string', required: true, label: { en: 'Name', az: 'Ad' } },
@@ -71,6 +74,19 @@ function open() {
 }
 
 const dialog = () => screen.findByRole('dialog', { name: 'Məhsul: seçim' })
+
+describe('two customers with one name (ERPCO-1026)', () => {
+  it('shows the phone beside the name in the list under the field', async () => {
+    const customer = (id: string, phone: string | null) => ({ id, version: 1, data: { name: 'Elvin', phone } })
+    api.listRecords.mockResolvedValue({ items: [customer('c-1', '050 111 22 33'), customer('c-2', null)], nextCursor: null })
+    wrap(<ReferenceSelect entity="customer" ariaLabel="Müştəri" value="" label="" onChange={() => undefined} />)
+
+    fireEvent.change(screen.getByRole('combobox', { name: 'Müştəri' }), { target: { value: 'el' } })
+
+    const list = await screen.findByRole('listbox', { name: 'Müştəri' })
+    expect(within(list).getAllByRole('option').map((option) => option.textContent)).toEqual(['Elvin050 111 22 33', 'Elvin'])
+  })
+})
 
 describe('ReferenceSelect quick matches', () => {
   it('opens on typing, not on focus', async () => {
@@ -338,5 +354,55 @@ describe('a product picked for a document line (GH #990)', () => {
 
     expect(label).toBe('Ayva')
     expect(row.code).toBe('A-3')
+  })
+})
+
+describe('a supplier that is not in the list yet (ERPCO-1039)', () => {
+  const field = (entity: string) => {
+    api.listRecords.mockResolvedValue({ items: [], nextCursor: null })
+    wrap(<ReferenceSelect entity={entity} ariaLabel="Təchizatçı" value="" label="" onChange={chosen} />)
+    const input = screen.getByRole('combobox', { name: 'Təchizatçı' })
+    fireEvent.change(input, { target: { value: ' Yeni MMC ' } })
+    return input
+  }
+  const filledName = async () => {
+    const window = await screen.findByRole('dialog', { name: 'Təchizatçı: seçim' })
+    return ((await within(window).findByRole('textbox', { name: /^Ad/ })) as HTMLInputElement).value
+  }
+
+  it('says it was not found and offers to create it under the typed name', async () => {
+    field('supplier')
+
+    const list = await screen.findByRole('listbox', { name: 'Təchizatçı' })
+    expect(list.textContent).toContain('«Yeni MMC» tapılmadı.')
+    fireEvent.click(within(list).getByRole('option', { name: '+ «Yeni MMC» yarat' }))
+
+    expect(await filledName()).toBe('Yeni MMC')
+  })
+
+  it('opens the same form with Enter', async () => {
+    const input = field('supplier')
+    await screen.findByRole('option', { name: '+ «Yeni MMC» yarat' })
+
+    fireEvent.keyDown(input, { key: 'Enter' })
+
+    expect(await filledName()).toBe('Yeni MMC')
+  })
+
+  it.each(['ctrlKey', 'metaKey'])('does not open the form on Enter with %s, the key that saves', async (modifier) => {
+    const input = field('supplier')
+    await screen.findByRole('option', { name: '+ «Yeni MMC» yarat' })
+
+    fireEvent.keyDown(input, { key: 'Enter', [modifier]: true })
+
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('offers no such line where no record may be added', async () => {
+    session.permissions = ['metadata.records.read']
+    field('supplier')
+
+    await new Promise((resolve) => setTimeout(resolve, 400))
+    expect(screen.queryByRole('listbox')).toBeNull()
   })
 })

@@ -12,10 +12,10 @@ internal sealed class SalesSearchQuery(SalesDbContext db, IDataScope dataScope) 
     public async Task<IReadOnlyList<SalesSearchHit>> OrdersAsync(SalesSearch search, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(search);
-        var pattern = LikePattern.ContainsSearch(search.Text);
+        var patterns = LikePattern.ContainsWords(search.Text);
         var named = search.Customers.ToList();
         var orders = db.Orders.AsNoTracking().Where(order => named.Contains(order.CustomerId)
-            || EF.Functions.Like(LikePattern.Folded(order.Number), pattern, "\\"));
+            || patterns.All(pattern => EF.Functions.Like(LikePattern.Folded(order.Number), pattern)));
 
         var scope = await dataScope.GetAsync(cancellationToken);
         if (scope.IsRestricted)
@@ -44,12 +44,12 @@ internal sealed class SalesSearchQuery(SalesDbContext db, IDataScope dataScope) 
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(search);
-        var pattern = LikePattern.ContainsSearch(search.Text);
+        var patterns = LikePattern.ContainsWords(search.Text);
         var named = search.Customers.ToList();
         var invoices = db.Invoices.AsNoTracking().Where(invoice => invoice.Kind == kind
             && (named.Contains(invoice.CustomerId)
-                || EF.Functions.Like(EF.Property<string>(invoice, SalesDbContext.SearchNumber), pattern, "\\")
-                || EF.Functions.Like(EF.Property<string>(invoice, SalesDbContext.SearchBuyer), pattern, "\\")));
+                || patterns.All(pattern => EF.Functions.Like(EF.Property<string>(invoice, SalesDbContext.SearchNumber), pattern))
+                || patterns.All(pattern => EF.Functions.Like(EF.Property<string>(invoice, SalesDbContext.SearchBuyer), pattern))));
 
         var scope = await dataScope.GetAsync(cancellationToken);
         if (scope.IsRestricted)

@@ -111,11 +111,6 @@ type RefusedLine = { id: string; text: string; go?: () => void }
 
 type Refused = { code: string; lines: RefusedLine[]; todo: MessageKey }
 
-const dayBefore = (date: string) => {
-  const [year, month, day] = date.split('-').map(Number)
-  return new Date(Date.UTC(year, month - 1, day - 1)).toISOString().slice(0, 10)
-}
-
 /**
  * One price setting document (GH #775). A draft is saved, changed and deleted; posting writes its prices and gives it a number,
  * unposting takes them back. A posted or unposted document is read only.
@@ -215,7 +210,9 @@ export function PriceSettingForm({
             date: null,
             comment: '',
             zeroPricesOff: true,
-            listIds: found.slice(0, MAX_LISTS).map((list) => list.id),
+            // The cost list is not a price anybody sells at, and beside the selling prices it reads as one (decision 222).
+            // It is added by hand.
+            listIds: found.filter((list) => list.standardKind !== 'cost').slice(0, MAX_LISTS).map((list) => list.id),
             listNames: {},
             rows: [emptyRow(newKey())],
             next: null,
@@ -370,6 +367,7 @@ export function PriceSettingForm({
   const table = useLineTable({
     keys: rows.map((row) => row.key),
     readOnly,
+    byColumn: true,
     onAdd: () => {
       const key = newKey()
       edit((now) => ({ rows: [...now.rows, emptyRow(key)] }))
@@ -378,8 +376,8 @@ export function PriceSettingForm({
   })
 
   const past = companyToday !== '' && date !== '' && date < companyToday
-  // The server counts the day in UTC, so only a date it refuses on any reading is refused before it is asked.
-  const tooEarly = past && settings !== null && !settings.allowPastDates && date < dayBefore(companyToday)
+  // The server counts the same day, the company's, so what it would refuse is said before it is asked.
+  const tooEarly = past && settings !== null && !settings.allowPastDates
   const dateRefused = !readOnly && (tooEarly || (date !== '' && refusedDate === date))
 
   const listName = (listId: string) =>
@@ -787,11 +785,14 @@ export function PriceSettingForm({
       )}
 
       <fieldset className="form-body" disabled={busy}>
-        <div className="document-fields">
-          <label>
-            <span>{t('journal.column.number')}</span>
-            <input type="text" readOnly value={draft.number ?? t('sales.missing')} />
-          </label>
+        <div className="document-fields price-header">
+          {/* A draft has no number yet, and its title says it is one: the room goes to the lines (decision 222). */}
+          {draft.number && (
+            <label>
+              <span>{t('journal.column.number')}</span>
+              <input type="text" readOnly value={draft.number} />
+            </label>
+          )}
           <label>
             <span>{t('journal.column.date')}</span>
             {readOnly ? (
@@ -813,7 +814,7 @@ export function PriceSettingForm({
             <span>{t('journal.column.responsible')}</span>
             <input type="text" readOnly value={responsible} />
           </label>
-          <div role="group" aria-label={t('priceSetting.priceTypes')}>
+          <div role="group" className="price-types-field" aria-label={t('priceSetting.priceTypes')}>
             <span>{t('priceSetting.priceTypes')}</span>
             <span className="price-types">
               {draft.listIds.map((listId, index) =>
@@ -911,14 +912,6 @@ export function PriceSettingForm({
           <p className="form-hint">{t('priceSetting.date.pastNote', { date: formatDate(date, format) })}</p>
         )}
 
-        <p className="muted">
-          {t(
-            payer === false
-              ? settled ? 'priceSetting.hint.settled.noVat' : 'priceSetting.hint.noVat'
-              : settled ? 'priceSetting.hint.settled' : 'priceSetting.hint',
-            { currency },
-          )}
-        </p>
         {readError && (
           <LoadError
             text={failureText(readError.cause).text}
@@ -935,7 +928,17 @@ export function PriceSettingForm({
           </p>
         )}
 
-        <h3>{t('priceSetting.products', { n: count })}</h3>
+        <div className="price-lines-head">
+          <h3>{t('priceSetting.products', { n: count })}</h3>
+          <p className="muted">
+            {t(
+              payer === false
+                ? settled ? 'priceSetting.hint.settled.noVat' : 'priceSetting.hint.noVat'
+                : settled ? 'priceSetting.hint.settled' : 'priceSetting.hint',
+              { currency },
+            )}
+          </p>
+        </div>
         <div className="line-panel">
           <LineToolbar
             // The table's header has two rows, so the column of the current cell is not named.

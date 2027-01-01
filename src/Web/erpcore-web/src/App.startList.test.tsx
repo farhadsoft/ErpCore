@@ -28,10 +28,13 @@ vi.mock('./documents/SalesDocuments', () => ({ SalesDocuments: () => <p>page:sal
 vi.mock('./tills/Tills', () => ({ Tills: () => <p>page:tills</p> }))
 vi.mock('./documents/DocumentScreen', () => ({ DocumentScreen: () => <p>page:document</p> }))
 vi.mock('./inventory/Warehouses', () => ({
-  Warehouses: () => (
-    <button type="button" onClick={() => void apiFetch('/api/inventory/warehouses', { method: 'POST' })}>
-      save the shop
-    </button>
+  Warehouses: ({ startNew }: { startNew?: boolean }) => (
+    <>
+      <p>{startNew ? 'page:new warehouse' : 'page:warehouses'}</p>
+      <button type="button" onClick={() => void apiFetch('/api/inventory/warehouses', { method: 'POST' })}>
+        save the shop
+      </button>
+    </>
   ),
 }))
 vi.mock('./pages/EntityPage', () => ({
@@ -135,6 +138,13 @@ describe('the start list and the way back to it (ERPCO-935)', () => {
     signIn()
 
     expect(screen.getByText('page:sales')).toBeTruthy()
+  })
+
+  it('opens the new warehouse form from the shop step (GH #1751)', async () => {
+    signIn()
+    await openLine(/Mağaza əlavə edin/)
+
+    expect(await screen.findByText('page:new warehouse')).toBeTruthy()
   })
 
   it('has the way back over a screen opened from a line, and says which line a save has done', async () => {

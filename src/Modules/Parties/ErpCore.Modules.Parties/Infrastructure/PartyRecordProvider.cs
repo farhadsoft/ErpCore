@@ -551,11 +551,22 @@ internal sealed class PartyRecordProvider(
         return Task.FromResult(new RecordCheck(row, draft.IsFailure ? [draft.Error!] : []));
     }
 
+    public int? DigitsOf(string field, JsonObject data, string country)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+
+        // A row with a tax ID and no kind is a legal entity, as CheckAsync makes it.
+        return field == "taxId"
+            ? TaxIds.Digits(Text(data, "country") ?? country, Text(data, "kind") == "individual" ? PartyKind.Individual : PartyKind.Legal)
+            : null;
+    }
+
     /// <summary>
-    /// A row with a tax ID is the party with that country and tax ID, whatever its role: one that lacks this role is a problem, not a
-    /// new party. A row without one is told apart by name and phone among the parties of this role, with or without a tax ID; it is a
+    /// A row with a tax ID is the party with that country and tax ID, whatever its role: one that lacks this role can be given it, and
+    /// is no new party; a shop's retail buyer cannot. A row without one is told apart by name and phone among the parties of this role, with or without a tax ID; it is a
     /// problem when two parties fit. Two rows are the same when their tax IDs are, or when one has none and name and phone are equal:
-    /// saved together, both would fit that row the next time the file is loaded.
+    /// saved together, both would fit that row the next time the file is loaded. A row without a tax ID that is new here and has the name
+    /// and phone of a party of the other role is told of that card: it stays a card of its own, and nothing is merged (decision 225).
     /// </summary>
     public async Task<IReadOnlyList<RecordMatch>> FindExistingAsync(IReadOnlyList<JsonObject> rows, CancellationToken ct)
     {
@@ -565,7 +576,7 @@ internal sealed class PartyRecordProvider(
         string[] taxIds = [.. keys.Select(key => key.TaxId).OfType<string>().Distinct(StringComparer.Ordinal)];
         var byTaxId = await db.Parties.AsNoTracking()
             .Where(party => party.TaxId != null && taxIds.Contains(party.TaxId))
-            .Select(party => new { party.Id, party.Country, party.TaxId, party.IsCustomer, party.IsSupplier, party.IsActive })
+            .Select(party => new { party.Id, party.Country, party.TaxId, party.Name, party.IsCustomer, party.IsSupplier, party.IsActive, IsRetailBuyer = party.RetailWarehouseId != null })
             .ToDictionaryAsync(party => (party.Country, party.TaxId!), ct);
 
         // The folding is the import's, in memory, not the database's: PostgreSQL would fold İ and i by its own collation.
@@ -573,14 +584,27 @@ internal sealed class PartyRecordProvider(
             .Select(key => key.Person!.Value)
             .Distinct()
             .ToDictionary(person => person, _ => new List<ExistingRecord>());
+        var others = new Dictionary<(string, string), OtherCard>();
         if (named.Count > 0)
         {
-            var parties = ForRole().AsNoTracking()
-                .Select(party => new { party.Id, party.Name, party.Phone, party.IsActive })
+            // A shop's retail buyer can never get the other role, so no row is sent to its card.
+            var parties = db.Parties.AsNoTracking()
+                .Where(party => (customer ? party.IsCustomer : party.IsSupplier) || party.RetailWarehouseId == null)
+                .Select(party => new { party.Id, party.Name, party.Phone, party.IsActive, Here = customer ? party.IsCustomer : party.IsSupplier })
                 .AsAsyncEnumerable();
             await foreach (var party in parties.WithCancellation(ct))
             {
-                if (named.TryGetValue(PersonOf(party.Name, party.Phone), out var found))
+                var person = PersonOf(party.Name, party.Phone);
+                if (!named.TryGetValue(person, out var found))
+                {
+                    continue;
+                }
+
+                if (!party.Here)
+                {
+                    others.TryAdd(person, new OtherCard(party.Name, person.Phone.Length > 0 ? party.Phone : null));
+                }
+                else
                 {
                     found.Add(new ExistingRecord(party.Id.Value, party.IsActive, MarkedForDeletion: false));
                 }
@@ -602,18 +626,28 @@ internal sealed class PartyRecordProvider(
 
             if (key.TaxId is not null)
             {
-                matches.Add(!byTaxId.TryGetValue((key.Country, key.TaxId), out var party)
-                    ? new RecordMatch(null, null, same)
-                    : (customer ? party.IsCustomer : party.IsSupplier)
-                        ? new RecordMatch(new ExistingRecord(party.Id.Value, party.IsActive, MarkedForDeletion: false), null, same)
-                        : new RecordMatch(null, OtherRole(party.Id.Value), same));
+                if (!byTaxId.TryGetValue((key.Country, key.TaxId), out var party))
+                {
+                    matches.Add(new RecordMatch(null, null, same));
+                    continue;
+                }
+
+                var record = new ExistingRecord(party.Id.Value, party.IsActive, MarkedForDeletion: false);
+                matches.Add((customer ? party.IsCustomer : party.IsSupplier)
+                    ? new RecordMatch(record, null, same)
+                    : party.IsRetailBuyer
+                        ? new RecordMatch(null, Party.RetailBuyerProtected, same)
+                        : new RecordMatch(null, null, same) { Joins = new RecordJoin(record, party.Name, OtherRole(party.Id.Value)) });
                 continue;
             }
 
             var found = key.Person is { } name ? named[name] : [];
             matches.Add(found.Count > 1
                 ? new RecordMatch(null, Ambiguous(found.Count), same)
-                : new RecordMatch(found.FirstOrDefault(), null, same));
+                : new RecordMatch(found.FirstOrDefault(), null, same)
+                {
+                    Notes = found.Count == 0 && key.Person is { } own && others.TryGetValue(own, out var card) ? [SeparateCard(card)] : [],
+                });
         }
 
         return matches;
@@ -622,6 +656,41 @@ internal sealed class PartyRecordProvider(
             keys.Select((key, index) => (Key: select(key), index))
                 .Where(row => row.Key is not null)
                 .ToLookup(row => row.Key!.Value, row => row.index);
+    }
+
+    private const int JoinAttempts = 3;
+
+    /// <summary>Gives the party this role. A change someone saves at the same moment does not matter to it, so the party is read again.</summary>
+    public async Task<Result<bool>> JoinAsync(Guid id, CancellationToken ct)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            var party = await db.Parties.FirstOrDefaultAsync(entity => entity.Id == new PartyId(id), ct);
+            if (party is null)
+            {
+                return Result.Failure<bool>(new Error("parties.not_found", $"No party has the id {id}."));
+            }
+
+            var granted = party.Grant(customer, clock.UtcNow, tenant.UserId);
+            if (granted.IsFailure || !granted.Value)
+            {
+                return granted;
+            }
+
+            try
+            {
+                await db.SaveChangesAsync(ct);
+                return granted;
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                db.ChangeTracker.Clear();
+                if (attempt == JoinAttempts)
+                {
+                    return Result.Failure<bool>(new Error("parties.write_contended", "The party was changed at the same moment. Try again."));
+                }
+            }
+        }
     }
 
     private Error OtherRole(Guid partyId)
@@ -634,6 +703,21 @@ internal sealed class PartyRecordProvider(
             message,
             new Dictionary<string, IReadOnlyList<string>> { ["/taxId"] = [message] },
             new Dictionary<string, object?> { ["existingPartyId"] = partyId });
+    }
+
+    private RecordNote SeparateCard(OtherCard card)
+    {
+        var (has, gets) = customer ? ("supplier", "customer") : ("customer", "supplier");
+        var message = $"\"{card.Name}\" is a {has} with the same name and phone. The row has no tax ID, so a separate {gets} card is made. "
+            + $"To keep one card, add the {gets} role on that {has}'s card and check the file again.";
+        return new RecordNote(
+            new Error(
+                "parties.separate_card",
+                message,
+                new Dictionary<string, IReadOnlyList<string>> { ["/name"] = [message] },
+                new Dictionary<string, object?> { ["card"] = card }),
+            Refuses: false,
+            Rows: []);
     }
 
     private static Error Ambiguous(int count)
@@ -661,6 +745,9 @@ internal sealed class PartyRecordProvider(
 
     private static (string Name, string Phone) PersonOf(string name, string? phone) =>
         (ImportText.Fold(name), new string([.. (phone ?? string.Empty).Where(char.IsAsciiDigit)]));
+
+    /// <summary>A card of the other role, as a row is told of it; no phone where it has none.</summary>
+    private sealed record OtherCard(string Name, string? Phone);
 
     private readonly record struct PartyKey(string Country, string? TaxId, (string Name, string Phone)? Person);
 }

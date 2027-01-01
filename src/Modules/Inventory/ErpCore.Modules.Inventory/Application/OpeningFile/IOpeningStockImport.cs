@@ -53,13 +53,20 @@ internal sealed record OpeningFileCounts(int Total, int New, int Existing, int E
 internal sealed record OpeningUnnamed(
     string WarehouseCode, string? ProductCode, string? ProductName, decimal Quantity, string? Characteristic = null);
 
-/// <summary><c>NotInFile</c> is the first of those; <c>NotInFileCount</c> is how many there are.</summary>
+/// <summary>
+/// <c>NotInFile</c> is the first of those; <c>NotInFileCount</c> is how many there are. <c>HeaderRow</c> is the row the column names were read
+/// from, and <c>Totals</c> are the total rows that were left out. <c>Remembered</c> says that a column was read as the company chose it
+/// for an earlier file.
+/// </summary>
 internal sealed record OpeningFilePreview(
     DateOnly AsOf,
     Currency Currency,
     IReadOnlyList<OpeningCheckedRow> Rows,
     IReadOnlyList<OpeningUnnamed> NotInFile,
-    int NotInFileCount)
+    int NotInFileCount,
+    int HeaderRow,
+    IReadOnlyList<ImportTotalRow> Totals,
+    bool Remembered)
 {
     public OpeningFileCounts Counts => OpeningFileCounts.Of(Rows);
 }

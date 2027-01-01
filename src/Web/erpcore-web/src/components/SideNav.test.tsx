@@ -64,8 +64,8 @@ describe('SideNav (sub-menu of the active section)', () => {
     renderNav(purchases)
 
     // The purchase analysis, beside whom we owe, still has no screen.
-    expect(screen.getAllByRole('group').map((group) => group.getAttribute('aria-label'))).toEqual(['Kataloqlar', 'Hesabatlar'])
-    expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Təchizatçılar', 'Məhsullar', 'Kimə borcluyuq'])
+    expect(screen.getAllByRole('group').map((group) => group.getAttribute('aria-label'))).toEqual(['Sənədlər', 'Kataloqlar', 'Hesabatlar'])
+    expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Mədaxil', 'Təchizatçılar', 'Məhsullar', 'Kimə borcluyuq'])
   })
 
   it('opens a live item and marks the open one for assistive technology', () => {

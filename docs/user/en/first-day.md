@@ -32,7 +32,7 @@ The **Where people stop** notes were added on 27 December from the code.
 
 5. Open the link, then press **Sign in**.
 
-> **The app does not help yet:** after the first sign-in it opens in the language you have just picked at the foot of the account pages (same browser, within a day); if you picked none, in your browser's language (Azerbaijani or English, otherwise English). For Azerbaijani, press **AZ** at the top right.
+After the first sign-in the app opens in the language of the account pages you signed up on (same browser); in another browser it opens in that browser's language (Azerbaijani or English, otherwise English). To change it, press **AZ** or **EN** at the top right.
 
 If you run ErpCore yourself and no email arrives, see [self-hosting](../../self-hosting.md): the server needs a mail server. Before you enter real data, read [this page](before-real-data.md).
 

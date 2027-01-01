@@ -33,6 +33,7 @@ function api(rows: object[], reverse: (attempt: number) => Response = () => json
   const sent: Sent[] = []
   const list = [...rows]
   let reads = 0
+  let sums = 0
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -66,10 +67,11 @@ function api(rows: object[], reverse: (attempt: number) => Response = () => json
       if (url.pathname === '/api/parties/retail-buyers')
         return json([{ id: 'r-1', name: 'Pərakəndə alıcı, Nizami', warehouseId: 'w-1', offered: true }])
       if (url.pathname === '/api/payments/receivables/i-1') return json({ invoiceId: 'i-1', outstanding: '30.00', currency: 'AZN' })
+      if (url.pathname === '/api/payments/payments/totals') sums++
       return json([])
     }),
   )
-  return { sent, reads: () => reads }
+  return { sent, reads: () => reads, sums: () => sums }
 }
 
 const show = () =>
@@ -184,6 +186,8 @@ describe('undo of a payment recorded by mistake (GH #95)', () => {
 
     await screen.findByText(az['journal.reverse.done'])
     expect(screen.queryByRole('dialog')).toBeNull()
+    // The totals under the list are read anew with the rows (ERPCO-951).
+    await waitFor(() => expect(server.sums()).toBe(2))
     expect(server.sent).toEqual([
       { path: '/api/payments/payments/p-1/reverse', body: { date: TODAY, reason: 'Səhv məbləğ' }, key: expect.any(String) },
     ])
@@ -387,8 +391,10 @@ describe('undo of a payment recorded by mistake (GH #95)', () => {
     await within(dialog).findByText(new RegExp(az['refusal.payments.already_reversed']))
     expect(within(dialog).getByRole('button', { name: az['journal.action.reverse'] })).toHaveProperty('disabled', true)
     const before = server.reads()
+    const summed = server.sums()
     fireEvent.click(within(dialog).getByRole('button', { name: az['form.close'] }))
     await waitFor(() => expect(server.reads()).toBe(before + 1))
+    await waitFor(() => expect(server.sums()).toBe(summed + 1))
   })
 
   it('warns about a payment from an earlier year, and only about that', async () => {

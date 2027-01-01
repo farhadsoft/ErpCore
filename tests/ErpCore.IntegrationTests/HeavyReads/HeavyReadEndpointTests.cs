@@ -26,6 +26,8 @@ public sealed class HeavyReadEndpointTests(PostgresFixture postgres) : IAsyncLif
         "/api/ledger/trial-balance", "/api/catalog/price-setting/file", "/api/payments/payments", "/api/payments/payables",
         "/api/payments/supplier-payments", "/api/payments/supplier-opening-debts", "/api/payments/expenses",
         "/api/payments/transfers", "/api/payments/owner-money", "/api/payments/advances/held", "/api/payments/opening-debts",
+        "/api/payments/payments/totals", "/api/payments/supplier-payments/totals",
+        "/api/payments/month-end",
     ];
 
     /// <summary>The home page shares one answer among its readers and works out one at a time (<c>SharedDashboard</c>).</summary>
@@ -89,8 +91,12 @@ public sealed class HeavyReadEndpointTests(PostgresFixture postgres) : IAsyncLif
                 Assert.True(page.StatusCode == HttpStatusCode.OK, $"{path}: {await page.Content.ReadAsStringAsync(ct)}");
             }
 
-            // A month of expenses, transfers or the owner's money is small; a longer period is not.
-            foreach (var path in (string[])["/api/payments/expenses", "/api/payments/transfers", "/api/payments/owner-money"])
+            // A month of expenses, transfers, the owner's money or the totals of a money list is small; a longer period is not.
+            foreach (var path in (string[])
+            [
+                "/api/payments/expenses", "/api/payments/transfers", "/api/payments/owner-money", "/api/payments/payments/totals",
+                "/api/payments/supplier-payments/totals",
+            ])
             {
                 var list = await host.Client.GetAsync($"{path}?from=2026-12-01&to=2026-12-31", ct);
                 Assert.True(list.StatusCode == HttpStatusCode.OK, $"{path}: {await list.Content.ReadAsStringAsync(ct)}");

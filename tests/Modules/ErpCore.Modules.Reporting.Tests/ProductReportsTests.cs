@@ -443,6 +443,12 @@ public sealed class ProductReportsTests
         public Task<IReadOnlySet<Guid>> PostedSourceIdsAsync(string sourceType, DateOnly? from, DateOnly? until, CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid>());
 
+        public Task<IReadOnlySet<Guid>> PostedAmongAsync(
+            IReadOnlyCollection<string> sourceTypes, IReadOnlyCollection<Guid> sourceIds, DateOnly? until, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public DateTimeOffset? PostedBefore() => null;
+
         public Task<IReadOnlySet<Guid>> FailedSourceIdsAsync(string sourceType, CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid>());
 

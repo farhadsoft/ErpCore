@@ -7,6 +7,7 @@ import { useHoldMenu } from '../components/PhoneMenu'
 import { message, type MessageKey } from '../i18n/locale'
 import { useReason } from '../i18n/useProblemTitle'
 import { hasUnsavedChanges } from '../unsaved'
+import { discardKept } from '../kept/keptForm'
 import { ForbiddenError, apiFetch } from './apiFetch'
 import type { SessionUser } from './session'
 import { announceSession } from './sessionHold'
@@ -148,7 +149,10 @@ export function TenantSwitcher({ user }: { user: SessionUser }) {
       {asking && (
         <LeaveDialog
           problem={stuck ? intl.formatMessage(message('shell.company.switchBackFailed')) : undefined}
-          onLeave={() => leave(asking)}
+          onLeave={() => {
+            discardKept()
+            leave(asking)
+          }}
           onStay={() => void stay(asking.switched)}
         />
       )}

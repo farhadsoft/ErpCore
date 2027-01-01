@@ -22,6 +22,18 @@ internal sealed class ForgotPasswordModel(IAccountService accounts, AuthRateLimi
 
     public bool Sent { get; private set; }
 
+    /// <summary>
+    /// Reached from a confirmation link's page, the address box opens filled. The address comes from the link's token, never from
+    /// the query string itself, so no address travels in a URL.
+    /// </summary>
+    public async Task OnGetAsync(Guid? userId, string? code)
+    {
+        if (userId is { } id)
+        {
+            Email = await accounts.ConfirmationLinkAddressAsync(id, code, HttpContext.RequestAborted) ?? string.Empty;
+        }
+    }
+
     public async Task<IActionResult> OnPostAsync()
     {
         if (!ModelState.IsValid || !AuthRateLimitChecks.IsEmailInput(Email))

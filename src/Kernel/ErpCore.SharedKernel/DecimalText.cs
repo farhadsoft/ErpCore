@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 
 namespace ErpCore.SharedKernel;
 
@@ -7,7 +8,7 @@ namespace ErpCore.SharedKernel;
 /// client in two shapes. A decimal never crosses the wire as a JSON number, which would lose its last digits on the way
 /// through <c>double</c>.
 /// </summary>
-public static class DecimalText
+public static partial class DecimalText
 {
     /// <summary>
     /// A string, invariant culture, a leading sign and a decimal point: no thousands separator and no exponent.
@@ -39,6 +40,34 @@ public static class DecimalText
 
         return decimal.Round(value, 2) == value;
     }
+
+    /// <summary>
+    /// The two things "1.250" or "1,250" can mean, for a refusal to offer: 1250 to whoever leaves the decimals out of 1.250,00 or
+    /// 1,250.00, and one and a quarter as a plain decimal. Null for every other text. Such a number is money typed by a person and
+    /// is refused, not guessed (decision 217). The fraction is offered only where <paramref name="places"/> decimals hold it,
+    /// and is written so that it is not refused in its turn.
+    /// </summary>
+    public static IReadOnlyList<string>? TwoReadings(string? text, int places = 2)
+    {
+        if (text is null || !OneMarkThreeDigits().IsMatch(text))
+        {
+            return null;
+        }
+
+        var digits = text.TrimStart('+');
+        var whole = string.Concat(digits.Where(char.IsAsciiDigit));
+        var fraction = decimal.Parse(digits.Replace(',', '.'), NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture);
+        if (decimal.Round(fraction, 2) == fraction)
+        {
+            return [whole, fraction.ToString("0.##", CultureInfo.InvariantCulture)];
+        }
+
+        // Three decimals would be the same two readings again: four say which one is meant.
+        return places >= 4 ? [whole, fraction.ToString("0.0000", CultureInfo.InvariantCulture)] : [whole];
+    }
+
+    [GeneratedRegex(@"^\+?[1-9][0-9]{0,2}[.,][0-9]{3}\z", RegexOptions.CultureInvariant)]
+    private static partial Regex OneMarkThreeDigits();
 
     /// <summary>
     /// A money amount with 2 decimal places, so <c>0m</c> reaches the wire as

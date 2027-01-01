@@ -24,6 +24,23 @@ public interface ILedgerBalanceQuery
         CancellationToken cancellationToken);
 
     /// <summary>
+    /// Of <paramref name="sourceIds"/>, those the journal has an entry for under one of <paramref name="sourceTypes"/>, dated up to
+    /// <paramref name="until"/>. For a caller that asks about a few documents and not about the whole journal.
+    /// </summary>
+    Task<IReadOnlySet<Guid>> PostedAmongAsync(
+        IReadOnlyCollection<string> sourceTypes,
+        IReadOnlyCollection<Guid> sourceIds,
+        DateOnly? until,
+        CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Every document of the current company recorded before this moment has its journal entry: proven by the check that runs every
+    /// minute, by the time a document was recorded and never by its date. Stock counts from before counts were posted are the exception.
+    /// Null while it is not known: in the first minutes after a start, and after a check that failed. It reads no database.
+    /// </summary>
+    DateTimeOffset? PostedBefore();
+
+    /// <summary>
     /// The source event ids whose posting failed and has not been resolved, of one source type. A failure carries no document date — it
     /// happened when the message was handled — so there is no range: the caller intersects the result with the documents it reports on.
     /// </summary>

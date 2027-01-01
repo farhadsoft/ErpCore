@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { json, refusal, TODAY, type Sent } from '../expenses/testing'
 import az from '../locales/az.json'
 import type { TillCountRow } from './api'
-import { TILLS, serveTills, till } from './testing'
+import { ownerMoney, TILLS, serveTills, till } from './testing'
 import { Tills } from './Tills'
 
 vi.setConfig({ testTimeout: 15_000 })
@@ -173,10 +173,15 @@ describe('counting the drawer', () => {
     fireEvent.click(button(az['tillCount.compare']))
     expect(plain(screen.getByRole('alert'))).toContain('Gənclik kassasında saydığınız pulu yazın')
 
-    for (const wrong of ['-5', '12,345', 'abc']) {
+    for (const wrong of ['-5', '12,3456', 'abc']) {
       compare(wrong)
       expect(plain(screen.getByRole('alert'))).toContain('vergüldən sonra ən çoxu iki rəqəm')
     }
+    // Decision 217: one mark and three digits could be a thousand, and the box says so itself.
+    compare('12,345')
+    expect(screen.getByRole('alert').textContent).toBe(
+      az['record.amountMarkWhole'].replace('{typed}', '12,345').replace('{whole}', '12345'),
+    )
     expect(sent).toEqual([])
   })
 
@@ -202,5 +207,70 @@ describe('counting the drawer', () => {
     await screen.findByText(az['tillCount.expected'])
     expect(sent).toHaveLength(2)
     expect(sent[1].key).toBe(sent[0].key)
+  })
+})
+
+/* Decision 222 (ERPCO-1035): what is counted above a till the program has below zero is not a surplus. */
+describe('counting a till the program has below zero', () => {
+  const below = (extra: Partial<TillCountRow> = {}) => count({ counted: '0.00', expected: '-255.00', difference: '255.00', ...extra })
+  const result = () => plain(screen.getByText(az['tillCount.unrecorded']).parentElement)
+
+  it("calls it money not recorded and records the owner's money from there", async () => {
+    const { sent } = serveCounts((write) =>
+      write.path.endsWith('/owner-money') ? json(ownerMoney('1', { amount: '255.00' }), 201) : json(below(), 201),
+    )
+    open('payments.write')
+    await startCounting()
+    compare('0')
+
+    await screen.findByText(az['tillCount.unrecorded'])
+    expect(result()).toContain('255,00')
+    expect(screen.queryByText(az['tillCount.over'])).toBeNull()
+    expect(screen.getByText(az['tillCount.belowZero'])).toBeTruthy()
+    fireEvent.click(button(az['supplierPayments.pay.ask.owner']))
+
+    const owner = await screen.findByRole('dialog', { name: az['ownerMoney.title'] })
+    expect(within(owner).getByLabelText<HTMLInputElement>(az['ownerMoney.in']).checked).toBe(true)
+    await waitFor(() => expect(within(owner).getByLabelText<HTMLInputElement>(az['payment.date']).value).toBe(TODAY))
+    expect(within(owner).getByLabelText<HTMLInputElement>(az['payment.amount']).value).toBe('')
+    fireEvent.click(within(owner).getByRole('button', { name: /^Yazılmamış: 255,00/ }))
+    fireEvent.submit(owner.querySelector('form')!)
+
+    await screen.findByText(/^Sahibkarın pulu qeydə alındı: 255,00/, { exact: false })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(sent[1]).toMatchObject({ path: '/api/payments/owner-money', body: { direction: 'in', amount: '255.00' } })
+    // The count's own form was not sent with it: the reason is still to be written.
+    expect(sent).toHaveLength(2)
+    expect(screen.queryByRole('button', { name: az['supplierPayments.pay.ask.owner'] })).toBeNull()
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText(az['tillCount.reason'])))
+  })
+
+  it('tells a member without the right to say so to the manager, and offers no button', async () => {
+    serveCounts(() => json(below(), 201))
+    session.permissions = ['payments.write']
+    render(
+      <IntlProvider locale="az" messages={az} defaultLocale="en">
+        <Tills />
+      </IntlProvider>,
+    )
+    await startCounting()
+    compare('0')
+
+    await screen.findByText(az['tillCount.unrecorded'])
+    expect(screen.getByText(`${az['tillCount.belowZero']} ${az['tillCount.belowZero.tell']}`)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: az['supplierPayments.pay.ask.owner'] })).toBeNull()
+  })
+
+  it('uses the same words for such a row in the list of counts', async () => {
+    // The list is reached from a count that agrees; the earlier one stands in it.
+    serveCounts(() => json(count({ counted: '1637.00', difference: '0.00', canGiveReason: false }), 201), [below({ canGiveReason: false })])
+    open('payments.write')
+    await startCounting()
+    compare('1637')
+    await screen.findByText(az['tillCount.matched'])
+    fireEvent.click(button(az['tillCount.list']))
+
+    const rows = await screen.findByRole('list', { name: az['tillCount.list'] })
+    expect(plain(within(rows).getByRole('listitem'))).toContain(`${az['tillCount.unrecorded']} 255,00`)
   })
 })

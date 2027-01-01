@@ -30,6 +30,8 @@ type Props = {
   marked: boolean
   /** Money waits to be given back under the toolbar: that button is then the only yellow one on a phone. */
   moneyOwed?: boolean
+  /** A posted sale still owed, for a member who may record payments: its button is the yellow one (ERPCO-1023). */
+  onTakePayment?: () => void
   off: InvoiceOff
   createItems: CreateItem[]
   /** What stands above the post button on a phone: the sum (ERPCO-810) and the employee of the document (ERPCO-548). */
@@ -63,12 +65,15 @@ export function InvoiceToolbar(props: Props) {
   const postClose = mayPost && (
     <FormButton text={text('form.action.postClose')} shortcut="postClose" primary offReason={off.post} busy={busy} onClick={props.onPostClose} />
   )
+  const take = props.onTakePayment && (
+    <FormButton text={text('form.action.takePayment')} primary busy={busy} onClick={props.onTakePayment} />
+  )
   const save = mayWrite && <FormButton text={text('form.action.save')} shortcut="save" offReason={off.save} busy={busy} onClick={props.onSave} />
   // A phone shows the document first, with share, print and download there (GH #895).
   const print = (
     <FormButton
       text={text(phone ? paper.show : paper.print)}
-      primary={phone && !props.moneyOwed}
+      primary={phone && !props.moneyOwed && !take}
       offReason={off.print}
       busy={busy}
       onClick={props.onPrint}
@@ -102,6 +107,7 @@ export function InvoiceToolbar(props: Props) {
         <span className="document-primary" ref={pinnedBar}>
           {posted ? (
             <>
+              {take}
               {print}
               {!off.create && create}
             </>
@@ -122,6 +128,7 @@ export function InvoiceToolbar(props: Props) {
   return (
     <OffToolbar busy={busy} className="journal-toolbar list-toolbar" role="toolbar" aria-label={title}>
       <span className="document-primary">
+        {take}
         {postClose}
         {save}
       </span>

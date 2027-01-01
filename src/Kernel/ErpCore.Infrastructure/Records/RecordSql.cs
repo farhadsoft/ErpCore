@@ -82,14 +82,15 @@ public static class RecordSql
             _ => "text",
         };
 
-        // A match against a LikePattern.ContainsSearch parameter: the value is folded as the typed text was, so a name is
-        // also found when it is typed without the letters of Azerbaijani (decision 179).
-        string Matches(string field, string pattern)
+        // A match against a LikePattern.ContainsWords parameter: the value is folded as the typed text was, so a name is
+        // also found when it is typed without the letters of Azerbaijani (decision 179), and it must hold every typed word
+        // (decision 221). LIKE ALL folds a row's value once, however many words there are.
+        string Matches(string field, string patterns)
         {
             var folded = columns?.Folded is { } stored && stored.TryGetValue(field, out var column)
                 ? column
                 : LikePattern.SearchSql(Expression(field));
-            return $"{folded} LIKE @{pattern} ESCAPE '\\'";
+            return $"{folded} LIKE ALL (@{patterns})";
         }
 
         foreach (var condition in spec.Conditions)
@@ -122,7 +123,7 @@ public static class RecordSql
             {
                 case "contains":
                     var pattern = $"p{index++}";
-                    parameters.Add(new NpgsqlParameter(pattern, LikePattern.ContainsSearch(condition.Value!.GetValue<string>())));
+                    parameters.Add(new NpgsqlParameter(pattern, LikePattern.ContainsWords(condition.Value!.GetValue<string>())));
                     sql.Append(CultureInfo.InvariantCulture, $" AND {Matches(condition.Field, pattern)}");
                     break;
 
@@ -171,11 +172,11 @@ public static class RecordSql
             }
         }
 
-        // The search: one pattern, OR-ed over the searchable fields, AND-ed with the conditions above.
+        // The search: every word in one field, OR-ed over the searchable fields, AND-ed with the conditions above.
         if (spec.Search is { Fields.Count: > 0 } search)
         {
             var pattern = $"p{index++}";
-            parameters.Add(new NpgsqlParameter(pattern, LikePattern.ContainsSearch(search.Text)));
+            parameters.Add(new NpgsqlParameter(pattern, LikePattern.ContainsWords(search.Text)));
             var alternatives = search.Fields.Select(field => Matches(field, pattern)).ToList();
             sql.Append(CultureInfo.InvariantCulture, $" AND ({string.Join(" OR ", alternatives)})");
         }

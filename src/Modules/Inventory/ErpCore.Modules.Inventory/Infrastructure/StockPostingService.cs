@@ -991,42 +991,61 @@ internal sealed partial class StockPostingService(
             [.. lines.Where(line => line.CharacteristicId is not null).Select(line => line.CharacteristicId!.Value)], cancellationToken);
 
         var adjustments = new List<StockPostingLine>();
-        var movedLines = new HashSet<int>();
+        // Each moved line with the series it names.
+        var movedLines = new Dictionary<int, string?>();
+        // Every faulty line at once (decision 174): the loop goes on past one and the refusal is returned after it.
+        var faults = new List<CountFault>();
         foreach (var (line, index) in lines.Select((line, index) => (line, index)))
         {
             if (await products.GetAsync(line.ProductId, cancellationToken) is not { } product)
             {
-                return Result.Failure<IReadOnlyList<StockPostingLine>>(ProductNotFound(index));
+                faults.Add(new CountFault(
+                    index, line.ProductId, null, null, "inventory.product_not_found", "productId",
+                    "it was not found. Remove the line and add the product again."));
+                continue;
             }
+
+            var takes = tracked.Contains(line.ProductId);
+            var value = line.CharacteristicId is { } named && values.TryGetValue(named, out var known) && known.ProductId == line.ProductId
+                ? known
+                : null;
+            void Fault(string code, string field, string what) =>
+                faults.Add(new CountFault(index, line.ProductId, product, value?.Value, code, field, what));
 
             // A count takes this path, not ValidateAsync, so it repeats the receipt's refusal: a service has no stock to count.
             // The index is the line's place in the count view, which lists lines in the same product order.
             if (product.Kind == ProductKinds.Service)
             {
-                return Result.Failure<IReadOnlyList<StockPostingLine>>(ProductNotStocked(product, index));
+                Fault("inventory.product_not_stocked", "productId", "it is a service and has no stock. Remove the line.");
+                continue;
             }
 
-            var takes = tracked.Contains(line.ProductId);
-            CharacteristicValue? value = null;
-            if (line.CharacteristicId is { } named)
+            if (line.CharacteristicId is not null)
             {
                 // A draft may be older than a change of the switch or of the product's mark.
                 if (!rules.UseCharacteristics)
                 {
-                    return Result.Failure<IReadOnlyList<StockPostingLine>>(CharacteristicRules.CharacteristicError(
-                        "inventory.characteristics_off", "Characteristics are not switched on for this company.", index));
+                    Fault(
+                        "inventory.characteristics_off", "characteristicId",
+                        "the line names a series, but stock by series is switched off. "
+                        + "Remove the line and add the product again, or ask an administrator to switch it on in the warehouse settings.");
+                    continue;
                 }
 
                 if (!takes)
                 {
-                    return Result.Failure<IReadOnlyList<StockPostingLine>>(CharacteristicRules.CharacteristicError(
-                        "inventory.characteristic_not_tracked", "This product does not track a characteristic.", index));
+                    Fault(
+                        "inventory.characteristic_not_tracked", "characteristicId",
+                        "the line names a series, but this product is not kept by series. Remove the line and add the product again.");
+                    continue;
                 }
 
-                if (!values.TryGetValue(named, out value) || value.ProductId != line.ProductId)
+                if (value is null)
                 {
-                    return Result.Failure<IReadOnlyList<StockPostingLine>>(CharacteristicRules.CharacteristicError(
-                        "inventory.characteristic_not_found", "This product has no value with that id.", index));
+                    Fault(
+                        "inventory.characteristic_not_found", "characteristicId",
+                        "the series on the line is not one of this product's. Remove the line and add the product again.");
+                    continue;
                 }
             }
 
@@ -1036,7 +1055,7 @@ internal sealed partial class StockPostingService(
                 : balance.State.Quantity;
             if (line.ExpectedQuantity != expected)
             {
-                movedLines.Add(index);
+                movedLines.Add(index, value?.Value);
                 continue;
             }
 
@@ -1044,17 +1063,22 @@ internal sealed partial class StockPostingService(
             // zero: a count brings nothing new in without a value (a return of an older sale does), and drives that part no lower.
             if (takes && line.CharacteristicId is null && (expected == 0 || line.CountedQuantity > Math.Max(expected, 0)))
             {
-                return Result.Failure<IReadOnlyList<StockPostingLine>>(CharacteristicRules.CharacteristicError(
-                    "inventory.characteristic_required",
-                    "This product is kept by its characteristic: name it. Goods without one are only counted down.",
-                    index));
+                // The book quantity is not said: a count is taken without seeing it.
+                Fault(
+                    "inventory.characteristic_required", "characteristicId",
+                    "this product is kept by series and the line names none. Goods without one are only counted down: "
+                    + "choose the series, or correct the quantity if it was typed wrong. If neither works, remove the line.");
+                continue;
             }
 
             var difference = line.CountedQuantity - expected;
             if (difference > 0 && value is { IsActive: false })
             {
-                return Result.Failure<IReadOnlyList<StockPostingLine>>(CharacteristicRules.CharacteristicError(
-                    "inventory.characteristic_inactive", $"The value '{value.Value}' is deactivated; nothing is received under it.", index));
+                Fault(
+                    "inventory.characteristic_inactive", "characteristicId",
+                    "this series is switched off, so its stock cannot be increased. If the quantity was typed wrong, correct it. "
+                    + "If it is right, switch the series on in the product card, or ask an administrator to.");
+                continue;
             }
 
             if (difference != 0)
@@ -1063,18 +1087,76 @@ internal sealed partial class StockPostingService(
             }
         }
 
+        if (faults.Count > 0)
+        {
+            return Result.Failure<IReadOnlyList<StockPostingLine>>(
+                await CountFaultsErrorAsync(faults, [.. lines.Select(line => line.ProductId)], movedLines, cancellationToken));
+        }
+
         if (movedLines.Count > 0)
         {
             return Result.Failure<IReadOnlyList<StockPostingLine>>(await MovedErrorAsync(
                 "inventory.count_moved",
                 "The stock of these products moved after they were counted, or no quantity was kept for them; count them again",
                 "has to be counted again.",
-                [.. lines.Select((line, index) => movedLines.Contains(index) ? line.ProductId : Guid.Empty)],
-                [.. movedLines.Select(index => lines[index].ProductId)],
+                [.. lines.Select((line, index) => movedLines.ContainsKey(index) ? line.ProductId : Guid.Empty)],
+                [.. movedLines.Keys.Select(index => lines[index].ProductId)],
                 cancellationToken));
         }
 
         return Result.Success<IReadOnlyList<StockPostingLine>>(adjustments);
+    }
+
+    /// <summary>One line of a count that keeps it from being posted, and what to do about it.</summary>
+    private sealed record CountFault(
+        int Line, Guid ProductId, ProductInfo? Product, string? Series, string Code, string Field, string What);
+
+    /// <summary>
+    /// The refusal of a count with faulty lines: each is named at its own field and listed in <c>lineFaults</c> (its number from 1, field and code), those
+    /// whose stock moved too. The code is that of the first fault other than moved stock.
+    /// </summary>
+    private async Task<Error> CountFaultsErrorAsync(
+        List<CountFault> faults,
+        IReadOnlyList<Guid> lineProducts,
+        Dictionary<int, string?> movedLines,
+        CancellationToken cancellationToken)
+    {
+        var code = faults[0].Code;
+        if (movedLines.Count > 0)
+        {
+            var moved = await products.GetManyAsync([.. movedLines.Keys.Select(index => lineProducts[index])], cancellationToken);
+            faults.AddRange(movedLines.Select(line => new CountFault(
+                line.Key, lineProducts[line.Key], moved.GetValueOrDefault(lineProducts[line.Key]), line.Value, "inventory.count_moved", "productId",
+                "its stock moved after it was counted, or no quantity was kept for it. Count it again.")));
+            faults.Sort((left, right) => left.Line.CompareTo(right.Line));
+        }
+
+        var fields = new Dictionary<string, IReadOnlyList<string>>();
+        var listed = new List<Dictionary<string, object?>>();
+        var sentences = new List<string>();
+        foreach (var fault in faults)
+        {
+            var goods = fault.Product is { } product ? $"{product.Code} {product.Name}" : "A product on this count";
+            var sentence = $"{goods}{(fault.Series is null ? string.Empty : $", {fault.Series}")}: {fault.What}";
+            sentences.Add(sentence);
+            fields[$"/lines/{fault.Line}/{fault.Field}"] = [sentence];
+            listed.Add(new Dictionary<string, object?>
+            {
+                ["line"] = fault.Line + 1,
+                ["field"] = fault.Field,
+                ["code"] = fault.Code,
+                ["productId"] = fault.ProductId,
+                ["productCode"] = fault.Product?.Code,
+                ["productName"] = fault.Product?.Name,
+                ["characteristic"] = fault.Series,
+            });
+        }
+
+        return new Error(
+            code,
+            $"The count is not posted. {string.Join(" ", sentences)}",
+            fields,
+            new Dictionary<string, object?> { ["lineFaults"] = listed });
     }
 
     /// <summary>What the header of a document can take: a receipt a supplier and their number, a receipt and an issue a comment.</summary>

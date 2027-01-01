@@ -121,6 +121,17 @@ function refusedOnce(body: object, onRefused: () => void = () => {}) {
 }
 
 describe('the Sell window', () => {
+  it('refuses a quantity finer than 4 decimals under its line and sends nothing (ERPCO-971)', async () => {
+    const server = api(() => order({ lines: [line(1, '10', '4')] }), made)
+    await openOrder()
+    const dialog = await sellWindow()
+    enter(dialog, 1, '1,00005')
+    create(dialog)
+    expect(row(dialog, 1).textContent).toContain(az['order.sell.decimals'])
+    expect(quantity(dialog, 1).getAttribute('aria-invalid')).toBe('true')
+    expect(sent(server)).toHaveLength(0)
+  })
+
   it('opens with every open line ticked and sends them with the version and a key, never a price', async () => {
     const server = api(() => order({ lines: [line(1, '10', '6'), line(2, '3', '3'), line(3, '5', '0')] }), made)
     await openOrder()

@@ -491,7 +491,12 @@ public sealed class CustomerOpeningDebtTests(PostgresFixture postgres, RefundHos
     }
 
     /// <summary>Sends requests that all wait for one lock, each behind the one before it, and then lets them go.</summary>
-    internal static async Task<HttpResponseMessage[]> QueuedAsync(SalesHarness company, string lockKey, params Func<Task<HttpResponseMessage>>[] requests)
+    internal static Task<HttpResponseMessage[]> QueuedAsync(SalesHarness company, string lockKey, params Func<Task<HttpResponseMessage>>[] requests) =>
+        QueuedThenAsync(company, lockKey, () => Task.CompletedTask, requests);
+
+    /// <summary>The same, with <paramref name="whileWaiting"/> run once every request waits for the lock and before any goes on.</summary>
+    internal static async Task<HttpResponseMessage[]> QueuedThenAsync(
+        SalesHarness company, string lockKey, Func<Task> whileWaiting, params Func<Task<HttpResponseMessage>>[] requests)
     {
         List<Task<HttpResponseMessage>> sent = [];
         var key = $"hashtext('{lockKey}')";
@@ -512,6 +517,7 @@ public sealed class CustomerOpeningDebtTests(PostgresFixture postgres, RefundHos
                 Assert.True(waiting >= sent.Count, $"Request {sent.Count} did not take the lock.");
             }
 
+            await whileWaiting();
             await TestDatabase.ExecuteAsync(holder, $"SELECT pg_advisory_unlock({key})", Ct);
         }
 

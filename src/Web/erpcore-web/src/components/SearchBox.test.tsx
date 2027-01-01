@@ -320,6 +320,18 @@ describe('SearchBox', () => {
     expect(box()).toHaveProperty('maxLength', 100)
   })
 
+  it('names no keyboard shortcut on a phone (ERPCO-1026)', () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === 'screen and (max-width: 600px)',
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }))
+    stubSearch()
+    renderBox('az')
+
+    expect(box().getAttribute('placeholder')).toBe('Hər yerdə axtar')
+  })
+
   it('speaks Azerbaijani, and passes axe with hits on screen', async () => {
     stubSearch()
     renderBox('az')
@@ -366,6 +378,18 @@ describe('SearchBox: menu places and every document', () => {
     type('products')
 
     expect((await titles()).filter((title) => title?.endsWith('> Products'))).toEqual(['Sales > Products'])
+  })
+
+  it('leads to the delivery under Warehouse, and under Purchases when the section is typed (ERPCO-1039)', async () => {
+    stubSearch(nothing)
+    renderBox('az')
+
+    type('mədaxil')
+    expect(await titles()).toContain('Anbar > Mədaxil')
+    expect(await titles()).not.toContain('Alış > Mədaxil')
+
+    type('alış mədaxil')
+    expect(await titles()).toEqual(['Alış > Mədaxil'])
   })
 
   it('offers neither a menu place nor a record of a screen the member does not see', async () => {

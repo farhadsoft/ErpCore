@@ -25,7 +25,16 @@ import { ReverseExpense } from './ReverseExpense'
 const NO_FILTER: ExpenseFilter = { warehouseId: '', category: '', method: '' }
 
 /** What the company spent: the list with its totals, recording an expense, and taking a wrong one back. */
-export function ExpensesJournal({ userId, initialDate }: { userId?: string; initialDate?: string }) {
+export function ExpensesJournal({
+  userId,
+  initialDate,
+  initialPeriod,
+}: {
+  userId?: string
+  initialDate?: string
+  /** The period a link asked for, in place of this month. */
+  initialPeriod?: PeriodChoice
+}) {
   const intl = useIntl()
   const { user } = useAuth()
   const members = useMemberNames(can(user, 'identity.members.read'))
@@ -34,7 +43,7 @@ export function ExpensesJournal({ userId, initialDate }: { userId?: string; init
   const { today, error: dateError, retry } = useCompanyDate()
   // `initialDate` opens the list on that one day (a search hit).
   const [period, setPeriod] = useState<PeriodChoice>(
-    initialDate ? { kind: 'range', from: initialDate, to: initialDate } : THIS_MONTH,
+    initialDate ? { kind: 'range', from: initialDate, to: initialDate } : (initialPeriod ?? THIS_MONTH),
   )
   const label = (key: MessageKey) => intl.formatMessage(message(key))
 

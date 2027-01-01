@@ -85,7 +85,9 @@ describe('the opening debts to suppliers', () => {
     const [first, second] = within(alert).getAllByRole('listitem')
     expect(within(alert).getAllByRole('listitem')).toHaveLength(2)
     expect(first.textContent).toBe(`Sətir 1: Alfa MMC ${az['opening.debt.amountInvalid']}`)
-    expect(second.textContent).toMatch(/^Sətir 2: Şirin Süd Məbləğ: 1,234\./)
+    // Decision 217: what was written and what to write instead.
+    const mark = az['record.amountMarkWhole'].replace('{typed}', '1,234').replace('{whole}', '1234')
+    expect(second.textContent).toBe(`Sətir 2: Şirin Süd ${mark}`)
     expect(sent).toEqual([])
   })
 

@@ -1,7 +1,8 @@
-import { useEffect, useId, useState, type FormEvent } from 'react'
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { useIntl } from 'react-intl'
 import { listMembers } from '../audit/api'
 import { useAuth } from '../auth/AuthProvider'
+import { can } from '../auth/session'
 import { ProblemText } from '../components/ProblemText'
 import { LoadError, Skeleton } from '../components/states'
 import { useBackCloses } from '../components/useBackCloses'
@@ -10,14 +11,16 @@ import { showTyped } from '../documents/draft'
 import { useFailureText } from '../documents/useFailureText'
 import { useLostAnswer } from '../documents/useLostAnswer'
 import { MoneyText, useDisplayFormat } from '../i18n/displayFormat'
-import { formatDate, formatDateTime, formatMoneyParts } from '../i18n/format'
+import { formatDate, formatDateTime, formatMoney, formatMoneyParts } from '../i18n/format'
 import { message, type MessageKey } from '../i18n/locale'
 import { inSentence, type Said } from '../i18n/useProblemTitle'
 import { useGrowingList } from '../journal/useJournal'
-import { normalizeDecimal } from '../metadata/fields'
+import { useRead } from '../ledger/useRead'
+import { amountWire } from '../components/amountMark'
 import { ActionKeys } from '../sales/actionKeys'
 import { useCompanyToday } from '../today'
-import { countTill, giveCountReason, listTillCounts, type TillCountRow } from './api'
+import { countTill, giveCountReason, listTillCounts, listTills, type OwnerMoney, type TillCountRow } from './api'
+import { OwnerMoneyDialog } from './OwnerMoneyDialog'
 import { AMOUNT, opposite } from './TillAfter'
 
 /** The till that is counted. `warehouseId` and `name` are null in a company without warehouses. */
@@ -31,6 +34,40 @@ type Props = {
 }
 
 const isZero = (amount: string) => /^-?0+(\.0+)?$/.test(amount)
+
+/**
+ * The program has the till below zero: what was counted above it is not a surplus, it is money whose coming in was never recorded,
+ * or a wrong entry (decision 222).
+ */
+const unrecorded = (row: TillCountRow) => row.expected.startsWith('-') && !isZero(row.expected)
+
+/** The owner's money from a count: the till is read for the window, which then starts where the count was made. */
+function CountOwnerMoney({
+  till,
+  amount,
+  keys,
+  onRecorded,
+  onClose,
+}: {
+  till: CountedTill
+  amount: string
+  keys: ActionKeys
+  onRecorded: (record: OwnerMoney) => void
+  onClose: () => void
+}) {
+  const tills = useRead('tills', listTills)
+  return (
+    <OwnerMoneyDialog
+      tillId={till.warehouseId}
+      tills={tills.data?.rows ?? []}
+      currency={till.currency}
+      keys={keys}
+      onChanged={tills.retry}
+      onClose={onClose}
+      lacking={{ amount, words: 'ownerMoney.unrecorded', onRecorded }}
+    />
+  )
+}
 
 /**
  * Counting the cash of one till (decision 208). The counted sum is typed first: the program's figure and the difference show only
@@ -51,14 +88,23 @@ function Count({ till, keys, backLabel, onClose, onAgain }: Props & { keys: Acti
   const reasonOf = useFailureText()
   const lostAnswer = useLostAnswer()
   const ids = useId()
+  const { user } = useAuth()
   const today = useCompanyToday()
   const [typed, setTyped] = useState('')
   const [why, setWhy] = useState('')
   const [counted, setCounted] = useState<TillCountRow | null>(null)
   // The count is saved and nothing is left to say about it.
   const [listed, setListed] = useState(false)
+  // The owner's money, recorded from a count of a till the program has below zero.
+  const [adding, setAdding] = useState(false)
+  const [added, setAdded] = useState<OwnerMoney | null>(null)
   const [error, setError] = useState<Said | null>(null)
   const [busy, setBusy] = useState(false)
+  const reasonBox = useRef<HTMLInputElement>(null)
+  // After the owner's window has closed, not before: a closing window would take the focus back.
+  useEffect(() => {
+    if (added) reasonBox.current?.focus()
+  }, [added])
   const label = (key: MessageKey) => intl.formatMessage(message(key))
   // Every message names the till and the day (decision 174).
   const shop = { hasShop: till.name ? 'yes' : 'no', shop: till.name ?? '' }
@@ -88,7 +134,7 @@ function Count({ till, keys, backLabel, onClose, onAgain }: Props & { keys: Acti
   function compare(event: FormEvent) {
     event.preventDefault()
     if (busy) return
-    const wire = normalizeDecimal(typed.trim())
+    const wire = amountWire(typed)
     if (!wire) return setError({ text: intl.formatMessage(message('tillCount.error.missing'), shop) })
     if (!AMOUNT.test(wire) || /\.\d\d\d*[1-9]/.test(wire)) {
       return setError({ text: intl.formatMessage(message('tillCount.error.format'), shop) })
@@ -134,6 +180,7 @@ function Count({ till, keys, backLabel, onClose, onAgain }: Props & { keys: Acti
         <label className="till-count-field">
           {intl.formatMessage(message('tillCount.counted'), { currency: currencySign })}
           <DecimalInput
+            money
             autoFocus
             label={intl.formatMessage(message('tillCount.counted'), { currency: currencySign })}
             describedBy={`${ids}hint`}
@@ -162,67 +209,111 @@ function Count({ till, keys, backLabel, onClose, onAgain }: Props & { keys: Acti
   const difference = counted.difference
   const short = difference.startsWith('-') && !isZero(difference)
   const matched = isZero(difference)
+  const below = unrecorded(counted)
+  const canRecord = can(user, 'payments.out')
 
   return (
-    <form className="till-count" noValidate onSubmit={saveReason}>
-      <h2>{label('tillCount.title')}</h2>
-      <p className="till-count-place">{place}</p>
-      <dl className="till-count-figures">
-        <div>
-          <dt>{label('tillCount.sum')}</dt>
-          <dd>
-            <MoneyText amount={counted.counted} currency={counted.currency} />
-          </dd>
-        </div>
-        <div>
-          <dt>{label('tillCount.expected')}</dt>
-          <dd>
-            <MoneyText amount={counted.expected} currency={counted.currency} />
-          </dd>
-        </div>
-      </dl>
-      <p role="status" className={matched ? 'till-count-result' : 'till-count-result differs'}>
-        <span>{label(matched ? 'tillCount.matched' : short ? 'tillCount.short' : 'tillCount.over')}</span>
+    <>
+      <form className="till-count" noValidate onSubmit={saveReason}>
+        <h2>{label('tillCount.title')}</h2>
+        <p className="till-count-place">{place}</p>
+        <dl className="till-count-figures">
+          <div>
+            <dt>{label('tillCount.sum')}</dt>
+            <dd>
+              <MoneyText amount={counted.counted} currency={counted.currency} />
+            </dd>
+          </div>
+          <div>
+            <dt>{label('tillCount.expected')}</dt>
+            <dd>
+              <MoneyText amount={counted.expected} currency={counted.currency} />
+            </dd>
+          </div>
+        </dl>
+        <p role="status" className={matched ? 'till-count-result' : `till-count-result ${below ? 'unrecorded' : 'differs'}`}>
+          <span>
+            {label(matched ? 'tillCount.matched' : below ? 'tillCount.unrecorded' : short ? 'tillCount.short' : 'tillCount.over')}
+          </span>
+          {!matched && (
+            <strong>
+              <MoneyText amount={short ? opposite(difference) : difference} currency={counted.currency} />
+            </strong>
+          )}
+        </p>
+        {below && (
+          <>
+            <p>
+              {label('tillCount.belowZero')}
+              {!canRecord && ` ${label('tillCount.belowZero.tell')}`}
+            </p>
+            {added ? (
+              <p role="status" className="till-count-done">
+                <span aria-hidden="true">✓ </span>
+                {intl.formatMessage(message('tillCount.ownerRecorded'), {
+                  amount: formatMoney(added.amount, added.currency, format),
+                })}
+              </p>
+            ) : (
+              canRecord && (
+                <div>
+                  <button type="button" className="journal-button" onClick={() => setAdding(true)}>
+                    {label('supplierPayments.pay.ask.owner')}
+                  </button>
+                </div>
+              )
+            )}
+          </>
+        )}
         {!matched && (
-          <strong>
-            <MoneyText amount={short ? opposite(difference) : difference} currency={counted.currency} />
-          </strong>
+          <label className="till-count-field">
+            {label('tillCount.reason')}
+            <input
+              type="text"
+              ref={reasonBox}
+              autoFocus
+              required
+              autoComplete="off"
+              maxLength={500}
+              value={why}
+              onChange={(event) => {
+                setWhy(event.target.value)
+                setError(null)
+              }}
+            />
+          </label>
         )}
-      </p>
-      {!matched && (
-        <label className="till-count-field">
-          {label('tillCount.reason')}
-          <input
-            type="text"
-            autoFocus
-            required
-            autoComplete="off"
-            maxLength={500}
-            value={why}
-            onChange={(event) => {
-              setWhy(event.target.value)
-              setError(null)
-            }}
-          />
-        </label>
+        <p className="till-count-note">{label('tillCount.saved.hint')}</p>
+        <p className="till-count-note">{label('tillCount.notMoney')}</p>
+        {failure}
+        <div className="till-count-bar">
+          {matched ? (
+            <button type="button" className="journal-button primary" autoFocus onClick={() => setListed(true)}>
+              {label('tillCount.list')}
+            </button>
+          ) : (
+            <button type="submit" className="journal-button primary" disabled={busy}>
+              {label('tillCount.saveReason')}
+            </button>
+          )}
+          {/* A reason the server refused must not hold the person on this screen. */}
+          {error && closeButton}
+        </div>
+      </form>
+      {/* Beside the form, not in it: the window has a form of its own, and its submit must not reach this one. */}
+      {adding && (
+        <CountOwnerMoney
+          till={till}
+          amount={difference}
+          keys={keys}
+          onClose={() => setAdding(false)}
+          onRecorded={(record) => {
+            setAdded(record)
+            setAdding(false)
+          }}
+        />
       )}
-      <p className="till-count-note">{label('tillCount.saved.hint')}</p>
-      <p className="till-count-note">{label('tillCount.notMoney')}</p>
-      {failure}
-      <div className="till-count-bar">
-        {matched ? (
-          <button type="button" className="journal-button primary" autoFocus onClick={() => setListed(true)}>
-            {label('tillCount.list')}
-          </button>
-        ) : (
-          <button type="submit" className="journal-button primary" disabled={busy}>
-            {label('tillCount.saveReason')}
-          </button>
-        )}
-        {/* A reason the server refused must not hold the person on this screen. */}
-        {error && closeButton}
-      </div>
-    </form>
+    </>
   )
 }
 
@@ -271,6 +362,7 @@ function Counts({ till, saved, onAgain, onClose, backLabel }: Props & { saved: b
           {counts.rows.map((row) => {
             const short = row.difference.startsWith('-')
             const matched = isZero(row.difference)
+            const name = unrecorded(row) ? 'tillCount.unrecorded' : short ? 'tillCount.short' : 'tillCount.over'
             return (
               <li key={row.id}>
                 <span>
@@ -287,7 +379,7 @@ function Counts({ till, saved, onAgain, onClose, backLabel }: Props & { saved: b
                   ) : (
                     <>
                       <span>
-                        {label(short ? 'tillCount.short' : 'tillCount.over')}{' '}
+                        {label(name)}{' '}
                         <MoneyText amount={short ? opposite(row.difference) : row.difference} currency={row.currency} />
                       </span>
                       <small>{row.reason ?? label('tillCount.noReason')}</small>

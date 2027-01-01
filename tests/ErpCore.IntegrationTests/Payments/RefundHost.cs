@@ -5,7 +5,10 @@ using System.Text;
 using System.Text.Json;
 using ErpCore.IntegrationTests.Auth;
 using ErpCore.IntegrationTests.Sales;
+using ErpCore.Modules.Payments.Application;
+using ErpCore.Modules.Payments.Infrastructure;
 using ErpCore.Modules.Sales.Contracts;
+using ErpCore.SharedKernel;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace ErpCore.IntegrationTests.Payments;
@@ -23,6 +26,8 @@ public sealed class RefundHost : IAsyncDisposable
 
     internal InvoiceReads Reads { get; } = new();
 
+    internal DebtSaves Saves { get; } = new();
+
     /// <summary>The day in UTC and in Warsaw. It is tomorrow by the real clock, because the browser drops cookies by the real clock.</summary>
     internal static DateOnly Today { get; } = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(1);
 
@@ -35,7 +40,11 @@ public sealed class RefundHost : IAsyncDisposable
 
         var harness = new BffHarness(
             postgres,
-            configureServices: Reads.Decorate,
+            configureServices: services =>
+            {
+                Reads.Decorate(services);
+                Saves.Decorate(services);
+            },
             now: new DateTimeOffset(Today.ToDateTime(new TimeOnly(20, 30)), TimeSpan.Zero));
         await harness.InitializeAsync();
         _harness = harness;
@@ -103,6 +112,41 @@ internal sealed class InvoiceReads
             IReadOnlyCollection<Guid> warehouseIds,
             CancellationToken cancellationToken) =>
             real.InWarehousesAsync(invoiceIds, warehouseIds, cancellationToken);
+    }
+}
+
+/// <summary>The saving of customers' old debts from a file, which a Fact may make refuse; every other call is the real one.</summary>
+internal sealed class DebtSaves
+{
+    public Error? Refusal { get; set; }
+
+    public void Decorate(IServiceCollection services) =>
+        services.AddScoped<IOpeningDebtService>(provider =>
+            new Decorated(ActivatorUtilities.CreateInstance<OpeningDebtService>(provider), this));
+
+    private sealed class Decorated(IOpeningDebtService real, DebtSaves saves) : IOpeningDebtService
+    {
+        public Task<Result<T>> RecordFileAsync<T>(
+            IReadOnlyList<OpeningDebtLine> lines, Func<OpeningDebtsSaved, T> answer, CancellationToken cancellationToken)
+            where T : class =>
+            saves.Refusal is { } refusal
+                ? Task.FromResult(Result.Failure<T>(refusal))
+                : real.RecordFileAsync(lines, answer, cancellationToken);
+
+        public Task<Result<IReadOnlyList<OpeningDebtView>>> ListAsync(Guid? customerId, CancellationToken cancellationToken) =>
+            real.ListAsync(customerId, cancellationToken);
+
+        public Task<Result<OpeningDebtsSaved>> RecordAsync(IReadOnlyList<OpeningDebtLine> lines, CancellationToken cancellationToken) =>
+            real.RecordAsync(lines, cancellationToken);
+
+        public Task<Result<OpeningDebtTerms>> TermsAsync(CancellationToken cancellationToken) => real.TermsAsync(cancellationToken);
+
+        public Task<IReadOnlyList<StandingOldDebt>> StandingAsync(
+            IReadOnlyCollection<Guid> customers, CancellationToken cancellationToken) =>
+            real.StandingAsync(customers, cancellationToken);
+
+        public Task<Result<OpeningDebtView>> ReverseAsync(Guid id, string? reason, CancellationToken cancellationToken) =>
+            real.ReverseAsync(id, reason, cancellationToken);
     }
 }
 

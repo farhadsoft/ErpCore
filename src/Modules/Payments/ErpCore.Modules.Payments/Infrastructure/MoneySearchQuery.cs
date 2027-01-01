@@ -45,11 +45,11 @@ internal sealed class MoneySearchQuery(PaymentsDbContext db, IDataScope dataScop
             return [];
         }
 
-        var needle = LikePattern.FoldSearch(text);
+        var words = LikePattern.SearchWords(text);
         return
         [
             .. list.Value.Rows
-                .Where(row => row.ReversesId is null && LikePattern.FoldSearch(row.Number).Contains(needle, StringComparison.Ordinal))
+                .Where(row => row.ReversesId is null && LikePattern.HasWords(row.Number, words))
                 .Take(limit)
                 .Select(row => new MoneySearchHit(row.Id, row.Number, row.Date)),
         ];
@@ -92,9 +92,9 @@ internal sealed class MoneySearchQuery(PaymentsDbContext db, IDataScope dataScop
         CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
-        var pattern = LikePattern.ContainsSearch(text);
+        var patterns = LikePattern.ContainsWords(text);
         var found = await rows.AsNoTracking()
-            .Where(row => row.ReversesId == null && EF.Functions.Like(LikePattern.Folded(row.Number), pattern, "\\"))
+            .Where(row => row.ReversesId == null && patterns.All(pattern => EF.Functions.Like(LikePattern.Folded(row.Number), pattern)))
             .OrderByDescending(row => row.Date)
             .ThenByDescending(row => row.CreatedAt)
             .Take(limit)

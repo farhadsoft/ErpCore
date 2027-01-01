@@ -1,6 +1,7 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useIntl } from 'react-intl'
 import { useShellKey } from '../components/shellKeys'
+import { PagePrintHead } from '../documents/PagePrintHead'
 import { useDisplayFormat } from '../i18n/displayFormat'
 import { formatDateTime } from '../i18n/format'
 import { message } from '../i18n/locale'
@@ -54,6 +55,9 @@ export function ReportFrame({
 }) {
   const intl = useIntl()
   const format = useDisplayFormat()
+  // The head reads the company once, after the first answer; reading the report again must not ask for it again.
+  const [answered, setAnswered] = useState(false)
+  if (answer && !answered) setAnswered(true)
 
   useShellKey((event) => {
     if (event.key !== 'Enter' || !event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return false
@@ -73,6 +77,7 @@ export function ReportFrame({
 
   return (
     <section className="records journal report-page" aria-busy={busy}>
+      <PagePrintHead enabled={answered} />
       <div className="journal-heading">
         <h2>{title}</h2>
         <span className="muted">{intl.formatMessage(message('reports.kind'))}</span>

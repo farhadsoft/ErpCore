@@ -24,6 +24,17 @@ describe('ActionKeys', () => {
     expect(await keyOf(keys, 'create')).toBe(first)
   })
 
+  it('hands over a key before its request goes, and takes it back after a reload', async () => {
+    let told: [string, string][] = []
+    const keys: ActionKeys = new ActionKeys([], () => (told = keys.entries()))
+    const sent = await keys.run('create', async (key) => {
+      expect(told).toEqual([['create', key]])
+      return key
+    })
+    expect(keys.entries()).toEqual([])
+    expect(await keyOf(new ActionKeys([['create', sent]]), 'create')).toBe(sent)
+  })
+
   it('takes a new key after a success, after a refusal and for another action', async () => {
     const keys = new ActionKeys()
     const done = await keyOf(keys, 'create')

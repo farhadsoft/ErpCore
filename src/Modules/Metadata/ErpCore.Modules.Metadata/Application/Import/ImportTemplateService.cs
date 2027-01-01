@@ -27,6 +27,11 @@ internal sealed class ImportTemplateService(RecordService records, RecordSchemas
             new Dictionary<string, string> { ["name"] = "Nümunə Tikinti MMC", ["taxId"] = "1234567890", ["phone"] = "(+994) 50 000 00 00" },
             new Dictionary<string, string> { ["name"] = "Pərakəndə alıcı" },
         ],
+        ["supplier"] =
+        [
+            new Dictionary<string, string> { ["name"] = "Nümunə Topdan MMC", ["taxId"] = "1234567890", ["phone"] = "(+994) 50 000 00 00" },
+            new Dictionary<string, string> { ["name"] = "Nümunə Sahibkar" },
+        ],
     };
 
     public async Task<Result<ExportFile>> WriteAsync(ImportProfile profile, string? language, CancellationToken cancellationToken)
@@ -84,7 +89,7 @@ internal sealed class ImportTemplateService(RecordService records, RecordSchemas
         notes.AddRange(Examples[profile.Entity].Select(row => (IReadOnlyList<string>)
             [.. shown.Select(field => row.TryGetValue(field.Name, out var value) ? OptionLabel(field, value, chosen) : string.Empty)]));
 
-        // The sheet name is the entity's label in the language; the entity is one of two, so it always fits a sheet name.
+        // The sheet name is the entity's label in the language; the entity is one of three, so it always fits a sheet name.
         var sheet = new ImportName(profile.Entity, Labels(schema.Value.Definition)).Label(chosen);
         return Result.Success(ImportTemplateWriter.Write($"{profile.Entity}-import", sheet, headers, texts.Sheet, notes));
     }
@@ -141,10 +146,10 @@ internal sealed class ImportTemplateService(RecordService records, RecordSchemas
             case ("product", "kind"):
                 rules.Add(Format(texts.WhenEmpty, OptionLabel(field, "goods", language)));
                 break;
-            case ("customer", "country"):
+            case ("customer" or "supplier", "country"):
                 rules.Add(Format(texts.WhenEmpty, OptionLabel(field, company.CountryCode, language)));
                 break;
-            case ("customer", "kind"):
+            case ("customer" or "supplier", "kind"):
                 rules.Add(Format(texts.KindWhenEmpty, OptionLabel(field, "legal", language), OptionLabel(field, "individual", language)));
                 break;
         }

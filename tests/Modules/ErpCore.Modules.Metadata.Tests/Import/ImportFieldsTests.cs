@@ -40,6 +40,24 @@ public sealed class ImportFieldsTests
             Problems(customer.Bind(Header("Alıcı", "Ünvan", "Borc"))).Select(problem => $"{problem.Header} {problem.Problem}"));
     }
 
+    [Theory]
+    [InlineData("Təchizatçı")]
+    [InlineData("TƏCHİZATÇININ ADI")]
+    [InlineData("Malsatan")]
+    [InlineData("Malsatanın adı")]
+    [InlineData("Kontragent")]
+    [InlineData("Поставщик")]
+    [InlineData("Постачальник")]
+    [InlineData("Dostawca")]
+    [InlineData("Vendor")]
+    public void A_supplier_file_of_another_program_is_read(string name)
+    {
+        var supplier = new ImportFields((JsonObject)BaseDefinitions.Find("supplier")!.Node.DeepClone(), ImportProfile.Find("supplier")!);
+
+        Assert.Equal(["name", "taxId", "country", "kind", "phone", "email"], Bound(supplier, name, "VOEN", "Ölkə", "Növ", "Tel.", "E-mail"));
+        Assert.Equal(["Borcumuz unknown"], Problems(supplier.Bind(Header(name, "Borcumuz"))).Select(problem => $"{problem.Header} {problem.Problem}"));
+    }
+
     /// <summary>A price, a stock figure or a barcode has no field, so nothing takes it for one.</summary>
     [Theory]
     [InlineData("Barkod")]
@@ -82,6 +100,7 @@ public sealed class ImportFieldsTests
     [Theory]
     [InlineData("product")]
     [InlineData("customer")]
+    [InlineData("supplier")]
     public void Every_word_of_another_program_means_one_thing(string entity)
     {
         var profile = ImportProfile.Find(entity)!;
@@ -271,10 +290,10 @@ public sealed class ImportFieldsTests
         Assert.Null(ImportCells.Read(Field(Product(), "name"), new ImportCell(ImportCellKind.Text, "a\uD83D\uDE00"), Manat).Problem);
 
     [Theory]
-    [InlineData("supplier")]
+    [InlineData("employee")]
     [InlineData("invoice")]
     [InlineData("Product")]
-    public void Only_products_and_customers_are_loaded_from_a_file(string entity) => Assert.Null(ImportProfile.Find(entity));
+    public void Only_products_customers_and_suppliers_are_loaded_from_a_file(string entity) => Assert.Null(ImportProfile.Find(entity));
 
     /// <summary>What a person says about a column comes before what its header says (ERPCO-960).</summary>
     [Fact]

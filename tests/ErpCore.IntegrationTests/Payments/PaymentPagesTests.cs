@@ -194,6 +194,88 @@ public sealed class PaymentPagesTests(PostgresFixture postgres, RefundHost host)
         Assert.DoesNotContain(noTill, seen);
     }
 
+    [Fact]
+    public async Task The_totals_are_the_whole_period_by_method_with_money_given_back_and_undone_taken_off()
+    {
+        var (invoice, earlier) = await MoneyOfEveryKindAsync();
+        await RefundedAsync(_shop);
+        var order = await OrderAsync();
+        await _sales.TrackedAsync(() => _sales.TakenAsync(order, "50.00", "cash"));
+        await _sales.TrackedAsync(() => _sales.GivenBackAsync(order, "15.00", "cash"));
+
+        // Worked out by hand: 110 + 50 - 15 in cash, 50 + 45 by card, and in the bank 40 less a refund of 10 beside a payment undone.
+        Assert.Equal(("AZN 17 270.00", "cash 7 145.00, card 5 95.00, bank 5 30.00"), await TotalsAsync(_sales.Client));
+
+        var yesterday = _sales.TodayPlus(-1);
+        await DatedAsync("order_advances", "date", earlier, yesterday);
+        Assert.Equal(("AZN 1 60.00", "cash 1 60.00, card 0 0.00, bank 0 0.00"), await TotalsAsync(_sales.Client, $"?from={yesterday}&to={yesterday}"));
+        Assert.Equal(("AZN 16 210.00", "cash 6 85.00, card 5 95.00, bank 5 30.00"), await TotalsAsync(_sales.Client, $"?from={_sales.Today}"));
+        Assert.Equal(("AZN 7 145.00", "cash 7 145.00, card 0 0.00, bank 0 0.00"), await TotalsAsync(_sales.Client, "?method=cash"));
+
+        // One invoice has no order money in its list, so none in its totals.
+        Assert.Equal(("AZN 4 75.00", "cash 3 30.00, card 1 45.00, bank 0 0.00"), await TotalsAsync(_sales.Client, $"?invoiceId={invoice}"));
+        Assert.Equal(("AZN 0 0.00", "cash 0 0.00, card 0 0.00, bank 0 0.00"), await TotalsAsync(_sales.Client, $"?openingDebtId={Guid.NewGuid()}"));
+    }
+
+    [Theory]
+    [InlineData("cash", 5)]
+    [InlineData("card", 4)]
+    [InlineData("bank", 2)]
+    public async Task One_method_is_listed_paged_and_downloaded_alike(string method, int rows)
+    {
+        await MoneyOfEveryKindAsync();
+        var whole = InOrder(await RowsAsync(_sales.Client, List));
+        var expected = whole.Where(row => Text(row, "method") == method).ToList();
+        Assert.Equal(rows, expected.Count);
+
+        Assert.Equal(Raw(expected), Raw(InOrder(await RowsAsync(_sales.Client, $"{List}?method={method}"))));
+        Assert.Equal(Raw(expected), Raw(await WalkedAsync(_sales.Client, 2, $"&method={method}")));
+        var csv = await _sales.Client.GetStringAsync($"{List}/export?method={method}", Ct);
+        Assert.Equal(
+            expected.Select(Id),
+            csv.Split("\r\n", StringSplitOptions.RemoveEmptyEntries).Skip(1).Select(line => Guid.Parse(line.Split(',')[0])));
+
+        // A filter sent empty is no filter.
+        Assert.Equal(11, (await RowsAsync(_sales.Client, $"{List}?method=")).Count);
+    }
+
+    [Theory]
+    [InlineData("?method=cheque")]
+    [InlineData("?method=cheque&limit=2")]
+    [InlineData("/totals?method=cheque")]
+    [InlineData("/export?method=cheque")]
+    public async Task A_method_that_does_not_exist_is_refused_with_the_ones_that_do(string query)
+    {
+        var response = await _sales.Client.GetAsync(List + query, Ct);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>(Ct);
+        Assert.Equal("payments.method_invalid", Text(problem, "code"));
+        Assert.Contains("\"cheque\"", Text(problem, "title"), StringComparison.Ordinal);
+        Assert.Contains("cash, card, bank", Text(problem, "title"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task The_totals_of_a_member_limited_to_a_shop_hold_no_money_of_another()
+    {
+        await _sales.StartedAsync(DateOnly.Parse(_sales.Today, System.Globalization.CultureInfo.InvariantCulture).AddDays(-9));
+        var second = await _sales.CreateWarehouseAsync("SECOND");
+        await _sales.TrackedAsync(() => _sales.ReceiveAsync(second, _product, 100m, 10m, _sales.Today));
+        await RefundedAsync(second);
+        await RefundedAsync(_shop);
+        var debt = (await SavedAsync(_sales, Line(_customer, "D-1", "100.00")))[0];
+        await DebtPaidAsync(debt, "cash", second);
+        await DebtPaidAsync(debt, "cash", _shop);
+        await DebtPaidAsync(debt, "bank", null);
+
+        var member = await MemberAsync(host.Harness, _sales.Client, "Sales");
+        await RestrictAsync(host.Harness, member.Email, second);
+
+        Assert.Equal(("AZN 5 78.00", "cash 1 3.00, card 1 45.00, bank 3 30.00"), await TotalsAsync(member.Browser));
+        Assert.Equal(("AZN 1 3.00", "cash 1 3.00, card 0 0.00, bank 0 0.00"), await TotalsAsync(member.Browser, $"?openingDebtId={debt}"));
+        Assert.Equal(("AZN 11 159.00", "cash 2 6.00, card 2 90.00, bank 7 63.00"), await TotalsAsync(_sales.Client));
+    }
+
     [Theory]
     [InlineData("nonsense")]
     [InlineData("MS4yLng")]
@@ -262,6 +344,16 @@ public sealed class PaymentPagesTests(PostgresFixture postgres, RefundHost host)
 
     private Task<JsonElement> PayAsync(Guid invoice, string amount, string method) => CreatedAsync(_sales.PostJsonAsync(
         List, new { invoiceId = invoice, amount, method, paymentDate = _sales.Today }));
+
+    /// <summary>The totals as "currency count total" and a line "method count amount" for each method.</summary>
+    private static async Task<(string Whole, string Methods)> TotalsAsync(HttpClient browser, string query = "")
+    {
+        var totals = await ReadAsync(browser, $"{List}/totals{query}");
+        return (
+            $"{Text(totals, "currency")} {totals.GetProperty("count").GetInt32()} {Text(totals, "total")}",
+            string.Join(", ", totals.GetProperty("methods").EnumerateArray()
+                .Select(line => $"{Text(line, "method")} {line.GetProperty("count").GetInt32()} {Text(line, "amount")}")));
+    }
 
     /// <summary>Every page from the first to the last; each but the last is full, and only the last carries no mark.</summary>
     private static async Task<List<JsonElement>> WalkedAsync(HttpClient browser, int limit, string filter = "")

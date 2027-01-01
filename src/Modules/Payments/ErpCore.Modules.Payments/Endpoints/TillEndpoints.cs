@@ -82,9 +82,9 @@ internal static class TillEndpoints
                     return refused;
                 }
 
-                if (!DecimalText.TryParseAmount(body.Amount, out var amount))
+                if (PaymentsProblems.AmountProblem(body.Amount, out var amount) is { } unread)
                 {
-                    return PaymentsProblems.Failure(new Error("payments.amount_format", "An amount is a decimal string."));
+                    return PaymentsProblems.Failure(unread);
                 }
 
                 var result = await openings.RecordAsync(new OpeningInput(body.Method, amount, body.Date, body.WarehouseId), cancellationToken);

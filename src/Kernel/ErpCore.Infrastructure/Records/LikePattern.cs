@@ -25,6 +25,31 @@ public static class LikePattern
     /// </summary>
     public static string ContainsSearch(string value) => Contains(FoldSearch(value));
 
+    /// <summary>
+    /// The words of a typed text, folded. A search finds a name that holds every one of them, in any order, so "sement 50" finds
+    /// "Sement M400 50 kq" (decision 221). A blank text is its own one word, so it does not match everything.
+    /// </summary>
+    public static string[] SearchWords(string value)
+    {
+        var folded = FoldSearch(value);
+        string[] words = [.. folded.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Distinct(StringComparer.Ordinal)];
+        return words.Length == 0 ? [folded] : words;
+    }
+
+    /// <summary>
+    /// One pattern for each word of <see cref="SearchWords"/>: a folded column matches the typed text when it is <c>LIKE ALL</c> of
+    /// them. PostgreSQL's own escape character is <c>\</c>, so <c>LIKE ALL</c>, which takes no <c>ESCAPE</c>, reads them literally.
+    /// </summary>
+    public static string[] ContainsWords(string value) => [.. SearchWords(value).Select(Contains)];
+
+    /// <summary>Whether a text in memory holds every word of <see cref="SearchWords"/>.</summary>
+    public static bool HasWords(string text, IReadOnlyList<string> words)
+    {
+        ArgumentNullException.ThrowIfNull(words);
+        var folded = FoldSearch(text);
+        return words.All(word => folded.Contains(word, StringComparison.Ordinal));
+    }
+
     /// <summary>The typed text as <see cref="SearchSql"/> folds a column, for comparing two texts here.</summary>
     public static string SearchKey(string value) => FoldSearch(value);
 

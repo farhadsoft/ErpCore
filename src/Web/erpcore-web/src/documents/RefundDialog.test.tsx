@@ -17,6 +17,7 @@ vi.mock('./ReferenceSelect', async () => await import('./testingSelect'))
 vi.mock('../metadata/useRecordNames', () => ({ useRecordNames: () => ({ 'p-1': 'Süd 1 L' }) }))
 
 const REFUNDS = '/api/payments/refunds'
+const PAYMENTS = '/api/payments/payments'
 const RECEIVABLE = '/api/payments/receivables/i-1'
 const WAREHOUSES = '/api/inventory/warehouses'
 // The stubbed calendar answers the device's UTC date.
@@ -53,19 +54,30 @@ async function open({
   refund = () => json(201, { id: 'ref-1' }),
   warehouses = () => json(200, TWO),
   number,
+  payments = [],
+  otherPayments = [],
+  orderId,
+  advances,
 }: {
   receivable?: () => Response
   refund?: () => Response
   warehouses?: () => Response
   number?: string
+  payments?: ReadonlyArray<{ method: string; amount: string }>
+  /** The payments of any invoice but the one on screen. */
+  otherPayments?: ReadonlyArray<{ method: string; amount: string }>
+  orderId?: string
+  advances?: object
 } = {}) {
   const api = stubApi({
     [`GET ${RECEIVABLE}`]: receivable,
     [`GET ${WAREHOUSES}`]: warehouses,
     [`POST ${REFUNDS}`]: refund,
+    [`GET ${PAYMENTS}`]: () => json(200, api.calls.at(-1)?.query.get('invoiceId') === 'i-1' ? payments : otherPayments),
+    ...(advances && { [`GET /api/payments/orders/${orderId}/advances`]: () => json(200, advances) }),
   })
   const refunded = vi.fn()
-  wrap(<RefundDialog invoiceId="i-1" number={number} warehouseId="w-1" keys={new ActionKeys()} onRefunded={refunded} onClose={() => undefined} />)
+  wrap(<RefundDialog invoiceId="i-1" orderId={orderId} number={number} warehouseId="w-1" keys={new ActionKeys()} onRefunded={refunded} onClose={() => undefined} />)
   const dialog = await screen.findByRole('dialog', { name: 'Pulu qaytar' })
   await waitFor(() => expect(dialog.querySelector('.dialog-summary')).not.toBeNull())
   await act(async () => {
@@ -328,6 +340,75 @@ describe('the money-back window', () => {
     await within(dialog).findByText('Pulu qəbul edən və ya verən kassanı seçin.')
     expect(till(dialog)!.getAttribute('aria-invalid')).toBe('true')
     expect(dialog.textContent).not.toContain('Pul qaytarılmadı')
+  })
+})
+
+describe('the way the money-back window starts on (ERPCO-1022)', () => {
+  const card = (value: string) => ({ method: 'card', amount: value })
+  const cash = (value: string) => ({ method: 'cash', amount: value })
+  const bank = (value: string) => ({ method: 'bank', amount: value })
+
+  it.each([
+    ['a sale paid by card', [card('236.00')], 'card'],
+    ['a sale paid by bank', [bank('236.00')], 'bank'],
+    ['a sale paid in cash', [cash('236.00')], 'cash'],
+    ['both, with cash enough for the sum', [card('136.00'), cash('100.00')], 'cash'],
+    ['both, with cash short of the sum', [card('200.00'), cash('36.00')], 'card'],
+    ['card and bank, the bank took more', [card('36.00'), bank('200.00')], 'bank'],
+    ['cash already given back', [cash('100.00'), cash('-100.00'), card('136.00')], 'card'],
+  ])('%s', async (_, payments, expected) => {
+    const { api, dialog } = await open({ payments })
+    expect(method(dialog).value).toBe(expected)
+    expect(api.sent('GET', PAYMENTS)[0].query.get('invoiceId')).toBe('i-1')
+  })
+
+  it('sends the refund of a card sale by card with no further choice', async () => {
+    const { api, dialog, refunded } = await open({ payments: [card('236.00')] })
+    fireEvent.click(give(dialog))
+    await waitFor(() => expect(refunded).toHaveBeenCalled())
+    expect(api.sent('POST', REFUNDS)[0].body).toMatchObject({ method: 'card', amount: '59.00', refundDate: TODAY })
+  })
+
+  const advance = (paidBy: string, held = '0.00') => ({
+    currency: 'AZN',
+    held,
+    canTake: '0.00',
+    rows: [{ id: 'a-1', kind: 'received', date: TODAY, method: paidBy, amount: '236.00', currency: 'AZN' }],
+    applications: [{ id: 'u-1', invoiceId: 'i-1', date: TODAY, amount: '236.00' }],
+  })
+
+  it.each(['card', 'cash'])('counts an order advance taken by %s', async (paidBy) => {
+    const { dialog } = await open({ orderId: 'o-1', advances: advance(paidBy) })
+    expect(method(dialog).value).toBe(paidBy)
+  })
+
+  it('does not count order cash that another invoice of the order has given back', async () => {
+    const half = (id: string, invoiceId: string) => ({ id, invoiceId, date: TODAY, amount: '100.00' })
+    const taken = (id: string, paidBy: string) => ({ id, kind: 'received', date: TODAY, method: paidBy, amount: '100.00', currency: 'AZN' })
+    const { dialog } = await open({
+      orderId: 'o-1',
+      advances: { currency: 'AZN', held: '0.00', canTake: '0.00', rows: [taken('a-1', 'cash'), taken('a-2', 'card')], applications: [half('u-1', 'i-1'), half('u-2', 'i-2')] },
+      otherPayments: [cash('-100.00')],
+    })
+    await waitFor(() => expect(method(dialog).value).toBe('card'))
+  })
+
+  it('keeps a way chosen by hand before the payments arrived', async () => {
+    let answer: (response: Response) => void = () => undefined
+    const api = stubApi({
+      [`GET ${RECEIVABLE}`]: () => json(200, owes()),
+      [`GET ${PAYMENTS}`]: () => new Promise<Response>((resolve) => (answer = resolve)),
+      [`GET ${WAREHOUSES}`]: () => json(200, TWO),
+    })
+    wrap(<RefundDialog invoiceId="i-1" warehouseId="w-1" keys={new ActionKeys()} onRefunded={() => undefined} onClose={() => undefined} />)
+    const dialog = await screen.findByRole('dialog', { name: 'Pulu qaytar' })
+    await waitFor(() => expect(api.sent('GET', PAYMENTS)).toHaveLength(1))
+    set(method(dialog), 'bank')
+
+    await act(async () => answer(json(200, [card('236.00')])))
+
+    await waitFor(() => expect(amount(dialog).value).not.toBe(''))
+    expect(method(dialog).value).toBe('bank')
   })
 })
 

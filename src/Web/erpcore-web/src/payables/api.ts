@@ -104,8 +104,9 @@ export async function listSupplierPaymentPage(
   range: PeriodRange,
   cursor: string | null,
   signal: AbortSignal,
+  method: SupplierPayment['method'] | '' = '',
 ): Promise<JournalPage<SupplierPayment>> {
-  const query = { from: range.from, to: range.to, limit: PAGE_SIZE, cursor }
+  const query = { from: range.from, to: range.to, method, limit: PAGE_SIZE, cursor }
   const response = await apiFetch(withQuery('/api/payments/supplier-payments', query), { signal })
   if (!response.ok) throw await readProblem(response)
   const { rows } = (await response.json()) as { rows: SupplierPayment[] }

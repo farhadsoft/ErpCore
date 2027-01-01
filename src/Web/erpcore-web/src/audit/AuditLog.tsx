@@ -38,6 +38,11 @@ const ACTIONS: ReadonlyArray<[string, MessageKey]> = [
   ['logo_updated', 'audit.action.logoUpdated'],
   ['format_updated', 'audit.action.formatUpdated'],
   ['format_cleared', 'audit.action.formatCleared'],
+  ['term_updated', 'audit.action.termUpdated'],
+  ['timezone_updated', 'audit.action.timeZoneUpdated'],
+  ['closed_updated', 'audit.action.closedUpdated'],
+  ['lifetime_updated', 'audit.action.lifetimeUpdated'],
+  ['legal_updated', 'audit.action.legalUpdated'],
   ['Erased', 'audit.action.erased'],
 ]
 

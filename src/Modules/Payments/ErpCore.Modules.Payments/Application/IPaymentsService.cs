@@ -142,7 +142,8 @@ internal interface IPaymentsService
         CancellationToken cancellationToken,
         DateOnly? from = null,
         DateOnly? to = null,
-        Guid? openingDebtId = null);
+        Guid? openingDebtId = null,
+        string? method = null);
 
     /// <summary>
     /// The rows of <see cref="ListAsync"/> behind <paramref name="after"/>, at most <paramref name="size"/> of them. A page is short
@@ -155,7 +156,20 @@ internal interface IPaymentsService
         Guid? invoiceId = null,
         DateOnly? from = null,
         DateOnly? to = null,
-        Guid? openingDebtId = null);
+        Guid? openingDebtId = null,
+        string? method = null);
+
+    /// <summary>
+    /// What the rows of <see cref="ListAsync"/> with the same filters add up to, by method. A member limited to some shops gets the sum
+    /// of the rows that member sees.
+    /// </summary>
+    Task<Result<MethodTotals>> TotalsAsync(
+        CancellationToken cancellationToken,
+        Guid? invoiceId = null,
+        DateOnly? from = null,
+        DateOnly? to = null,
+        Guid? openingDebtId = null,
+        string? method = null);
 
     /// <summary>
     /// The money recorded for one date (yyyy-MM-dd, the company's today when null), of one till or, without

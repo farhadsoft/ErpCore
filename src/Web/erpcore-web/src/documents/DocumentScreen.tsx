@@ -72,7 +72,7 @@ export function DocumentScreen({ opening, openItem }: Props) {
     case 'opening': {
       const kind = opening.type
       return opening.id === null || 'draft' in opening ? (
-        <StockPostingForm kind={kind} draftId={opening.id} openItem={openItem} onClose={here.close} />
+        <StockPostingForm kind={kind} draftId={opening.id} openItem={openItem} onClose={here.close} kept={opening.kept} />
       ) : (
         <StockDocumentView
           kind={kind}
@@ -89,6 +89,7 @@ export function DocumentScreen({ opening, openItem }: Props) {
   const returnOf = 'returnOf' in opening ? opening.returnOf : undefined
   return (
     <InvoiceForm
+      kept={opening.kept}
       id={returnOf ?? opening.id}
       copyOf={'copyOf' in opening ? (opening.copyOf ?? null) : null}
       startPanel={returnOf === undefined ? undefined : 'creditNote'}

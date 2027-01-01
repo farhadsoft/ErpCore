@@ -1,8 +1,9 @@
 import { useEffect, useEffectEvent, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useIntl } from 'react-intl'
+import { unitName } from '../catalog/unitName'
 import { useDisplayFormat } from '../i18n/displayFormat'
-import { formatDate, formatDateTime, formatMoney } from '../i18n/format'
+import { formatDate, formatDateTime, formatMoney, formatTrimmedQuantity } from '../i18n/format'
 import { message, type MessageKey } from '../i18n/locale'
 import { PAYMENT_METHODS } from '../journal/paymentText'
 import { useCompanyHead, type CompanyHead } from '../settings/useCompanyHead'
@@ -71,7 +72,7 @@ function ReceiptSheet({ receipt, company, readAt }: { receipt: Receipt; company:
   const intl = useIntl()
   const format = useDisplayFormat()
   const text = (key: MessageKey) => intl.formatMessage(message(key))
-  const { payment, customer, target, left, documents, amount, owedInAll } = receipt
+  const { payment, customer, target, left, lines, documents, amount, owedInAll } = receipt
   const money = (amount: string) => formatMoney(amount, payment.currency, format)
 
   // A payment may be entered for an earlier day: then the hour it was typed at is not the hour it was paid.
@@ -115,8 +116,9 @@ function ReceiptSheet({ receipt, company, readAt }: { receipt: Receipt; company:
         ),
     )
 
+  const goods = lines && lines.length > 0
   const copy = (whose: MessageKey) => (
-    <section className="print-copy">
+    <section className={goods ? 'print-copy print-goods' : 'print-copy'}>
       <PrintHead title={text('payment.title')} number={target?.number ?? null} date={date} company={company} />
       <table className="print-facts">
         <tbody>{rows(facts)}</tbody>
@@ -139,6 +141,33 @@ function ReceiptSheet({ receipt, company, readAt }: { receipt: Receipt; company:
         )}
         <tbody>{rows(after)}</tbody>
       </table>
+      {goods && (
+        <table className="print-lines">
+          <colgroup>
+            <col />
+            <col style={{ width: '30mm' }} />
+            <col style={{ width: '30mm' }} />
+          </colgroup>
+          <thead>
+            <tr>
+              <th>{text('form.line.product')}</th>
+              <th className="amount">{text('posting.quantity')}</th>
+              <th className="amount">{text('journal.column.amount')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {lines.map((line) => (
+              <tr key={line.id}>
+                <td>{[line.productName, line.characteristic].filter(Boolean).join(' · ')}</td>
+                <td className="amount">
+                  {formatTrimmedQuantity(line.quantity, format)} {line.unitCode ? unitName(intl, line.unitCode) : ''}
+                </td>
+                <td className="amount">{money(line.gross)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
       <PrintSignatures labels={['print.receipt.paidBy', 'print.receipt.receivedBy']} />
       <footer>
         <span>{text('print.receipt.notFiscal')}</span>

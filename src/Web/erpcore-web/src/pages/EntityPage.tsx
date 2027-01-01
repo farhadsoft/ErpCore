@@ -54,7 +54,7 @@ export function EntityPage({ entity }: { entity: string }) {
   // The window that loads records from a file, open or not.
   const [importing, setImporting] = useState(false)
   // The lists a file can fill, for who may write them.
-  const imported = canWrite && (entity === 'product' || entity === 'customer') ? entity : null
+  const imported = canWrite && (entity === 'product' || entity === 'customer' || entity === 'supplier') ? entity : null
   const [browsed, setBrowsed] = useState<string | null>(null)
   const treePath = groupPath(entity)
   const tree = useGroups(treePath)

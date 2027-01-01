@@ -13,6 +13,7 @@ export function DocumentHeading({
   unsaved,
   saved,
   note,
+  kept,
 }: {
   title: string
   /** Shown after the title, already formatted. */
@@ -23,6 +24,8 @@ export function DocumentHeading({
   saved?: string
   /** A line under the title, such as the money held on an order. */
   note?: ReactNode
+  /** What the device keeps of unsaved work, for the forms that are kept: 'failed' when it would not. */
+  kept?: 'kept' | 'failed' | null
 }) {
   const intl = useIntl()
   return (
@@ -37,9 +40,14 @@ export function DocumentHeading({
           {status.text}
         </span>
       )}
-      {unsaved && <span className="muted">{intl.formatMessage(message('form.unsaved'))}</span>}
+      {unsaved && kept !== 'failed' && <span className="muted">{intl.formatMessage(message(kept ? 'kept.status' : 'form.unsaved'))}</span>}
       {!unsaved && saved && <span className="muted">{saved}</span>}
       {note && <p className="document-note">{note}</p>}
+      {kept === 'failed' && (
+        <p role="alert" className="state-banner document-note">
+          {intl.formatMessage(message('kept.failed'))}
+        </p>
+      )}
     </div>
   )
 }

@@ -13,7 +13,7 @@ Where a product's price is entered, and which price a sale takes.
 ## Prerequisites
 
 - A saved product ([products](products.md)).
-- To save a price on the card, or to post a price document, you need `catalog.prices.post` (starter role Admin only). The Accountant, Warehouse and Sales roles can read prices but the server refuses their changes. A price cannot start before today (UTC) unless the company allows past dates.
+- To save a price on the card, or to post a price document, you need `catalog.prices.post` (starter role Admin only). The Accountant, Warehouse and Sales roles can read prices but the server refuses their changes. A price cannot start before today (the company's date) unless the company allows past dates.
 
 ## Price lists
 
@@ -86,11 +86,11 @@ Open **Sales > Price setting**. The list shows **Number**, **Date**, **Price lis
 
 ### Make a document
 
-1. Press **Create**. The date is today. Your price lists are already there as columns (at most 20). There is one empty line.
+1. Press **Create**. The date is today. Your price lists are already there as columns (at most 20), except the cost list (**Maya**). There is one empty line.
 2. Set the **Date**. The new prices count from this day.
-3. Choose the columns. The **×** button on a price list removes its column and the prices typed in it. **Add price list** puts one back, and with `catalog.prices.post` you can also make a **New price list…**.
+3. Choose the columns. The **×** button on a price list removes its column and the prices typed in it. **Add price list** puts one back (the cost list too, when you want to set cost prices here), and with `catalog.prices.post` you can also make a **New price list…**.
 4. Choose a product on each line. For each price list you see **Current** (the price in force on the document date) and **New**.
-5. Type the new prices, without VAT, up to 4 decimals. An empty cell changes nothing. A product can be on one line only.
+5. Type the new prices, without VAT, up to 4 decimals. An empty cell changes nothing. **Enter** or **↓** goes to the same price list on the next line, and **↑** to the line before. A product can be on one line only.
 6. **Do not write zero prices** is ticked at first: a typed 0 is then not written. Untick it to set a price of 0.
 7. Press **Save** to keep a draft, or **Post** / **Post and close**. It saves what you typed, checks the prices and then asks you to confirm. After **Yes** it writes the prices and gives the document its number. If you answer **No**, the saved draft stays.
 
@@ -159,7 +159,7 @@ Unposting is refused, and nothing changes, when:
 
 ### Past dates
 
-By default a price cannot start before today (the day is counted in UTC). You can save a draft with a past date, but you cannot post it. **Change to today** sets today's date. An Admin can switch on **Allow prices with a past date** under **Settings > Company**, tab **Prices**.
+By default a price cannot start before today (the day is counted in the company's time zone). You can save a draft with a past date, but you cannot post it. **Change to today** sets today's date. An Admin can switch on **Allow prices with a past date** under **Settings > Company**, tab **Prices**.
 
 ### Good to know
 
@@ -202,9 +202,9 @@ Today's prices can be taken out as a file, filled in with new ones and loaded ba
 The same works through the API ([API appendix](api-appendix.md#price-file)).
 
 - **Who:** downloading needs `catalog.read` and `reporting.export` (starter roles Admin and Accountant). Loading needs `catalog.write` (Admin, Accountant, Warehouse).
-- **Columns:** `Kod` (the product code), an optional `Ad` that is not read, and one column per price type, with the name of the type. The first two are also read under usual names such as "Product code" and "Product name", unless a price type is called that. If the file has another column name, the window asks [which column is which](products.md#which-column-is-which): choose the code, the price type or **Not loaded** for each column, with at least one price type, and press **Load** again.
+- **Columns:** `Kod` (the product code), an optional `Ad` that is not read, and one column per price type, with the name of the type. The first two are also read under usual names such as "Product code" and "Product name", unless a price type is called that. If the file has another column name, the window asks [which column is which](products.md#which-column-is-which): choose the code, the price type or **Not loaded** for each column, with at least one price type, and press **Load** again. A title above the column names and a total row are not loaded; the same section says how to change that. What you chose is remembered when the file is loaded. A price file has no check, so if a remembered choice is wrong, press **Change columns** before **Load**.
 - **The download** has every product that is not marked for deletion, with the price in force today. An empty cell means the product has no price of that type. The **Maya** column is there only for members with `inventory.cost.read`.
-- **New prices** are without VAT, with up to 4 decimals, written with a point or a comma. More decimals are refused, never rounded. A value such as `1,200` is refused too, because it can mean 1200 or 1.2: write `1200` or `1,20`. A number cell in XLSX is read as the number it holds. An empty cell changes nothing, and a row without a price is left out.
+- **New prices** are without VAT, with up to 4 decimals, written with a point or a comma. More decimals are refused, never rounded. A value such as `1,200` or `1.200` is refused too, because it can mean 1200 or 1.2: write `1200` or `1,20`. A number cell in XLSX is read as the number it holds. An empty cell changes nothing, and a row without a price is left out.
 - **All or nothing:** an unknown code, a product marked for deletion, a product on two rows or a wrong price saves nothing. The screen lists the bad rows with the reason for each (the first 100).
 - **The draft** is dated today. No price changes until a member with `catalog.prices.post` posts it. While **Do not write zero prices** is ticked (it is at first), a 0 from the file is not written.
 - **Loading the same file twice makes two drafts.** Delete the one you do not need. If the server does not answer a load, look in the list before loading again: the draft may already be there.

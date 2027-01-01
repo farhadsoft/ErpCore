@@ -135,7 +135,10 @@ const PRODUCT_REFUSALS = [
 ] as const
 
 /** A product a refusal names; the two quantities come with a lack of stock only, as the wire's decimal text. */
-export type RefusedProduct = { name: string; unit: string | null; received?: string; available?: string }
+export type RefusedProduct = { name: string; unit: string | null; received?: string; available?: string; counts?: CountedOn[] }
+
+/** A stock count that holds a product, by its number and date. */
+export type CountedOn = { number: string; date: string }
 
 export type ProductRefusal = { code: (typeof PRODUCT_REFUSALS)[number]; products: RefusedProduct[] }
 
@@ -147,7 +150,7 @@ export function refusedProductsOf(body: unknown): ProductRefusal | undefined {
   const figure = (value: unknown) => typeof value === 'string' && value.length <= 40 && /^-?\d+(\.\d+)?$/.test(value)
   const products: RefusedProduct[] = []
   for (const item of facts.products as ({ [key: string]: unknown } | null)[]) {
-    const { productName, productCode, unit, received, available } = item ?? {}
+    const { productName, productCode, unit, received, available, counts } = item ?? {}
     if (typeof productName !== 'string' || productName === '' || productName.length > 400) return undefined
     const lack = code === 'inventory.cancel_not_enough_stock'
     if (lack && !(figure(received) && figure(available))) return undefined
@@ -156,9 +159,21 @@ export function refusedProductsOf(body: unknown): ProductRefusal | undefined {
       name: typeof productCode === 'string' && productCode !== '' && productCode.length <= 100 ? `${productName}, ${productCode}` : productName,
       unit: typeof unit === 'string' ? unit : null,
       ...(lack ? { received: received as string, available: available as string } : {}),
+      ...(code === 'inventory.cancel_counted_after' ? { counts: countsOf(counts) } : {}),
     })
   }
   return { code, products }
+}
+
+/** The well-formed counts of a product; a body without them names the products only. */
+function countsOf(counts: unknown): CountedOn[] {
+  if (!Array.isArray(counts)) return []
+  return (counts as ({ number?: unknown; date?: unknown } | null)[]).flatMap((count) => {
+    const { number, date } = count ?? {}
+    return typeof number === 'string' && number !== '' && number.length <= 128 && typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date)
+      ? [{ number, date }]
+      : []
+  })
 }
 
 /** What a refused price rule says about itself (GH #841): names as stored, the price and dates as the wire sends them. */
@@ -210,13 +225,22 @@ export type PriceFacts =
   | { code: 'sales.invoice_customer_off'; customerName: string; fromOrder: boolean }
   | { code: 'payments.retail_buyer_full_amount_required'; owed: string }
   // Not before the latest posted document of its kind and year (decision 117).
-  // `lastNumber` is sent for a credit note, when the caller may see the other one.
+  // `lastNumber` is sent when the caller may see the other document.
   | { code: 'sales.issue_date_before_last' | 'sales.credit_note_date_before_last'; lastDate: string; lastNumber?: string }
+  // The line numbers of an invoice that are exempt from VAT with no reason stated.
+  | { code: 'sales.exemption_basis_missing'; rows: string }
+  | { code: 'sales.customer_invalid'; customerName: string }
+  // An invoice taken off deletion that sells more than its order has left; `all` lists every such product.
+  | { code: 'sales.order_quantity_exceeded'; productName: string; holds: string; left: string; all?: PriceLine[] }
   // The Polish limit on the sale date, and a price list in other money than the documents (GH #1446).
   | { code: 'sales.sale_date_out_of_range'; saleDate: string; issueDate: string; latestSaleDate: string }
   | { code: 'sales.price_list_currency'; listCurrency: string; baseCurrency: string }
+  // The dates past the latest a document may carry (ERPCO-1008): only the faulty ones are sent.
+  | { code: 'sales.date_too_far'; latestDate: string; orderDate?: string; issueDate?: string; saleDate?: string; dueDate?: string }
   // The most that may still be paid; `date` when the day of the payment sets the limit (ERPCO-712).
   | { code: 'payments.exceeds_outstanding'; most: string; date?: string }
+  // An amount with two readings (decision 217): what was written, and what to write in its place.
+  | { code: 'payments.amount_mark'; typed: string; whole: string; fraction?: string }
   // The most that may still go back in cash (decision 159); sent only to who may read payments.
   | { code: 'payments.cash_above_taken'; most: string; currency: string }
   // The code of an account that is missing from the chart or switched off.
@@ -241,6 +265,7 @@ const price = (value: unknown) => typeof value === 'string' && value.length <= 4
 const currencyCode = (value: unknown) => typeof value === 'string' && /^[A-Z]{3}$/.test(value)
 
 const flag = (value: unknown) => typeof value === 'boolean'
+const optionalDay = (value: unknown) => value === undefined || day(value)
 const signedQuantity = (value: unknown) => typeof value === 'string' && value.length <= 40 && /^-?\d+(\.\d+)?$/.test(value)
 const orNull = (valid: (value: unknown) => boolean) => (value: unknown) => value === null || valid(value)
 const SALE_DATE_FACTS = { productCode: name(128), productName: name(400), characteristic: orNull(name(400)), issueDate: day, creditNote: flag }
@@ -283,7 +308,10 @@ const PRICE_FACTS = {
   'payments.before_start_date': { startDate: day },
   'payments.start_has_earlier_rows': { earliest: day },
   'payments.till_earlier_than_company': { earliest: day },
-  'sales.issue_date_before_last': { lastDate: day },
+  'sales.issue_date_before_last': { lastDate: day, lastNumber: (value: unknown) => value === undefined || name(128)(value) },
+  'sales.exemption_basis_missing': { rows: name(4000) },
+  'sales.customer_invalid': { customerName: name(400) },
+  'sales.order_quantity_exceeded': { productName: name(400), holds: signedQuantity, left: signedQuantity },
   'sales.credit_note_date_before_last': { lastDate: day, lastNumber: (value: unknown) => value === undefined || name(128)(value) },
   'sales.retail_buyer_other_shop': { customerName: name(400) },
   'sales.retail_buyer_not_offered': { customerName: name(400) },
@@ -293,9 +321,15 @@ const PRICE_FACTS = {
   'payments.retail_buyer_full_amount_required': { owed: price },
   'sales.sale_date_out_of_range': { saleDate: day, issueDate: day, latestSaleDate: day },
   'sales.price_list_currency': { listCurrency: currencyCode, baseCurrency: currencyCode },
+  'sales.date_too_far': { latestDate: day, orderDate: optionalDay, issueDate: optionalDay, saleDate: optionalDay, dueDate: optionalDay },
   'ledger.account_unknown': { account: name(40) },
   'payments.exceeds_outstanding': { most: price, date: (value: unknown) => value === undefined || day(value) },
   'payments.cash_above_taken': { most: price, currency: currencyCode },
+  'payments.amount_mark': {
+    typed: (value: unknown) => typeof value === 'string' && /^\+?\d{1,3}[.,]\d{3}$/.test(value),
+    whole: price,
+    fraction: (value: unknown) => value === undefined || price(value),
+  },
 }
 
 /** One of several lines a refusal lists, counted from 0, with its own facts. */
@@ -326,6 +360,7 @@ export function priceOf(body: unknown): PriceFacts | undefined {
       const covered = priceLinesOf(facts.covered)
       return covered ? { ...found, covered } : found
     }
+    case 'sales.order_quantity_exceeded':
     case 'sales.price_change_not_allowed':
     case 'sales.discount_change_not_allowed':
     case 'sales.price_list_missing':
@@ -463,6 +498,8 @@ export class ProblemError extends Error {
   readonly unitLines: UnitLine[] | undefined
   /** The custom field a change in the Studio was refused for. */
   readonly refusedField: RefusedField | undefined
+  /** The documents that keep a product's unit as it is. */
+  readonly unitUses: UnitUse[] | undefined
 
   constructor(
     status: number,
@@ -490,6 +527,7 @@ export class ProblemError extends Error {
     holder?: Holder,
     unitLines?: UnitLine[],
     refusedField?: RefusedField,
+    unitUses?: UnitUse[],
   ) {
     super(title)
     this.name = 'ProblemError'
@@ -517,6 +555,7 @@ export class ProblemError extends Error {
     this.holder = holder
     this.unitLines = unitLines
     this.refusedField = refusedField
+    this.unitUses = unitUses
   }
 }
 
@@ -556,6 +595,30 @@ function refusedFieldOf(body: unknown): RefusedField | undefined {
   if (typeof facts?.name !== 'string') return undefined
   const known = (value: unknown) => (typeof value === 'string' ? value : undefined)
   return { name: facts.name, type: known(facts.type), earlierType: known(facts.earlierType), option: known(facts.option) }
+}
+
+/** The documents of one kind that hold a product's unit; none are listed for a caller who may not read them. */
+export type UnitUse = { kind: string; documents: { number?: string; date?: string; warehouse?: string }[]; more: boolean }
+
+function unitUsesOf(body: unknown): UnitUse[] | undefined {
+  const facts = body as { code?: unknown; uses?: unknown } | null
+  if (facts?.code !== 'catalog.unit_in_use' || !Array.isArray(facts.uses) || facts.uses.length === 0) return undefined
+  const text = (value: unknown) => (typeof value === 'string' && value !== '' ? value : undefined)
+  const uses: UnitUse[] = []
+  for (const item of facts.uses as ({ kind?: unknown; documents?: unknown; more?: unknown } | null)[]) {
+    const { kind, documents, more } = item ?? {}
+    if (typeof kind !== 'string' || !Array.isArray(documents)) return undefined
+    uses.push({
+      kind,
+      more: more === true,
+      documents: (documents as ({ number?: unknown; date?: unknown; warehouse?: unknown } | null)[]).map((document) => ({
+        number: text(document?.number),
+        date: text(document?.date),
+        warehouse: text(document?.warehouse),
+      })),
+    })
+  }
+  return uses
 }
 
 export type ArticleTaken = { article: string; total: number; products: ArticleHolder[] }
@@ -633,7 +696,7 @@ export async function readProblem(response: Response): Promise<ProblemError> {
   const { status, title, code, traceId, body } = await readProblemBody(response)
   const errors = status < 500 && typeof body?.errors === 'object' && body.errors !== null ? (body.errors as FieldErrors) : {}
   const fieldRules = typeof body?.fieldRules === 'object' && body.fieldRules !== null ? (body.fieldRules as FieldRules) : {}
-  return new ProblemError(status, title, code, errors, shortageOf(body), fieldRules, limitOf(body), traceId, priceOf(body), movedOf(body), seriesBlockOf(body), toPayOf(body), refusedProductsOf(body), priceFaultsOf(body), openTransfersOf(body), priceHoldsOf(body), staleLinesOf(body), movedByOf(body), sameArticleOf(body), doubleArticlesOf(body), lineFaultsOf(body), partyOf(body), holderOf(body), unitLinesOf(body), refusedFieldOf(body))
+  return new ProblemError(status, title, code, errors, shortageOf(body), fieldRules, limitOf(body), traceId, priceOf(body), movedOf(body), seriesBlockOf(body), toPayOf(body), refusedProductsOf(body), priceFaultsOf(body), openTransfersOf(body), priceHoldsOf(body), staleLinesOf(body), movedByOf(body), sameArticleOf(body), doubleArticlesOf(body), lineFaultsOf(body), partyOf(body), holderOf(body), unitLinesOf(body), refusedFieldOf(body), unitUsesOf(body))
 }
 
 /** How many posted documents stand on a price document, the rows of it they took, and the rows of each named one (from 0). */

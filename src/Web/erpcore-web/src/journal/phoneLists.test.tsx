@@ -172,3 +172,37 @@ describe('a journal on a phone (ERPCO-927)', () => {
     expect(inBar()).toEqual(['Yarat'])
   })
 })
+
+describe('Qaytarmalar on a phone (ERPCO-1024)', () => {
+  async function returns() {
+    const opened = vi.fn()
+    wrap(<DocumentJournal kind="credit_note" onCreate={() => undefined} onOpen={opened} />)
+    await waitFor(() => expect(cards()).toHaveLength(2))
+    return opened
+  }
+
+  it('opens a draft by a tap on its card, which stays chosen', async () => {
+    const opened = await returns()
+    expect(screen.getByText(az['journal.hint.tapRow'])).toBeTruthy()
+
+    tap(cards()[0])
+
+    expect(opened).toHaveBeenCalledTimes(1)
+    expect(opened.mock.calls[0][0]).toMatchObject({ id: 'd-1' })
+    // The bar still acts on it once the document is closed.
+    expect(cards()[0].getAttribute('aria-current')).toBe('true')
+    fireEvent.doubleClick(cards()[0])
+    expect(opened).toHaveBeenCalledTimes(1)
+  })
+
+  it('leaves a tap on an invoice card choosing only', async () => {
+    const opened = vi.fn()
+    wrap(<DocumentJournal kind="invoice" onOpen={opened} />)
+    await waitFor(() => expect(cards()).toHaveLength(2))
+
+    tap(cards()[0])
+
+    expect(opened).not.toHaveBeenCalled()
+  })
+})
+

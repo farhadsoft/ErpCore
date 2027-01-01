@@ -89,6 +89,22 @@ public sealed class AccountPageSwitchTests(PostgresFixture postgres) : IAsyncLif
         Assert.Equal(picked, cookies.Exists(value => value.StartsWith("erpcore.lang.picked=", StringComparison.Ordinal)));
     }
 
+    /// <summary>The app starts in this language (ERPCO-999), so its script must read the cookie however the page was opened.</summary>
+    [Fact]
+    public async Task The_app_can_read_the_language_of_a_page_opened_by_its_address()
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/Account/SignUp?lang=az");
+        request.Headers.Add("Sec-Fetch-Site", "none");
+
+        var response = await _harness.Client.SendAsync(request, Ct);
+
+        var cookie = Assert.Single(
+            response.Headers.GetValues("Set-Cookie"),
+            value => value.StartsWith("erpcore.lang=", StringComparison.Ordinal));
+        Assert.StartsWith("erpcore.lang=az;", cookie, StringComparison.Ordinal);
+        Assert.DoesNotContain("httponly", cookie, StringComparison.OrdinalIgnoreCase);
+    }
+
     [Fact]
     public async Task The_answer_to_a_form_is_not_a_pick()
     {

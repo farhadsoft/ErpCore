@@ -119,6 +119,7 @@ internal static class PaymentsEndpoints
                 Guid? openingDebtId,
                 DateOnly? from,
                 DateOnly? to,
+                string? method,
                 int? limit,
                 string? cursor,
                 HttpContext http,
@@ -128,7 +129,7 @@ internal static class PaymentsEndpoints
                 // Without a limit this answers as it did before paging: every row and no cursor.
                 if (limit is not { } size)
                 {
-                    var result = await payments.ListAsync(invoiceId, cancellationToken, from, to, openingDebtId);
+                    var result = await payments.ListAsync(invoiceId, cancellationToken, from, to, openingDebtId, Method(method));
                     return result.IsSuccess
                         ? Results.Ok(result.Value.Select(Response))
                         : PaymentsProblems.Failure(result.Error!);
@@ -140,7 +141,7 @@ internal static class PaymentsEndpoints
                 }
 
                 var page = await payments.ListPageAsync(
-                    Math.Clamp(size, 1, PageLimit), after, cancellationToken, invoiceId, from, to, openingDebtId);
+                    Math.Clamp(size, 1, PageLimit), after, cancellationToken, invoiceId, from, to, openingDebtId, Method(method));
                 if (page.IsFailure)
                 {
                     return PaymentsProblems.Failure(page.Error!);
@@ -158,7 +159,26 @@ internal static class PaymentsEndpoints
             .RequirePermission(PaymentsPermissions.Read)
             .ScopeFiltered()
             .WithSummary("Lists the payments, refunds and order money of the company, newest first, optionally of one invoice or old debt")
-            .WithDescription("`from` and `to` (yyyy-MM-dd, inclusive) bound the date. `kind` is `payment` or `refund`, money of an invoice, or `advance` or `advance_refund`, money taken in advance on a customer order or given back from it; the amount of money given back is negative. The undo of one is `payment_undo`, `refund_undo`, `advance_undo` or `advance_refund_undo`. A row of an order has no `invoiceId`: it names `orderId`, `orderNumber` and `customerId`, belongs to the order's warehouse, and is left out when `invoiceId` or `openingDebtId` is asked for. It is undone at `/api/payments/advances/{id}/reverse`. `warehouseId` is the till, null on a payment recorded before it was kept. An undone row names its undo in `reversedById`, also when that is dated outside the period; the undo is a row of its own kind with the opposite amount that names the undone row in `reversesId` and says why in `reason`. A payment of an old debt has a null `invoiceId` and carries `openingDebtId`, `oldNumber`, `customerId` and `customerName`; `openingDebtId`, `oldNumber` and `customerName` are null on every other row. With `limit` (1-500) the list comes in pages: pass the `Next-Cursor` response header back as `cursor`; the last page has none. A cursor that cannot be read is refused (`400` `payments.cursor_invalid`). Without `limit` the whole list is answered and `cursor` is ignored.");
+            .WithDescription("`from` and `to` (yyyy-MM-dd, inclusive) bound the date and `method` (`cash`, `card` or `bank`) keeps one method; another one is refused (`400` `payments.method_invalid`). `kind` is `payment` or `refund`, money of an invoice, or `advance` or `advance_refund`, money taken in advance on a customer order or given back from it; the amount of money given back is negative. The undo of one is `payment_undo`, `refund_undo`, `advance_undo` or `advance_refund_undo`. A row of an order has no `invoiceId`: it names `orderId`, `orderNumber` and `customerId`, belongs to the order's warehouse, and is left out when `invoiceId` or `openingDebtId` is asked for. It is undone at `/api/payments/advances/{id}/reverse`. `warehouseId` is the till, null on a payment recorded before it was kept. An undone row names its undo in `reversedById`, also when that is dated outside the period; the undo is a row of its own kind with the opposite amount that names the undone row in `reversesId` and says why in `reason`. A payment of an old debt has a null `invoiceId` and carries `openingDebtId`, `oldNumber`, `customerId` and `customerName`; `openingDebtId`, `oldNumber` and `customerName` are null on every other row. With `limit` (1-500) the list comes in pages: pass the `Next-Cursor` response header back as `cursor`; the last page has none. A cursor that cannot be read is refused (`400` `payments.cursor_invalid`). Without `limit` the whole list is answered and `cursor` is ignored.");
+
+        group.MapGet("/payments/totals", async (
+                Guid? invoiceId,
+                Guid? openingDebtId,
+                DateOnly? from,
+                DateOnly? to,
+                string? method,
+                IPaymentsService payments,
+                CancellationToken cancellationToken) =>
+            {
+                var result = await payments.TotalsAsync(cancellationToken, invoiceId, from, to, openingDebtId, Method(method));
+                return result.IsSuccess ? Results.Ok(Response(result.Value)) : PaymentsProblems.Failure(result.Error!);
+            })
+            // The database adds the rows up, so a month goes on while a report runs, as the pages of the list do.
+            .HeavyRead(request => request.NamesOne("invoiceId", "openingDebtId") || request.AsksOneMonth())
+            .RequirePermission(PaymentsPermissions.Read)
+            .ScopeFiltered()
+            .WithSummary("Adds up the payment list by method, over the whole period")
+            .WithDescription("Takes the filters of the payment list (`invoiceId`, `openingDebtId`, `from`, `to`, `method`) and adds up every row they ask for, whatever page is on screen. `methods` has one line each for `cash`, `card` and `bank`, with the number of rows in `count` and their net money in `amount`: money given back and undone is taken off, so it can be negative. `count` and `total` are over the three. With `method` the other lines are zero. A member limited to some warehouses gets the sum of the rows that member sees. An unknown `method` is refused (`400` `payments.method_invalid`).");
 
         group.MapGet("/day-totals", async (
                 string? date,
@@ -231,6 +251,23 @@ internal static class PaymentsEndpoints
     internal static readonly Error CursorInvalid = new(
         "payments.cursor_invalid",
         "The cursor is not one this list returned. Leave it out to start from the newest row.");
+
+    /// <summary>The <c>method</c> of a query: a filter sent empty (<c>?method=</c>) asks for every method.</summary>
+    internal static string? Method(string? text) => string.IsNullOrEmpty(text) ? null : text;
+
+    /// <summary>The totals of a money list, the payments' and the suppliers' alike.</summary>
+    internal static object Response(MethodTotals totals) => new
+    {
+        currency = totals.Currency,
+        count = totals.Count,
+        total = DecimalText.Amount(totals.Total),
+        methods = totals.Methods.Select(line => new
+        {
+            method = line.Method,
+            count = line.Count,
+            amount = DecimalText.Amount(line.Amount),
+        }),
+    };
 
     internal static string Cursor(PaymentCursor cursor) =>
         Base64Url.EncodeToString(Encoding.UTF8.GetBytes(
@@ -381,6 +418,31 @@ internal sealed record RefundBody(Guid InvoiceId, string Method, string Amount, 
 /// <summary>Payments' RFC 7807 mapping: a missing invoice, order, payment, refund, advance, expense, expense article, opening figure, old debt or count of a till is 404, what the state of the invoice, the order or the books refuses is 409, undoing an undo is 422, everything else is the caller's input.</summary>
 internal static class PaymentsProblems
 {
+    /// <summary>
+    /// The money of a body, and what is wrong with it. "1.250" and "1,250" are 1250 to one writer and 1.25 to another: refused with
+    /// what to write in their place, never guessed (decision 217).
+    /// </summary>
+    public static Error? AmountProblem(string? text, out decimal amount)
+    {
+        if (DecimalText.TwoReadings(text) is not { } meant)
+        {
+            return DecimalText.TryParseAmount(text, out amount) ? null : new Error("payments.amount_format", "An amount is a decimal string.");
+        }
+
+        amount = 0m;
+        var facts = new Dictionary<string, object?> { ["typed"] = text, ["whole"] = meant[0] };
+        if (meant.Count == 2)
+        {
+            facts["fraction"] = meant[1];
+        }
+
+        var write = meant.Count == 2 ? $"{meant[0]} or {meant[1]}" : $"{meant[0]}, or an amount with at most two decimals";
+        return new Error(
+            "payments.amount_mark",
+            $"The amount \"{text}\" has one point or comma and three digits after it: a thousand or a fraction, so it is not guessed. Write {write}.",
+            Extensions: facts);
+    }
+
     public static IResult Failure(Error error)
     {
         var status = error.Code switch
@@ -418,6 +480,7 @@ internal static class PaymentsProblems
                 or "payments.opening_exists"
                 or "payments.debt_changed"
                 or "payments.supplier_debts_vat_payer"
+                or "payments.opening_file_books_changed"
                 or "payments.supplier_debt_exists"
                 or "payments.supplier_debt_paid"
                 or "payments.supplier_not_allowed"

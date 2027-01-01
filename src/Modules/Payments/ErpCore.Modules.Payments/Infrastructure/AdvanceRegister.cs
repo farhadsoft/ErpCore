@@ -17,20 +17,11 @@ internal sealed class AdvanceRegister(PaymentsDbContext db, ICustomerOrderQuery 
     public async Task<IReadOnlyList<PaymentView>> ListAsync(
         DateOnly? from,
         DateOnly? to,
+        string? method,
         DataScope scope,
         CancellationToken cancellationToken)
     {
-        var rows = Of(scope);
-        if (from is { } start)
-        {
-            rows = rows.Where(row => row.Date >= start);
-        }
-
-        if (to is { } end)
-        {
-            rows = rows.Where(row => row.Date <= end);
-        }
-
+        var rows = Asked(from, to, method, scope);
         var undone = await rows
             .Join(
                 db.OrderAdvances.AsNoTracking(),
@@ -52,22 +43,13 @@ internal sealed class AdvanceRegister(PaymentsDbContext db, ICustomerOrderQuery 
     public async Task<IReadOnlyList<PaymentView>> PageAsync(
         DateOnly? from,
         DateOnly? to,
+        string? method,
         DataScope scope,
         PaymentCursor? after,
         int take,
         CancellationToken cancellationToken)
     {
-        var rows = Of(scope);
-        if (from is { } start)
-        {
-            rows = rows.Where(row => row.Date >= start);
-        }
-
-        if (to is { } end)
-        {
-            rows = rows.Where(row => row.Date <= end);
-        }
-
+        var rows = Asked(from, to, method, scope);
         var tied = new List<OrderAdvance>();
         if (after is not null)
         {
@@ -85,6 +67,26 @@ internal sealed class AdvanceRegister(PaymentsDbContext db, ICustomerOrderQuery 
             .Take(take - tied.Count)
             .ToListAsync(cancellationToken));
         return await ViewsAsync(tied, cancellationToken);
+    }
+
+    /// <summary>What the rows of <see cref="ListAsync"/> add up to, one part per method that has any.</summary>
+    public async Task<IReadOnlyList<MethodTotal>> TotalsAsync(
+        DateOnly? from,
+        DateOnly? to,
+        string? method,
+        DataScope scope,
+        CancellationToken cancellationToken)
+    {
+        var totals = await Asked(from, to, method, scope)
+            .GroupBy(row => row.Method)
+            .Select(group => new
+            {
+                Method = group.Key,
+                Count = group.Count(),
+                Amount = group.Sum(row => row.Kind == AdvanceKinds.Refund ? -row.Amount : row.Amount),
+            })
+            .ToListAsync(cancellationToken);
+        return [.. totals.Select(row => new MethodTotal(row.Method, row.Count, row.Amount))];
     }
 
     /// <summary>The rows dated <paramref name="day"/>, of one till or of all.</summary>
@@ -147,6 +149,23 @@ internal sealed class AdvanceRegister(PaymentsDbContext db, ICustomerOrderQuery 
         return await NumberedAsync(
             received.Select(order => (order.OrderId, order.CustomerId, order.Amount - used.GetValueOrDefault(order.OrderId))),
             cancellationToken);
+    }
+
+    /// <summary>The rows the filters of the payment list ask for, of the orders <paramref name="scope"/> allows.</summary>
+    private IQueryable<OrderAdvance> Asked(DateOnly? from, DateOnly? to, string? method, DataScope scope)
+    {
+        var rows = Of(scope);
+        if (from is { } start)
+        {
+            rows = rows.Where(row => row.Date >= start);
+        }
+
+        if (to is { } end)
+        {
+            rows = rows.Where(row => row.Date <= end);
+        }
+
+        return method is null ? rows : rows.Where(row => row.Method == method);
     }
 
     private IQueryable<OrderAdvance> Of(DataScope scope)

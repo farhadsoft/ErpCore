@@ -58,10 +58,10 @@ public sealed record ImportHeaderProblem(int? Column, string? Header, string? Fi
         return new(match.Index + 1, match.Header.IsEmpty ? null : match.Header.Text, match.Field, match.Problem ?? string.Empty);
     }
 
-    /// <summary>The refusal of a file whose first row is wrong; it names every wrong header at once.</summary>
-    public static Error Refusal(IReadOnlyList<ImportHeaderProblem> problems) => new(
+    /// <summary>The refusal of a file whose column names are wrong; it names every wrong header at once.</summary>
+    public static Error Refusal(IReadOnlyList<ImportHeaderProblem> problems, int headerRow = 1) => new(
         "metadata.import_header_invalid",
-        "The column names in the first row are not right: "
+        $"The column names in row {headerRow} are not right: "
             + string.Join("; ", problems.Select(problem => $"'{problem.Header ?? problem.Field}' is {problem.Problem}")) + ".",
         Extensions: new Dictionary<string, object?> { ["columns"] = problems });
 }

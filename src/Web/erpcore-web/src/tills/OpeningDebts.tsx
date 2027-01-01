@@ -21,6 +21,7 @@ import type { Payment } from '../journal/api'
 import { addDecimals } from '../journal/decimal'
 import { ReverseForm } from '../journal/ReverseForm'
 import { ProblemError } from '../metadata/api'
+import { useAmountMark } from '../components/amountMark'
 import { normalizeDecimal } from '../metadata/fields'
 import { useVatPayerToday } from '../sales/useVatPayerToday'
 import type { ActionKeys } from '../sales/actionKeys'
@@ -339,6 +340,7 @@ function EnterDebts({ startDate, currency, keys, focused, onChanged }: EnterProp
 
   const lineNumber = (key: number) => lines.findIndex((line) => line.key === key) + 1
   const say = (key: MessageKey, values: Record<string, string | number>) => intl.formatMessage(message(key), values)
+  const amountMark = useAmountMark()
 
   const edit = (key: number, change: Partial<Line>) => {
     setLines((current) => current.map((line) => (line.key === key ? { ...line, ...change } : line)))
@@ -371,7 +373,8 @@ function EnterDebts({ startDate, currency, keys, focused, onChanged }: EnterProp
     }
     if (!AMOUNT.test(amount) || !nonZero(amount)) {
       const typed = line.amount.trim().slice(0, 40)
-      wrong('amount', typed ? say('opening.debt.amountWrong', { typed }) : label('opening.debt.amountInvalid'))
+      const said = typed ? say('opening.debt.amountWrong', { typed }) : label('opening.debt.amountInvalid')
+      wrong('amount', amountMark(line.amount) ?? said)
     }
     return found
   }
@@ -541,6 +544,7 @@ function EnterDebts({ startDate, currency, keys, focused, onChanged }: EnterProp
                   </td>
                   <td className="amount" data-label={label('opening.debt.amount')} data-field="amount">
                     <DecimalInput
+                      money="listed"
                       label={named('opening.debt.amount')}
                       value={line.amount}
                       invalid={errorOf('amount') !== undefined}

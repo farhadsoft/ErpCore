@@ -47,10 +47,12 @@ Alıcının adı şirkətin ölkəsindən asılıdır: Azərbaycan üçün "Pər
 
 ## Piştaxtadan satmaq
 
+Sətrin altında dərhal görünən qalıq xəbərdarlığı və **Yeni satış** 0.1.16-dan sonrakı versiyadandır. 0.1.16-da çatmayan mal **Təsdiqlə** basandan sonra pəncərədə yazılır və **Yeni satış** yoxdur.
+
 1. **Satış > Satış sənədləri** bəndini açıb **Yarat** (Ins) basın.
 2. **Anbar** seçin: öz mağazanız. Onun pərakəndə alıcısı **Müştəri** xanasına özü yazılır. Şirkətdə yalnız bir aktiv anbar varsa və ya siz bir anbarla məhdudlaşdırılmısınızsa, hər ikisi əvvəlcədən dolu ola bilər.
-3. **Mallar** tabında malları əlavə edin. Məhsul seçilən yerdə siyahı qiyməti və mağazadakı qalığı göstərir (qalıq üçün `inventory.read` tələb olunur).
-4. **Təsdiqlə** və ya **Təsdiqlə və bağla** (Ctrl+Enter) basın. Adi sual əvəzinə **Ödəniş qəbzi** pəncərəsi açılır.
+3. **Mallar** tabında malları əlavə edin. Məhsul seçilən yerdə siyahı qiyməti və mağazadakı qalığı göstərir (qalıq üçün `inventory.read` tələb olunur). Mal çatmırsa, sətrin altında dərhal yazılır, məsələn **Anbarda 8 Ədəd qalıb, tələb olunan: 20 Ədəd.** Orada **Miqdarı … et** və **Sətri sil** düymələri var (`useLiveShortage.ts`, `shortLines.test.tsx`).
+4. **Təsdiqlə** və ya **Təsdiqlə və bağla** (Ctrl+Enter) basın. Adi sual əvəzinə **Ödəniş qəbzi** pəncərəsi açılır. Mal çatmırsa, pəncərə açılmır: kursor ilk çatmayan sətrə keçir.
 5. Pəncərəni yoxlayın:
    - **Müştəri**, **Kassa** (mağaza; **Bank** üçün göstərilmir) və **Qaimə üzrə yekun məbləğ**;
    - **Tarix**: bu gün. Qaimənin tarixindən bu günədək gün seçmək olar. Yalnız bəzi anbarlarla məhdud üzv yalnız bu günü seçə bilər.
@@ -62,7 +64,9 @@ Alıcının adı şirkətin ölkəsindən asılıdır: Azərbaycan üçün "Pər
 
 Nəticə: qaimə təsdiqlənib və tam ödənilib, mal mağazanın qalığından çıxıb, pul isə mağazanın kassasında (nağd və kart) və ya bankdadır. **Ləğv et** (Esc) heç nə təsdiqləmir və pul qeyd etmir.
 
-**Qəbz.** Nağd satışdan sonra **Qəbzi çap et** dərhal təklif olunur: **Təsdiqlə** və **Təsdiqlə və bağla** ilə, həmçinin qaimələr siyahısından təsdiqlədikdə. **Təsdiqlə və bağla** ilə qaimə **Bağla** basılana qədər açıq qalır. Kart və ya bank satışında qəbz yalnız qaimədə **Təsdiqlə** ilə təklif olunur; qalan halda onu **Satış > Ödəniş qəbzləri** bölməsindən çap edin ([ödəniş qəbzini çap etmək](sales-documents.md#ödəniş-qəbzini-çap-etmək)).
+**Satışdan sonra.** Nağd, kart və ya bankla ödənilən satışdan sonra **Ödəniş qeydə alındı.** zolağı qalır və **Qəbzi çap et** dərhal təklif olunur: **Təsdiqlə** və **Təsdiqlə və bağla** ilə. **Təsdiqlə və bağla** ilə qaimə **Bağla** basılana qədər açıq qalır. Mağazanın pul alınmamış satışında (borca, **Borca təsdiqlə**) zolaqda **Satış təsdiqləndi.** yazılır və qəbzin yerinə **Çap: Qaimə** (telefonda **Göstər: Qaimə**) durur. Qaimələr siyahısından təsdiqlədikdə qəbz yalnız nağd satışda təklif olunur; qalan halda onu **Satış > Ödəniş qəbzləri** bölməsindən çap edin ([ödəniş qəbzini çap etmək](sales-documents.md#ödəniş-qəbzini-çap-etmək)).
+
+**Növbəti alıcı.** Qaimədəki həmin zolaqda **Yeni satış** basın: boş yeni satış açılır (`PaidNotice.tsx`).
 
 **Qaimədə müştəri xanası anbarla necə dəyişir**
 
@@ -111,7 +115,7 @@ Satışa imtina ediləndə heç nə təsdiqlənmir və pul qeyd olunmur.
 | Qaiməni təsdiqləyə bilirsiniz, amma ödəniş qeyd etmək hüququnuz yoxdur | Hüququ olan işçiyə müraciət edin və ya adlı müştəri seçin |
 | Pərakəndə alıcı başqa mağazanındır | **“…” seçin** düyməsi təklif olunursa, bu mağazanın alıcısını götürmək üçün onu basın. Əks halda alıcının anbarını seçin, sifarişdən yaradılmamış qaimədə isə başqa müştəri də seçə bilərsiniz |
 | Pərakəndə alıcı və ya onun anbarı söndürülüb | Administrator onu yenidən açsın və ya başqa müştəri seçin |
-| Anbarda kifayət qədər qalıq yoxdur | Miqdarı azaldın, sonra yenidən təsdiqləyin. Mal mağazadadırsa, amma qalıqda yoxdursa, anbardardan və ya administratordan onu mağazaya mədaxil etməyi xahiş edin: Kassir mal mədaxil edə bilmir |
+| Anbarda kifayət qədər qalıq yoxdur | 0.1.16-dan sonrakı versiyada qaimədə pəncərə açılmır (0.1.16-da mesaj pəncərədə çıxır): nə qədər qaldığı hər çatmayan sətrin altında yazılır. **Miqdarı … et** və ya **Sətri sil** basın, sonra yenidən təsdiqləyin. Mal mağazadadırsa, amma qalıqda yoxdursa, anbardardan və ya administratordan onu mağazaya mədaxil etməyi xahiş edin: Kassir mal mədaxil edə bilmir |
 | Serverdən cavab gəlmədi | Yenidən cəhd etməzdən əvvəl qaimələr siyahısını yoxlayın. Heç nəyi dəyişmədən düyməni yenidən bassanız, ikinci dəfə qeydə alınmır |
 
 Proqramın başqa yerlərində:
@@ -128,15 +132,17 @@ Proqramın başqa yerlərində:
 1. **Satış > Satış sənədləri** bəndini açıb alıcının qaiməsini açın. Onu nömrəsinə, tarixinə və anbarına görə tapın.
 2. **Əsasında yarat** basıb **Qaytarma (kredit qaiməsi)** seçin.
 3. Hər sətirdə qaytarılan miqdarı yazın. **Növ** seçimi yalnız `sales.credit_price` icazəsi olanda (Administrator və Mühasib) görünür; görünürsə, **Malın qaytarılması** seçin.
-4. **Yadda saxla**, sonra **Təsdiqlə** basın. Burada ödəniş pəncərəsi yoxdur.
+4. **Təsdiqlə** basın və sualı təsdiqləyin. Qaytarma saxlanılır və təsdiqlənir. Alıcıya pul qaytarılmalıdırsa və ödənişlərə baxmaq və pul qaytarmaq icazəniz varsa, **Pulu qaytar** pəncərəsi özü açılır. `sales.post` icazəsi olmadan formada yalnız **Yadda saxla** var; qaralamanı bu icazəsi olan istifadəçi təsdiqləyir.
 
 **2. Pulu qaytarmaq**
 
-1. Qaiməyə qayıtmaq üçün qaytarmanı bağlayın və ya qaiməni yenidən açın. **Alıcıya qaytarılmalı:** və məbləğ göstərilir.
-2. **Pulu qaytar** basın.
-3. Alıcının ödədiyi **Üsul**u seçin. Alıcı kartla ödəyibsə də, əvvəlcə **Nağd** seçili olur.
+1. **Pulu qaytar** pəncərəsi artıq açıqdır: 3-cü addıma keçin.
+2. Pəncərə bağlanıbsa, qaytarmada **Pulu qaytar** basın. Və ya qaiməni açın: orada **Alıcıya qaytarılmalı:** və məbləğ göstərilir, eyni düymə də var.
+3. **Üsul** alıcının ödədiyi üsulla açılır; lazım olsa dəyişin. Qaimədə həm nağd, həm də kart və ya bank pulu varsa, nağd pul qaytarılan məbləğə çatanda **Nağd**, çatmayanda isə ən çox ödənilən üsul (**Kart** və ya **Bank**) seçilir (`refundMethod.ts`).
 4. Ekran soruşursa, **Kassa** seçin və **Məbləğ** xanasını yoxlayın. Xanada qaytarıla bilən məbləğ artıq yazılıb.
 5. **Pulu qaytar** basın (burada Enter də işləyir). "Pulun qaytarılması qeydə alındı." görünür.
+
+Qaytarma formasındakı **Təsdiqlə** və özü açılan pəncərə 0.1.16-dan sonrakı versiyadandır. 0.1.16-da **Yadda saxla**, sonra **Təsdiqlə**, daha sonra qaytarmada və ya qaimədə **Pulu qaytar** basın. 0.1.16-da **Üsul** alıcı kartla ödəyibsə də **Nağd** ilə açılır: alıcının ödədiyi üsulu seçin.
 
 Kartla və ya bankla ödənilmiş pul eyni üsulla qaytarılır. Nağd alınandan artıq nağd qaytarmaq üçün `payments.reverse` lazımdır (Administrator və Mühasib). Qalan qaydalar [Alıcıya pul qaytarmaq](sales-documents.md#alıcıya-pul-qaytarmaq) bölməsindədir.
 

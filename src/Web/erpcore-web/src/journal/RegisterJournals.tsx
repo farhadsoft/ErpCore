@@ -14,7 +14,7 @@ import { listWarehouses, type WarehouseName } from '../sales/api'
 import { ColumnChooser } from './ColumnChooser'
 import { ORDER_COLUMNS, useHiddenColumns, type ColumnId } from './columns'
 import { CommentText } from './CommentText'
-import { listMovements, listOrders, listPaymentPage, type Movement, type Payment, type SalesOrder } from './api'
+import { listMovements, listOrders, listPaymentPage, withQuery, type Movement, type Payment, type SalesOrder } from './api'
 import {
   CustomerFilter,
   PeriodPopover,
@@ -26,6 +26,7 @@ import {
 import type { JournalAction, JournalActions } from './JournalToolbar'
 import { JournalView } from './JournalView'
 import { ALL_TIME, type PeriodChoice } from './period'
+import { linkedPeriod, type ListLink } from './listLink'
 import { ListExportLinks } from '../components/ListExportLinks'
 import { LIST_EXPORTS } from '../reporting/api'
 import { useMoneyDocuments } from './useMoneyDocuments'
@@ -33,7 +34,8 @@ import { useRetailBuyers } from '../documents/useRetailBuyers'
 import { retailBuyer } from '../sales/retail'
 import { MarkConfirm } from './MarkConfirm'
 import { PAYMENT_METHODS, isGivenBack } from './paymentText'
-import { PageTotals } from './PageTotals'
+import { MethodSelect } from './MethodSelect'
+import { useMethodTotals } from './useMethodTotals'
 import { pagerOf, seenCount, useDebounced, useJournal } from './useJournal'
 import { useReason } from '../i18n/useProblemTitle'
 import { useMemberNames } from './useMemberNames'
@@ -309,18 +311,22 @@ type PaymentsProps = {
   initialShop?: string
   /** The window of the menu line "Day total": it opens on that tab; the heading follows the tab. */
   dayTotal?: boolean
+  /** What a link asked to see: the entries of a period, or the money held on orders on a day. */
+  initial?: ListLink
 }
 
 /** Money taken from buyers and given back to them: row by row, summed for one date, or still held on their orders. */
-export function PaymentsJournal({ userId, openItem, initialShop, dayTotal }: PaymentsProps = {}) {
+export function PaymentsJournal({ userId, openItem, initialShop, dayTotal, initial }: PaymentsProps = {}) {
   const intl = useIntl()
   const ids = useId()
-  const [tab, setTab] = useState<(typeof PAYMENT_TABS)[number][0]>(initialShop || dayTotal ? 'day' : 'entries')
+  const [tab, setTab] = useState<(typeof PAYMENT_TABS)[number][0]>(
+    initial?.held ? 'held' : initialShop || dayTotal ? 'day' : 'entries',
+  )
   const { user } = useAuth()
   const limited = isLimited(user)
   // Kept here, so that a look at the entries does not lose the date and the till the day total was read for.
   const [day, setDay] = useState<DayChoice>(() => ({ date: '', warehouseId: initialShop ?? lastTill(user) }))
-  const [heldOn, setHeldOn] = useState('')
+  const [heldOn, setHeldOn] = useState(initial?.held ?? '')
   // The count of a till takes the whole screen; the day total is read anew on the way back.
   const [counting, setCounting] = useState<CountedTill | null>(null)
   const openOrder =
@@ -363,7 +369,9 @@ export function PaymentsJournal({ userId, openItem, initialShop, dayTotal }: Pay
         ))}
       </div>
       <div role="tabpanel" id={`${ids}panel`} aria-labelledby={`${ids}tab-${tab}`} className="journal-panel">
-        {tab === 'entries' && <PaymentEntries userId={userId} recorders={recorders} />}
+        {tab === 'entries' && (
+          <PaymentEntries userId={userId} recorders={recorders} openItem={openItem} initialPeriod={linkedPeriod(initial)} />
+        )}
         {tab === 'day' && (
           <DayTotal
             userId={userId}
@@ -380,20 +388,37 @@ export function PaymentsJournal({ userId, openItem, initialShop, dayTotal }: Pay
   )
 }
 
-function PaymentEntries({ userId, recorders }: { userId?: string; recorders: ReadonlyMap<string, string> }) {
+function PaymentEntries({
+  userId,
+  recorders,
+  openItem,
+  initialPeriod = ALL_TIME,
+}: {
+  userId?: string
+  recorders: ReadonlyMap<string, string>
+  openItem?: PaymentsProps['openItem']
+  initialPeriod?: PeriodChoice
+}) {
   const intl = useIntl()
   const { user } = useAuth()
   const format = useDisplayFormat()
   const missing = intl.formatMessage(message('sales.missing'))
-  const [period, setPeriod] = useState<PeriodChoice>(ALL_TIME)
+  const [period, setPeriod] = useState<PeriodChoice>(initialPeriod)
   // Raised after an undo: the list starts again at its newest rows, where an undo dated today is.
   const [newest, setNewest] = useState(0)
   const range = usePeriodRange(period)
+  const [method, setMethod] = useState<Payment['method'] | ''>('')
   const journal = useJournal<Payment>(
-    JSON.stringify([range, newest]),
-    (cursor, signal) => listPaymentPage(range, cursor, signal),
+    JSON.stringify([range, method, newest]),
+    (cursor, signal) => listPaymentPage(range, cursor, signal, method),
     'journal.forbidden',
   )
+  const totals = useMethodTotals({
+    url: withQuery('/api/payments/payments/totals', { from: range.from, to: range.to, method }),
+    method,
+    period,
+    openItem,
+  })
   const rows = journal.rows
   const documentOf = useMoneyDocuments(rows)
   const canReverse = can(user, 'payments.reverse')
@@ -474,12 +499,18 @@ function PaymentEntries({ userId, recorders }: { userId?: string; recorders: Rea
             {receipt && (
               <PaymentReceipt key={receipt.press} of={receipt} onDone={() => setReceipt(null)} />
             )}
+            {totals.failure}
           </>
         }
         // A payment is not created here: the line says where, to a member who may record one.
         why={can(user, 'payments.write') ? (canReverse ? 'journal.why.payments' : 'journal.why.payments.noReverse') : undefined}
-        filters={<PeriodPopover value={period} onChange={setPeriod} />}
-        exports={<ListExportLinks list={LIST_EXPORTS.payments} filters={{ from: range.from, to: range.to }} />}
+        filters={
+          <>
+            <PeriodPopover value={period} onChange={setPeriod} />
+            <MethodSelect value={method} methods={['cash', 'card', 'bank']} onChange={setMethod} />
+          </>
+        }
+        exports={<ListExportLinks list={LIST_EXPORTS.payments} filters={{ from: range.from, to: range.to, method }} />}
         columns={[
           // `own`: no button that would promise to open the row.
           { label: 'journal.column.date', own: true, cell: (payment) => formatDate(payment.paymentDate, format) },
@@ -491,7 +522,6 @@ function PaymentEntries({ userId, recorders }: { userId?: string; recorders: Rea
             label: 'journal.column.amount',
             numeric: true,
             cell: (payment) => <MoneyText amount={payment.amount} currency={payment.currency} />,
-            total: (shown) => <PageTotals items={shown} />,
           },
           {
             label: 'journal.column.recordedBy',
@@ -510,8 +540,12 @@ function PaymentEntries({ userId, recorders }: { userId?: string; recorders: Rea
         cause={journal.cause}
         onRetry={journal.reload}
         pager={pagerOf(journal)}
-        filtered={range.from !== null || range.to !== null}
-        onClear={() => setPeriod(ALL_TIME)}
+        periodTotals={totals.lines}
+        filtered={range.from !== null || range.to !== null || method !== ''}
+        onClear={() => {
+          setPeriod(ALL_TIME)
+          setMethod('')
+        }}
       />
       {reversing && (
         <ReverseDialog
@@ -525,10 +559,14 @@ function PaymentEntries({ userId, recorders }: { userId?: string; recorders: Rea
             setSelectedId(undo.id)
             setDone(true)
             setNewest((count) => count + 1)
+            totals.reload()
           }}
           onClose={(stale) => {
             setReversing(null)
-            if (stale) journal.reload()
+            if (stale) {
+              journal.reload()
+              totals.reload()
+            }
           }}
         />
       )}

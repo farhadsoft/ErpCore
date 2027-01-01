@@ -5,7 +5,8 @@ namespace ErpCore.Modules.Identity.Application;
 
 /// <summary>
 /// The wording of every message. Values reach the HTML through <see cref="HtmlEncoder"/>, so a company name or an email address
-/// cannot inject markup; the plain-text part carries them as they are.
+/// cannot inject markup; the plain-text part carries them as they are, except that a web address in a company name is broken
+/// apart (<see cref="MailText.WithoutWebAddress"/>).
 /// </summary>
 internal static class EmailTemplates
 {
@@ -80,10 +81,11 @@ internal static class EmailTemplates
     {
         var inviter = inviterEmail ?? "Həmkarınız";
         var unknownSender = inviterEmail is null ? "Göndərəni" : $"{inviterEmail} ünvanını";
+        var company = MailText.WithoutWebAddress(companyName);
         return Compose(
             to,
-            $"{inviter} sizi ErpCore-da {companyName} şirkətinə dəvət edib",
-            $"{inviter} sizi ErpCore-da {companyName} şirkətinə qoşulmağa dəvət edib. Dəvət {validUntil} tarixinə qədər etibarlıdır.",
+            $"{inviter} sizi ErpCore-da {company} şirkətinə dəvət edib",
+            $"{inviter} sizi ErpCore-da {company} şirkətinə qoşulmağa dəvət edib. Dəvət {validUntil} tarixinə qədər etibarlıdır.",
             mustSetPassword ? "Qəbul etmək üçün şifrə seçin" : "Qəbul etmək üçün daxil olun",
             link,
             $"{unknownSender} tanımırsınızsa, bu məktuba məhəl qoymayın.");

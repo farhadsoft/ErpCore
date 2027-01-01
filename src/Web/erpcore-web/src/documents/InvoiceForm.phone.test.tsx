@@ -262,3 +262,45 @@ describe('the sum in the bar of a sale on a phone (ERPCO-810)', () => {
   })
 })
 
+
+describe('the header of an open sale on a phone (ERPCO-1009)', () => {
+  const header = () => document.querySelector<HTMLElement>('.invoice-header')!
+  const row = () => header().querySelector<HTMLButtonElement>('.head-fold')
+  const openSale = async (phone = true) => {
+    screenIs(phone)
+    // Every answer the header asks for: a failed one is something to see, and holds the fields open.
+    stubApi({ 'GET /api/sales/invoices/i-1': () => json(200, stored()), 'GET /api/sales/price-lists': () => json(200, []) })
+    open('i-1')
+    await screen.findByRole('toolbar')
+  }
+
+  it('is one row that opens again', async () => {
+    await openSale()
+
+    expect(header().hasAttribute('data-head-folded')).toBe(true)
+    expect(row()!.getAttribute('aria-expanded')).toBe('false')
+    const date = screen.getByLabelText<HTMLInputElement>(az['form.field.issueDate']).value
+    expect(row()!.textContent).toContain(date.split('-').reverse().join('.'))
+
+    fireEvent.click(row()!)
+
+    expect(header().hasAttribute('data-head-folded')).toBe(false)
+    expect(row()!.getAttribute('aria-expanded')).toBe('true')
+  })
+
+  it('opens by itself for a fault in one of its fields', async () => {
+    await openSale()
+    expect(header().hasAttribute('data-head-folded')).toBe(true)
+    fireEvent.change(screen.getByLabelText(az['form.field.issueDate']), { target: { value: '' } })
+    fireEvent.click(within(toolbar()).getByRole('button', { name: /^Yadda saxla/ }))
+
+    await waitFor(() => expect(header().hasAttribute('data-head-folded')).toBe(false))
+  })
+
+  it('stays as it was on a desk', async () => {
+    await openSale(false)
+
+    expect(row()).toBeNull()
+    expect(header().hasAttribute('data-head-folded')).toBe(false)
+  })
+})

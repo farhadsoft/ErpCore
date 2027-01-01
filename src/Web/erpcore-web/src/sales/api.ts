@@ -364,6 +364,26 @@ async function shortage(path: string, input?: InvoiceInput): Promise<ProblemErro
   }
 }
 
+/**
+ * The same question while the sale is being typed (ERPCO-993): the refusal for short stock, null when every line can leave, and
+ * undefined when nothing was learnt about stock, so what the screen already says stays.
+ */
+export async function liveShortage(input: InvoiceInput, signal: AbortSignal): Promise<ProblemError | null | undefined> {
+  try {
+    const response = await apiFetch('/api/sales/invoices/stock-check', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+      signal,
+    })
+    if (response.ok) return null
+    const refusal = await failure(response)
+    return refusal instanceof ProblemError && refusal.code === 'inventory.insufficient_stock' ? refusal : undefined
+  } catch {
+    return undefined
+  }
+}
+
 /** The sale on screen, saved or not. */
 export const saleShortage = (input: InvoiceInput) => shortage('/api/sales/invoices/stock-check', input)
 

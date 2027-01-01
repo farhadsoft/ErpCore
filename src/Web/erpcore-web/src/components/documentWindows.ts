@@ -15,6 +15,8 @@ export type Documents = {
   holdsBack: (type: DocumentType, id: string, document: string) => boolean
   /** For a list that has deleted the document: its window, when nothing is typed in it, goes. */
   gone: (type: DocumentType, id: string) => void
+  /** Closes a window by its key, without asking: for what was thrown away from outside it. */
+  close?: (key: string) => void
 }
 
 export const DocumentsContext = createContext<Documents | null>(null)

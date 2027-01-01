@@ -5,6 +5,7 @@ import { useDisplayFormat } from '../i18n/displayFormat'
 import { formatDate, formatMoney, formatQuantity } from '../i18n/format'
 import { message, type MessageKey } from '../i18n/locale'
 import type { Said } from '../i18n/useProblemTitle'
+import { NOT_LOADED, type LookColumn } from '../import/match'
 import { FileRefusal, type HeaderProblem } from '../inventory/openingFileApi'
 import type { DebtPreview, DebtRow, DebtRowError, DebtSide } from './debtFileApi'
 
@@ -53,7 +54,7 @@ const BOUNDS: Record<string, MessageKey> = {
   cell: 'openingFile.refusal.cell',
 }
 
-export function useDebtFileText(side: DebtSide) {
+export function useDebtFileText(side: DebtSide, noCustomerDebts = false) {
   const intl = useIntl()
   const format = useDisplayFormat()
   const failure = useFailureText()
@@ -106,12 +107,18 @@ export function useDebtFileText(side: DebtSide) {
         const [whole = '', fraction] = error.meant ?? []
         const column = columnName('amount')
         const said = fraction
-          ? text('debtFile.error.amountMark', { column, whole, fraction })
+          ? text('debtFile.error.amountMark', { column, whole, fraction: formatQuantity(fraction, format) })
           : text('debtFile.error.amountMarkWhole', { column, whole })
         return said + inFile
       }
-      case 'payments.opening_row_negative':
-        return text('debtFile.error.negative') + inFile
+      case 'payments.opening_row_negative': {
+        // What is owed the other way has its own block on the same page, the other side's. A company that keeps no old debts
+        // of customers has no such block for a supplier's file.
+        if (side === 'supplier' && noCustomerDebts) return text('debtFile.error.negative.supplierOnly') + inFile
+        const page = `${text('nav.section.cash')} > ${text('nav.item.openingMoney')}`
+        const block = text(side === 'customer' ? 'opening.suppliers' : 'opening.debt.title')
+        return text(`debtFile.error.negative.${side}`, { page, block }) + inFile
+      }
       case 'payments.amount_invalid':
         // Without a cell's text the fault is the sum of the supplier's rows.
         return typed ? text('debtFile.error.amountInvalid') + inFile : text('debtFile.error.sumTooLarge', { name })
@@ -155,6 +162,7 @@ export function useDebtFileText(side: DebtSide) {
         ? text(`debtFile.header.noParty.${side}`)
         : text('openingFile.header.missing', { name: columnName(field ?? '') })
     }
+    if (problem === 'balance') return text(`debtFile.match.balance.${side}`, { name: header ?? '' })
     const key: MessageKey =
       problem === 'ambiguous'
         ? 'openingFile.header.ambiguous'
@@ -162,6 +170,13 @@ export function useDebtFileText(side: DebtSide) {
           ? 'openingFile.header.repeated'
           : 'openingFile.header.unknown'
     return text(key, { column: column ?? '', header: header ?? '' })
+  }
+
+  /** What a column of a file of debts needs said about it, where the words of every file do not fit. */
+  function columnNote(column: LookColumn, chosen: string): string | null {
+    if (column.problem === 'balance' && !chosen) return text(`debtFile.match.balance.${side}`, { name: column.header ?? '' })
+    if (column.problem === 'not_kept' && chosen === NOT_LOADED) return text('debtFile.match.notKept')
+    return null
   }
 
   /** A supplier gets one debt, so a second file with more of their rows is refused: said wherever the file is to be split. */
@@ -185,5 +200,5 @@ export function useDebtFileText(side: DebtSide) {
     return failure(cause)
   }
 
-  return { text, reason, rowError, headerProblem }
+  return { text, reason, rowError, headerProblem, columnNote }
 }

@@ -15,6 +15,7 @@ public sealed class TenantDirectoryAccessTests
         "src/Modules/Inventory/ErpCore.Modules.Inventory/Infrastructure/StockBalancesCheck.cs",
         "src/Modules/Ledger/ErpCore.Modules.Ledger/Infrastructure/JournalTotalsCheck.cs",
         "src/Modules/Ledger/ErpCore.Modules.Ledger/Infrastructure/UnpostedCheck.cs",
+        "src/Modules/Reporting/ErpCore.Modules.Reporting/Infrastructure/StockBooksCheck.cs",
     ];
 
     [Fact]

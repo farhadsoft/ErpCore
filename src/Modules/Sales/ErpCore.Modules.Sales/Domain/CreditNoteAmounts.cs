@@ -45,6 +45,12 @@ internal static class CreditNoteAmounts
             return new("sales.credit_exceeds_invoiced", "quantity", reason, request.Quantity, Math.Max(source.Quantity, 0m));
         }
 
+        // The column holds 4 decimals: a finer return would be refunded as typed and stored rounded (ERPCO-971).
+        if (request.NewUnitPrice is null && decimal.Round(request.Quantity, 4) != request.Quantity)
+        {
+            return new("sales.lines_invalid", "quantity", $"{Text(request.Quantity)} is typed, a quantity has at most 4 decimals.", request.Quantity);
+        }
+
         if (request.NewUnitPrice is not { } price)
         {
             return null;

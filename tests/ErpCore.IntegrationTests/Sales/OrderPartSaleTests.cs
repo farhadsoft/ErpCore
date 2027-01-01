@@ -286,10 +286,13 @@ public sealed class OrderPartSaleTests(PostgresFixture postgres) : IAsyncLifetim
         Assert.Equal(reopened.GetProperty("version").GetInt32(), await VersionAsync(order));
 
         var replacement = await SoldAsync(order, line, 10m);
-        await RefusedAsync(
-            await _sales.PostJsonAsync($"/api/sales/invoices/{invoice}/unmark-for-deletion", new { }),
-            HttpStatusCode.Conflict,
-            "sales.order_quantity_exceeded");
+        var taken = await _sales.PostJsonAsync($"/api/sales/invoices/{invoice}/unmark-for-deletion", new { });
+        Assert.Equal(HttpStatusCode.Conflict, taken.StatusCode);
+        var facts = await taken.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken);
+        Assert.Equal("sales.order_quantity_exceeded", facts.GetProperty("code").GetString());
+        Assert.Equal("10", facts.GetProperty("holds").GetString());
+        Assert.Equal("0", facts.GetProperty("left").GetString());
+        Assert.Contains("Line 1, ", facts.GetProperty("title").GetString(), StringComparison.Ordinal);
 
         // With the order marked, its invoice stays away; the message names the order.
         await OkAsync($"/api/sales/invoices/{replacement}/mark-for-deletion");

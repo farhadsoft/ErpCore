@@ -47,6 +47,30 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+describe('taking the money of a posted sale (ERPCO-1023)', () => {
+  const take = () => screen.queryByRole('button', { name: 'Ödəniş al' })
+
+  it('has the yellow button on the sale while something is owed, and it opens the payment window', async () => {
+    const { view } = open({ [READ]: owes('100.00', '136.00') })
+    await line(view.container)
+    expect(take()!.className).toContain('primary')
+
+    fireEvent.click(take()!)
+
+    expect(await screen.findByRole('dialog', { name: 'Ödəniş qəbzi' })).toBeTruthy()
+  })
+
+  it.each([
+    ['nothing is owed', ['*'], owes('236.00', '0.00')],
+    ['the member may not record payments', ['sales.write', 'payments.read'], owes('0.00', '236.00')],
+  ])('has no such button when %s', async (_name, permissions, answer) => {
+    session.permissions = permissions
+    const { view } = open({ [READ]: answer })
+    await line(view.container)
+    expect(take()).toBeNull()
+  })
+})
+
 describe('payment state of a posted invoice', () => {
   it.each([
     ['nothing paid', owes('0.00', '236.00'), ['Ödənilməyib', 'ödənilməli qalıq 236,00'], ['Qismən', 'kredit']],

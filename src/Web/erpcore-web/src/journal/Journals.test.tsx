@@ -75,6 +75,7 @@ const order = (n: number, extra: object = {}) => ({
 
 describe('journals on existing APIs (ERPCO-247)', () => {
   afterEach(() => {
+    signedIn.permissions = []
     cleanup()
     vi.useRealTimers()
     vi.unstubAllGlobals()
@@ -258,6 +259,82 @@ describe('journals on existing APIs (ERPCO-247)', () => {
     show(<PaymentsJournal userId="u-me" />)
     await waitFor(() => expect(bodyRows()).toHaveLength(3))
     expect(what().map((line) => line[3])).toEqual(['Siz', '—', '—'])
+  })
+
+  const paid = (card: string, cards: number, method: string | null) => {
+    const all = [
+      { method: 'cash', count: 1, amount: '377.60' },
+      { method: 'card', count: cards, amount: card },
+      { method: 'bank', count: 3, amount: '1862.04' },
+    ]
+    const methods = all.map((line) => (method && line.method !== method ? { ...line, count: 0, amount: '0.00' } : line))
+    const total = method === 'cash' ? '377.60' : '2239.64'
+    return { currency: 'AZN', count: 4 + cards, total, methods }
+  }
+  const receipt = { id: 'pay-1', invoiceId: 'inv', paymentDate: '2026-12-13', method: 'cash', amount: '377.60', currency: 'AZN' }
+  const foot = () => Array.from(document.querySelectorAll('tfoot tr')).map((row) => row.textContent?.replace(/\s/g, ' '))
+
+  it('adds up the payment receipts of the whole period by method, with each account card (ERPCO-951)', async () => {
+    signedIn.permissions = ['payments.read', 'reporting.export', 'ledger.read']
+    const api = stubApi((url) => {
+      if (url.pathname === '/api/payments/payments') return json([receipt])
+      if (url.pathname === '/api/payments/payments/totals') return json(paid('0.00', 0, url.searchParams.get('method')))
+      if (url.pathname === '/api/ledger/roles')
+        return json([
+          { role: 'bank', accountCode: '223' },
+          { role: 'cash', accountCode: '221' },
+        ])
+      return json({ number: 'FV/1', buyerName: 'Demo MMC' })
+    })
+    const openItem = vi.fn()
+    show(<PaymentsJournal openItem={openItem} />)
+
+    // No card money in the period: no card line. The page total gives way to the period's.
+    await waitFor(() =>
+      expect(foot()).toEqual([
+        'Nağd, bütün dövr · 221 hesab kartı377,60 ₼',
+        'Bank, bütün dövr · 223 hesab kartı1 862,04 ₼',
+        'Cəmi, bütün dövr2 239,64 ₼',
+      ]),
+    )
+    fireEvent.click(button('223 hesab kartı'))
+    expect(openItem).toHaveBeenCalledWith(
+      'reports',
+      'reports.accountCard',
+      JSON.stringify({ code: '223', period: { kind: 'all' } }),
+    )
+
+    fireEvent.change(screen.getByLabelText(az['journal.column.method']), { target: { value: 'cash' } })
+    await waitFor(() => expect(foot()).toEqual(['Nağd, bütün dövr · 221 hesab kartı377,60 ₼']))
+    expect(api.asked('/api/payments/payments').at(-1)!.searchParams.get('method')).toBe('cash')
+    expect(api.asked('/api/payments/payments/totals').at(-1)!.searchParams.get('method')).toBe('cash')
+    expect(screen.getByRole('link', { name: 'CSV' }).getAttribute('href')).toContain('method=cash')
+  })
+
+  it('shows card money of its own, links no account without the journal, and says when the totals are not ready (ERPCO-951)', async () => {
+    let busy = true
+    const api = stubApi((url) => {
+      if (url.pathname === '/api/payments/payments') return json([receipt])
+      if (url.pathname === '/api/payments/payments/totals')
+        return busy ? json({ title: 'Busy', code: 'app.report_busy' }, 503) : json(paid('50.00', 1, null))
+      return json({ number: 'FV/1', buyerName: 'Demo MMC' })
+    })
+    show(<PaymentsJournal openItem={vi.fn()} />)
+
+    expect(await screen.findByText(az['refusal.app.report_busy'])).toBeTruthy()
+    expect(foot()).toEqual([])
+
+    busy = false
+    fireEvent.click(button(az['journal.retry']))
+    await waitFor(() =>
+      expect(foot()).toEqual([
+        'Nağd, bütün dövr377,60 ₼',
+        'Kart, bütün dövr50,00 ₼',
+        'Bank, bütün dövr1 862,04 ₼',
+        'Cəmi, bütün dövr2 239,64 ₼',
+      ]),
+    )
+    expect(api.asked('/api/ledger/roles')).toHaveLength(0)
   })
 
   it('does not ask again for an invoice that was refused or is gone, but does after another failure (GH #245)', async () => {

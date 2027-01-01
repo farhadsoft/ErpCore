@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { getCompany } from './api'
 
 /** What stands at the top right of a printed sheet; a part the company has not filled in is empty. */
-export type CompanyHead = { name: string; address: string; phone: string }
+export type CompanyHead = { name: string; address: string; phone: string; taxId?: string }
 
 export const NO_COMPANY_HEAD: CompanyHead = { name: '', address: '', phone: '' }
 
@@ -16,7 +16,7 @@ export function useCompanyHead(enabled = true): CompanyHead | null {
       ({ company }) => {
         const town = [company.postalCode, company.city].filter(Boolean).join(' ')
         const address = [company.addressLine1, company.addressLine2, town].filter(Boolean).join(', ')
-        if (!abort.signal.aborted) setHead({ name: company.name, address, phone: company.phone })
+        if (!abort.signal.aborted) setHead({ name: company.name, address, phone: company.phone, taxId: company.taxId })
       },
       () => {
         if (!abort.signal.aborted) setHead(NO_COMPANY_HEAD)

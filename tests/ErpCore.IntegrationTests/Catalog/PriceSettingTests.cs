@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using ErpCore.IntegrationTests.Auth;
+using ErpCore.SharedKernel;
 using Npgsql;
 
 namespace ErpCore.IntegrationTests.Catalog;
@@ -134,7 +135,7 @@ public sealed class PriceSettingTests(PostgresFixture postgres, SharedHost host)
         using var writer = await MemberWithAsync(["catalog.read", "catalog.write"]);
         Assert.Equal(HttpStatusCode.Forbidden, (await BffHarness.PutJsonAsync(writer, path, new { productId = _product, unitPrice = "1" })).StatusCode);
 
-        var today = DateTime.UtcNow.Date;
+        var today = CompanyTime.Today(host.Harness.Clock.UtcNow, CompanyTime.DefaultZone("PL"));
         var yesterday = await BffHarness.PutJsonAsync(Admin, path, new { productId = _product, unitPrice = "1", validFrom = $"{today.AddDays(-1):yyyy-MM-dd}" });
         Assert.Equal(HttpStatusCode.UnprocessableEntity, yesterday.StatusCode);
         var body = await yesterday.Content.ReadAsStringAsync(Ct);
@@ -199,7 +200,7 @@ public sealed class PriceSettingTests(PostgresFixture postgres, SharedHost host)
         var path = $"/api/catalog/price-lists/{_retail}/items";
         var draft = (await CreateAsync(Body(null, [_retail], "1"))).GetProperty("id").GetGuid();
         // One explicit date for the request and the inserted row, so the test does not depend on the hour of the day.
-        var validFrom = DateTime.UtcNow.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        var validFrom = CompanyTime.Today(host.Harness.Clock.UtcNow, CompanyTime.DefaultZone("PL")).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
         var write = BffHarness.PutJsonAsync(Admin, path, new { productId = _product, unitPrice = "3.5000", validFrom });
         await WaitForWaiterAsync(holderPid, write);
         await using (var source = new NpgsqlCommand(

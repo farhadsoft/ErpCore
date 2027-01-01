@@ -295,6 +295,8 @@ public sealed class SharedDashboardTests : IDisposable
         public Task<Result<DashboardView>> DashboardAsync(DashboardQuery query, CancellationToken cancellationToken) =>
             calculations.RunAsync(new Running(tenant.Current, tenant.UserId, query, Person.Value, cancellationToken));
 
+        public Task<Result<MonthEndView>> MonthEndAsync(MonthEndQuery query, CancellationToken cancellationToken) => throw new NotSupportedException();
+
         public Task<Result<ShopsDayView>> ShopsDayAsync(DateOnly today, CancellationToken cancellationToken) => throw new NotSupportedException();
 
         public Task<Result<SalesReportView>> SalesAsync(SalesReportQuery query, CancellationToken cancellationToken) => throw new NotSupportedException();

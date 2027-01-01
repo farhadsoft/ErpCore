@@ -37,24 +37,26 @@ Yoxlamaları bu ardıcıllıqla aparın. Hesab nömrələri Azərbaycan hesablar
 |---|---|---|---|
 | 1 | **Hesabatlar > Anbar qalıqları**, **Parametrlər…** > **Tarixə** = son gün, anbar və məhsul filtri yoxdur: **Cəmi**, dəyər | 205 hesabı | Başlanğıc boş, son = ayın son günü |
 | 2 | **Hesabatlar > Debitor borcları**, **Tarixə** = son gün, müştəri seçilməyib: **Cəmi** sətri, **Cəmi** sütunu | 211 hesabı | Başlanğıc boş, son = ayın son günü |
-| 3 | **Hesabatlar > Satış təhlili**, **Başlanğıc** və **Son** = ay, müştəri və məhsul seçilməyib: **Cəmi**, **Məbləğ** | 601 hesabı, **Dövriyyə**: **Kredit** çıxılsın **Debet** | Yalnız ay |
+| 3 | **Hesabatlar > Satış təhlili**, **Başlanğıc** və **Son** = ay, müştəri və məhsul seçilməyib: **Cəmi**, **ƏDV-siz məbləğ** (ƏDV ödəyicisi olmayanda **Məbləğ**) | 601 hesabı, **Dövriyyə**: **Kredit** çıxılsın **Debet** | Yalnız ay |
 | 4 | Həmin hesabat: **Cəmi**, **ƏDV** | 521 hesabı, kredit çıxılsın debet | Yalnız ay |
-| 5 | **Satış > Ödəniş qəbzləri**, dövr = ay: bütün **Nağd** sətirlərinin öz işarəsi ilə cəmi, çıxılsın ayın nağd xərcləri, çıxılsın ayın təchizatçılara nağd ödənişləri, üstəgəl **Pul vəsaitləri > Başlanğıc pul və borclar** bəndində ayın içinə düşən tarixli hər kassanın nağd pulu, üstəgəl **Kassalarda dəyişiklik** (qeydlərə baxın) | 221 hesabı, debet çıxılsın kredit | Yalnız ay |
-| 6 | Həmin siyahı: bütün **Bank** və **Kart** sətirlərinin öz işarəsi ilə cəmi, çıxılsın ayın bank xərcləri, çıxılsın ayın təchizatçılara bankdan ödənişləri, üstəgəl **Pul vəsaitləri > Başlanğıc pul və borclar** bəndində **Bank** rəqəmi, əgər tarixi ayın içindədirsə, üstəgəl **Bankda dəyişiklik** (qeydlərə baxın) | 223 hesabı, debet çıxılsın kredit | Yalnız ay |
+| 5 | **Satış > Ödəniş qəbzləri**, dövr = ay: siyahının altındakı **Nağd, bütün dövr**, çıxılsın ayın nağd xərcləri, çıxılsın ayın təchizatçılara nağd ödənişləri, üstəgəl **Pul vəsaitləri > Başlanğıc pul və borclar** bəndində ayın içinə düşən tarixli hər kassanın nağd pulu, üstəgəl **Kassalarda dəyişiklik** (qeydlərə baxın) | 221 hesabı, debet çıxılsın kredit | Yalnız ay |
+| 6 | Həmin siyahı: **Bank, bütün dövr** üstəgəl **Kart, bütün dövr** (yalnız kartla pul olanda görünür), çıxılsın ayın bank xərcləri, çıxılsın ayın təchizatçılara bankdan ödənişləri, üstəgəl **Pul vəsaitləri > Başlanğıc pul və borclar** bəndində **Bank** rəqəmi, əgər tarixi ayın içindədirsə, üstəgəl **Bankda dəyişiklik** (qeydlərə baxın) | 223 hesabı, debet çıxılsın kredit | Yalnız ay |
 | 7 | **Satış > Ödəniş qəbzləri**, **Sifarişlər üzrə alınmış pul** tabı, tarix = son gün: cəm (yalnız müştəri sifarişləri üzrə pul alırsınızsa) | 543 hesabı, kredit qalığı | Başlanğıc boş, son = ayın son günü |
 
 Qeydlər:
 
 - 1, 2 və 7-ci yoxlamalar **Son qalıq**, 3–6-cı yoxlamalar **Dövriyyə** sütununa baxır.
 - **Pul vəsaitləri > Kassa** səhifəsində keçmiş gün üçün rəqəm yoxdur. **Bütün mağazalar** seçiləndə **Bütün kassalarda** bu günün rəqəmidir və hələ jurnalda olmayan pul istisna olmaqla, 221 hesabının bu günə son qalığına bərabərdir ([kassa](tills.md)).
-- Ödəniş siyahısında üsullar üzrə cəm yoxdur. Siyahını yükləyin (**CSV** və ya **XLSX**) və cədvəl proqramında toplayın. Üsulun bütün sətirlərini fayldakı işarəsi ilə toplayın: `payment` və `refund`, `advance` və `advance_refund` (müştəri sifarişləri üzrə pul) və onların `_undo` ilə bitən geri alınması. Faylda üsul `cash`, `card` və ya `bank` yazılır.
+- Ödəniş siyahısının altında ekrandakı sətirlərin yox, bütün dövrün üsullar üzrə cəmləri durur. Pul qaytarmaları, müştəri sifarişləri üzrə pul və ləğvlər öz işarəsi ilə sayılır. Siyahının üstündəki **Ödəniş üsulu** bir üsulun sətirlərini və cəmini göstərir. Jurnalı oxumaq icazəsi olanda cəmin yanındakı **hesab kartı** hesabı həmin dövr üçün açır.
 - Ləğv əks işarəli ayrıca sətirdir və hesabın o biri tərəfinə düşür. Ona görə debet **çıxılsın** krediti tutuşdurun: ləğvdən sonra təkcə **Debet** düz gəlmir.
 - Ayın xərcləri **Pul vəsaitləri > Xərclər** siyahısındakı cəmdir: dövr = ay, **Haradan** = 5-ci yoxlama üçün **Kassa (nağd)**, 6-cı üçün **Bank**. Hələ jurnalda olmayan və ya jurnala yazılmayan xərc bu cəmdə var, hesabda yoxdur: cəmlərin altındakı sətir nə qədər olduğunu deyir.
-- **Təchizatçılara ödənişlər** ayrıca siyahıdır: onlar **Ödəniş qəbzləri**ndə, **Xərclər**də və **Köçürmələr**də yoxdur. **Pul vəsaitləri > Təchizatçılara ödənişlər** açın və dövrü ay edin (siyahı **Bu ay** ilə açılır). Keçən ayı bağlayırsınızsa, dövrdə **Keçən ay** seçin. Siyahıda cəm və yükləmə yoxdur: **Məbləğ** sütununu əl ilə toplayın. Siyahı bir dəfəyə 50 sətir göstərir: daha çoxdursa (sayın yanında **+** olur), siyahının altındakı ox ilə bütün səhifələri keçib toplayın. **Haradan** sütununda **Kassa (nağd)** olan sətirlər 5-ci, **Bank** olanlar 6-cı yoxlamaya gedir. Ləğv əks işarəli ayrıca sətirdir: işarəsi ilə toplayın. **Hələ jurnalda deyil** və ya **Jurnala yazılmayıb** vəziyyətli ödəniş siyahıda var, hesabda yoxdur. Siyahı üçün pul ödəmək icazəsi lazımdır.
+- **Təchizatçılara ödənişlər** ayrıca siyahıdır: onlar **Ödəniş qəbzləri**ndə, **Xərclər**də və **Köçürmələr**də yoxdur. **Pul vəsaitləri > Təchizatçılara ödənişlər** açın və dövrü ay edin (siyahı **Bu ay** ilə açılır). Keçən ayı bağlayırsınızsa, dövrdə **Keçən ay** seçin. Siyahının altında bütün dövrün cəmləri durur: **Nağd, bütün dövr** 5-ci, **Bank, bütün dövr** 6-cı yoxlamaya gedir. Ləğv artıq çıxılıb. **Hələ jurnalda deyil** və ya **Jurnala yazılmayıb** vəziyyətli ödəniş siyahıda var, hesabda yoxdur. Siyahı üçün pul ödəmək icazəsi lazımdır.
 - **Kassalarda dəyişiklik** və **Bankda dəyişiklik** pul köçürmələrinin və sahibkarın pulunun ay ərzində etdiyidir. **Pul vəsaitləri > Kassa** açın, **Bütün mağazalar** seçin (bir kassası olan şirkətdə belə seçim yoxdur və lazım deyil) və **Köçürmələr və sahibkarın pulu** bölməsində **Ay** sahəsində bağladığınız ayı seçin. Rəqəmlər öz işarəsi ilə toplanır; siyahıda yazılış yoxdursa, sıfırdır. Bunun üçün pul ödəmək icazəsi lazımdır. Siyahı yalnız bu ayı və keçən ayı göstərir, ona görə bu iki yoxlamanı növbəti aydan sonrakı ay başlamazdan əvvəl edin. Banka və ya bankdan köçürmə, yaxud sahibkarın pulu hələ jurnalda deyilsə, rəqəmdə var, hesabda yoxdur.
 - 531 hesabı təchizatçılara mal üçün borcdur. Hər mədaxil və təchizatçıya ilkin borc onu artırır. Təchizatçıya ödəniş və mədaxilin ləğvi azaldır ([təchizatçıya ödəniş](supplier-payments.md), [yazılışlar](posting-reference.md#təchizatçıya-ödəniş-və-ilkin-borc)); ƏDV ödəyicisi təchizatçıya burada hələ ödəniş edə bilmir. Şirkət ƏDV ödəyicisi deyilsə, kimə nə qədər borclu olduğunuzu **Alış > Hesabatlar > Kimə borcluyuq** göstərir (**Borcumuz**): bu, ayın sonunun yox, **bu günün** rəqəmidir. ƏDV ödəyicisi üçün bu ekran hələ işləmir. Təchizatçısız mədaxil də **Borcumuz** rəqəminə daxildir: **Təchizatçısı göstərilməyən mal** sətrində. Onu orada ödəmək olmur.
 - 701 hesabı satılanın və silinənin maya dəyəridir. Mədaxil ləğv edilərkən anbardan çıxarıla bilməyən fərq də bura düşür. Onu bütöv göstərən hesabat yoxdur. Yolda zərər yazılan mal **Anbar > Yerdəyişmə fərqləri və itkilər** hesabatında, **Zərər (maya)** sütunundadır. Hesabatın dövrü fərqin ilk qeyd olunduğu gündür, zərər yazılma günü deyil, ona görə əvvəlki ayda görülən itki bu ayın siyahısında olmur. **Başlanğıc** xanasını boşaldın (və ya ən köhnə fərqdən əvvəlki tarix qoyun), sonra **Zərər yazılma tarixi** həmin aya düşən sətirləri götürün. Ekran bir dəfəyə 100 sətir göstərir, ona görə ayı toplamazdan əvvəl bütün sətirlər görünənə qədər **Daha … sətir göstər** düyməsini basın və ya faylı yükləyin. Faylda sütunlar **Written off on** və **Written off cost** adlanır. **Zərər (maya)** altındakı cəm ayın deyil, filtrlərə uyğun bütün sətirlərin cəmidir, hələ ekranda görünməyənlər də daxil olmaqla. İki gündə zərər yazılan sətir sonuncu günü göstərir, mayası isə ikisinin birlikdədir.
 - Qalığın nədən yarandığını görmək üçün **Hesabatlar > Hesab kartı** açın, hesabı seçin və sətrə klikləyin. Bir dəfəyə 100 sətir göstərir: qalanı üçün **Daha 100 sətir göstər** düyməsini basın.
+- Server bu yeddi yoxlamanı özü hesablayır: `GET /api/reporting/month-end` 1–4-cü, `GET /api/payments/month-end` 5–7-ci yoxlamaları verir ([API əlavəsi](api-appendix.md)). O, ayın bütün sənədlərini sayır. Fərq ya hələ jurnala düşməmiş sənəddir, ya əl ilə yazılmış müxabirləşmə, ya da [Fərq haradan yaranır](#fərq-haradan-yaranır) bölməsindəki köhnə səbəblərdən biri. **Hesabatlar > Mühasibat > Ay sonu** onları bir ekranda göstərir: ayı oxlarla seçin, hər yoxlamada ya **Uyğundur** yazılır, ya da fərq. Sətrin hər iki tərəfi linkdir: bir tərəfdə siyahı və ya hesabat, o biri tərəfdə hesab kartı, həmin ay artıq seçilmiş açılır (5-ci və 6-cı yoxlamalarda pulu toplanan hər siyahıya ayrıca link var; köçürmələr və sahibkarın pulu linki yalnız bu ay və keçən ay üçün olur). Aşağıda qaralama sənədlər, başa çatmamış inventarizasiyalar, jurnala yazılmayan əməliyyatlar və ayın bağlı olub-olmadığı görünür. Tire o deməkdir ki, bu rəqəmi oxumağa rolunuzun hüququ yoxdur: o sətir tutuşdurulmur. Ayın ilk 15 günündə səhifə, keçən ay hələ bağlanmayıbsa, keçən ayla açılır.
+- **Bağlamazdan əvvəl** bölməsində pul rəqəmlərini oxuyan seçilmiş ayın son günündə (cari ayda bu gün) sıfırdan aşağı olan kassaları qalıqları ilə, həmçinin ayın fərqli kassa sayımlarını səbəbləri ilə görür. Başlığın yanındakı **bağlamazdan əvvəl baxın** linki ora aparır. Bir kassa sıfırdan aşağı olsa da yeddi yoxlamanın hamısı uyğun gələ bilər: ayı bağlamazdan əvvəl onu düzəldin.
 
 ## 4. Ayı bağlayın
 
@@ -62,9 +64,9 @@ Bunu **Administrator** edir (`identity.company.manage` icazəsi; standart **Müh
 
 1. Bütün yoxlamalar düz gələndən sonra **Tənzimləmələr > Şirkət** açın.
 2. **Dövr bu tarixədək bağlıdır** xanasında ayın son gününü seçin.
-3. **Bağlanma tarixini yadda saxla** düyməsini basın.
+3. **Bağlanma tarixini yadda saxla** düyməsini basın. Nəsə açıq qalıbsa (fərq, qaralama, başa çatmamış inventarizasiya, jurnala yazılmayan əməliyyat), ekran onları sadalayıb soruşur: **Xeyr** heç nəyi bağlamır və hər sətir öz ekranına aparır; **Bəli** yenə də bağlayır.
 
-**Nəticə:** o günə və ondan əvvəlki günlərə aşağıdakıları yazmaq olmur. Proqram «Dövr … tarixinədək bağlıdır. Daha sonrakı tarix seçin.» kimi mesajla rədd edir.
+**Nəticə:** o günə və ondan əvvəlki günlərə aşağıdakıları yazmaq olmur. Proqram «Dövr … tarixinədək bağlıdır. Daha sonrakı tarix seçin.» kimi mesajla rədd edir. Qaimənin və ya mal mədaxilinin təsdiqi buna görə rədd ediləndə mesaj sənədin adını çəkir və nə etməli olduğunuzu deyir.
 
 - mal mədaxili, anbar sənədlərinin və inventarizasiyanın təsdiqlənməsi, malların ilkin qalığı;
 - qaimə və kredit-nota (qaralamanın təsdiqlənməsi də);
@@ -90,7 +92,7 @@ Satış, Anbar və Debitor borcları hesabatları bir rəqəmi jurnalla tutuşdu
 | «Subuçot ilə jurnal arasında fərq: X» | Satış, Debitor borcları | Hesabat çıxılsın jurnal = X. Aşağıya baxın. |
 | «Anbarın dəyəri jurnalla üst-üstə düşür: X» | Anbar | Rəqəm düz gəlir. |
 | «X fərq inventarizasiyadan yaranıb» | Anbar | Fərqin hamısı jurnala yazılmamış köhnə inventarizasiyalardandır. Mühasibə bildirin ([izahı](#köhnə-inventarizasiyalardan-yaranan-anbar-fərqini-izah-etmək)). |
-| «Anbar ilə jurnal arasında fərq: X» | Anbar | Altındakı mətni oxuyun. Hesabatı bir neçə dəqiqədən sonra yenidən açın; fərq qalarsa, aşağıya baxın. |
+| «Anbar ilə jurnal arasında fərq: X» | Anbar | Altındakı mətni oxuyun. Hesabatı bir neçə dəqiqədən sonra yenidən açın; fərq qalarsa, aşağıya baxın. Jurnalı oxumaq icazəniz varsa, mətnin altında əvəzinə **Ay sonu** keçidi durur. |
 | «Anbarın dəyərini jurnalla müqayisə etmək alınmadı: …» | Anbar | Yenidən cəhd edin. Nəticə görünənə qədər 1-ci yoxlamanı dövriyyə-qalıq cədvəli ilə özünüz aparın. |
 
 İlk ikisindən biri görünəndə fərq göstərilmir.
@@ -122,12 +124,13 @@ Satış, Anbar və Debitor borcları hesabatları bir rəqəmi jurnalla tutuşdu
 - Əl ilə jurnal yazılışı və başlanğıc nağd pul, bank pulu, mal qalığı, müştəri və təchizatçı borclarından başqa hesabların açılış qalıqları.
 - ƏDV hesabatı və ya bəyannaməsi.
 - Təchizatçı qaimələri və alış sənədləri, kassa orderləri və bank çıxarışları. Olanlar: mal mədaxili, [təchizatçıya ödəniş](supplier-payments.md) və [xərclər](expenses.md).
-- Təchizatçılara ödənişlər siyahısının cəmi və yüklənməsi.
+- Təchizatçılara ödənişlər siyahısının yüklənməsi.
 - Yazılmış ödənişi dəyişmək. Səhv ödəniş **Ödənişi ləğv et** ilə geri götürülür (Administrator və Mühasib): [Səhv daxil edilmiş yazılışın ləğvi](sales-documents.md#səhv-daxil-edilmiş-yazılışın-ləğvi).
 - Dövriyyə-qalıq cədvəlini və hesab kartını yükləmək. **Çap** düyməsindən istifadə edin.
 
 ## Əlaqəli səhifələr
 
+- [«Ay sonu»: yeddi yoxlama](month-end-checks.md)
 - [Hesabatlar](reports.md)
 - [Müxabirləşmələr arayışı](posting-reference.md)
 - [Anbar sənədləri](stock-documents.md)

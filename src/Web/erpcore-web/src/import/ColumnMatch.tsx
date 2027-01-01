@@ -1,15 +1,18 @@
-import { useRef, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { useIntl } from 'react-intl'
 import { useDisplayFormat } from '../i18n/displayFormat'
 import { formatQuantity } from '../i18n/format'
 import { message, type MessageKey } from '../i18n/locale'
+import { HeaderRow } from './HeaderRow'
 import {
   columnsParam,
   isBound,
   isOffered,
   matchProblems,
+  newMatch,
   NOT_LOADED,
   wordKey,
+  type FileChoice,
   type ImportLook,
   type LookColumn,
   type Match,
@@ -35,6 +38,8 @@ export function useColumnMatchText() {
   }
 
   function problemText(problem: MatchProblem, columns: readonly LookColumn[]): string {
+    if (problem.kind === 'reading') return text('columnMatch.header.reading')
+    if (problem.kind === 'noRows') return text('columnMatch.header.noRows', { row: problem.row })
     if (problem.kind === 'unchosen')
       return text('columnMatch.problem.unchosen', { column: columnName(problem.column, columns) })
     if (problem.kind === 'needed')
@@ -64,15 +69,18 @@ export function ColumnMatch({
   onChange,
   relook,
   problems,
+  noteOf,
   disabled,
   children,
 }: {
   match: Match
   /** Given as a change to the latest match, since the words arrive later than the choice that asked for them. */
   onChange: (change: (match: Match) => Match) => void
-  /** Reads the file again with these columns, for the words of a column that now takes a choice. */
-  relook?: (columns: string) => Promise<ImportLook>
+  /** Reads the file again: with these columns, for the words of one that now takes a choice, or from another header row. */
+  relook: (choice: FileChoice) => Promise<ImportLook>
   problems: string[]
+  /** What one kind of file says about a column, before the words every file has. `chosen` is empty while nothing is chosen. */
+  noteOf?: (column: LookColumn, chosen: string) => string | null
   disabled?: boolean
   /** What else has to be said about the file, under the table. */
   children?: ReactNode
@@ -80,19 +88,37 @@ export function ColumnMatch({
   const { text, columnName, number } = useColumnMatchText()
   const { look, matching } = match
   const asked = useRef(0)
+  const [failed, setFailed] = useState(false)
 
   function choose(column: number, field: string) {
     const next = { look, matching: { ...matching, columns: { ...matching.columns, [column]: field } } }
     onChange((latest) => ({ ...latest, matching: { ...latest.matching, columns: next.matching.columns } }))
-    if (!relook || !look.fields.some((each) => each.options?.length)) return
+    if (!look.fields.some((each) => each.options?.length)) return
     const turn = ++asked.current
-    relook(columnsParam(next)).then(
+    relook({ columns: columnsParam(next), headerRow: look.headerRow }).then(
       (read) => {
         if (turn === asked.current)
           onChange((latest) => ({ ...latest, look: { ...latest.look, words: read.words, wordCount: read.wordCount } }))
       },
       // The words stay as they were; the check names every row whose word it does not know.
       () => {},
+    )
+  }
+
+  /** Another row has other names, so what was chosen for the columns of the last one is not kept. */
+  function pickRow(row: number) {
+    const turn = ++asked.current
+    setFailed(false)
+    onChange((latest) => ({ ...latest, reading: row }))
+    relook({ headerRow: row }).then(
+      (read) => {
+        if (turn === asked.current) onChange(() => newMatch(read))
+      },
+      () => {
+        if (turn !== asked.current) return
+        setFailed(true)
+        onChange((latest) => ({ ...latest, reading: undefined }))
+      },
     )
   }
 
@@ -105,7 +131,10 @@ export function ColumnMatch({
   /** Why a column is left as it is, or what has to be decided about it. */
   function note(column: LookColumn): string | null {
     const chosen = matching.columns[column.column]
+    const own = noteOf?.(column, chosen)
+    if (own) return own
     if (!chosen) return text('columnMatch.unsure')
+    if (column.problem === 'suggested' && chosen === column.field) return text('columnMatch.suggested')
     if (chosen !== NOT_LOADED) return null
     if (column.problem === 'unsupported' || (column.field && !isOffered(look, column)))
       return text('columnMatch.unsupported')
@@ -113,11 +142,14 @@ export function ColumnMatch({
     return elsewhere.length > 0 ? elsewhere.map((each) => text(ELSEWHERE[each])).join(' ') : null
   }
 
+  const { totals } = look
   const words = look.words.filter((word) => isBound(match, word.field))
 
   return (
     <>
+      <HeaderRow match={match} onPick={pickRow} failed={failed} disabled={disabled} />
       <p>{text('columnMatch.intro')}</p>
+      {look.remembered && <p className="muted">{text('columnMatch.remembered')}</p>}
       <div className="import-rows column-match">
         <table aria-label={text('columnMatch.columns')}>
           <thead>
@@ -141,7 +173,7 @@ export function ColumnMatch({
                     <select
                       aria-label={columnName(column, look.columns)}
                       aria-invalid={!chosen || undefined}
-                      disabled={disabled}
+                      disabled={disabled || match.reading !== undefined}
                       value={chosen}
                       onChange={(event) => choose(column.column, event.target.value)}
                     >
@@ -161,6 +193,23 @@ export function ColumnMatch({
           </tbody>
         </table>
       </div>
+
+      {totals.length > 0 && (
+        <label className="check total-rows">
+          <input
+            type="checkbox"
+            checked={!matching.keepTotals}
+            disabled={disabled}
+            onChange={(event) => {
+              const keepTotals = !event.target.checked
+              onChange((latest) => ({ ...latest, matching: { ...latest.matching, keepTotals } }))
+            }}
+          />
+          {totals.length === 1
+            ? text('columnMatch.total', { row: totals[0].row, word: totals[0].word })
+            : text('columnMatch.totals', { rows: totals.map((total) => total.row).join(', ') })}
+        </label>
+      )}
 
       {words.length > 0 && (
         <>

@@ -271,6 +271,74 @@ public sealed class StockCountCharacteristicTests(PostgresFixture postgres, Shar
         Assert.Equal(0m, await _company.StockAsync(main, product));
     }
 
+    [Fact]
+    public async Task Every_faulty_line_of_a_count_is_refused_at_once_and_named()
+    {
+        var main = await _company.CreateWarehouseAsync();
+        var unnamed = await _company.CreateProductAsync();
+        var switchedOff = await _company.CreateProductAsync("P-2");
+        var unticked = await _company.CreateProductAsync("P-3");
+        var moving = await _company.CreateProductAsync("P-4");
+        var movingSeries = await _company.CreateProductAsync("P-5");
+        await _company.ReceiveAsync(main, unnamed, 4m, 10.00m);
+        await _company.ReceiveAsync(main, moving, 4m, 10.00m);
+        await SwitchOnAsync();
+        await TickAsync(unnamed);
+        await TickAsync(switchedOff);
+        await TickAsync(unticked);
+        var old = await ValueAsync(switchedOff, "Old");
+        var ag = await ValueAsync(unticked, "Ag");
+        await TickAsync(movingSeries);
+        var copper = await ValueAsync(movingSeries, "Cu");
+        await ReceiveValueAsync(main, movingSeries, copper, "4");
+
+        var count = (await CreatedAsync(
+            main,
+            new { productId = unnamed, countedQuantity = "9" },
+            new { productId = switchedOff, countedQuantity = "2", characteristicId = old },
+            new { productId = unticked, countedQuantity = "1", characteristicId = ag },
+            new { productId = moving, countedQuantity = "4" },
+            new { productId = movingSeries, countedQuantity = "4", characteristicId = copper })).GetProperty("id").GetGuid();
+        var deactivated = await _company.PutJsonAsync(
+            $"/api/catalog/products/{switchedOff}/characteristics/{old}", new { value = "Old", isActive = false, version = 1 });
+        Assert.Equal(HttpStatusCode.OK, deactivated.StatusCode);
+        await OwnerExecuteAsync($"UPDATE catalog.products SET has_characteristics = false WHERE id = '{unticked}'");
+        await ReadAsync(
+            await _company.PostJsonAsync(Issues, new { warehouseId = main, lines = new[] { new { productId = moving, quantity = "1" } } }),
+            HttpStatusCode.Created);
+        await ReadAsync(
+            await _company.PostJsonAsync(Issues, new { warehouseId = main, lines = new[] { new { productId = movingSeries, quantity = "1", characteristicId = copper } } }),
+            HttpStatusCode.Created);
+
+        var refused = await RefusedAsync(await PostCountAsync(count), "inventory.characteristic_required", HttpStatusCode.BadRequest);
+
+        Assert.Equal(
+            ["/lines/0/characteristicId", "/lines/1/characteristicId", "/lines/2/characteristicId", "/lines/3/productId", "/lines/4/productId"],
+            refused.GetProperty("errors").EnumerateObject().Select(error => error.Name).Order(StringComparer.Ordinal));
+        Assert.Equal(
+            [
+                "1|inventory.characteristic_required|P-1|",
+                "2|inventory.characteristic_inactive|P-2|Old",
+                "3|inventory.characteristic_not_tracked|P-3|Ag",
+                "4|inventory.count_moved|P-4|",
+                "5|inventory.count_moved|P-5|Cu",
+            ],
+            refused.GetProperty("lineFaults").EnumerateArray().Select(fault => string.Join(
+                '|',
+                fault.GetProperty("line").GetInt32(),
+                fault.GetProperty("code").GetString(),
+                fault.GetProperty("productCode").GetString(),
+                fault.TryGetProperty("characteristic", out var series) ? series.GetString() : null)));
+        var title = refused.GetProperty("title").GetString()!;
+        foreach (var named in (string[])["P-1 Widget", "P-2 Widget, Old", "P-3 Widget, Ag", "P-4 Widget", "P-5 Widget, Cu"])
+        {
+            Assert.Contains(named, title, StringComparison.Ordinal);
+        }
+
+        Assert.Equal(4m, await _company.StockAsync(main, unnamed));
+        Assert.Empty(await AdjustedAsync(unnamed));
+    }
+
     // A count's lines are in the order the values were made, so both orders are tried.
     [Theory]
     [InlineData(false)]

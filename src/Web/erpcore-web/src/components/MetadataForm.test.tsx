@@ -50,6 +50,29 @@ function submit(container: HTMLElement) {
 }
 
 describe('MetadataForm', () => {
+  // Decision 217: in a money field only; a number may well have three decimals.
+  it('refuses an amount that could be a thousand or a fraction, and takes the same text as a number', () => {
+    const submitted: Record<string, unknown>[] = []
+    const rate: FieldDefinition = { name: 'x_rate', type: 'number', precision: 3, label: { en: 'Rate' } }
+    const fields: FieldDefinition[] = [{ ...creditLimit, precision: 3 }, rate]
+    const stored = { creditLimit: { amount: '', currency: 'PLN' } }
+    const { container } = render(<MetadataForm definition={definition(fields)} initial={stored} onSubmit={(data) => submitted.push(data)} />)
+
+    fireEvent.change(screen.getByLabelText(/^Credit limit/), { target: { value: '1.250' } })
+    fireEvent.change(screen.getByLabelText(/^Rate/), { target: { value: '1.250' } })
+    submit(container)
+
+    const said = en['record.amountMark'].replace('{typed}', '1.250').replace('{whole}', '1250').replace('{fraction}', '1.25')
+    expect(screen.getByRole('alert').textContent).toContain(said)
+    expect(screen.getByRole('alert').textContent).not.toContain('Rate')
+    expect(submitted).toEqual([])
+
+    fireEvent.change(screen.getByLabelText(/^Credit limit/), { target: { value: '1250' } })
+    submit(container)
+
+    expect(submitted).toHaveLength(1)
+  })
+
   afterEach(() => {
     cleanup()
     vi.unstubAllGlobals()

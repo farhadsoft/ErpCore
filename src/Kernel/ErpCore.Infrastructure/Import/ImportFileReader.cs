@@ -16,24 +16,58 @@ public static class ImportFileReader
     {
         ArgumentNullException.ThrowIfNull(content);
         ArgumentNullException.ThrowIfNull(limits);
-        return Read(() => CsvReader.Read(content, limits));
+        return Read(() => FirstRow(content, isCsv: true, limits));
     }
 
     public static Result<ImportSheet> ReadXlsx(byte[] content, ImportLimits limits)
     {
         ArgumentNullException.ThrowIfNull(content);
         ArgumentNullException.ThrowIfNull(limits);
-        return Read(() => XlsxReader.Read(content, limits));
+        return Read(() => FirstRow(content, isCsv: false, limits));
+    }
+
+    /// <summary>
+    /// Reads a file whose column names may stand below a title (ERPCO-995): in the row <paramref name="choice"/> names, or in the one
+    /// found among the first ten. <paramref name="isColumn"/> says whether a cell is a column name the load knows.
+    /// </summary>
+    public static Result<ImportSheet> ReadTable(
+        byte[] content, bool isCsv, ImportLimits limits, ImportChoice choice, Func<ImportCell, bool> isColumn)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        ArgumentNullException.ThrowIfNull(limits);
+        ArgumentNullException.ThrowIfNull(choice);
+        ArgumentNullException.ThrowIfNull(isColumn);
+        return Read(() => ImportTable.Of(Rows(content, isCsv, limits, rowsAbove: ImportTable.FirstRows), limits, choice, isColumn));
+    }
+
+    private static ImportSheet FirstRow(byte[] content, bool isCsv, ImportLimits limits)
+    {
+        var rows = Rows(content, isCsv, limits, rowsAbove: 0);
+        return rows is [{ Number: 1 } header, ..]
+            ? new ImportSheet(header.Cells, [.. rows.Skip(1)])
+            : throw new ImportRefusedException(new Error("metadata.import_file_empty", "The first row of the file must hold the column names."));
+    }
+
+    private static IReadOnlyList<ImportRow> Rows(byte[] content, bool isCsv, ImportLimits limits, int rowsAbove)
+    {
+        var builder = new ImportSheetBuilder(limits, rowsAbove);
+        if (isCsv)
+        {
+            CsvReader.Read(content, limits, builder, byFirstLine: rowsAbove == 0);
+        }
+        else
+        {
+            XlsxReader.Read(content, limits, builder);
+        }
+
+        return builder.Rows;
     }
 
     private static Result<ImportSheet> Read(Func<ImportSheet> read)
     {
         try
         {
-            var sheet = read();
-            return sheet.Header.All(cell => cell.IsEmpty)
-                ? Result.Failure<ImportSheet>(new Error("metadata.import_file_empty", "The first row of the file must hold the column names."))
-                : Result.Success(sheet);
+            return Result.Success(read());
         }
         catch (ImportRefusedException refused)
         {
@@ -61,12 +95,20 @@ internal sealed class ImportRefusedException(Error error) : Exception(error.Code
             Extensions: new Dictionary<string, object?> { ["limit"] = limit, ["max"] = max }));
 }
 
-/// <summary>Collects the rows of one file and stops at the first bound that is passed, before the rest of the file is read.</summary>
-internal sealed class ImportSheetBuilder(ImportLimits limits)
+/// <summary>
+/// Collects the rows of one file that hold something, and stops at the first bound that is passed, before the rest of the file is read.
+/// <paramref name="rowsAbove"/> is how many more rows than the bound there may be before the header is known.
+/// </summary>
+internal sealed class ImportSheetBuilder(ImportLimits limits, int rowsAbove)
 {
     private readonly List<ImportRow> _rows = [];
 
-    private IReadOnlyList<ImportCell> _header = [];
+    private int _below;
+
+    public IReadOnlyList<ImportRow> Rows => _rows;
+
+    public static ImportRefusedException TooManyRows(ImportLimits limits) =>
+        ImportRefusedException.Limit($"A file may have at most {limits.Rows} rows below the header.", "rows", limits.Rows);
 
     public ImportCell Cell(ImportCellKind kind, string text)
     {
@@ -86,24 +128,16 @@ internal sealed class ImportSheetBuilder(ImportLimits limits)
 
     public void Add(int number, IReadOnlyList<ImportCell> cells)
     {
-        if (number == 1)
-        {
-            _header = cells;
-            return;
-        }
-
         if (cells.All(cell => cell.IsEmpty))
         {
             return;
         }
 
-        if (_rows.Count == limits.Rows)
+        if (number > 1 && ++_below > limits.Rows + rowsAbove)
         {
-            throw ImportRefusedException.Limit($"A file may have at most {limits.Rows} rows below the header.", "rows", limits.Rows);
+            throw TooManyRows(limits);
         }
 
         _rows.Add(new ImportRow(number, cells));
     }
-
-    public ImportSheet Build() => new(_header, _rows);
 }

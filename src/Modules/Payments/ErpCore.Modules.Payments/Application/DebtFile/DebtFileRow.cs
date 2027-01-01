@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using ErpCore.Infrastructure.Import;
 
 namespace ErpCore.Modules.Payments.Application.DebtFile;
 
@@ -69,9 +70,17 @@ internal sealed class DebtFileRow(int number)
 
     public string? PartyName { get; set; }
 
-    public List<DebtRowError> Errors { get; } = [];
+    public List<DebtRowError> Errors { get; private set; } = [];
 
     public string Outcome => Errors.Count > 0 ? DebtOutcomes.Invalid : Amount == 0m ? DebtOutcomes.Empty : DebtOutcomes.New;
+
+    /// <summary>The row as it is now, with errors of its own, so that what one check writes on it does not reach the next.</summary>
+    public DebtFileRow Copy()
+    {
+        var copy = (DebtFileRow)MemberwiseClone();
+        copy.Errors = [.. Errors];
+        return copy;
+    }
 }
 
 /// <summary>
@@ -96,7 +105,16 @@ internal sealed record DebtFileTotals(int Rows, int ToSave, int Empty, int Inval
 
 /// <summary>A checked file. <c>TotalNumber</c> and <c>TotalDate</c> are what a row without a number and a date gets; suppliers have none.</summary>
 internal sealed record DebtFilePreview(
-    DateOnly EntryDate, string Currency, string? TotalNumber, DateOnly? TotalDate, DebtFileTotals Totals, IReadOnlyList<DebtFileRow> Rows);
+    DateOnly EntryDate,
+    string Currency,
+    string? TotalNumber,
+    DateOnly? TotalDate,
+    DebtFileTotals Totals,
+    IReadOnlyList<DebtFileRow> Rows,
+    DebtFileTable Table);
+
+/// <summary>How the file was read: the row of its column names, the total rows that are not loaded, and whether an earlier choice was used.</summary>
+internal sealed record DebtFileTable(int HeaderRow, IReadOnlyList<ImportTotalRow> LeftOut, bool Remembered);
 
 /// <summary>What a load saved; the retry key keeps exactly this.</summary>
 internal sealed record DebtFileLoad(DateOnly EntryDate, string Currency, DebtFileTotals Totals);

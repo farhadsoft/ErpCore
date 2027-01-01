@@ -16,6 +16,8 @@ internal sealed class MetadataDbContext(DbContextOptions<MetadataDbContext> opti
 
     public DbSet<Record> Records => Set<Record>();
 
+    public DbSet<RememberedImportChoice> ImportChoices => Set<RememberedImportChoice>();
+
     protected override void ConfigureModel(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<EntityOverlayVersion>(entity =>
@@ -50,6 +52,18 @@ internal sealed class MetadataDbContext(DbContextOptions<MetadataDbContext> opti
             // Set by the service from the definition, never stored; the audit asks for it through IJsonPersonalData.
             entity.Ignore(e => e.PersonalFieldNames);
             entity.HasIndex(e => new { e.TenantId, e.Entity, e.Id });
+        });
+
+        modelBuilder.Entity<RememberedImportChoice>(entity =>
+        {
+            entity.ToTable("import_choices");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Kind).HasMaxLength(32);
+            entity.Property(e => e.Field).HasMaxLength(100);
+            entity.Property(e => e.Text).HasMaxLength(200);
+            entity.Property(e => e.Value).HasMaxLength(100);
+            // One choice per text: a later one takes the place of the one before it.
+            entity.HasIndex(e => new { e.TenantId, e.Kind, e.Field, e.Text }).IsUnique();
         });
     }
 }

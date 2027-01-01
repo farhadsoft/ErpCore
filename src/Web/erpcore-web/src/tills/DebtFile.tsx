@@ -1,24 +1,34 @@
 import { memo, useEffect, useRef, useState } from 'react'
 import { useIntl } from 'react-intl'
 import { ForbiddenError } from '../auth/apiFetch'
+import { useAuth } from '../auth/AuthProvider'
+import { can } from '../auth/session'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { LeaveDialog } from '../components/LeaveDialog'
 import { pinnedBar } from '../components/pinnedBar'
 import { ProblemText } from '../components/ProblemText'
 import { Banner } from '../components/states'
 import { DocumentHeading, FormButton, useDocumentKeys } from '../documents/DocumentChrome'
+import { foldCase } from '../documents/foldSearch'
 import { useDisplayFormat } from '../i18n/displayFormat'
 import { formatDate, formatMoney, formatQuantity } from '../i18n/format'
 import type { MessageKey } from '../i18n/locale'
 import { inSentence, type Said } from '../i18n/useProblemTitle'
+import { ColumnMatch, useColumnMatchText } from '../import/ColumnMatch'
+import { LeftOut, leftOutCount } from '../import/LeftOut'
+import { choiceOf, isBound, newMatch, rowsOf, type FileChoice, type Match } from '../import/match'
+import { RecordImport } from '../import/RecordImport'
 import { FileRefusal, type OpeningUpload } from '../inventory/openingFileApi'
 import { withTrace } from '../inventory/withTrace'
-import { ProblemError } from '../metadata/api'
+import { getDefinition, ProblemError } from '../metadata/api'
+import type { EntityDefinition } from '../metadata/types'
+import { recordWritePermission } from '../metadata/writePermission'
 import { ActionKeys } from '../sales/actionKeys'
 import { useUnsavedChanges } from '../unsaved'
 import {
   downloadDebtTemplate,
   loadDebtFile,
+  lookDebtFile,
   previewDebtFile,
   type DebtLoad,
   type DebtPreview,
@@ -34,13 +44,21 @@ const TYPES: Record<string, string> = {
   xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
 }
 
+const HEADER_REFUSED = 'metadata.import_header_invalid'
+
 /** `id` is new for every choice, so the same file chosen again is checked again and loaded under its own key. */
 type Chosen = OpeningUpload & { id: number; name: string }
+
+/** Whether the same file may be taken the next time: the server did not answer, or was busy. A fault of the file stays one. */
+const mayPass = (cause: unknown) =>
+  !(cause instanceof ProblemError) || cause.status >= 500 || cause.status === 409 || cause.status === 429
 
 type Props = {
   side: DebtSide
   /** The company's start date: a debt is written as of it. */
   startDate: string
+  /** The company's country takes no old debts of customers: the page has no block for them. */
+  noCustomerDebts?: boolean
   onClose: () => void
 }
 
@@ -53,10 +71,11 @@ export function DebtFile(props: Props) {
   return <FileLoad key={round} {...props} onAnother={() => setRound((n) => n + 1)} />
 }
 
-function FileLoad({ side, startDate, onClose, onAnother }: Props & { onAnother: () => void }) {
+function FileLoad({ side, startDate, noCustomerDebts, onClose, onAnother }: Props & { onAnother: () => void }) {
   const intl = useIntl()
+  const language = intl.locale.split('-')[0]
   const format = useDisplayFormat()
-  const { text, reason, headerProblem } = useDebtFileText(side)
+  const { text, reason, headerProblem, columnNote } = useDebtFileText(side)
 
   const [file, setFile] = useState<Chosen | null>(null)
   const [fileFault, setFileFault] = useState<MessageKey | null>(null)
@@ -65,7 +84,15 @@ function FileLoad({ side, startDate, onClose, onAnother }: Props & { onAnother: 
   const key = file ? `${file.id}|${attempt}` : null
   const [checked, setChecked] = useState<{ key: string; preview?: DebtPreview; failed?: unknown } | null>(null)
   const current = checked !== null && checked.key === key ? checked : null
-  const preview = current?.preview
+  // Which column is which (ERPCO-997): asked when the headers are not known, and kept for this file.
+  const [matched, setMatched] = useState<{ fileId: number; match: Match; open: boolean } | null>(null)
+  const [said, setSaid] = useState<{ fileId: number; choice: FileChoice } | null>(null)
+  const matching = matched !== null && matched.fileId === file?.id ? matched : null
+  const matchOpen = matching?.open === true
+  const choice = said !== null && said.fileId === file?.id ? said.choice : undefined
+  const matchText = useColumnMatchText()
+  // While the columns are being matched, what was checked before is not what would be loaded.
+  const preview = matchOpen ? undefined : current?.preview
 
   const [keys] = useState(() => new ActionKeys())
   const sending = useRef(false)
@@ -85,12 +112,26 @@ function FileLoad({ side, startDate, onClose, onAnother }: Props & { onAnother: 
     form.current?.scrollIntoView?.({ block: 'start' })
   }, [])
 
+  /** The columns of the file, shown for matching. */
+  async function openColumns(chosen: Chosen, signal?: AbortSignal) {
+    const look = await lookDebtFile(side, chosen, language, undefined, signal)
+    // Another file may be chosen by now.
+    if (!signal?.aborted && picks.current === chosen.id) setMatched({ fileId: chosen.id, match: newMatch(look), open: true })
+  }
+
   useEffect(() => {
     if (!key || !file) return
     const abort = new AbortController()
-    previewDebtFile(side, file, abort.signal).then(
+    previewDebtFile(side, file, abort.signal, choice).then(
       (answer) => !abort.signal.aborted && setChecked({ key, preview: answer }),
-      (failed: unknown) => !abort.signal.aborted && setChecked({ key, failed }),
+      async (failed: unknown) => {
+        if (failed instanceof FileRefusal && failed.code === HEADER_REFUSED && !abort.signal.aborted) {
+          if (matching) setMatched((latest) => latest && { ...latest, open: true })
+          // Where the columns cannot be read either, the check's own refusal is said.
+          else await openColumns(file, abort.signal).catch(() => {})
+        }
+        if (!abort.signal.aborted) setChecked({ key, failed })
+      },
     )
     return () => abort.abort()
     // The key names the file and the try.
@@ -98,6 +139,38 @@ function FileLoad({ side, startDate, onClose, onAnother }: Props & { onAnother: 
   }, [key])
 
   const count = (value: number) => formatQuantity(String(value), format)
+
+  const unmatched = matching
+    ? [
+        ...matchText.problems(matching.match),
+        // A debt is of somebody: the name says who, and so does the tax ID.
+        ...(!matching.match.reading &&
+        rowsOf(matching.match) > 0 &&
+        !isBound(matching.match, side) &&
+        !isBound(matching.match, 'taxId')
+          ? [text(`debtFile.match.party.${side}`)]
+          : []),
+      ]
+    : []
+
+  /** From a checked file back to its columns. */
+  function changeColumns() {
+    if (!file) return
+    setFailure(null)
+    if (matching) return setMatched({ ...matching, open: true })
+    openColumns(file).catch((cause: unknown) => {
+      if (picks.current === file.id) setFailure(withTrace(reason(cause), cause))
+    })
+  }
+
+  function checkColumns() {
+    if (!file || !matching) return
+    setFailure(null)
+    setUnknown(false)
+    setSaid({ fileId: file.id, choice: choiceOf(matching.match) })
+    setMatched({ ...matching, open: false })
+    setAttempt((n) => n + 1)
+  }
 
   async function choose(picked: File) {
     const id = ++picks.current
@@ -133,7 +206,9 @@ function FileLoad({ side, startDate, onClose, onAnother }: Props & { onAnother: 
     setFailure(null)
     setBusy(true)
     try {
-      setResult(await keys.run(`${side}|${file.id}`, (idempotencyKey) => loadDebtFile(side, file, idempotencyKey)))
+      // Other columns are another load, with its own key.
+      const action = `${side}|${file.id}|${JSON.stringify(choice ?? null)}`
+      setResult(await keys.run(action, (idempotencyKey) => loadDebtFile(side, file, idempotencyKey, choice)))
       setUnknown(false)
     } catch (cause) {
       const answered =
@@ -153,13 +228,15 @@ function FileLoad({ side, startDate, onClose, onAnother }: Props & { onAnother: 
 
   const offReason = !file
     ? text('openingFile.off.noFile')
-    : !preview
-      ? text('openingFile.off.unchecked')
-      : preview.counts.invalid > 0
-        ? text('openingFile.blocked')
-        : preview.counts.toSave === 0
-          ? text('debtFile.nothing')
-          : null
+    : matchOpen
+      ? text('columnMatch.off')
+      : !preview
+        ? text('openingFile.off.unchecked')
+        : preview.counts.invalid > 0
+          ? text('openingFile.blocked')
+          : preview.counts.toSave === 0
+            ? text('debtFile.nothing')
+            : null
 
   const leave = () => {
     if (busy) return
@@ -186,6 +263,9 @@ function FileLoad({ side, startDate, onClose, onAnother }: Props & { onAnother: 
           date: formatDate(preview.totalDate, format),
         })
       : null
+
+  /** Every row of the file that is not written: above the column names, a total, or without an amount. */
+  const notWritten = preview ? leftOutCount(preview) + preview.counts.empty : 0
 
   const title = text(`debtFile.title.${side}`)
   const columns = current?.failed instanceof FileRefusal ? current.failed.columns : []
@@ -242,6 +322,7 @@ function FileLoad({ side, startDate, onClose, onAnother }: Props & { onAnother: 
           totals={[
             [text('debtFile.confirm.debts'), count(debts(preview))],
             [text(`debtFile.confirm.parties.${side}`), count(preview.counts.parties)],
+            ...(notWritten > 0 ? [[text('import.detail.leftOut'), count(notWritten)] as [string, string]] : []),
             [text('debtFile.total'), money(preview.counts.amount, preview.currency)],
           ]}
           message={[filled, text('debtFile.confirm.message')].filter(Boolean).join(' ')}
@@ -269,6 +350,7 @@ function FileLoad({ side, startDate, onClose, onAnother }: Props & { onAnother: 
           <p className="muted">{text(`debtFile.intro.${side}`, { date: formatDate(startDate, format) })}</p>
           <p className="muted">{text('openingFile.limit')}</p>
           {side === 'supplier' && <p className="muted">{text('debtFile.oneSupplierOneFile')}</p>}
+          <p className="muted">{text('debtFile.ownFile')}</p>
           <p>
             <button type="button" className="journal-button" onClick={() => void template()}>
               {text('openingFile.template')}
@@ -298,7 +380,13 @@ function FileLoad({ side, startDate, onClose, onAnother }: Props & { onAnother: 
                   }}
                 />
               </label>{' '}
-              {file && <span className="muted">{text('openingFile.chosen', { name: file.name })}</span>}
+              {file && <span className="muted">{text('openingFile.chosen', { name: file.name })}</span>}{' '}
+              {/* Also after a refused check: what it refused may be something chosen with the columns. */}
+              {!matchOpen && current && (preview || matching) && (
+                <button type="button" className="link-button" onClick={changeColumns}>
+                  {text('columnMatch.change')}
+                </button>
+              )}
             </p>
           </fieldset>
 
@@ -312,7 +400,27 @@ function FileLoad({ side, startDate, onClose, onAnother }: Props & { onAnother: 
               {text('openingFile.checking')}
             </p>
           )}
-          {checkFailure && (
+          {matchOpen && matching && file && (
+            <>
+              <ColumnMatch
+                match={matching.match}
+                relook={(asked) => lookDebtFile(side, file, language, asked)}
+                onChange={(change) =>
+                  setMatched((latest) => (latest?.fileId === matching.fileId ? { ...latest, match: change(latest.match) } : latest))
+                }
+                problems={unmatched}
+                noteOf={columnNote}
+                disabled={busy}
+              />
+              <p>
+                <button type="button" className="journal-button primary" disabled={busy || unmatched.length > 0} onClick={checkColumns}>
+                  {text('columnMatch.check', { count: rowsOf(matching.match) })}
+                </button>
+              </p>
+            </>
+          )}
+          {/* The first refusal is what the table answers; one that comes after the matching is said. */}
+          {checkFailure && !(matchOpen && !choice) && (
             <div role="alert" className="error refusal-list">
               <p>
                 <ProblemText said={checkFailure} />
@@ -324,9 +432,12 @@ function FileLoad({ side, startDate, onClose, onAnother }: Props & { onAnother: 
                   ))}
                 </ul>
               )}
-              <button type="button" className="journal-button" onClick={() => setAttempt((n) => n + 1)}>
-                {text('journal.retry')}
-              </button>
+              {/* A column refusal without the table under it: the columns could not be read, which may pass. */}
+              {(mayPass(current?.failed) || (columns.length > 0 && !matching)) && (
+                <button type="button" className="journal-button" onClick={() => setAttempt((n) => n + 1)}>
+                  {text('journal.retry')}
+                </button>
+              )}
             </div>
           )}
           {preview && current && (
@@ -341,18 +452,93 @@ function FileLoad({ side, startDate, onClose, onAnother }: Props & { onAnother: 
                   amount: money(preview.counts.amount, preview.currency),
                 })}
               </p>
+              <LeftOut headerRow={preview.headerRow} totals={preview.totals} remembered={preview.remembered} />
               {(preview.counts.invalid > 0 || preview.counts.toSave === 0) && (
                 <Banner role="alert">{text(preview.counts.invalid > 0 ? 'openingFile.blocked' : 'debtFile.nothing')}</Banner>
               )}
+              <MissingParties side={side} preview={preview} busy={busy} onLoaded={() => setAttempt((n) => n + 1)} />
               {filled && <Banner>{filled}</Banner>}
               {preview.documentsNotKept && <Banner>{text('debtFile.documentsNotKept')}</Banner>}
               {!!preview.suppliers?.length && <SupplierTotals suppliers={preview.suppliers} currency={preview.currency} />}
-              <FileRows key={current.key} side={side} preview={preview} />
+              <FileRows key={current.key} side={side} preview={preview} noCustomerDebts={noCustomerDebts} />
             </>
           )}
         </>
       )}
     </section>
+  )
+}
+
+const NOT_FOUND = ['payments.customer_not_found', 'payments.supplier_not_found']
+
+/** How many customers or suppliers of the file the program does not have: one on several rows is counted once. */
+const missingParties = (preview: DebtPreview) =>
+  new Set(
+    preview.rows.flatMap((row) =>
+      row.errors
+        .filter((error) => NOT_FOUND.includes(error.code))
+        .map((error) => foldCase((row.name || error.typed || String(row.row)).trim())),
+    ),
+  ).size
+
+/** Names the program does not have, and the load that adds them; after it the chosen debts are checked again. */
+function MissingParties({
+  side,
+  preview,
+  busy,
+  onLoaded,
+}: {
+  side: DebtSide
+  preview: DebtPreview
+  busy: boolean
+  onLoaded: () => void
+}) {
+  const { user } = useAuth()
+  const { text, reason } = useDebtFileText(side)
+  const [definition, setDefinition] = useState<EntityDefinition | null>(null)
+  const [opening, setOpening] = useState(false)
+  const [failure, setFailure] = useState<Said | null>(null)
+  const missing = missingParties(preview)
+  if (missing === 0) return null
+
+  async function open() {
+    setFailure(null)
+    setOpening(true)
+    try {
+      setDefinition(await getDefinition(side))
+    } catch (cause) {
+      setFailure(withTrace(reason(cause), cause))
+    }
+    setOpening(false)
+  }
+
+  return (
+    <>
+      <p>
+        {text(`debtFile.missing.${side}`, { count: missing })}{' '}
+        {can(user, recordWritePermission(side)) && (
+          <button type="button" className="link-button" disabled={busy || opening} onClick={() => void open()}>
+            {text(`debtFile.loadParties.${side}`)}
+          </button>
+        )}
+      </p>
+      {failure && (
+        <p role="alert" className="error">
+          <ProblemText said={failure} />
+        </p>
+      )}
+      {definition && (
+        <RecordImport
+          entity={side}
+          definition={definition}
+          back="debtFile.backToDebts"
+          onClose={(wrote) => {
+            setDefinition(null)
+            if (wrote) onLoaded()
+          }}
+        />
+      )}
+    </>
   )
 }
 
@@ -390,8 +576,16 @@ function SupplierTotals({ suppliers, currency }: { suppliers: NonNullable<DebtPr
 }
 
 /** Every row of the file and what will happen to it. A file holds 2,000 rows, so it is drawn again only when it changes. */
-const FileRows = memo(function FileRows({ side, preview }: { side: DebtSide; preview: DebtPreview }) {
-  const { text, rowError } = useDebtFileText(side)
+const FileRows = memo(function FileRows({
+  side,
+  preview,
+  noCustomerDebts,
+}: {
+  side: DebtSide
+  preview: DebtPreview
+  noCustomerDebts?: boolean
+}) {
+  const { text, rowError } = useDebtFileText(side, noCustomerDebts)
   const format = useDisplayFormat()
   const { rows, currency } = preview
   const customer = side === 'customer'

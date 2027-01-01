@@ -27,7 +27,7 @@ public sealed class PostingRulesTests(PostgresFixture postgres) : IAsyncLifetime
     [Fact]
     public async Task A_future_issue_date_is_refused()
     {
-        var (invoice, _) = await DraftAsync(await SetupAsync(), issueDate: "2027-01-01");
+        var (invoice, _) = await DraftAsync(await SetupAsync(), issueDate: _sales.TodayPlus(1));
 
         var refused = await _sales.PostAsync(invoice);
 
@@ -48,6 +48,7 @@ public sealed class PostingRulesTests(PostgresFixture postgres) : IAsyncLifetime
         Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
         Assert.Equal("sales.issue_date_before_last", await SalesHarness.CodeOf(refused));
         Assert.Equal("2026-11-28", await LastDateOf(refused));
+        Assert.Equal("FV/2026/0001", JsonDocument.Parse(await refused.Content.ReadAsStringAsync(Ct)).RootElement.GetProperty("lastNumber").GetString());
 
         var (next, _) = await DraftAsync(setup);
         Assert.Equal("FV/2026/0002", (await _sales.PostAndReadAsync(next)).GetProperty("number").GetString());

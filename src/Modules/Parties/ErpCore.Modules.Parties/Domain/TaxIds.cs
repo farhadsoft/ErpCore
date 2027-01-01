@@ -39,6 +39,15 @@ internal static class TaxIds
             : Result.Success<string?>(stored);
     }
 
+    /// <summary>How many digits a tax ID written with digits only has; null for a country whose format is not known here.</summary>
+    public static int? Digits(string country, PartyKind kind) => country switch
+    {
+        "PL" or "AZ" => 10,
+        "UA" => kind == PartyKind.Legal ? 8 : 10,
+        "DE" => 9,
+        _ => null,
+    };
+
     /// <summary>
     /// The ways <see cref="Normalize"/> can have stored a tax ID whose country is not known: as it is, without the Polish prefix and with
     /// the German one. Empty when there is no tax ID in the text, a dash for one.

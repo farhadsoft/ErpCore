@@ -5,6 +5,7 @@ import type { Group } from '../groups/api'
 import { GroupTree } from '../groups/GroupTree'
 import { message } from '../i18n/locale'
 import { useReason } from '../i18n/useProblemTitle'
+import { phraseMatch } from '../documents/foldSearch'
 import { PriceCell, usePriceColumn, type PriceAt } from '../documents/priceColumn'
 import {
   opensByArrow,
@@ -18,6 +19,7 @@ import {
 } from '../documents/stockColumn'
 import { ChevronUpDown, Close } from './icons'
 import { useWindowState } from './windowContext'
+import { usePhone } from './usePhone'
 
 const SEARCH_DELAY = 250
 
@@ -61,10 +63,12 @@ export function SelectionDialog({
   search,
   initialQuery,
   createForm,
+  startCreating,
   loadGroups,
   stock,
   price,
   tableClass,
+  emptyText,
   onChoose,
   onClose,
 }: {
@@ -73,6 +77,8 @@ export function SelectionDialog({
   search: Search
   initialQuery: string
   createForm?: CreateForm
+  /** Opens at the new-record form, with `initialQuery` as what was searched for. */
+  startCreating?: boolean
   /** Keep it stable: a new function on each render reads the tree again. */
   loadGroups?: () => Promise<Group[]>
   /** The product of a document line: the tick that shows its stock. */
@@ -81,12 +87,15 @@ export function SelectionDialog({
   price?: PriceAt
   /** For a list that lays its own rows out, on a phone for one. */
   tableClass?: string
+  /** What an empty list says, where "nothing found" would not tell why. */
+  emptyText?: string
   onChoose: (row: SelectionRow) => void
   onClose: () => void
 }) {
   const intl = useIntl()
   const reasonOf = useReason()
   const { shown: onScreen } = useWindowState()
+  const phone = usePhone()
   const listId = useId()
   const [query, setQuery] = useState(initialQuery)
   const [groups, setGroups] = useState<Group[]>([])
@@ -95,7 +104,7 @@ export function SelectionDialog({
   const [found, setFound] = useState<{ query: string; group: string | null; rows: SelectionRow[] } | null>(null)
   const [failure, setFailure] = useState<{ cause: unknown } | null>(null)
   const [active, setActive] = useState(0)
-  const [creating, setCreating] = useState(false)
+  const [creating, setCreating] = useState(() => Boolean(startCreating && createForm))
   const [groupsShown, setGroupsShown] = useState(true)
   // A clicked row is on screen already, and scrolling it would move the rows between the two clicks of a double-click.
   const follow = useRef(true)
@@ -128,7 +137,8 @@ export function SelectionDialog({
             if (cancelled) return
             follow.current = true
             setFound({ query, group, rows })
-            setActive(0)
+            const meant = phraseMatch(rows, query)
+            setActive(meant ? rows.indexOf(meant) : 0)
             setFailure(null)
           },
           (cause: unknown) => !cancelled && setFailure({ cause }),
@@ -299,11 +309,13 @@ export function SelectionDialog({
                             <tr
                               id={`${listId}-${row.id}`}
                               aria-selected={index === active}
+                              // On a phone one tap chooses (ERPCO-993); "other warehouses" stops its own tap.
                               onClick={() => {
+                                if (phone) return onChoose(row)
                                 follow.current = false
                                 setActive(index)
                               }}
-                              onDoubleClick={() => onChoose(row)}
+                              onDoubleClick={phone ? undefined : () => onChoose(row)}
                             >
                               {row.cells.map((cell, at) => (
                                 <td
@@ -348,7 +360,9 @@ export function SelectionDialog({
                     {reasonOf(failure.cause)}
                   </p>
                 ) : (
-                  found?.rows.length === 0 && <p className="muted">{intl.formatMessage(message('select.empty'))}</p>
+                  found?.rows.length === 0 && (
+                    <p className="muted">{(query === '' && emptyText) || intl.formatMessage(message('select.empty'))}</p>
+                  )
                 )}
                 {column && <StockNote column={column} />}
                 <div className="selection-foot">

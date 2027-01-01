@@ -31,6 +31,9 @@ export type JournalColumn<Row> = {
 /** What a journal with no rows says: with nothing filtered, with a filter on, and a line under the first. */
 export type JournalEmpty = { none: MessageKey; filtered: MessageKey; hint?: MessageKey }
 
+/** One line under the table that adds up the whole chosen period; its value stands in the first amount column. */
+export type PeriodTotal = { key: string; label: ReactNode; value: ReactNode }
+
 type Props<Row> = {
   title: MessageKey
   /** How the filter row counts the rows, with `{n}`. */
@@ -56,8 +59,11 @@ type Props<Row> = {
     iconOnly?: boolean
   }
   /** Rows can be selected (for the toolbar) and opened; without it the journal only reads. */
-  /** `onDrop` leaves no row chosen: on a phone a second tap on the chosen card does it (ERPCO-927). */
-  selection?: { key: string | null; onSelect: (row: Row) => void; onDrop: () => void; onOpen: (row: Row) => void }
+  /**
+   * `onDrop` leaves no row chosen: on a phone a second tap on the chosen card does it (ERPCO-927). With `tapOpens` a tap on a
+   * phone's card opens the row and keeps it chosen instead (ERPCO-1024).
+   */
+  selection?: { key: string | null; onSelect: (row: Row) => void; onDrop: () => void; onOpen: (row: Row) => void; tapOpens?: boolean }
   /** A question or a note between the filters and the table. */
   notice?: ReactNode
   /** The note stands above the filters: a total that the search only narrows the rows under. */
@@ -81,6 +87,8 @@ type Props<Row> = {
   empty?: JournalEmpty
   /** A line under the table. */
   hint?: MessageKey
+  /** The list is added up over its whole period, by the server: these lines take the page total's place. */
+  periodTotals?: ReadonlyArray<PeriodTotal>
   /** The list is one tab of a screen that draws its own section and heading. */
   embedded?: boolean
 }
@@ -119,10 +127,12 @@ export function JournalView<Row>({
   hint,
   embedded = false,
   noticeFirst = false,
+  periodTotals,
 }: Props<Row>) {
   const intl = useIntl()
   const phone = usePhone()
   const totals = columns.some((column) => column.total)
+  const amountAt = columns.findIndex((column) => column.numeric)
   const titled = columns.some((column) => column.card === 'title')
   const missing = intl.formatMessage(message('sales.missing'))
   const cardPart = (column: JournalColumn<Row>, index: number) =>
@@ -131,6 +141,7 @@ export function JournalView<Row>({
   const Frame = embedded ? 'div' : 'section'
   // A tap focuses the row, which chooses it, before the click: what was chosen is read when the finger goes down.
   const tappedChosen = useRef(false)
+  const tapOpens = phone && selection?.tapOpens === true
   const chosen = selection?.key != null && rows.some((row) => rowKey(row) === selection.key)
   const counted = error || loading ? undefined : intl.formatMessage(message(count), { n: seen })
   const clear = filtered ? onClear : undefined
@@ -219,12 +230,17 @@ export function JournalView<Row>({
                     },
                     onClick: (event) => {
                       // The second tap on the chosen card drops the choice; a control on the card does its own work.
-                      const again = phone && tappedChosen.current && !(event.target as Element).closest('button, a, input, select, label')
+                      const onCard = !(event.target as Element).closest('button, a, input, select, label')
+                      const again = phone && tappedChosen.current && onCard
                       tappedChosen.current = false
-                      if (again) selection.onDrop()
+                      if (tapOpens && onCard) {
+                        selection.onSelect(row)
+                        selection.onOpen(row)
+                      } else if (again) selection.onDrop()
                       else selection.onSelect(row)
                     },
-                    onDoubleClick: () => selection.onOpen(row),
+                    // Where a tap opens, the two taps of a double tap have opened already.
+                    onDoubleClick: () => !tapOpens && selection.onOpen(row),
                     onKeyDown: (event) => onRowKey(event, () => selection.onOpen(row), () => selection.onSelect(row)),
                   })}
                 >
@@ -265,7 +281,21 @@ export function JournalView<Row>({
               )
             })}
           </tbody>
-          {totals && (
+          {periodTotals && periodTotals.length > 0 && (
+            <tfoot>
+              {periodTotals.map((line) => (
+                <tr key={line.key}>
+                  {state && <td />}
+                  <th scope="row" colSpan={amountAt}>
+                    {line.label}
+                  </th>
+                  <td className="amount">{line.value}</td>
+                  {columns.length > amountAt + 1 && <td colSpan={columns.length - amountAt - 1} />}
+                </tr>
+              ))}
+            </tfoot>
+          )}
+          {!periodTotals && totals && (
             <tfoot>
               <tr>
                 {state && <td />}
@@ -311,7 +341,7 @@ export function JournalView<Row>({
       )}
       {hint && (
         <p className="muted journal-hint">
-          {intl.formatMessage(message(phone && hint === 'journal.hint.open' ? 'journal.hint.tap' : hint))}
+          {intl.formatMessage(message(phone && hint === 'journal.hint.open' ? (tapOpens ? 'journal.hint.tapRow' : 'journal.hint.tap') : hint))}
         </p>
       )}
     </Frame>

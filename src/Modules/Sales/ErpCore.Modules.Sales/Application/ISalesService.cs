@@ -221,7 +221,8 @@ internal sealed record CreditLineInput(Guid InvoiceLineId, decimal Quantity, dec
 /// <summary>
 /// The journal filter. <c>Status</c> is <c>draft</c> (drafts not marked for deletion), <c>posted</c> or <c>marked</c> (drafts marked
 /// for deletion); without it every document is listed. <c>From</c> and <c>To</c> bound the issue date (inclusive); <c>Query</c> matches the number, the buyer name
-/// printed on a posted document or the current name of the customer, case-insensitively; <c>WarehouseId</c> is the issuing warehouse.
+/// printed on a posted document, the current name of the customer or of a product on a line, case-insensitively, or, when it is an
+/// amount, the total; <c>WarehouseId</c> is the issuing warehouse.
 /// </summary>
 internal sealed record InvoiceFilter(
     string? Kind,

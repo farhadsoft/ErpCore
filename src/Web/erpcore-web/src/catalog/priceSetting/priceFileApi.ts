@@ -1,6 +1,7 @@
 import { apiFetch } from '../../auth/apiFetch'
 import { saveBlob, serverFileName } from '../../download'
 import type { HeaderProblem } from '../../import/api'
+import type { LeftOutRows } from '../../import/LeftOut'
 import { choiceQuery, lookAtFile, type FileChoice, type ImportLook } from '../../import/match'
 import { ProblemError, readProblem } from '../../metadata/api'
 
@@ -22,7 +23,7 @@ export type PriceFileRowError = {
   meant?: string[] | null
 }
 
-/** A bad row: its number in the file (the header is row 1) and everything wrong with it. */
+/** A bad row: its number in the file and everything wrong with it. */
 export type PriceFileRow = { row: number; errors: PriceFileRowError[] }
 
 type RefusalBody = { columns?: unknown; limit?: unknown; max?: unknown; counts?: unknown; rows?: unknown }
@@ -46,24 +47,27 @@ export class PriceFileRefusal extends ProblemError {
   }
 }
 
+/** The draft a load made, and the rows of the file it did not read. */
+export type PriceFileDraft = { id: string } & LeftOutRows
+
 /**
  * Makes one draft from the file and answers its id. There is no client time limit: giving up on a load would not stop it, and
  * loading again would make a second draft.
  */
-export async function loadPriceFile(upload: { bytes: ArrayBuffer; type: string }, choice?: FileChoice): Promise<{ id: string }> {
+export async function loadPriceFile(upload: { bytes: ArrayBuffer; type: string }, choice?: FileChoice): Promise<PriceFileDraft> {
   const query = choiceQuery(choice).toString()
   const response = await apiFetch(`${IMPORT}${query && `?${query}`}`, {
     method: 'POST',
     headers: { 'Content-Type': upload.type },
     body: upload.bytes,
   })
-  if (response.ok) return (await response.json()) as { id: string }
+  if (response.ok) return (await response.json()) as PriceFileDraft
   const body = (await response.clone().json().catch(() => null)) as RefusalBody | null
   throw new PriceFileRefusal(await readProblem(response), body)
 }
 
-export function lookPriceFile(upload: { bytes: ArrayBuffer; type: string }, language: string): Promise<ImportLook> {
-  return lookAtFile(`${IMPORT}/columns`, upload, new URLSearchParams({ language }))
+export function lookPriceFile(upload: { bytes: ArrayBuffer; type: string }, language: string, choice?: FileChoice): Promise<ImportLook> {
+  return lookAtFile(`${IMPORT}/columns`, upload, choiceQuery(choice, new URLSearchParams({ language })))
 }
 
 /** Today's prices as a workbook: the file to fill in, so the load's template. */

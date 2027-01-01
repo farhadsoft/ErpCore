@@ -13,7 +13,7 @@ Məhsulun qiyməti harada daxil edilir və satış hansı qiyməti götürür.
 ## İlkin şərtlər
 
 - Yadda saxlanılmış məhsul ([məhsullar](products.md)).
-- Kartda qiyməti saxlamaq və ya qiymət sənədini təsdiqləmək üçün `catalog.prices.post` lazımdır (ilkin rollardan yalnız Administrator). Mühasib, Anbar və Satış rolları qiymətləri görür, amma server onların dəyişikliyini rədd edir. Qiymət bu gündən (UTC) əvvəl başlaya bilməz, şirkət keçmiş tarixlərə icazə verməyibsə.
+- Kartda qiyməti saxlamaq və ya qiymət sənədini təsdiqləmək üçün `catalog.prices.post` lazımdır (ilkin rollardan yalnız Administrator). Mühasib, Anbar və Satış rolları qiymətləri görür, amma server onların dəyişikliyini rədd edir. Qiymət bu gündən (şirkətin tarixi ilə) əvvəl başlaya bilməz, şirkət keçmiş tarixlərə icazə verməyibsə.
 
 ## Qiymət növləri
 
@@ -86,11 +86,11 @@ Bu sənəd bir dəfəyə çoxlu məhsul və qiymət növü üçün yeni qiymət 
 
 ### Sənəd yaratmaq
 
-1. **Yarat** basın. Tarix bu gündür. Qiymət növləriniz artıq sütun kimi gəlir (ən çox 20). Bir boş sətir var.
+1. **Yarat** basın. Tarix bu gündür. Qiymət növləriniz artıq sütun kimi gəlir (ən çox 20), maya siyahısından (**Maya**) başqa. Bir boş sətir var.
 2. **Tarix** təyin edin. Yeni qiymətlər bu gündən hesablanır.
-3. Sütunları seçin. Qiymət növünün üstündəki **×** onun sütununu və orada yazılmış qiymətləri çıxarır. **Qiymət növü əlavə et** onu geri qoyur; `catalog.prices.post` varsa, **Yeni növ…** da yaratmaq olur.
+3. Sütunları seçin. Qiymət növünün üstündəki **×** onun sütununu və orada yazılmış qiymətləri çıxarır. **Qiymət növü əlavə et** onu geri qoyur (burada maya qiyməti yazmaq istəyəndə maya siyahısını da); `catalog.prices.post` varsa, **Yeni növ…** da yaratmaq olur.
 4. Hər sətirdə məhsul seçin. Hər qiymət növü üzrə **Cari** (sənədin tarixinə qüvvədə olan qiymət) və **Yeni** görünür.
-5. Yeni qiymətləri ƏDV-siz yazın, ən çox 4 onluq rəqəm. Boş xana heç nəyi dəyişmir. Məhsul yalnız bir sətirdə ola bilər.
+5. Yeni qiymətləri ƏDV-siz yazın, ən çox 4 onluq rəqəm. Boş xana heç nəyi dəyişmir. **Enter** və ya **↓** növbəti sətirdə həmin qiymət növünün xanasına, **↑** isə əvvəlki sətrə keçir. Məhsul yalnız bir sətirdə ola bilər.
 6. **Sıfır qiymətləri yazma** əvvəldən işarəlidir: yazılan 0 onda yazılmır. 0 qiymət təyin etmək üçün işarəni götürün.
 7. Qaralama saxlamaq üçün **Yadda saxla**, ya da **Təsdiqlə** / **Təsdiqlə və bağla** basın. Yazdıqlarınız saxlanılır, qiymətlər yoxlanılır, sonra sizdən razılıq istənilir. **Bəli** basandan sonra qiymətlər yazılır və sənədə nömrə verilir. **Xeyr** bassanız, saxlanmış qaralama qalır.
 
@@ -159,7 +159,7 @@ Aşağıdakı hallarda ləğv rədd edilir və heç nə dəyişmir:
 
 ### Keçmiş tarixlər
 
-Susmaya görə qiymət bu gündən əvvəl başlaya bilməz (gün UTC ilə hesablanır). Keçmiş tarixli qaralamanı saxlamaq olar, amma təsdiqləmək olmur. **Bu günə dəyiş** bu günün tarixini qoyur. Administrator **Tənzimləmələr > Şirkət** bölməsinin **Qiymətlər** tabında **Keçmiş tarixlə qiymət təyininə icazə ver** seçimini yandıra bilər.
+Susmaya görə qiymət bu gündən əvvəl başlaya bilməz (gün şirkətin saat qurşağı ilə hesablanır). Keçmiş tarixli qaralamanı saxlamaq olar, amma təsdiqləmək olmur. **Bu günə dəyiş** bu günün tarixini qoyur. Administrator **Tənzimləmələr > Şirkət** bölməsinin **Qiymətlər** tabında **Keçmiş tarixlə qiymət təyininə icazə ver** seçimini yandıra bilər.
 
 ### Bilmək yaxşıdır
 
@@ -202,9 +202,9 @@ Bugünkü qiymətləri fayl kimi çıxarmaq, yeni qiymətləri doldurmaq və fay
 Eyni işi API ilə də görmək olar ([API əlavəsi](api-appendix.md#qiymət-faylı)).
 
 - **Kim:** faylı serverdən götürmək üçün `catalog.read` və `reporting.export` lazımdır (başlanğıc rollar: Administrator və Mühasib). Faylı yükləmək üçün `catalog.write` lazımdır (Administrator, Mühasib, Anbar).
-- **Sütunlar:** `Kod` (məhsulun kodu), oxunmayan opsional `Ad` və hər qiymət növü üçün bir sütun, sütunun adı qiymət növünün adıdır. İlk ikisi "Malın kodu" və "Adı" kimi işlək adlarla da oxunur, əgər heç bir qiymət növü belə adlanmırsa. Faylda başqa sütun adı varsa, pəncərə [hansı sütun nədir](products.md#hansı-sütun-nədir) deyə soruşur: hər sütun üçün kodu, qiymət növünü və ya **Yüklənmir** seçin (ən azı bir qiymət növü olmalıdır) və yenə **Yüklə** basın.
+- **Sütunlar:** `Kod` (məhsulun kodu), oxunmayan opsional `Ad` və hər qiymət növü üçün bir sütun, sütunun adı qiymət növünün adıdır. İlk ikisi "Malın kodu" və "Adı" kimi işlək adlarla da oxunur, əgər heç bir qiymət növü belə adlanmırsa. Faylda başqa sütun adı varsa, pəncərə [hansı sütun nədir](products.md#hansı-sütun-nədir) deyə soruşur: hər sütun üçün kodu, qiymət növünü və ya **Yüklənmir** seçin (ən azı bir qiymət növü olmalıdır) və yenə **Yüklə** basın. Sütun adlarından yuxarıdakı başlıq və yekun sətri yüklənmir; bunu necə dəyişməyi həmin bölmə izah edir. Seçdikləriniz fayl yüklənəndə yadda saxlanır. Qiymət faylı yoxlanmadan yüklənir, ona görə yadda qalan seçim səhvdirsə, **Yüklə** düyməsindən əvvəl **Sütunları dəyiş** basın.
 - **Yüklənən faylda** silinməyə işarələnməmiş bütün məhsullar bu gün qüvvədə olan qiyməti ilə olur. Boş xana o deməkdir ki, məhsulun həmin növ üzrə qiyməti yoxdur. **Maya** sütunu yalnız `inventory.cost.read` icazəsi olan üzvlər üçün olur.
-- **Yeni qiymətlər** ƏDV-sizdir, 4-ə qədər onluq işarə ilə, nöqtə və ya vergüllə yazılır. Daha çox onluq işarə yuvarlaqlaşdırılmır, rədd edilir. `1,200` kimi dəyər də rədd edilir, çünki həm 1200, həm də 1.2 demək ola bilər: `1200` və ya `1,20` yazın. XLSX-də rəqəm xanası saxladığı rəqəm kimi oxunur. Boş xana heç nəyi dəyişmir, qiyməti olmayan sətir nəzərə alınmır.
+- **Yeni qiymətlər** ƏDV-sizdir, 4-ə qədər onluq işarə ilə, nöqtə və ya vergüllə yazılır. Daha çox onluq işarə yuvarlaqlaşdırılmır, rədd edilir. `1,200` və ya `1.200` kimi dəyər də rədd edilir, çünki həm 1200, həm də 1.2 demək ola bilər: `1200` və ya `1,20` yazın. XLSX-də rəqəm xanası saxladığı rəqəm kimi oxunur. Boş xana heç nəyi dəyişmir, qiyməti olmayan sətir nəzərə alınmır.
 - **Ya hamısı, ya heç nə:** naməlum kod, silinməyə işarələnmiş məhsul, iki sətirdə eyni məhsul və ya səhv qiymət olduqda heç nə saxlanılmır. Ekranda səhv sətirlər hər birinin səbəbi ilə göstərilir (ilk 100-ü).
 - **Qaralamanın** tarixi bu gündür. `catalog.prices.post` icazəsi olan üzv onu təsdiqləyənə qədər heç bir qiymət dəyişmir. **Sıfır qiymətləri yazma** seçimi işarəli olduqda (əvvəldən işarəlidir) fayldakı 0 yazılmır.
 - **Eyni faylı iki dəfə yükləmək iki qaralama yaradır.** Artıq olanı silin. Yükləməyə serverdən cavab gəlməsə, yenidən yükləməzdən əvvəl siyahıya baxın: qaralama artıq orada ola bilər.

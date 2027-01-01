@@ -48,6 +48,9 @@ export function storeLocale(locale: Locale, storage: Storage = localStorage): vo
   }
 }
 
+/** The language chosen on the account pages, by their switch or their address; the server keeps it a year (`PageText.cs`). */
+const PAGES_COOKIE = 'erpcore.lang'
+
 /** The language just picked on the sign-in page, left by the server for the app to read once (`PageText.cs`). */
 const PICKED_COOKIE = 'erpcore.lang.picked'
 
@@ -56,13 +59,26 @@ const PICKED_COOKIE = 'erpcore.lang.picked'
  * app is the newer choice and nothing from the sign-in page overrides it. Null when nothing offered was picked.
  */
 export function takePickedLocale(storage?: Storage): Locale | null {
-  const found = document.cookie.split('; ').find((entry) => entry.startsWith(`${PICKED_COOKIE}=`))
-  if (!found) return null
+  const found = readCookie(PICKED_COOKIE)
+  if (found === null) return null
 
   document.cookie = `${PICKED_COOKIE}=; Max-Age=0; Path=/`
-  const picked = supported(found.slice(PICKED_COOKIE.length + 1))
+  const picked = supported(found)
   if (picked) storeLocale(picked, storage)
   return picked
+}
+
+/**
+ * The language the app starts in: the one just picked on the sign-in page or chosen in the app before, else the one the account
+ * pages were in, so a sign-up in Azerbaijani does not open an English program (ERPCO-999), else the browser's.
+ */
+export function startLocale(navigatorLanguages: readonly string[], storage?: Storage): Locale {
+  return resolveLocale(takePickedLocale(storage) ?? readStoredLocale(storage), readCookie(PAGES_COOKIE), navigatorLanguages)
+}
+
+function readCookie(name: string): string | null {
+  const found = document.cookie.split('; ').find((entry) => entry.startsWith(`${name}=`))
+  return found ? found.slice(name.length + 1) : null
 }
 
 /** Every message the app ships, taken from the English table: a key that is not there does not compile. */
@@ -99,7 +115,8 @@ export async function loadMessages(locale: Locale): Promise<Messages> {
 /**
  * The locale the app runs in: the user's setting, then the company's language, then the browser's preferences, then `en`.
  * The user and company settings do not exist in the database yet: until they do, the user's
- * setting is the choice kept on this device ({@link readStoredLocale}) and the company passes nothing.
+ * setting is the choice kept on this device ({@link readStoredLocale}) and the company's is the language of the account pages
+ * in this browser ({@link startLocale}).
  */
 export function resolveLocale(
   user?: string | null,

@@ -119,7 +119,7 @@ No cost price is shown. These two columns are not in the **CSV** and **XLSX** fi
 
 ## Search the list
 
-Type in the **Search** box above the list. The list filters as you type, on the server, so all pages are searched. **Search in** picks **All fields** or one text field. `i`, `ı`, `I` and `İ` count as the same letter, and so do `e` and `ə`, `s` and `ş`, `c` and `ç`, `o` and `ö`, `u` and `ü`, `g` and `ğ`: "sefeq" finds "Şəfəq". **CSV** and **XLSX** download the filtered list. If nothing matches, the list shows "Nothing found.".
+Type in the **Search** box above the list. The list filters as you type, on the server, so all pages are searched. **Search in** picks **All fields** or one text field. `i`, `ı`, `I` and `İ` count as the same letter, and so do `e` and `ə`, `s` and `ş`, `c` and `ç`, `o` and `ö`, `u` and `ü`, `g` and `ğ`: "sefeq" finds "Şəfəq". Several words may be typed in any order: each is found anywhere in the same field, so "boya 10" finds "Boya ağ 10 l". **CSV** and **XLSX** download the filtered list. If nothing matches, the list shows "Nothing found.".
 
 ## Download the list
 
@@ -137,7 +137,7 @@ Type in the **Search** box above the list. The list filters as you type, on the 
 6. While one row is **Bad**, nothing can be loaded: correct the file and press **Choose another file**. **Load** is also greyed when the file has no new row. The reason is written beside the button.
 7. Press **Load (n)** and answer **Yes**. Do not close the window while it loads. The result shows each row as **Created**, **Skipped** or **Failed**.
 
-- **A file from another program.** Its columns need no new names: usual ones such as "Malın kodu", "Adı", "Ölçü vahidi", "Product code" or "Category" are read too, and a unit may be short: "əd", "kq", "qr", "lt", "m", "m2", "pcs". A column whose meaning is not certain (a price, a stock figure, a barcode) is never guessed: the window asks about it, see [Which column is which](#which-column-is-which).
+- **A file from another program.** Its columns need no new names: usual ones such as "Malın kodu", "Adı", "Nomenklatura", "Qrup adı", "Ölçü vahidi", "Product code" or "Category" are read too, and a unit may be short: "əd", "kq", "qr", "lt", "m", "m2", "pcs". A title above the column names and a total row may stay in the file. A column whose meaning is not certain (a price, a stock figure, a barcode) is never guessed: the window asks about it, see [Which column is which](#which-column-is-which).
 - A row with a unit, or another choice, that is not in the list is **Bad**. The reason shows what the cell holds and what it may hold: "In the file: … You can write: Piece, …".
 - A row whose article another product already has is marked with a warning, "This article is already on: {products}.", and so is an article on two rows of the file, "This article is also in row {rows} of the file." With **Do not let articles repeat** off these rows still load. With it on they are **Bad**, so nothing loads until you give each row its own article or leave the cell empty.
 - An existing product is never changed. It is recognised by its **Code**, so loading the same file again creates nothing twice. A row may say that the product there is inactive or marked for deletion.
@@ -146,13 +146,17 @@ Type in the **Search** box above the list. The list filters as you type, on the 
 
 ### Which column is which
 
-The same table serves the product, customer, price and opening stock files. The file itself is never changed.
+The same table serves the product, customer, price, opening stock and old debt files. The file itself is never changed.
 
-- It opens when the program does not know a column name. For products and customers it also opens when the file has a word that is none of a choice's values, such as an unknown unit. After a check of those two files, or of opening stock, **Change columns** opens it.
+- It opens when the program does not know a column name. For products, customers and suppliers it also opens when the file has a word that is none of a choice's values, such as an unknown unit. After a check of those three files, of opening stock or of old debts, **Change columns** opens it.
 - Each row shows the name **In your file**, its first values, and **In ErpCore**: choose the field, or **Not loaded**. Where two fields or two columns fit, nothing is chosen for you.
 - Under **Words in your file** say what a word means, for example which unit "dənə" is.
 - Everything that still has to be decided is listed under the table. **Check (rows: n)** works once the list is empty. For a price file the button is **Load**.
-- What you chose is kept only while the window has this file.
+- **Remembered for the next file.** What you chose for a column or a word is remembered for the company when you check the file (for a price file, when you load it), **Not loaded** too. The next file of the same kind with that column name is read the same way, whoever loads it, and the window says "Columns and words are read as chosen for an earlier file." To change a choice, press **Change columns** and choose again: the last choice counts. Products, customers, suppliers, prices, opening stock, customers' debts and debts to suppliers each remember their own. The row with the column names is not remembered.
+- **Suggested.** Where the program only supposes what a column is, for example that "Artikul" is the code because the file has no code column, it chooses the field and says "Suggested by the column’s name. Check it before you go on."
+- **A title above the column names.** The program looks for the column names in the first 10 rows of the file and says which row it took: "Row with the column names: 3. The 2 rows above it are not loaded." If that is the wrong row, press **Pick another row** and choose it. Choices made for the columns of the other row are dropped.
+- **Total rows.** A row that has only a word such as "Cəmi", "Yekun" or "Total" and figures is not loaded, and the window names it. If it is a real row, clear the tick and it is loaded. In a customer or supplier file only the last row can be a total. A subtotal with the name of a group is not recognised: delete that row from the file.
+- The check and the result show under **Rows left out** or **Not loaded** which rows were not read. Row numbers are those of the file.
 
 ## Expected result
 

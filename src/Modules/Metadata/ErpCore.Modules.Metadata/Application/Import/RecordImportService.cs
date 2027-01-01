@@ -13,6 +13,7 @@ namespace ErpCore.Modules.Metadata.Application.Import;
 /// Loads the records of a file. A preview checks every row with the rules of a save and writes nothing. An apply checks the file again,
 /// saves nothing when any row is bad, and otherwise creates the rows one by one through <see cref="RecordService"/>, each in its own
 /// transaction as the form does; a row the company already has is skipped, so loading a file again adds only what is missing.
+/// A supplier the company has as a customer, or the other way round, gets the missing role and nothing else.
 ///
 /// A file holds names, tax IDs and phone numbers, and a parser's or the database's message can quote them: a failure is logged as the
 /// type of the exception and the number of the row, never the exception itself.
@@ -25,6 +26,7 @@ internal sealed partial class RecordImportService(
     IServiceScopeFactory scopes,
     ImportLock importLock,
     ImportSlot slot,
+    IImportMemory memories,
     ILogger<RecordImportService> logger)
 {
     /// <summary>How many of the other rows with the same record a row names: a file of one row repeated would name every row in every row.</summary>
@@ -57,13 +59,7 @@ internal sealed partial class RecordImportService(
 
         try
         {
-            var sheet = Read(content, isCsv);
-            if (sheet.IsFailure)
-            {
-                return Result.Failure<ImportReport>(ForCaller(sheet.Error!));
-            }
-
-            return await RunAsync(profile, sheet.Value, apply, choice, cancellationToken);
+            return await CheckAndSaveAsync(profile, content, isCsv, apply, choice, cancellationToken);
         }
         finally
         {
@@ -77,7 +73,7 @@ internal sealed partial class RecordImportService(
         byte[] content,
         bool isCsv,
         string? language,
-        ImportChoice choice,
+        ImportChoice said,
         CancellationToken cancellationToken)
     {
         var schema = await schemas.GetForImportAsync(profile, cancellationToken);
@@ -88,7 +84,7 @@ internal sealed partial class RecordImportService(
 
         var (chosen, _) = ImportTemplateTexts.For(language);
         var fields = new ImportFields(schema.Value.Definition, profile);
-        if (fields.WordProblem(choice) is { } wrong)
+        if (fields.WordProblem(said) is { } wrong)
         {
             return Result.Failure<ImportLook>(wrong);
         }
@@ -104,6 +100,7 @@ internal sealed partial class RecordImportService(
                 field.Options.Count == 0 ? null : [.. field.Options.Select(option => new ImportLookOption(option.Name, option.Label(chosen)))]));
         }
 
+        var memory = await memories.ReadAsync(profile.Entity, cancellationToken);
         if (!slot.TryTake())
         {
             return Result.Failure<ImportLook>(Busy);
@@ -111,16 +108,24 @@ internal sealed partial class RecordImportService(
 
         try
         {
-            var sheet = Read(content, isCsv);
-            return sheet.IsFailure
-                ? Result.Failure<ImportLook>(ForCaller(sheet.Error!))
-                : Result.Success(ImportLook.Of(
-                    sheet.Value,
-                    fields.Match(sheet.Value.Header, choice, ImportMatch.WidthOf(sheet.Value)),
-                    shown,
-                    _ => true,
-                    (name, text) => ImportCells.OptionsOf(fields.All.Single(field => field.Name == name), text, choice) is [var only] ? only : null,
-                    header => ImportWords.Elsewhere(header, ofCustomers: profile.Entity == "customer")));
+            var read = Read(content, isCsv, said, fields, memory);
+            if (read.IsFailure)
+            {
+                return Result.Failure<ImportLook>(read.Error!);
+            }
+
+            var choice = fields.Complete(memory, read.Value, said);
+            var matches = fields.Suggest(fields.Match(read.Value.Header, choice, ImportMatch.WidthOf(read.Value)), choice);
+            return Result.Success(ImportLook.Of(
+                fields.WithoutTotals(read.Value, ImportSuggestion.Agreed(matches), choice),
+                matches,
+                shown,
+                _ => true,
+                (name, text) => ImportCells.OptionsOf(fields.All.Single(field => field.Name == name), text, choice) is [var only] ? only : null,
+                fields.Elsewhere) with
+            {
+                Remembered = choice.Remembers,
+            });
         }
         finally
         {
@@ -130,13 +135,17 @@ internal sealed partial class RecordImportService(
 
     private static Error Busy { get; } = new("metadata.import_busy", "The server is reading another file; try again in a moment.");
 
-    private static Result<ImportSheet> Read(byte[] content, bool isCsv) => isCsv
-        ? ImportFileReader.ReadCsv(content, ImportProfile.Limits)
-        : ImportFileReader.ReadXlsx(content, ImportProfile.Limits);
+    private Result<ImportSheet> Read(byte[] content, bool isCsv, ImportChoice choice, ImportFields fields, ImportMemory memory)
+    {
+        var sheet = ImportFileReader.ReadTable(
+            content, isCsv, ImportProfile.Limits, choice, cell => fields.IsColumn(cell) || memory.KnowsColumn(cell));
+        return sheet.IsSuccess ? sheet : Result.Failure<ImportSheet>(ForCaller(sheet.Error!));
+    }
 
-    private async Task<Result<ImportReport>> RunAsync(
+    private async Task<Result<ImportReport>> CheckAndSaveAsync(
         ImportProfile profile,
-        ImportSheet sheet,
+        byte[] content,
+        bool isCsv,
         bool apply,
         ImportChoice choice,
         CancellationToken cancellationToken)
@@ -144,13 +153,18 @@ internal sealed partial class RecordImportService(
         var progress = new Progress();
         try
         {
-            var check = await CheckAsync(profile, sheet, choice, progress, cancellationToken);
+            var check = await CheckAsync(profile, content, isCsv, choice, progress, cancellationToken);
             if (check.IsFailure)
             {
                 return Result.Failure<ImportReport>(check.Error!);
             }
 
-            var preview = new ImportReport(false, [.. check.Value.Rows.Select(row => row.Report)], check.Value.NewGroups);
+            var preview = new ImportReport(false, [.. check.Value.Rows.Select(row => row.Report)], check.Value.NewGroups)
+            {
+                HeaderRow = check.Value.Sheet.HeaderRow,
+                Totals = check.Value.Sheet.LeftOut,
+                Remembered = check.Value.Remembers,
+            };
             if (!apply)
             {
                 return Result.Success(preview);
@@ -161,7 +175,12 @@ internal sealed partial class RecordImportService(
                     "metadata.import_rows_invalid",
                     "Some rows are not right, so nothing was saved.",
                     Extensions: new Dictionary<string, object?> { ["counts"] = preview.Counts, ["rows"] = preview.Rows }))
-                : Result.Success(await SaveAsync(profile, check.Value.Rows, progress, cancellationToken));
+                : Result.Success(await SaveAsync(profile, check.Value.Rows, progress, cancellationToken) with
+                {
+                    HeaderRow = preview.HeaderRow,
+                    Totals = preview.Totals,
+                    Remembered = preview.Remembered,
+                });
         }
         catch (Exception exception) when (!(exception is OperationCanceledException && cancellationToken.IsCancellationRequested))
         {
@@ -176,8 +195,9 @@ internal sealed partial class RecordImportService(
 
     private async Task<Result<CheckedFile>> CheckAsync(
         ImportProfile profile,
-        ImportSheet sheet,
-        ImportChoice choice,
+        byte[] content,
+        bool isCsv,
+        ImportChoice said,
         Progress progress,
         CancellationToken cancellationToken)
     {
@@ -187,13 +207,28 @@ internal sealed partial class RecordImportService(
             return Result.Failure<CheckedFile>(schema.Error!);
         }
 
+        var fields = new ImportFields(schema.Value.Definition, profile);
+        var memory = await memories.ReadAsync(profile.Entity, cancellationToken);
+        var read = Read(content, isCsv, said, fields, memory);
+        if (read.IsFailure)
+        {
+            return Result.Failure<CheckedFile>(read.Error!);
+        }
+
         var company = await profiles.GetCurrentAsync(cancellationToken)
             ?? throw new InvalidOperationException("The company of the request has no profile.");
-        var columns = new ImportFields(schema.Value.Definition, profile).Bind(sheet.Header, choice, ImportMatch.WidthOf(sheet));
+        var choice = fields.Complete(memory, read.Value, said);
+        var width = ImportMatch.WidthOf(read.Value);
+        var columns = fields.Bind(read.Value.Header, choice, width, read.Value.HeaderRow);
         if (columns.IsFailure)
         {
             return Result.Failure<CheckedFile>(columns.Error!);
         }
+
+        // Before the rows are judged: the corrected file is read the same way without asking again.
+        await memories.SaveAsync(profile.Entity, fields.New(memory, read.Value, said), cancellationToken);
+
+        var sheet = fields.WithoutTotals(read.Value, fields.Match(read.Value.Header, choice, width), choice);
 
         var provider = Provider(profile.Entity);
         var rows = new List<(ImportRow Row, JsonObject Data, string? Folder, List<ImportRowError> Errors)>(sheet.Rows.Count);
@@ -201,7 +236,7 @@ internal sealed partial class RecordImportService(
         {
             progress.Row = row.Number;
             var errors = new List<ImportRowError>();
-            var data = Values(row, columns.Value, choice, company.BaseCurrency, errors);
+            var data = Values(row, columns.Value, choice, company.BaseCurrency, errors, (field, values) => provider.DigitsOf(field, values, company.CountryCode));
             var folder = TakeFolder(data, profile);
             var check = await provider.CheckAsync(data, company.CountryCode, cancellationToken);
             foreach (var problem in check.Problems)
@@ -238,6 +273,7 @@ internal sealed partial class RecordImportService(
         }
 
         return Result.Success(new CheckedFile(
+            sheet,
         [
             .. rows.Select((row, index) =>
             {
@@ -271,22 +307,28 @@ internal sealed partial class RecordImportService(
                         Rows: others.Length > 0 ? others : null,
                         Products: note.Error.Extensions?.GetValueOrDefault("products"),
                         Total: note.Error.Extensions?.GetValueOrDefault("total"),
-                        Article: note.Error.Extensions?.GetValueOrDefault("article")));
+                        Article: note.Error.Extensions?.GetValueOrDefault("article"),
+                        Card: note.Error.Extensions?.GetValueOrDefault("card")));
                 }
 
                 var outcome = row.Errors.Count > 0
                     ? ImportOutcomes.Invalid
-                    : match.Existing is null ? ImportOutcomes.New : ImportOutcomes.Existing;
+                    : match.Joins is not null
+                        ? ImportOutcomes.Role
+                        : match.Existing is null ? ImportOutcomes.New : ImportOutcomes.Existing;
                 return new CheckedRow(
-                    new ImportRowReport(row.Row.Number, outcome, Text(row.Data, "name"), Text(row.Data, profile.Key), match.Existing, row.Errors)
+                    new ImportRowReport(row.Row.Number, outcome, Text(row.Data, "name"), Text(row.Data, profile.Key), match.Existing ?? match.Joins?.Record, row.Errors)
                     {
+                        ExistingName = match.Joins?.Name,
                         Warnings = warnings,
+                        Kind = match.Existing is null && match.Joins is null ? Text(row.Data, "kind") : null,
                     },
                     row.Data,
                     row.Folder);
             }),
         ],
-        missing));
+        missing,
+        choice.Remembers));
     }
 
     /// <summary>
@@ -306,9 +348,15 @@ internal sealed partial class RecordImportService(
 
     /// <summary>The row's cells as the record API takes them; an empty cell is a field the row leaves out.</summary>
     private static JsonObject Values(
-        ImportRow row, IReadOnlyList<ImportField?> columns, ImportChoice choice, Currency currency, List<ImportRowError> errors)
+        ImportRow row,
+        IReadOnlyList<ImportField?> columns,
+        ImportChoice choice,
+        Currency currency,
+        List<ImportRowError> errors,
+        Func<string, JsonObject, int?> digitsOf)
     {
         var data = new JsonObject();
+        var codes = new List<(string Field, int Column, ImportCell Cell)>();
         for (var index = 0; index < row.Cells.Count; index++)
         {
             var cell = row[index];
@@ -324,6 +372,14 @@ internal sealed partial class RecordImportService(
                 continue;
             }
 
+            // Kept even where it is refused below: the row shows what the cell holds, and is not taken for one without a code.
+            if (field.IsTextOnly && ImportCellRules.Unreadable(cell) is null && ImportCellRules.CodeText(cell) is { } code && code.All(char.IsAsciiDigit))
+            {
+                data[field.Name] = code;
+                codes.Add((field.Name, index + 1, cell));
+                continue;
+            }
+
             var (value, problem) = ImportCells.Read(field, cell, currency, choice);
             if (problem is null)
             {
@@ -331,30 +387,65 @@ internal sealed partial class RecordImportService(
             }
             else
             {
-                errors.Add(new ImportRowError(field.Name, index + 1, problem.Code, problem.Message));
+                var meant = problem.Extensions?.GetValueOrDefault("meant") as IReadOnlyList<string>;
+                errors.Add(new ImportRowError(
+                    field.Name, index + 1, problem.Code, problem.Message, Typed: meant is null ? null : cell.Text, Meant: meant));
+            }
+        }
+
+        // After the row's other cells: its country and kind say how long its tax ID is.
+        foreach (var (field, column, cell) in codes)
+        {
+            var needs = digitsOf(field, data);
+            if (cell.Text.Length < needs)
+            {
+                errors.Add(new ImportRowError(
+                    field,
+                    column,
+                    "metadata.import_cell_digits",
+                    $"The cell has {cell.Text.Length} digits and needs {needs}. A spreadsheet drops the zeros a number starts with: "
+                    + "format this column as text and write the whole number again.",
+                    Typed: cell.Text,
+                    Needs: needs));
+            }
+            else if (needs is null && cell.Kind == ImportCellKind.Number)
+            {
+                errors.Add(new ImportRowError(field, column, ImportCellRules.LostZeros.Code, ImportCellRules.LostZeros.Message));
             }
         }
 
         return data;
     }
 
-    /// <summary>Says what a cell holds that is none of its field's choices, and which ones there are.</summary>
+    /// <summary>
+    /// Says what a cell holds that is none of its field's choices, and which ones there are. A VAT rate is no list of the definition,
+    /// so only what was written is said here: the rates a company offers are the screen's to name.
+    /// </summary>
     private static void NameChoices(
         List<ImportRowError> errors, ImportRow row, IReadOnlyList<ImportField?> columns, ImportChoice choice)
     {
         for (var index = 0; index < errors.Count; index++)
         {
-            if (errors[index].Column is { } column
-                && column <= columns.Count
-                && columns[column - 1] is { Options.Count: > 0 } field
-                && !row[column - 1].IsEmpty
-                && ImportCells.OptionsOf(field, row[column - 1].Text, choice).Count != 1)
+            if (errors[index].Column is not { } column
+                || column > columns.Count
+                || columns[column - 1] is not { } field
+                || row[column - 1].IsEmpty)
+            {
+                continue;
+            }
+
+            var text = row[column - 1].Text;
+            if (field.Options.Count > 0 && ImportCells.OptionsOf(field, text, choice).Count != 1)
             {
                 errors[index] = errors[index] with
                 {
-                    Typed = ImportCellRules.Typed(row[column - 1].Text),
+                    Typed = ImportCellRules.Typed(text),
                     Allowed = [.. field.Options.Select(option => option.Name)],
                 };
+            }
+            else if (errors[index].Code is "catalog.vat_rate_invalid" or "catalog.vat_rate_disabled")
+            {
+                errors[index] = errors[index] with { Typed = ImportCellRules.Typed(text) };
             }
         }
     }
@@ -398,6 +489,12 @@ internal sealed partial class RecordImportService(
                 continue;
             }
 
+            if (report.Outcome == ImportOutcomes.Role)
+            {
+                progress.Done.Add(await JoinAsync(entity, report, cancellationToken));
+                continue;
+            }
+
             if (folders.TryGetValue(row, out var folder))
             {
                 // The tree changed since the check, and the row's path no longer says one folder.
@@ -423,9 +520,26 @@ internal sealed partial class RecordImportService(
         return new ImportReport(true, progress.Done, made);
     }
 
+    /// <summary>Gives the record the company has the role this file is of; one that got it in between is skipped like any other.</summary>
+    private async Task<ImportRowReport> JoinAsync(string entity, ImportRowReport report, CancellationToken cancellationToken)
+    {
+        await using var scope = Scope();
+        var provider = scope.ServiceProvider.GetRequiredService<RecordService>().Provider(entity)!;
+        var joined = await provider.JoinAsync(report.Existing!.Id, cancellationToken);
+        if (joined.IsSuccess)
+        {
+            return report with { Outcome = joined.Value ? ImportOutcomes.RoleAdded : ImportOutcomes.Skipped };
+        }
+
+        var errors = new List<ImportRowError>();
+        Add(errors, joined.Error!, []);
+        return report with { Outcome = ImportOutcomes.Failed, Errors = errors };
+    }
+
     /// <summary>
     /// A row that passed the check and was refused by the save. When someone created the record in between, the company has it and the row is
-    /// skipped like any other it has; a tax ID a supplier took in between, and every other refusal, is a failed row.
+    /// skipped like any other it has; a tax ID the other role took in between, and every other refusal, is a failed row: the check did not show that
+    /// a role would be added.
     /// </summary>
     private async Task<ImportRowReport> RefusedAsync(
         string entity,
@@ -445,7 +559,7 @@ internal sealed partial class RecordImportService(
                 return report with { Outcome = ImportOutcomes.Skipped, Existing = match.Existing };
             }
 
-            reason = match.Problem ?? refusal;
+            reason = match.Problem ?? match.Joins?.Otherwise ?? refusal;
         }
 
         var errors = new List<ImportRowError>();
@@ -530,7 +644,8 @@ internal sealed partial class RecordImportService(
         data[name] is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
 
     /// <summary>A checked file: its rows, and the folders its new rows name that the company does not have.</summary>
-    private sealed record CheckedFile(IReadOnlyList<CheckedRow> Rows, IReadOnlyList<string> NewGroups);
+    private sealed record CheckedFile(
+        ImportSheet Sheet, IReadOnlyList<CheckedRow> Rows, IReadOnlyList<string> NewGroups, bool Remembers);
 
     /// <summary>A checked row, the completed values a save would store, and the folder's path the file gives it.</summary>
     private sealed record CheckedRow(ImportRowReport Report, JsonObject Data, string? Folder);

@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react
 import { useState } from 'react'
 import { Dialog, Modal, ModalOverlay } from 'react-aria-components'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { matchesSearch } from './foldSearch'
 import { LookupField } from './LookupField'
 import { wrap } from './testing'
 
@@ -242,10 +243,14 @@ describe('Enter takes the row the list highlights while typing (ERPCO-752)', () 
   const listing = (rows: ReturnType<typeof row>[]) => (query: string, limit: number) =>
     Promise.resolve(rows.filter((one) => one.label.toLowerCase().includes(query.toLowerCase())).slice(0, limit))
 
-  async function typed(rows: ReturnType<typeof row>[], text: string, freeText?: boolean) {
+  // What the server answers since ERPCO-1020: everything that has each typed word, in any order.
+  const worded = (rows: ReturnType<typeof row>[]) => (query: string, limit: number) =>
+    Promise.resolve(rows.filter((one) => matchesSearch(one.label, query)).slice(0, limit))
+
+  async function typed(rows: ReturnType<typeof row>[], text: string, freeText?: boolean, found = listing) {
     const change = vi.fn()
     wrap(
-      <LookupField ariaLabel="Anbar" value="" label="" columns={['Ad']} freeText={freeText} search={listing(rows)} onChange={change} />,
+      <LookupField ariaLabel="Anbar" value="" label="" columns={['Ad']} freeText={freeText} search={found(rows)} onChange={change} />,
     )
     const field = screen.getByRole<HTMLInputElement>('combobox', { name: 'Anbar' })
     act(() => field.focus())
@@ -293,6 +298,19 @@ describe('Enter takes the row the list highlights while typing (ERPCO-752)', () 
 
     // At once: what is highlighted is taken, nothing is looked up again.
     expect(change.mock.calls.at(-1)?.[0]).toBe('w-1')
+  })
+
+  it.each([
+    ['listed', 0],
+    ['left out of a full list', 9],
+  ])('takes the name with the words as typed, %s, not an older one that only has each of them (ERPCO-1020)', async (_where, more) => {
+    const others = Array.from({ length: 1 + more }, (_, n) => row(`x-${n}`, `Boya ağ 1${n} l`))
+    const { field, change } = await typed([...others, row('b-1', 'Boya 1 l')], 'boya 1', false, worded)
+
+    expect(highlighted()).toBe('Boya 1 l')
+    fireEvent.keyDown(field, { key: 'Enter' })
+
+    expect(change.mock.calls.at(-1)?.[0]).toBe('b-1')
   })
 
   it('takes the highlighted row of a full list when no entry has the typed name', async () => {

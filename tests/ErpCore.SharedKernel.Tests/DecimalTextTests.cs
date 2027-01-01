@@ -44,6 +44,29 @@ public sealed class DecimalTextTests
     public void The_money_parser_refuses_a_fraction_of_a_cent(string text) =>
         Assert.False(DecimalText.TryParseAmount(text, out _));
 
+    /// <summary>One mark and three digits after it is a thousand to one person and a fraction to another (decision 217).</summary>
+    [Theory]
+    [InlineData("1.250", 2, "1250|1.25")]
+    [InlineData("1,250", 2, "1250|1.25")]
+    [InlineData("+12.500", 2, "12500|12.5")]
+    // A fraction of three decimals is no amount of money, and is written with four where four are taken.
+    [InlineData("1,005", 2, "1005")]
+    [InlineData("1,005", 4, "1005|1.0050")]
+    public void A_text_with_two_readings_names_them(string text, int places, string readings) =>
+        Assert.Equal(readings.Split('|'), DecimalText.TwoReadings(text, places));
+
+    [Theory]
+    [InlineData("0.125")]
+    [InlineData("1.25")]
+    [InlineData("1.2500")]
+    [InlineData("1250.000")]
+    [InlineData("1,250.00")]
+    [InlineData("-1.250")]
+    [InlineData("1250")]
+    [InlineData(null)]
+    public void A_text_with_one_reading_or_none_is_left_to_the_parser(string? text) =>
+        Assert.Null(DecimalText.TwoReadings(text));
+
     [Fact]
     public void An_amount_is_written_at_two_decimals_whatever_its_scale()
     {

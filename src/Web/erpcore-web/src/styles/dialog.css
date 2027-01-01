@@ -134,7 +134,9 @@
   margin-block-end: var(--space-2);
 }
 
-.dialog-body .field .field-error {
+/* What is wrong with a figure sits under its box, not under the label. */
+.dialog-body .field .field-error,
+.dialog-body .dialog-fields > label > small.error {
   grid-column: 2;
 }
 
@@ -406,7 +408,8 @@
   }
 
   .dialog-body .field .field-error,
-  .dialog-body .field .field-warning {
+  .dialog-body .field .field-warning,
+  .dialog-body .dialog-fields > label > small.error {
     grid-column: 1;
   }
 

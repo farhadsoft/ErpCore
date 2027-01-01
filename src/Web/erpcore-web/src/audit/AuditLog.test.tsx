@@ -84,7 +84,18 @@ describe('audit log (GH #123, item 6)', () => {
 
   it('offers the actions the company log records, and names them in the list', async () => {
     // Failed sign-ins and lockouts are written to the global log, which this screen never reads.
-    const recorded = ['profile_updated', 'logo_updated', 'format_updated', 'format_cleared', 'Erased']
+    const recorded = [
+      'profile_updated',
+      'logo_updated',
+      'format_updated',
+      'format_cleared',
+      'term_updated',
+      'timezone_updated',
+      'closed_updated',
+      'lifetime_updated',
+      'legal_updated',
+      'Erased',
+    ]
     server(() => json({ items: recorded.map((action, n) => entry(n, { action, changes: [] })), nextCursor: null }))
     show()
     await waitFor(() => expect(entries()).toHaveLength(recorded.length))
@@ -109,6 +120,22 @@ describe('audit log (GH #123, item 6)', () => {
     const names = entries().map((row) => row.querySelectorAll('td')[3].textContent!)
     expect(names.filter((name) => recorded.includes(name))).toEqual([])
     expect(new Set(names).size).toBe(recorded.length)
+  })
+
+  it('names a changed company setting as the settings screen does (ERPCO-939)', async () => {
+    const settings = [
+      ['defaultPaymentTermDays', az['settings.company.paymentTerm']],
+      ['timeZone', az['settings.company.timeZone']],
+      ['closedUntil', az['settings.company.closedUntil']],
+      ['sessionLifetimeHours', az['settings.session.hours']],
+    ]
+    const changes = settings.map(([field]) => ({ field, old: null, new: '1' }))
+    server(() => json({ items: [entry(1, { entityType: 'identity.company', action: 'term_updated', changes })], nextCursor: null }))
+    show()
+    await waitFor(() => expect(entries()).toHaveLength(1))
+
+    const names = settings.map(([, label]) => label)
+    expect(entries()[0].querySelectorAll('td')[6].textContent).toBe(names.join(', '))
   })
 
   it('shows who changed what, each change as field, old and new', async () => {

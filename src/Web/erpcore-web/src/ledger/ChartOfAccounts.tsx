@@ -4,7 +4,7 @@ import { ForbiddenError } from '../auth/apiFetch'
 import { useAuth } from '../auth/AuthProvider'
 import { can } from '../auth/session'
 import { DocumentDialog } from '../documents/DocumentDialog'
-import { foldSearch } from '../documents/foldSearch'
+import { matchesSearch } from '../documents/foldSearch'
 import { LookupField } from '../documents/LookupField'
 import { message, type MessageKey } from '../i18n/locale'
 import { useReason } from '../i18n/useProblemTitle'
@@ -164,9 +164,9 @@ function AccountDialog({
   // The parent is picked from the chart already on screen, by code or name.
   const searchParents = useCallback(
     async (query: string) => {
-      const wanted = foldSearch(query.trim())
+      const wanted = query.trim()
       return accounts
-        .filter((option) => foldSearch(`${option.code} ${option.name}`).includes(wanted))
+        .filter((option) => matchesSearch(`${option.code} ${option.name}`, wanted))
         .map((option) => ({ id: option.code, label: parentName(accounts, option.code), cells: [option.code, option.name] }))
     },
     [accounts],

@@ -6,7 +6,8 @@ namespace ErpCore.Modules.Metadata.Application.Import;
 /// <summary>
 /// What a file may carry for one entity. <see cref="Unsupported"/> fields exist but are not loaded from a file yet;
 /// <see cref="Defaulted"/> ones are required of a record but not of a row, because the module fills them in; a
-/// <see cref="TextOnly"/> value loses its leading zeros in a number cell, so it is refused there. <see cref="Key"/> is the field a
+/// <see cref="TextOnly"/> value loses its leading zeros in a number cell, so it is refused there unless it has all the digits its
+/// country gives it (<see cref="ErpCore.Infrastructure.Records.IRecordProvider.DigitsOf"/>). <see cref="Key"/> is the field a
 /// person finds the record by. A <see cref="Needed"/> field must be in every row although a record may be saved without it: a product's
 /// code can come from the company's rule, but a file loaded twice finds its products by the code. A <see cref="Folder"/> field holds
 /// the path of a folder in a file and the folder's id in a record; the definition hides it from the form, and a file carries it.
@@ -53,10 +54,10 @@ internal sealed record ImportProfile(
             ["article"] = ["Article number", "Артикул товара", "Nr katalogowy"],
             ["group"] =
             [
-                "Qrupu", "Məhsul qrupu", "Məhsulun qrupu", "Mal qrupu", "Malın qrupu", "Kateqoriya",
-                "Product group", "Category",
-                "Група товарів", "Категорія", "Группа", "Группа товаров", "Категория",
-                "Grupa towarowa", "Kategoria",
+                "Qrupu", "Qrup adı", "Qrupun adı", "Məhsul qrupu", "Məhsulun qrupu", "Mal qrupu", "Malın qrupu", "Kateqoriya",
+                "Product group", "Group name", "Category",
+                "Група товарів", "Назва групи", "Категорія", "Группа", "Название группы", "Группа товаров", "Категория",
+                "Grupa towarowa", "Nazwa grupy", "Kategoria",
             ],
             ["unit"] = ImportWords.Unit,
         },
@@ -78,6 +79,14 @@ internal sealed record ImportProfile(
         },
     };
 
+    private static readonly string[] TaxIdWords =
+        ["VOEN", "Vergi nömrəsi", "Tax number", "ЄДРПОУ", "РНОКПП", "Податковий номер", "ИНН"];
+
+    private static readonly string[] EmailWords = ["E-mail", "Elektron poçt", "Mail", "Ел. пошта", "Электронная почта", "Эл. почта"];
+
+    private static readonly string[] PhoneWords =
+        ["Telefonu", "Telefon nömrəsi", "Tel", "Mobil", "Phone number", "Тел", "Номер телефону", "Номер телефона", "Nr telefonu"];
+
     private static readonly ImportProfile Customer = new(
         "customer",
         "taxId",
@@ -95,9 +104,33 @@ internal sealed record ImportProfile(
                 "Покупець", "Клієнт", "Контрагент", "Найменування", "Покупатель", "Клиент", "Наименование", "Название",
                 "Klient", "Nabywca", "Kontrahent", "Nazwa klienta",
             ],
-            ["taxId"] = ["VOEN", "Vergi nömrəsi", "Tax number", "ЄДРПОУ", "РНОКПП", "Податковий номер", "ИНН"],
-            ["email"] = ["E-mail", "Elektron poçt", "Mail", "Ел. пошта", "Электронная почта", "Эл. почта"],
-            ["phone"] = ["Telefonu", "Telefon nömrəsi", "Tel", "Mobil", "Phone number", "Тел", "Номер телефону", "Номер телефона", "Nr telefonu"],
+            ["taxId"] = TaxIdWords,
+            ["email"] = EmailWords,
+            ["phone"] = PhoneWords,
+        },
+    };
+
+    private static readonly ImportProfile Supplier = new(
+        "supplier",
+        "taxId",
+        new HashSet<string>(StringComparer.Ordinal) { "group", "isActive" },
+        new HashSet<string>(StringComparer.Ordinal) { "country", "kind" },
+        new HashSet<string>(StringComparer.Ordinal) { "taxId" },
+        new HashSet<string>(StringComparer.Ordinal))
+    {
+        ColumnWords = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal)
+        {
+            ["name"] =
+            [
+                "Adı", "Təchizatçı", "Təchizatçının adı", "Təchizatçı adı", "Malsatan", "Malsatanın adı", "Kontragent",
+                "Supplier", "Supplier name", "Vendor", "Vendor name",
+                "Постачальник", "Продавець", "Контрагент", "Найменування",
+                "Поставщик", "Продавец", "Наименование", "Название",
+                "Dostawca", "Sprzedawca", "Kontrahent", "Nazwa dostawcy",
+            ],
+            ["taxId"] = TaxIdWords,
+            ["email"] = EmailWords,
+            ["phone"] = PhoneWords,
         },
     };
 
@@ -106,6 +139,7 @@ internal sealed record ImportProfile(
     {
         "product" => Product,
         "customer" => Customer,
+        "supplier" => Supplier,
         _ => null,
     };
 

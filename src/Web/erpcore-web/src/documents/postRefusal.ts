@@ -1,7 +1,9 @@
 import type { IntlShape } from 'react-intl'
+import { formatDate, type DisplayFormat } from '../i18n/format'
 import { message, type MessageKey } from '../i18n/locale'
 import { inSentence, type Said } from '../i18n/useProblemTitle'
 import { oneShort, oneUnit, ProblemError, type StockShortage, type UnitLine } from '../metadata/api'
+import { quantityText } from '../reporting/quantityText'
 import type { InvoiceDetail } from '../sales/api'
 import { isBlankLine, unitOfLine, type Draft } from './draft'
 import { fieldFaults, lineSaid, priceItems } from './lineSaid'
@@ -59,9 +61,40 @@ export function shortCells(cause: unknown, sent: Draft, at: Refused | null): Ref
   const lines = sent.lines.filter((row) => !isBlankLine(row))
   // One short line carries no number of its own: it is the one the refusal points at.
   const only = !shortage.all && at && 'key' in at && at.field === 'quantity' ? sent.lines.find((row) => row.key === at.key) : undefined
-  return (shortage.all ?? [shortage]).flatMap(({ line, available, requested }) => {
+  const marks = (shortage.all ?? [shortage]).flatMap(({ line, available, requested, otherStates, characteristicId }) => {
     const row = line === undefined ? only : lines[line]
-    return row ? [{ field: 'quantity', key: row.key, line: sent.lines.indexOf(row) + 1, short: { available, requested } }] : []
+    const short = { available, requested, ...(otherStates?.length && { otherStates }), ...(characteristicId && { series: true }) }
+    return row ? [{ field: 'quantity' as const, key: row.key, line: sent.lines.indexOf(row) + 1, short }] : []
+  })
+  // In the table's order, whatever order the server listed them in: the form goes to the first one.
+  return marks.sort((a, b) => a.line - b.line)
+}
+
+/**
+ * The short marks with words for the box at the top, for a press that also found something else wrong: the line's goods, what
+ * is left of what was asked, and what to do (decision 174). Under its line each one still says it.
+ */
+export function withShortWords(
+  intl: IntlShape,
+  format: DisplayFormat,
+  draft: Draft,
+  marks: Refused[],
+  mayReceive: boolean,
+): Refused[] {
+  return marks.map((mark) => {
+    if (!('key' in mark) || !mark.short) return mark
+    const line = draft.lines.find((row) => row.key === mark.key)
+    if (!line) return mark
+    const unit = unitOfLine(line)
+    const { available, requested, series } = mark.short
+    const some = Number(available) > 0
+    const advice = series ? 'series.shortAdvice' : some ? shortStockAdvice(mayReceive) : 'form.availability.next.none'
+    const found = intl.formatMessage(message(some ? 'form.line.short.some' : 'form.line.short.none'), {
+      available: quantityText(intl, format, available, unit),
+      requested: quantityText(intl, format, requested, unit),
+    })
+    const reason = `${found} ${intl.formatMessage(message(advice))}`
+    return { ...mark, said: intl.formatMessage(message('lineRefusal.named'), { product: line.productLabel, reason }) }
   })
 }
 
@@ -97,6 +130,28 @@ export function keptAsDraft(intl: IntlShape, said: Said, cause: unknown, kind: I
   if (kind !== 'invoice' || !(cause instanceof ProblemError) || cause.status >= 500 || MAY_BE_POSTED.includes(cause.code ?? '')) return said
   const note = intl.formatMessage(message('form.keptAsDraft'))
   return { ...said, next: said.next ? `${note} ${said.next}` : note }
+}
+
+/**
+ * A post refused because the books are closed names its document and says both ways out (decision 224): the closing date
+ * moves back, or the document's date changes. `name` is what a goods receipt is called; a sale passes none. A refusal that
+ * points at the date of the money is about that, and is said as it was.
+ */
+export function closedNamed(
+  intl: IntlShape,
+  format: DisplayFormat,
+  said: Said,
+  cause: unknown,
+  document: { name?: string; date: string; party?: string | null },
+): Said {
+  if (!(cause instanceof ProblemError) || cause.price?.code !== 'identity.period_closed' || Object.keys(cause.errors).some((pointer) => pointer.startsWith('/payment'))) return said
+  const date = formatDate(document.date, format)
+  const text = intl.formatMessage(message(document.name ? 'form.postClosed' : 'form.postClosed.sale'), {
+    document: document.name,
+    of: document.party ? `${date}, ${document.party}` : date,
+    closed: formatDate(cause.price.closedUntil, format),
+  })
+  return { ...said, text }
 }
 
 /**

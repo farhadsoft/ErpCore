@@ -10,8 +10,8 @@ import { listInvoices, type InvoiceLine } from '../sales/api'
 const NAMED = 2
 
 /**
- * The window "Create" of Qaytarmalar opens: the company's posted invoices, newest first, searched by number or customer. It only
- * chooses the invoice; the credit note form that follows sends what it sends from the invoice itself, and the server refuses
+ * The window "Create" of Qaytarmalar opens: the company's posted invoices, newest first, searched by number, customer, goods or
+ * total. It only chooses the invoice; the credit note form that follows sends what it sends from the invoice itself, and the server refuses
  * an invoice that cannot be returned.
  */
 export function InvoicePicker({ onChoose, onClose }: { onChoose: (invoiceId: string) => void; onClose: () => void }) {

@@ -377,14 +377,22 @@ export interface ReconciliationLine {
   tone: 'match' | 'calm' | 'warn'
   heading?: Banner
   text: Banner
+  /** Month end is where the reader of the journal goes on from here. */
+  monthEnd?: true
 }
 
 /**
  * The stock tab's line (GH #42): stock value against the journal's inventory account. Refused and pending postings come first, as
  * everywhere. A count is blamed only when the whole difference is the count amount, because other things can make one too. A
- * filtered report has no comparison: these figures are the whole company's while the table is not.
+ * filtered report has no comparison: these figures are the whole company's while the table is not. Who reads the journal is not
+ * told to try later or to ask the accountant: they get Month end (decision 224).
  */
-export function stockReconciliationLine(reconciliation: Reconciliation, format: DisplayFormat, filtered: boolean): ReconciliationLine | null {
+export function stockReconciliationLine(
+  reconciliation: Reconciliation,
+  format: DisplayFormat,
+  filtered: boolean,
+  readsJournal = false,
+): ReconciliationLine | null {
   const { currency, matches, subLedger, ledger, difference, notPostedToLedger } = reconciliation
   if (reconciliation.unresolvedFailures > 0 || reconciliation.pendingPostings > 0) {
     return { tone: 'warn', text: reconciliationBanner(reconciliation, format)! }
@@ -409,18 +417,22 @@ export function stockReconciliationLine(reconciliation: Reconciliation, format: 
   }
   const counted = Number(notPostedToLedger) !== 0
 
+  const onward = readsJournal ? { monthEnd: true as const } : {}
   if (counted && Number(rest) === 0) {
     return {
       tone: 'calm',
       heading: { key: 'reports.stock.ledger.countsTitle', values },
-      text: { key: 'reports.stock.ledger.counts', values },
+      text: { key: readsJournal ? 'reports.stock.ledger.counts.journal' : 'reports.stock.ledger.counts', values },
+      ...onward,
     }
   }
 
+  const found = counted ? 'reports.stock.ledger.partly' : 'reports.stock.ledger.unexplained'
   return {
     tone: 'warn',
     heading: { key: 'reports.stock.ledger.differsTitle', values },
-    text: { key: counted ? 'reports.stock.ledger.partly' : 'reports.stock.ledger.unexplained', values },
+    text: { key: readsJournal ? `${found}.journal` : found, values },
+    ...onward,
   }
 }
 

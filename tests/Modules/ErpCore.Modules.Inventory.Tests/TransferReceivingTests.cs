@@ -175,6 +175,33 @@ public sealed class TransferReceivingTests
     }
 
     [Fact]
+    public void More_lines_than_a_document_holds_are_refused_in_one_sentence()
+    {
+        SentLine[] sent = [Line(5m, 50m)];
+
+        var refused = TransferReceiving.Plan(sent, Input([.. Enumerable.Range(1, 501).Select(line => Entry(line))])).Error!;
+
+        Assert.Equal("A document has at most 500 lines.", refused.Message);
+    }
+
+    [Fact]
+    public void Every_fault_is_said_at_once_under_its_line_and_product()
+    {
+        SentLine[] sent = [Line(5m, 50m) with { Product = "F-1 Flour" }, Line(2m, 2m) with { Product = "S-1 Sugar" }, Line(1m, 1m)];
+
+        var refused = TransferReceiving.Plan(sent, Input(Entry(1, good: 6m), Entry(2, good: 1m, extra: 1m), Entry(9))).Error!;
+
+        Assert.Equal("inventory.transfer_more_than_open", refused.Code);
+        Assert.Contains("Line 1, F-1 Flour: 6 is entered, only 5 is still on the way", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("Line 2, S-1 Sugar: extra is what came above", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("The transfer has no line 9: its lines are numbered from 1 to 3.", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("Line 3: not entered.", refused.Message, StringComparison.Ordinal);
+        Assert.Equal(
+            ["/lines", "/lines/0/good", "/lines/1/extra", "/lines/2/lineNo"],
+            refused.Fields!.Keys.Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
     public void A_transfer_with_nothing_left_writes_no_receipt()
     {
         var planned = TransferReceiving.Plan([Line(2m, 4m, closed: 2m)], Input(Entry()));

@@ -9,6 +9,7 @@ import {
 } from '../metadata/fields'
 import type { EntityDefinition, FieldDefinition, FieldErrors, Money } from '../metadata/types'
 import { useUnsavedChanges } from '../unsaved'
+import { useAmountMark } from './amountMark'
 import { useFormValidation, type Problem } from './formValidation'
 import { ReferencePicker } from './ReferencePicker'
 import { useWindowState } from './windowContext'
@@ -79,6 +80,7 @@ export function MetadataForm({
   const { key: windowKey } = useWindowState()
   const ids = windowKey === null ? '' : `${windowKey}-`
   const t = (key: MessageKey) => intl.formatMessage(message(key))
+  const amountMark = useAmountMark()
   const validation = useFormValidation({ ownPatterns: true, also: ownChecks })
   const formRef = useRef<HTMLFormElement>(null)
   // A form a reload would throw away: anything typed, chosen or toggled here counts until the parent unmounts it after a save.
@@ -116,8 +118,11 @@ export function MetadataForm({
       if (field.type === 'money') {
         const amount = text(form.get(`${field.name}.amount`))
         if (amount === '') return []
+        // What was stored is not "typed": only a value put into the box is asked about.
+        const mark = amount === initialMoney(initial, field.name).amount ? null : amountMark(amount)
+        const marked = mark === null ? [] : problemAt(formElement, field, 'amount', mark).map((one) => ({ ...one, saidBelow: below(field.name) }))
         return [
-          ...(decimal(field).test(amount) ? [] : wrongFormat('amount')),
+          ...(mark !== null ? marked : decimal(field).test(amount) ? [] : wrongFormat('amount')),
           ...(text(form.get(`${field.name}.currency`)) === '' ? problemAt(formElement, field, 'currency', t('validation.required')) : []),
         ]
       }

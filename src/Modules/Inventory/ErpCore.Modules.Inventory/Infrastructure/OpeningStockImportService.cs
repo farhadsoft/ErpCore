@@ -40,6 +40,7 @@ internal sealed partial class OpeningStockImportService(
     IIdempotencyRecorder idempotency,
     ImportLock importLock,
     ImportSlot slot,
+    IImportMemory memories,
     ILogger<OpeningStockImportService> logger) : IOpeningStockImport
 {
     /// <summary>What the import lock calls this load; one runs at a time in a company.</summary>
@@ -74,12 +75,12 @@ internal sealed partial class OpeningStockImportService(
 
                 var unnamed = await stock.UnnamedAsync(file.Rows, file.AsOf, cancellationToken);
                 return Result.Success(new OpeningFilePreview(
-                    file.AsOf, file.Currency, await CheckAsync(file, cancellationToken), unnamed.First, unnamed.Count));
+                    file.AsOf, file.Currency, await CheckAsync(file, cancellationToken), unnamed.First, unnamed.Count, file.HeaderRow, file.Totals, file.Remembered));
             },
             cancellationToken);
 
     public async Task<Result<ImportLook>> LookAsync(
-        byte[] content, bool isCsv, string? language, ImportChoice choice, CancellationToken cancellationToken)
+        byte[] content, bool isCsv, string? language, ImportChoice said, CancellationToken cancellationToken)
     {
         if (await profiles.GetCurrentAsync(cancellationToken) is not { } company)
         {
@@ -89,11 +90,20 @@ internal sealed partial class OpeningStockImportService(
         var characteristicsInUse = await UsesCharacteristicsAsync(cancellationToken);
         var vatPayer = await vatStatus.IsPayerOnAsync(CompanyTime.Today(clock.UtcNow, company.TimeZone), cancellationToken);
         var seesCost = await costs.CanReadAsync(cancellationToken);
-        return Opened(content, isCsv, sheet => Result.Success(ImportLook.Of(
-            sheet,
-            OpeningFileReader.Match(sheet, choice),
-            OpeningStockTemplate.Fields(language, characteristicsInUse, vatPayer),
-            field => seesCost || field is not (null or OpeningFileReader.UnitCost))));
+        var memory = await memories.ReadAsync(ImportKinds.OpeningStock, cancellationToken);
+        return Opened(content, isCsv, said, memory, sheet =>
+        {
+            var choice = OpeningFileReader.Complete(memory, sheet, said);
+            var matches = OpeningFileReader.Suggest(OpeningFileReader.Match(sheet, choice), choice);
+            return Result.Success(ImportLook.Of(
+                ImportTotals.Without(sheet, ImportSuggestion.Agreed(matches), OpeningFileReader.Code, choice),
+                matches,
+                OpeningStockTemplate.Fields(language, characteristicsInUse, vatPayer),
+                field => seesCost || field is not (null or OpeningFileReader.UnitCost)) with
+            {
+                Remembered = choice.Remembers,
+            });
+        });
     }
 
     public async Task<Result<OpeningFileLoad>> ApplyAsync(
@@ -301,23 +311,35 @@ internal sealed partial class OpeningStockImportService(
             }
         }
 
-        var read = Opened(content, isCsv, sheet => OpeningFileReader.Read(sheet, choice.Columns, warehouse));
+        var seesCost = await costs.CanReadAsync(cancellationToken);
+        var memory = await memories.ReadAsync(ImportKinds.OpeningStock, cancellationToken);
+        var read = Opened(content, isCsv, choice.Columns, memory, sheet =>
+        {
+            var columns = OpeningFileReader.Complete(memory, sheet, choice.Columns);
+            var table = OpeningFileReader.WithoutTotals(sheet, columns);
+            var rows = OpeningFileReader.Read(table, columns, warehouse);
+            return rows.IsSuccess
+                ? Result.Success(new ReadTable(
+                    rows.Value,
+                    table.HeaderRow,
+                    table.LeftOut,
+                    columns.Remembers,
+                    OpeningFileReader.New(memory, sheet, choice.Columns, seesCost)))
+                : Result.Failure<ReadTable>(rows.Error!);
+        });
         if (read.IsFailure)
         {
             return Result.Failure<OpeningFile>(read.Error!);
         }
 
-        var rows = read.Value;
+        var (rows, headerRow, totals, remembered, chosen) = read.Value;
 
-        // With the codes a row may have meant, had it lost the zeros it starts with: a refusal names them, and no row is loaded by one.
-        string[] warehouseCodes =
-        [
-            .. rows.Select(row => row.WarehouseCode).OfType<string>().Distinct(StringComparer.Ordinal)
-                .SelectMany(code => ImportLostZeros.Candidates(code).Prepend(code)).Distinct(StringComparer.Ordinal),
-        ];
+        // Before the rows are judged: the corrected file is read the same way without asking again.
+        await memories.SaveAsync(ImportKinds.OpeningStock, chosen, cancellationToken);
+
         string[] productCodes = [.. rows.Select(row => row.ProductCode).OfType<string>().Distinct(StringComparer.Ordinal)];
+        // All of them: a row may name its warehouse by the name, and a refusal names the codes there are.
         var warehouses = await db.Warehouses.AsNoTracking()
-            .Where(warehouse => warehouseCodes.Contains(warehouse.Code))
             .Select(warehouse => new OpeningWarehouse(warehouse.Id.Value, warehouse.Code, warehouse.Name, warehouse.IsActive))
             .ToListAsync(cancellationToken);
         var known = await products.GetByCodesAsync(productCodes, cancellationToken);
@@ -339,7 +361,7 @@ internal sealed partial class OpeningStockImportService(
         // The rules above found the company, so it has a profile.
         var profile = await profiles.GetCurrentAsync(cancellationToken)
             ?? throw new InvalidOperationException("The company of the request has no profile.");
-        return Result.Success(new OpeningFile(date.Value, profile.BaseCurrency, rows));
+        return Result.Success(new OpeningFile(date.Value, profile.BaseCurrency, rows, headerRow, totals, remembered));
     }
 
     /// <summary>What the file's values mean, read without creating anything.</summary>
@@ -367,7 +389,8 @@ internal sealed partial class OpeningStockImportService(
     }
 
     /// <summary>Reads the file in the one slot every import shares, and gives the slot back before anything is posted.</summary>
-    private Result<T> Opened<T>(byte[] content, bool isCsv, Func<ImportSheet, Result<T>> read)
+    private Result<T> Opened<T>(
+        byte[] content, bool isCsv, ImportChoice choice, ImportMemory memory, Func<ImportSheet, Result<T>> read)
     {
         if (!slot.TryTake())
         {
@@ -377,9 +400,8 @@ internal sealed partial class OpeningStockImportService(
 
         try
         {
-            var sheet = isCsv
-                ? ImportFileReader.ReadCsv(content, OpeningFileReader.Limits)
-                : ImportFileReader.ReadXlsx(content, OpeningFileReader.Limits);
+            var sheet = ImportFileReader.ReadTable(
+                content, isCsv, OpeningFileReader.Limits, choice, cell => OpeningFileReader.IsColumn(cell) || memory.KnowsColumn(cell));
             return sheet.IsSuccess ? read(sheet.Value) : Result.Failure<T>(ForCaller(sheet.Error!));
         }
         finally
@@ -448,7 +470,21 @@ internal sealed partial class OpeningStockImportService(
         return error with { Extensions = null };
     }
 
-    private sealed record OpeningFile(DateOnly AsOf, Currency Currency, IReadOnlyList<OpeningFileRow> Rows);
+    /// <summary>The rows of a file as they are read, and what of the person's choices is new.</summary>
+    private sealed record ReadTable(
+        IReadOnlyList<OpeningFileRow> Rows,
+        int HeaderRow,
+        IReadOnlyList<ImportTotalRow> Totals,
+        bool Remembered,
+        IReadOnlyList<ImportRemembered> Chosen);
+
+    private sealed record OpeningFile(
+        DateOnly AsOf,
+        Currency Currency,
+        IReadOnlyList<OpeningFileRow> Rows,
+        int HeaderRow,
+        IReadOnlyList<ImportTotalRow> Totals,
+        bool Remembered);
 
     private static partial class Log
     {

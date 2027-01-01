@@ -14,8 +14,12 @@ internal sealed class LedgerBalanceQuery(
     LedgerDbContext db,
     ITenantContext tenant,
     ITenantProfileQuery profiles,
-    JournalSums journal) : ILedgerBalanceQuery
+    JournalSums journal,
+    UnpostedStatus unposted) : ILedgerBalanceQuery
 {
+    /// <summary>How many ids one lookup asks for.</summary>
+    private const int Chunk = 10_000;
+
     public async Task<LedgerTurnover> TurnoverAsync(
         string role,
         DateOnly? from,
@@ -81,6 +85,35 @@ internal sealed class LedgerBalanceQuery(
         var ids = await query.Select(entry => entry.SourceEventId).ToListAsync(cancellationToken);
         return ids.ToHashSet();
     }
+
+    public async Task<IReadOnlySet<Guid>> PostedAmongAsync(
+        IReadOnlyCollection<string> sourceTypes,
+        IReadOnlyCollection<Guid> sourceIds,
+        DateOnly? until,
+        CancellationToken cancellationToken)
+    {
+        // Plan I: bound a report read so a runaway query is cancelled, not left holding a connection.
+        db.Database.SetCommandTimeout(TimeSpan.FromSeconds(60));
+        ArgumentNullException.ThrowIfNull(sourceTypes);
+        ArgumentNullException.ThrowIfNull(sourceIds);
+
+        var types = sourceTypes.ToArray();
+        var posted = new HashSet<Guid>();
+        foreach (var ids in sourceIds.Chunk(Chunk))
+        {
+            posted.UnionWith(await db.JournalEntries.AsNoTracking()
+                .Where(entry => types.Contains(entry.SourceType)
+                    && ids.Contains(entry.SourceEventId)
+                    && (until == null || entry.Date <= until))
+                .Select(entry => entry.SourceEventId)
+                .ToListAsync(cancellationToken));
+        }
+
+        return posted;
+    }
+
+    public DateTimeOffset? PostedBefore() =>
+        tenant.Current is { } company ? unposted.BookedBefore(company) : null;
 
     public async Task<IReadOnlySet<Guid>> FailedSourceIdsAsync(string sourceType, CancellationToken cancellationToken)
     {

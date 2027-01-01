@@ -185,6 +185,52 @@ public sealed class OpeningFileTests
         Assert.Equal((typed, withoutCost), (error.Typed, error.WithoutCost().Typed));
     }
 
+    /// <summary>"1.250" is a thousand to one file and a fraction to another, so a cost written so is not guessed (decision 217).</summary>
+    [Theory]
+    [InlineData("MAIN,P-1,5,1.250", "1.250")]
+    [InlineData("MAIN,P-1,5,\"1,250\"", "1,250")]
+    public void A_cost_with_one_mark_and_three_digits_is_refused_with_both_readings(string row, string typed)
+    {
+        var error = Assert.Single(Assert.Single(Rows($"{Header}\n{row}")).Errors);
+
+        Assert.Equal(("inventory.opening_row_amount_mark", "unitCost", typed), (error.Code, error.Field, error.Typed));
+        Assert.Equal(["1250", "1.25"], error.Meant);
+        var hidden = error.WithoutCost();
+        Assert.Equal((null, null), (hidden.Typed, hidden.Meant));
+    }
+
+    /// <summary>The rule is money's: a quantity of one and a quarter is written "1.250", and a number cell says what it holds.</summary>
+    [Fact]
+    public void Three_digits_are_taken_for_a_quantity_and_from_a_number_cell()
+    {
+        var quantity = Assert.Single(Rows($"{Header}\nMAIN,P-1,1.250,4"));
+        var cells = Cells("MAIN,P-1,5,0");
+        cells[3] = new ImportCell(ImportCellKind.Number, "1.250");
+        var number = Assert.Single(OpeningFileReader.Read(new ImportSheet(Cells(Header), [new ImportRow(2, cells)])).Value);
+
+        Assert.Empty(quantity.Errors);
+        Assert.Equal(1.25m, quantity.Quantity);
+        Assert.Empty(number.Errors);
+        Assert.Equal(1.25m, number.UnitCost);
+    }
+
+    /// <summary>The template writes a cost as text, so a cost of three decimals must not come back as one that is refused.</summary>
+    [Fact]
+    public void A_cost_of_three_decimals_in_the_template_is_read_back()
+    {
+        var file = OpeningStockTemplate.Write(
+            new Currency("AZN"),
+            "en",
+            characteristics: false,
+            vatPayer: true,
+            new OpeningGoods("MAIN", 1, 1, [new OpeningGoodsRow("A", "Cable", "KGM", 1.255m), new("B", "Cable", "KGM", 1.25m)]));
+
+        var rows = OpeningFileReader.Read(ImportFileReader.ReadXlsx(file.Content, OpeningFileReader.Limits).Value).Value;
+
+        Assert.All(rows, row => Assert.Empty(row.Errors));
+        Assert.Equal([1.255m, 1.25m], rows.Select(row => row.UnitCost));
+    }
+
     [Fact]
     public void A_cost_of_zero_is_sent_back_only_with_the_right()
     {
@@ -344,6 +390,171 @@ public sealed class OpeningFileTests
 
         var column = Assert.Single((IReadOnlyList<ImportHeaderProblem>)refused.Error!.Extensions!["columns"]!);
         Assert.Equal(("warehouse", "missing"), (column.Field, column.Problem));
+    }
+
+    /// <summary>The stock report of another program: a title, an empty row, the names, the goods and their total (ERPCO-995).</summary>
+    [Fact]
+    public void A_title_and_a_total_row_are_not_read_as_stock()
+    {
+        var choice = ImportChoice.Parse("3:unitCost", null).Value;
+        var sheet = ImportFileReader.ReadTable(
+            Encoding.UTF8.GetBytes("Qalıq hesabatı\n\nKod,Qalıq,Alış\nP-1,5,10\nCəmi,5,\n"),
+            isCsv: true,
+            OpeningFileReader.Limits,
+            choice,
+            OpeningFileReader.IsColumn).Value;
+
+        var table = OpeningFileReader.WithoutTotals(sheet, choice);
+
+        Assert.Equal(3, table.HeaderRow);
+        Assert.Equal([new ImportTotalRow(5, "Cəmi")], table.LeftOut);
+        var row = Assert.Single(OpeningFileReader.Read(table, choice, "MAIN").Value);
+        Assert.Equal((4, "P-1", 5m, 10m), (row.Number, row.ProductCode, row.Quantity, row.UnitCost));
+        Assert.Empty(row.Errors);
+    }
+
+    /// <summary>What a look proposes is not what a check reads: see A_purchase_price_is_not_taken_for_the_cost (ERPCO-996).</summary>
+    [Fact]
+    public void An_article_and_a_purchase_price_are_suggested_for_the_code_and_the_cost()
+    {
+        var sheet = ImportFileReader.ReadCsv(Encoding.UTF8.GetBytes("Artikul,Qalıq,Alış qiyməti,Satış qiyməti\nP-1,5,10,15\n"), OpeningFileReader.Limits).Value;
+
+        var matches = OpeningFileReader.Suggest(OpeningFileReader.Match(sheet, ImportChoice.None), ImportChoice.None);
+
+        Assert.Equal(["code suggested", "quantity ", "unitCost suggested", " unknown"], matches.Select(match => $"{match.Field} {match.Problem}"));
+    }
+
+    /// <summary>One warehouse for every row (ERPCO-994) is said of this file; the next one may hold the stock of two (ERPCO-996).</summary>
+    [Theory]
+    [InlineData("Anbar", false)]
+    [InlineData("Filial", true)]
+    public void A_warehouse_column_that_is_left_out_is_not_remembered(string header, bool isRemembered)
+    {
+        var sheet = ImportFileReader.ReadCsv(Encoding.UTF8.GetBytes($"{header},Kod,Qeyd\nDepo,P-1,x\n"), OpeningFileReader.Limits).Value;
+        var memory = isRemembered ? new ImportMemory([new ImportRemembered(string.Empty, ImportRemembered.MarkOf(header), "warehouse")]) : ImportMemory.Empty;
+
+        var kept = OpeningFileReader.New(memory, sheet, ImportChoice.Parse("1:-,3:-", null).Value, seesCost: true);
+
+        Assert.Equal([$"{ImportRemembered.MarkOf("qeyd")} -"], kept.Select(choice => $"{choice.Mark} {choice.Value}"));
+    }
+
+    /// <summary>Who may not see costs settles their own file, not what the cost column is for everybody after them (ERPCO-996).</summary>
+    [Theory]
+    [InlineData("Alış", true, "4:-", "")]
+    [InlineData("Alış", true, "4:characteristic", "")]
+    [InlineData("Alış", false, "4:-", "")]
+    [InlineData("Maya dəyəri (ƏDV-siz)", false, "4:-", "")]
+    [InlineData("Maya dəyəri (ƏDV-siz)", false, "4:characteristic", "")]
+    [InlineData("Alış", false, "4:characteristic", "")]
+    [InlineData("Alış", false, "2:unitCost,4:characteristic", "")]
+    [InlineData("Alış", false, "2:-,4:-", "")]
+    [InlineData("Alış", true, "2:code,4:-", "Xkod code")]
+    public void A_caller_without_the_cost_right_does_not_change_the_cost_column(string header, bool isRemembered, string said, string expected)
+    {
+        var sheet = ImportFileReader.ReadCsv(Encoding.UTF8.GetBytes($"Anbar,Xkod,Qalıq,{header}\nDepo,P-1,5,10\n"), OpeningFileReader.Limits).Value;
+        var memory = isRemembered ? new ImportMemory([new ImportRemembered(string.Empty, ImportRemembered.MarkOf(header), "unitCost")]) : ImportMemory.Empty;
+        var choice = ImportChoice.Parse(said, null).Value;
+
+        Assert.Equal(
+            expected.Length == 0 ? "" : $"{ImportRemembered.MarkOf(expected.Split(' ')[0])} {expected.Split(' ')[1]}",
+            string.Join(' ', OpeningFileReader.New(memory, sheet, choice, seesCost: false).Select(kept => $"{kept.Mark} {kept.Value}")));
+        Assert.Contains(OpeningFileReader.New(memory, sheet, choice, seesCost: true), kept => kept.Mark == ImportRemembered.MarkOf(header));
+    }
+
+    /// <summary>A file that also has a column named as the cost does not open the remembered one to them.</summary>
+    [Fact]
+    public void A_remembered_cost_column_stays_beside_one_named_as_the_cost()
+    {
+        var sheet = ImportFileReader.ReadCsv(Encoding.UTF8.GetBytes("Anbar,Kod,Qalıq,Xqiy,Maya dəyəri (ƏDV-siz)\nDepo,P-1,5,10,9\n"), OpeningFileReader.Limits).Value;
+        var memory = new ImportMemory([new ImportRemembered(string.Empty, ImportRemembered.MarkOf("Xqiy"), "unitCost")]);
+        var choice = ImportChoice.Parse("4:characteristic", null).Value;
+
+        Assert.Empty(OpeningFileReader.New(memory, sheet, choice, seesCost: false));
+        Assert.Single(OpeningFileReader.New(memory, sheet, choice, seesCost: true));
+    }
+
+    [Theory]
+    [InlineData("Mağaza", "A-001")]
+    [InlineData("MAĞAZA", "A-001")]
+    [InlineData("iki", "A-002")]
+    // The code of one warehouse wins over the name of another.
+    [InlineData("A-001", "A-001")]
+    public void A_warehouse_is_named_by_its_code_or_its_name(string written, string code)
+    {
+        var row = Assert.Single(Named($"{written},P-1,1,1", Shop("A-001", "Mağaza"), Shop("A-002", "İki"), Shop("A-003", "A-001")));
+
+        Assert.Empty(row.Errors);
+        Assert.Equal((code, code), (row.Warehouse!.Code, row.WarehouseCode));
+    }
+
+    [Theory]
+    [InlineData("Anbar")]
+    // The name and the code of a warehouse that is switched off name none.
+    [InlineData("Depo")]
+    [InlineData("OLD")]
+    public void A_warehouse_that_is_not_known_is_refused_with_the_ones_there_are(string written)
+    {
+        var row = Assert.Single(Named($"{written},P-1,1,1", Shop("B", "Two"), Shop("A", "One"), Shop("OLD", "Depo", isActive: false)));
+
+        var error = Assert.Single(row.Errors);
+        Assert.Equal(("inventory.opening_row_warehouse", written), (error.Code, error.Typed));
+        Assert.Equal(["A (One)", "B (Two)"], error.Warehouses!);
+        Assert.Equal(written, row.WarehouseCode);
+    }
+
+    [Fact]
+    public void A_name_that_two_warehouses_have_says_none_of_them()
+    {
+        var row = Assert.Single(Named("Mağaza,P-1,1,1", Shop("A", "Mağaza"), Shop("B", "mağaza"), Shop("C", "Depo")));
+
+        var error = Assert.Single(row.Errors);
+        Assert.Equal("inventory.opening_row_warehouse_name", error.Code);
+        Assert.Equal(["A (Mağaza)", "B (mağaza)"], error.Warehouses!);
+        Assert.Null(row.Warehouse);
+    }
+
+    [Fact]
+    public void A_code_that_lost_its_zeros_is_not_read_as_a_name()
+    {
+        var error = Assert.Single(Assert.Single(Named("7,P-1,1,1", Shop("007", "One"), Shop("B", "7"))).Errors);
+
+        Assert.Equal(("inventory.opening_row_warehouse", "007"), (error.Code, Assert.Single(error.Meant!)));
+    }
+
+    [Fact]
+    public void Where_there_is_no_warehouse_the_row_names_none()
+    {
+        var error = Assert.Single(Assert.Single(Named("Depo,P-1,1,1", Shop("OLD", "Depo", isActive: false))).Errors);
+
+        Assert.Equal(("inventory.opening_row_warehouse", null), (error.Code, error.Warehouses));
+    }
+
+    [Fact]
+    public void Only_the_first_warehouses_are_named_where_there_are_many()
+    {
+        var shops = Enumerable.Range(1, 11).Select(number => Shop($"A-{number:00}", $"Shop {number}")).ToArray();
+
+        var named = Assert.Single(Assert.Single(Named("Depo,P-1,1,1", shops)).Errors).Warehouses!;
+
+        Assert.Equal((11, "A-10 (Shop 10)", "…"), (named.Count, named[9], named[10]));
+    }
+
+    [Fact]
+    public void A_product_twice_in_one_warehouse_is_found_by_name_and_by_code()
+    {
+        var rows = Named("A,P-1,1,1\nMağaza,P-1,2,1", Shop("A", "Mağaza"));
+
+        Assert.All(rows, row => Assert.Equal("metadata.import_duplicate_row", Assert.Single(row.Errors).Code));
+    }
+
+    private static OpeningWarehouse Shop(string code, string name, bool isActive = true) => new(Guid.CreateVersion7(), code, name, isActive);
+
+    private static IReadOnlyList<OpeningFileRow> Named(string lines, params OpeningWarehouse[] warehouses)
+    {
+        var rows = Read($"{Header}\n{lines}").Value;
+        OpeningFileReader.Resolve(
+            rows, warehouses.ToDictionary(warehouse => warehouse.Code), new[] { Goods }.ToDictionary(product => product.Code));
+        return rows;
     }
 
     private static ErpCore.SharedKernel.Result<IReadOnlyList<OpeningFileRow>> Read(string csv, string? columns, string? warehouse) =>

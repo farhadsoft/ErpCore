@@ -8,9 +8,9 @@ namespace ErpCore.Infrastructure.Persistence;
 
 /// <summary>
 /// Refuses to serve outside Development with a database login that can step around what protects the data (GH #79): the owner's
-/// connection string in the app's own settings, or a runtime role that row-level security does not filter, or one that owns the
-/// ledger tables and could switch off the triggers that keep posted entries unchanged. The shipped compose file never does any of
-/// these; a compose file of the operator's own can.
+/// connection string in the app's own settings, or a runtime role that row-level security does not filter or that is a member of such
+/// a role, or one that owns tables row-level security or the ledger's triggers protect and could switch either off. The shipped
+/// compose file never does any of these; a compose file of the operator's own can.
 /// </summary>
 public static class RuntimeRoleCheck
 {
@@ -38,24 +38,24 @@ public static class RuntimeRoleCheck
             return;
         }
 
-        var (bypassesRls, ownsLedger) = await LookAtRoleAsync(connectionString, waitForServer ?? DefaultWaitForServer, cancellationToken);
+        var (bypassesRls, ownsProtected) = await LookAtRoleAsync(connectionString, waitForServer ?? DefaultWaitForServer, cancellationToken);
 
         if (bypassesRls)
         {
             throw new ConfigurationErrorException(
-                "ConnectionStrings:erpcore signs in as a superuser or a BYPASSRLS role, so row-level security would not apply: "
-                + $"use erpcore_app. {Help}");
+                "ConnectionStrings:erpcore signs in as a superuser or a BYPASSRLS role, or a member of one, so row-level security "
+                + $"would not apply: use erpcore_app. {Help}");
         }
 
-        if (ownsLedger)
+        if (ownsProtected)
         {
             throw new ConfigurationErrorException(
-                "ConnectionStrings:erpcore signs in as a role that owns ledger tables, or is a member of their owner, so it could "
-                + $"switch off the triggers that protect posted entries: use erpcore_app. {Help}");
+                "ConnectionStrings:erpcore signs in as a role that owns company tables or ledger tables, or is a member of their "
+                + $"owner, so it could switch off row-level security or the triggers that protect posted entries: use erpcore_app. {Help}");
         }
     }
 
-    private static async Task<(bool BypassesRls, bool OwnsLedger)> LookAtRoleAsync(
+    private static async Task<(bool BypassesRls, bool OwnsProtected)> LookAtRoleAsync(
         string connectionString,
         TimeSpan waitForServer,
         CancellationToken cancellationToken)
@@ -71,10 +71,11 @@ public static class RuntimeRoleCheck
                 await connection.OpenAsync(cancellationToken);
                 await using var command = new NpgsqlCommand(
                     """
-                    SELECT r.rolsuper OR r.rolbypassrls,
+                    SELECT EXISTS (SELECT 1 FROM pg_roles r
+                                   WHERE (r.rolsuper OR r.rolbypassrls) AND pg_has_role(session_user, r.oid, 'MEMBER')),
                            EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-                                   WHERE n.nspname = 'ledger' AND c.relkind IN ('r', 'p') AND pg_has_role(current_user, c.relowner, 'MEMBER'))
-                    FROM pg_roles r WHERE r.rolname = current_user
+                                   WHERE (c.relrowsecurity OR n.nspname = 'ledger') AND c.relkind IN ('r', 'p')
+                                     AND pg_has_role(session_user, c.relowner, 'MEMBER'))
                     """,
                     connection);
                 await using var reader = await command.ExecuteReaderAsync(cancellationToken);

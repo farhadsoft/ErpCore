@@ -8,7 +8,7 @@ import { priceMoney } from '../catalog/priceText'
 import { unitName } from '../catalog/unitName'
 import { showTyped } from '../documents/draft'
 import { useDisplayFormat } from './displayFormat'
-import { formatDate, formatQuantity } from './format'
+import { formatDate, formatQuantity, formatTrimmedQuantity } from './format'
 import { quantityText } from '../reporting/quantityText'
 import { holderText } from './holderText'
 import { message, type MessageKey } from './locale'
@@ -91,7 +91,13 @@ function useTranslatedProblem(): (problem: ProblemError, unit?: string | null, c
       }
       return intl.formatMessage(message(`refusalFacts.${refused.code}`), {
         // A product name often holds commas of its own, so a semicolon parts one product from the next.
-        products: refused.products.map((product) => product.name).join('; '),
+        products: refused.products
+          .map(({ name, counts }) =>
+            counts?.length
+              ? `${name} (${counts.map((count) => `${count.number}, ${formatDate(count.date, format)}`).join('; ')})`
+              : name,
+          )
+          .join('; '),
       })
     }
 
@@ -248,7 +254,20 @@ function useTranslatedProblem(): (problem: ProblemError, unit?: string | null, c
             { date: formatDate(price.lastDate, format), number: price.lastNumber },
           )
         case 'sales.issue_date_before_last':
-          return intl.formatMessage(message(`refusalFacts.${price.code}`), { date: formatDate(price.lastDate, format) })
+          return intl.formatMessage(
+            message(price.lastNumber ? 'refusalFacts.sales.issue_date_before_last.numbered' : 'refusalFacts.sales.issue_date_before_last'),
+            { date: formatDate(price.lastDate, format), number: price.lastNumber },
+          )
+        case 'sales.exemption_basis_missing':
+          return intl.formatMessage(message('refusalFacts.sales.exemption_basis_missing'), { rows: price.rows })
+        case 'sales.customer_invalid':
+          return intl.formatMessage(message('refusalFacts.sales.customer_invalid'), { name: price.customerName })
+        case 'sales.order_quantity_exceeded':
+          return intl.formatMessage(message('refusalFacts.sales.order_quantity_exceeded'), {
+            product: price.productName,
+            holds: formatTrimmedQuantity(price.holds, format),
+            left: formatTrimmedQuantity(price.left, format),
+          })
         case 'sales.retail_buyer_other_shop':
         case 'sales.retail_buyer_not_offered':
         case 'payments.retail_buyer_no_debt':
@@ -273,6 +292,24 @@ function useTranslatedProblem(): (problem: ProblemError, unit?: string | null, c
             issueDate: formatDate(price.issueDate, format),
             latestSaleDate: formatDate(price.latestSaleDate, format),
           })
+        case 'sales.date_too_far':
+          // Every faulty date in its own sentence (decision 174).
+          return (['orderDate', 'issueDate', 'saleDate', 'dueDate'] as const)
+            .flatMap((field) => {
+              const date = price[field]
+              if (!date) return []
+              return intl.formatMessage(message('refusalFacts.sales.date_too_far'), {
+                field,
+                date: formatDate(date, format),
+                latest: formatDate(price.latestDate, format),
+              })
+            })
+            .join(' ')
+        case 'payments.amount_mark':
+          return intl.formatMessage(
+            message(price.fraction ? 'refusalFacts.payments.amount_mark' : 'refusalFacts.payments.amount_mark.whole'),
+            { typed: price.typed, whole: price.whole, fraction: price.fraction ? formatQuantity(price.fraction, format) : '' },
+          )
         case 'payments.cash_above_taken':
           return intl.formatMessage(
             message(/^0+(\.0+)?$/.test(price.most) ? 'refusalFacts.payments.cash_above_taken.none' : 'refusalFacts.payments.cash_above_taken'),

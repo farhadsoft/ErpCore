@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using ErpCore.IntegrationTests.Auth;
+using ErpCore.SharedKernel;
 
 namespace ErpCore.IntegrationTests.Catalog;
 
@@ -23,8 +24,8 @@ internal sealed class PriceDocumentApi(PostgresFixture postgres, SharedHost host
 
     public Guid Wholesale { get; private set; }
 
-    /// <summary>The host's day, not the machine's.</summary>
-    public DateOnly Today => DateOnly.FromDateTime(host.Harness.Clock.UtcNow.UtcDateTime);
+    /// <summary>The company's day on the host's clock, not the machine's.</summary>
+    public DateOnly Today => CompanyTime.Today(host.Harness.Clock.UtcNow, CompanyTime.DefaultZone("PL"));
 
     public static async Task<PriceDocumentApi> OpenAsync(PostgresFixture postgres, SharedHost host, string name)
     {

@@ -120,6 +120,7 @@ public sealed class PermissionMatrixTests(PostgresFixture postgres, PermissionMa
         new("GET", "/api/inventory/documents", "inventory.read", 200),
         new("GET", "/api/inventory/documents/{id:guid}", "inventory.read", 404),
         new("GET", "/api/inventory/documents/drafts", "inventory.read", 200),
+        new("GET", "/api/inventory/documents/drafts/count", "inventory.read", 200),
         new("GET", "/api/inventory/documents/drafts/{id:guid}", "inventory.read", 404),
         new("GET", "/api/inventory/movements", "inventory.read", 200),
         new("GET", "/api/inventory/movements/export", "inventory.read", 200),
@@ -170,12 +171,17 @@ public sealed class PermissionMatrixTests(PostgresFixture postgres, PermissionMa
         new("GET", "/api/payments/payables/{supplierId:guid}", "payments.out", 409),
         new("GET", "/api/payments/payables/{supplierId:guid}", "inventory.cost.read", 409),
         new("GET", "/api/payments/supplier-payments", "payments.out", 200),
+        new("GET", "/api/payments/supplier-payments/totals", "payments.out", 200),
         new("GET", "/api/payments/supplier-opening-debts", "payments.out", 200),
         new("GET", "/api/payments/opening-debts/import/template", "payments.opening", 200),
         new("GET", "/api/payments/supplier-opening-debts/import/template", "payments.opening", 200),
         new("GET", "/api/payments/supplier-opening-debts", "inventory.cost.read", 200),
         new("GET", "/api/payments/orders/{orderId:guid}/advances", "payments.read", 404),
+        new("GET", "/api/payments/month-end", "payments.read", 200),
+        new("GET", "/api/payments/month-end", "payments.out", 200),
+        new("GET", "/api/payments/month-end", "ledger.read", 200),
         new("GET", "/api/payments/payments", "payments.read", 200),
+        new("GET", "/api/payments/payments/totals", "payments.read", 200),
         new("GET", "/api/payments/payments/{id:guid}/take", "payments.read", 404),
         new("GET", "/api/payments/shop-expenses", "payments.shop_expense", 409),
         new("GET", "/api/payments/shop-expenses/articles", "payments.shop_expense", 200),
@@ -188,6 +194,7 @@ public sealed class PermissionMatrixTests(PostgresFixture postgres, PermissionMa
         new("GET", "/api/reporting/dashboard", "reporting.dashboard", 200),
         new("GET", "/api/reporting/dashboard/day", "reporting.sales", 200),
         new("GET", "/api/reporting/dashboard/day", "payments.read", 200),
+        new("GET", "/api/reporting/month-end", "ledger.read", 200),
         new("GET", "/api/reporting/income-by-product", "reporting.sales", 200),
         new("GET", "/api/reporting/income-by-product", "inventory.cost.read", 200),
         new("GET", "/api/reporting/income-by-product/export", "reporting.sales", 200),
@@ -207,6 +214,7 @@ public sealed class PermissionMatrixTests(PostgresFixture postgres, PermissionMa
         new("GET", "/api/reporting/stock/export", "reporting.export", 200),
         new("GET", "/api/reporting/stock/reconciliation", "reporting.stock", 200),
         new("GET", "/api/sales/invoices", "sales.read", 200),
+        new("GET", "/api/sales/invoices/drafts/count", "sales.read", 200),
         new("GET", "/api/sales/invoices/{id:guid}", "sales.read", 404),
         new("GET", "/api/sales/invoices/{id:guid}/availability", "sales.read", 404),
         new("GET", "/api/sales/invoices/{id:guid}/availability", "inventory.read", 404),
@@ -291,8 +299,10 @@ public sealed class PermissionMatrixTests(PostgresFixture postgres, PermissionMa
         new("POST", "/api/payments/opening-debts/{id:guid}/reverse", "payments.opening", 400),
         new("POST", "/api/payments/opening-debts/import", "payments.opening", 415),
         new("POST", "/api/payments/opening-debts/import/apply", "payments.opening", 400),
+        new("POST", "/api/payments/opening-debts/import/columns", "payments.opening", 415),
         new("POST", "/api/payments/supplier-opening-debts/import", "payments.opening", 415),
         new("POST", "/api/payments/supplier-opening-debts/import/apply", "payments.opening", 400),
+        new("POST", "/api/payments/supplier-opening-debts/import/columns", "payments.opening", 415),
         new("POST", "/api/payments/transfers", "payments.out", 400),
         new("POST", "/api/payments/transfers/{id:guid}/reverse", "payments.out", 400),
         new("POST", "/api/payments/transfers/{id:guid}/reverse", "payments.reverse", 400),
@@ -397,15 +407,21 @@ public sealed class PermissionMatrixTests(PostgresFixture postgres, PermissionMa
         new("GET", "/api/metadata/records/{entity}/export", "metadata.records.read", 404, "memo"),
         new("GET", "/api/metadata/records/{entity}/export", "reporting.export", 404, "memo"),
         new("GET", "/api/metadata/records/{entity}/import/template", "parties.read", 200, "customer"),
+        new("GET", "/api/metadata/records/{entity}/import/template", "parties.read", 200, "supplier"),
         new("GET", "/api/metadata/records/{entity}/import/template", "parties.write", 200, "customer"),
+        new("GET", "/api/metadata/records/{entity}/import/template", "parties.write", 200, "supplier"),
         new("POST", "/api/metadata/records/{entity}/import", "parties.read", 415, "customer"),
+        new("POST", "/api/metadata/records/{entity}/import", "parties.read", 415, "supplier"),
         new("POST", "/api/metadata/records/{entity}/import", "parties.write", 415, "customer"),
+        new("POST", "/api/metadata/records/{entity}/import", "parties.write", 415, "supplier"),
         new("GET", "/api/metadata/records/{entity}/import/template", "catalog.read", 200, "product"),
         new("GET", "/api/metadata/records/{entity}/import/template", "catalog.write", 200, "product"),
         new("POST", "/api/metadata/records/{entity}/import", "catalog.read", 415, "product"),
         new("POST", "/api/metadata/records/{entity}/import", "catalog.write", 415, "product"),
         new("POST", "/api/metadata/records/{entity}/import/columns", "parties.read", 415, "customer"),
+        new("POST", "/api/metadata/records/{entity}/import/columns", "parties.read", 415, "supplier"),
         new("POST", "/api/metadata/records/{entity}/import/columns", "parties.write", 415, "customer"),
+        new("POST", "/api/metadata/records/{entity}/import/columns", "parties.write", 415, "supplier"),
         new("POST", "/api/metadata/records/{entity}/import/columns", "catalog.read", 415, "product"),
         new("POST", "/api/metadata/records/{entity}/import/columns", "catalog.write", 415, "product"),
     ];
@@ -475,10 +491,10 @@ public sealed class PermissionMatrixTests(PostgresFixture postgres, PermissionMa
                     continue;
                 }
 
-                // An import route is there for two entities only, and checks the entity's read and write permission.
+                // An import route is there for three entities only, and checks the entity's read and write permission.
                 if (route.StartsWith(RecordsPrefix + "/import", StringComparison.Ordinal))
                 {
-                    foreach (var (entity, read, write) in entities.Where(candidate => candidate.Item1 is "customer" or "product"))
+                    foreach (var (entity, read, write) in entities.Where(candidate => candidate.Item1 is "customer" or "product" or "supplier"))
                     {
                         expected.UnionWith(new[] { read, write }.Select(permission => $"{key} {permission} [{entity}]"));
                     }

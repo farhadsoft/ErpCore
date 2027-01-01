@@ -3,8 +3,11 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using ClosedXML.Excel;
+using ErpCore.Infrastructure.Import;
 using ErpCore.IntegrationTests.Auth;
 using ErpCore.IntegrationTests.Sales;
+using ErpCore.SharedKernel;
+using Microsoft.Extensions.DependencyInjection;
 using static ErpCore.IntegrationTests.Payments.DebtFileCalls;
 using static ErpCore.IntegrationTests.Payments.RefundCompany;
 
@@ -14,7 +17,7 @@ namespace ErpCore.IntegrationTests.Payments;
 /// Old debts loaded from a file (ERPCO-958, decision 211): of customers, as one total or by document, and to suppliers, added up. The
 /// file is checked without a write and saved whole or not at all; no debt is written twice.
 /// </summary>
-public sealed class OpeningDebtFileTests(PostgresFixture postgres, RefundHost host) : IAsyncLifetime, IClassFixture<RefundHost>, IClassFixture<PostgresFixture>
+public sealed partial class OpeningDebtFileTests(PostgresFixture postgres, RefundHost host) : IAsyncLifetime, IClassFixture<RefundHost>, IClassFixture<PostgresFixture>
 {
     private const string Total = "Köhnə borc";
 
@@ -524,6 +527,105 @@ public sealed class OpeningDebtFileTests(PostgresFixture postgres, RefundHost ho
         Assert.Single((await ReadAsync(company, side)).GetProperty("rows").EnumerateArray());
     }
 
+    /// <summary>GH #1792: after its own load was refused, the file is checked again without asking for the reading slot.</summary>
+    [Theory]
+    [InlineData(Customers, "customer", "payments.opening_debt_duplicate")]
+    [InlineData(Suppliers, "supplier", "payments.supplier_debt_exists")]
+    public async Task A_refused_load_names_its_rows_while_another_file_is_being_read(string side, string party, string fault)
+    {
+        await using var company = await CompanyAsync("file-slot");
+        var customer = await company.CreateCustomerAsync("Good MMC", TaxId(1));
+        var supplier = await SupplierAsync(company, "Good MMC", TaxId(2));
+        var slot = host.Harness.Factory.Services.GetRequiredService<ImportSlot>();
+        var taken = false;
+
+        try
+        {
+            // The load has read its file and waits to save it; only then does the other file take the one reading slot.
+            var answers = await CustomerOpeningDebtTests.QueuedThenAsync(
+                company,
+                $"{(side == Customers ? "opening_debts" : "supplier_opening_debts")}:{company.Tenant.Value}",
+                () =>
+                {
+                    taken = slot.TryTake();
+                    return Task.CompletedTask;
+                },
+                () => side == Customers
+                    ? CustomerOpeningDebtTests.SaveAsync(company.Client, CustomerOpeningDebtTests.Line(customer, Total, "5.00"))
+                    : company.OweAsync((supplier, "5.00")),
+                () => LoadAsync(company.Client, side, $"{party},amount\nGood MMC,5\n"));
+
+            Assert.True(taken);
+            Assert.Equal([HttpStatusCode.Created, HttpStatusCode.UnprocessableEntity], answers.Select(answer => answer.StatusCode));
+            var problem = BffHarness.Json(await answers[1].Content.ReadAsStringAsync(Ct));
+            Assert.Equal("metadata.import_rows_invalid", problem.GetProperty("code").GetString());
+            var row = Assert.Single(Rows(problem));
+            Assert.Equal(
+                (2, fault),
+                (row.GetProperty("row").GetInt32(), Field(Assert.Single(row.GetProperty("errors").EnumerateArray()), "code")));
+        }
+        finally
+        {
+            if (taken)
+            {
+                slot.Release();
+            }
+        }
+    }
+
+    /// <summary>The columns stay what they were when the file was read, even if the remembered choice behind them is gone by the second check.</summary>
+    [Theory]
+    [InlineData(Customers, "customer", "payments.opening_debt_duplicate")]
+    [InlineData(Suppliers, "supplier", "payments.supplier_debt_exists")]
+    public async Task A_refused_load_is_checked_again_with_the_columns_it_was_read_with(string side, string party, string fault)
+    {
+        await using var company = await CompanyAsync("file-choices");
+        var customer = await company.CreateCustomerAsync("Good MMC", TaxId(1));
+        var supplier = await SupplierAsync(company, "Good MMC", TaxId(2));
+        var file = $"{party},Saldo\nGood MMC,5\n";
+        await SentAsync(company.Client, side + "/import?columns=2:amount", file);
+
+        // The load takes "Saldo" for the debt from memory alone, and the memory is emptied while it waits to save.
+        var answers = await CustomerOpeningDebtTests.QueuedThenAsync(
+            company,
+            $"{(side == Customers ? "opening_debts" : "supplier_opening_debts")}:{company.Tenant.Value}",
+            () => OwnerAsync($"DELETE FROM metadata.import_choices WHERE tenant_id = '{company.Tenant.Value}'"),
+            () => side == Customers
+                ? CustomerOpeningDebtTests.SaveAsync(company.Client, CustomerOpeningDebtTests.Line(customer, Total, "5.00"))
+                : company.OweAsync((supplier, "5.00")),
+            () => LoadAsync(company.Client, side, file));
+
+        Assert.Equal([HttpStatusCode.Created, HttpStatusCode.UnprocessableEntity], answers.Select(answer => answer.StatusCode));
+        var row = Assert.Single(Rows(BffHarness.Json(await answers[1].Content.ReadAsStringAsync(Ct))));
+        Assert.Equal(
+            (2, fault),
+            (row.GetProperty("row").GetInt32(), Field(Assert.Single(row.GetProperty("errors").EnumerateArray()), "code")));
+    }
+
+    [Fact]
+    public async Task A_load_refused_for_a_change_that_is_gone_again_says_the_books_changed_and_writes_nothing()
+    {
+        await using var company = await CompanyAsync("file-changed");
+        await company.CreateCustomerAsync("Good MMC", TaxId(1));
+
+        // What the second check meets when the change that stopped the save is already undone: no row is wrong.
+        host.Saves.Refusal = new Error(
+            "payments.opening_debt_duplicate", "Written meanwhile.", Extensions: new Dictionary<string, object?> { ["line"] = 1 });
+        try
+        {
+            await RefusedAsync(
+                LoadAsync(company.Client, Customers, "customer,amount\nGood MMC,5\n"),
+                HttpStatusCode.Conflict,
+                "payments.opening_file_books_changed");
+        }
+        finally
+        {
+            host.Saves.Refusal = null;
+        }
+
+        Assert.Empty(await SavedAsync(company));
+    }
+
     [Theory]
     [InlineData(Customers, "customer")]
     [InlineData(Suppliers, "supplier")]
@@ -590,6 +692,19 @@ public sealed class OpeningDebtFileTests(PostgresFixture postgres, RefundHost ho
         Assert.Equal("150.30", Field(ErrorsOf(again, 2)[0], "standing"));
         Assert.Contains("Alfa MMC is already written", Field(ErrorsOf(again, 2)[0], "message"), StringComparison.Ordinal);
         Assert.Equal("Alfa MMC", Field(ErrorsOf(again, 7)[0], "nearest"));
+    }
+
+    [Theory]
+    [InlineData("Təchizatçının adı")]
+    [InlineData("Malsatanın adı")]
+    public async Task A_supplier_debt_file_is_read_by_what_other_programs_head_the_name_with(string heading)
+    {
+        await using var company = await CompanyAsync("file-name-heading");
+        await SupplierAsync(company, "Alfa MMC", TaxId(1));
+
+        var check = await company.CheckedAsync(Suppliers, $"{heading},Borc\nAlfa MMC,5\n");
+
+        Assert.Equal("rows=1 toSave=1 empty=0 invalid=0 filled=0 parties=1 amount=5.00", Counts(check));
     }
 
     [Fact]

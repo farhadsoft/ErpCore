@@ -4,6 +4,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using ErpCore.IntegrationTests.Auth;
+using ErpCore.SharedKernel;
 using Npgsql;
 
 namespace ErpCore.IntegrationTests.Catalog;
@@ -377,24 +378,42 @@ public sealed class PriceSettingPostTests(PostgresFixture postgres, SharedHost h
     }
 
     [Fact]
-    public async Task The_date_rule_counts_the_utc_day_also_when_the_day_in_Baku_is_already_the_next_one()
+    public async Task At_two_in_the_morning_of_1_January_in_Baku_the_number_and_the_date_rule_are_of_the_new_year()
     {
-        // 22:00 UTC on 9 March is 02:00 on 10 March in Baku.
-        await using var clocked = await StartCompanyAtAsync(new DateTimeOffset(Year, 3, 9, 22, 0, 0, TimeSpan.Zero));
+        // 22:00 UTC on 31 December is 02:00 on 1 January in Baku.
+        await using var clocked = await StartCompanyAtAsync(new DateTimeOffset(Year, 12, 31, 22, 0, 0, TimeSpan.Zero), "Asia/Baku");
         var product = await ProductAsync();
+        var (oldYear, newYear) = (new DateOnly(Year, 12, 31), new DateOnly(Year + 1, 1, 1));
 
-        await PostAsync(await CreateAsync(new DateOnly(Year, 3, 9), true, [(product, "1")]));
+        var posted = await PostAsync(await CreateAsync(newYear, true, [(product, "1")]));
+        Assert.Contains($"{Year + 1}", posted.GetProperty("number").GetString(), StringComparison.Ordinal);
 
-        var earlier = await CreateAsync(new DateOnly(Year, 3, 8), true, [(product, "2")]);
+        var earlier = await CreateAsync(oldYear, true, [(product, "2")]);
+        var check = await ReadAsync(Admin, $"{Documents}/{earlier}/check");
+        Assert.Contains(check.GetProperty("faults").EnumerateArray(), fault => fault.GetProperty("kind").GetString() == "date_past");
         var refused = await BffHarness.PostJsonAsync(Admin, $"{Documents}/{earlier}/post", new { });
         Assert.Equal(HttpStatusCode.UnprocessableEntity, refused.StatusCode);
         Assert.Equal("catalog.price_date_past", Code(await refused.Content.ReadAsStringAsync(Ct)));
     }
 
     [Fact]
+    public async Task At_two_in_the_morning_of_1_January_in_Baku_a_price_on_the_card_starts_on_1_January_at_the_earliest()
+    {
+        await using var clocked = await StartCompanyAtAsync(new DateTimeOffset(Year, 12, 31, 22, 0, 0, TimeSpan.Zero), "Asia/Baku");
+        var product = await ProductAsync();
+
+        var refused = await PutPriceAsync(_retail, product, "2", new DateOnly(Year, 12, 31));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, refused.StatusCode);
+        Assert.Equal("catalog.price_date_past", Code(await refused.Content.ReadAsStringAsync(Ct)));
+
+        Assert.Equal(HttpStatusCode.OK, (await PutPriceAsync(_retail, product, "2", new DateOnly(Year + 1, 1, 1))).StatusCode);
+    }
+
+    [Fact]
     public async Task A_post_takes_the_number_and_the_time_of_the_year_it_posts_in_also_when_it_waited_across_New_Year()
     {
-        await using var clocked = await StartCompanyAtAsync(new DateTimeOffset(Year, 12, 31, 23, 59, 0, TimeSpan.Zero));
+        // 22:59 UTC on 31 December is 23:59 in Warsaw, the company's zone.
+        await using var clocked = await StartCompanyAtAsync(new DateTimeOffset(Year, 12, 31, 22, 59, 0, TimeSpan.Zero));
         var product = await ProductAsync();
         var old = await PostAsync(await CreateAsync(new DateOnly(Year + 1, 1, 10), true, [(product, "1")]));
         Assert.Contains($"{Year}", old.GetProperty("number").GetString(), StringComparison.Ordinal);
@@ -415,7 +434,7 @@ public sealed class PriceSettingPostTests(PostgresFixture postgres, SharedHost h
 
         var posted = await request;
         Assert.Contains($"{Year + 1}", posted.GetProperty("number").GetString(), StringComparison.Ordinal);
-        Assert.StartsWith($"{Year + 1}-01-01", posted.GetProperty("postedAt").GetString(), StringComparison.Ordinal);
+        Assert.StartsWith($"{Year}-12-31T23:01", posted.GetProperty("postedAt").GetString(), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -671,11 +690,11 @@ public sealed class PriceSettingPostTests(PostgresFixture postgres, SharedHost h
             + (source is { } id ? $" AND source_document_id = '{id}'" : string.Empty),
             Ct);
 
-    /// <summary>The host's day, not the machine's: its clock stands still from the class's start, so a run across midnight stays the same.</summary>
-    private DateOnly Today() => DateOnly.FromDateTime(host.Harness.Clock.UtcNow.UtcDateTime);
+    /// <summary>The company's day on the host's clock, not the machine's: that clock stands still from the class's start, so a run across midnight stays the same.</summary>
+    private DateOnly Today() => CompanyTime.Today(host.Harness.Clock.UtcNow, CompanyTime.DefaultZone("PL"));
 
     /// <summary>A host of its own, started at the given instant, with a new company: the helpers of this class then work in it.</summary>
-    private async Task<BffHarness> StartCompanyAtAsync(DateTimeOffset now)
+    private async Task<BffHarness> StartCompanyAtAsync(DateTimeOffset now, string? timeZone = null)
     {
         var clocked = new BffHarness(postgres, now: now);
         await clocked.InitializeAsync();
@@ -686,6 +705,11 @@ public sealed class PriceSettingPostTests(PostgresFixture postgres, SharedHost h
         await BffHarness.LoginAsync(browser, admin);
         Admin.Dispose();
         _company = new SharedHost.Company(tenant, browser, admin);
+        if (timeZone is not null)
+        {
+            Assert.True((await BffHarness.PutJsonAsync(Admin, "/api/identity/company/time-zone", new { timeZone })).IsSuccessStatusCode);
+        }
+
         await ReadListsAsync();
         return clocked;
     }

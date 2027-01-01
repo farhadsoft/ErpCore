@@ -36,6 +36,10 @@ describe('WarehouseSelect search (GH #374)', () => {
   it('finds İLKİN for ilkin', async () => {
     expect(await matches('ilkin')).toEqual(['İLKİN'])
   })
+
+  it('finds QIZIL ANBAR for the words in any order', async () => {
+    expect(await matches('anbar qızıl')).toEqual(['QIZIL ANBAR'])
+  })
 })
 
 describe('adding a warehouse from the picker (GH #919)', () => {

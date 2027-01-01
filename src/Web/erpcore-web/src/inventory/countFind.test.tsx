@@ -230,3 +230,21 @@ describe('finding goods in a stock count (ERPCO-947)', () => {
     expect(box().value).toBe('qeh')
   })
 })
+
+describe('typing the quantities of a stock count one under another (ERPCO-1038)', () => {
+  it('goes with Enter and the arrows to the quantity of the next line, and stays on the last', async () => {
+    stubApi()
+    await filled()
+    const press = (key: string) => fireEvent.keyDown(document.activeElement!, { key })
+
+    quantity(1).focus()
+    press('Enter')
+    expect(document.activeElement).toBe(quantity(2))
+    press('Enter')
+    expect(document.activeElement).toBe(quantity(2))
+    press('ArrowUp')
+    expect(document.activeElement).toBe(quantity(1))
+    press('ArrowDown')
+    expect(document.activeElement).toBe(quantity(2))
+  })
+})

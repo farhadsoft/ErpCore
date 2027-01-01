@@ -84,7 +84,7 @@ Kiçik mağaza sahibi üçün bir həftəlik sınaq ssenarisi: mədaxil, satış
 
 Qalıqlar düz gəlsin deyə ikinci satışı da təsdiqləyin: Şəkər 5 × 8 (şəkli yoxdur). Onu ödənişsiz qoyun. (Kartla ödənişi necə qeyd etmək: [Ödəniş qeyd etmək](sales-documents.md#ödəniş-qeyd-etmək).)
 
-3. **Qəsdən səhv:** yeni satış, Qəhvə 20 ədəd, qiymət 15, **Təsdiqlə**. Anbarda 8 ədəd var, ona görə proqram dərhal rədd edir.
+3. **Qəsdən səhv:** yeni satış, Qəhvə 20 ədəd, qiymət 15. Anbarda 8 ədəd var. Miqdarı yazan kimi sətrin altında **Anbarda 8 Ədəd qalıb, tələb olunan: 20 Ədəd.** yazılır. **Təsdiqlə** basın: pəncərə açılmır və satış təsdiqlənmir. Bu, 0.1.16-dan sonrakı versiyadır. Aşağıdakı şəkil əvvəlki ekranı göstərir: orada rədd mesajı pəncərədə çıxır.
 
    ![3-ci addım](../img/first-week/0209-04-anbarda-catmir.png)
 

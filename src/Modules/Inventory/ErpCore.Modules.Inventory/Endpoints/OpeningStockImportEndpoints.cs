@@ -23,11 +23,11 @@ internal static class OpeningStockImportEndpoints
     private const string FileRules =
         "The body is the file itself, XLSX or CSV (UTF-8), at most 2 MB and 2000 rows, one per warehouse, product and characteristic value, with the columns of the template. A company that uses characteristics names the value on every row of a tracked product that has a quantity; a value the product does not have yet is created by the load. `asOf` (yyyy-MM-dd) is the shop's or warehouse's first day, from 2000-01-01 to today in the company's time zone: the file says what there was at its start. The book at that date is every movement dated before it and every opening stock document that is not cancelled; only what the file has more than the book is added. A quantity and a unit cost are rounded to four decimals. "
         + Choice
-        + "`warehouseId` is the active warehouse a file without a warehouse column is about (404 inventory.warehouse_not_found); a file with that column says it row by row. ";
+        + "`warehouseId` is the active warehouse a file without a warehouse column is about (404 inventory.warehouse_not_found); a file with that column says it row by row, by the warehouse's code or name (an error names the codes there are in warehouses). ";
 
     /// <summary>How a person's matching is sent with a file.</summary>
     private const string Choice =
-        "`columns=1:code,2:name,5:-` says which field a column is, by its number, and with `-` that it is not loaded; a column that is not in the list is read by its header. Anything else there is 400 metadata.import_choice_invalid. ";
+        "`columns=1:code,2:name,5:-` says which field a column is, by its number, and with `-` that it is not loaded; a column that is not in the list is read by its header. `headerRow=3` says which of the first ten rows holds the column names (without it they are looked for there; the rows above are never loaded). A row that only adds up the others, such as `Cəmi`, is not loaded unless `keepTotals=true`. Anything else there is 400 metadata.import_choice_invalid. What is chosen here is remembered for the company once every column is settled, so the next file of this kind with the same column names needs no choice; a choice that is sent always wins. ";
 
     public static RouteGroupBuilder MapOpeningStockImport(this RouteGroupBuilder group)
     {
@@ -81,12 +81,14 @@ internal static class OpeningStockImportEndpoints
         group.MapPost("/opening-stock/import", async (
                 DateOnly? asOf,
                 string? columns,
+                string? headerRow,
+                string? keepTotals,
                 Guid? warehouseId,
                 HttpRequest request,
                 IOpeningStockImport imports,
                 CancellationToken cancellationToken) =>
             {
-                var choice = ImportChoice.Parse(columns, null);
+                var choice = ImportChoice.Parse(columns, null, headerRow, keepTotals);
                 if (choice.IsFailure)
                 {
                     return InventoryProblems.Failure(choice.Error!);
@@ -108,20 +110,22 @@ internal static class OpeningStockImportEndpoints
             .LimitBody(OpeningFileReader.MaxBytes, InventoryProblems.Failure)
             .RequirePermission(InventoryPermissions.Opening)
             .ScopeRefused()
-            .WithSummary("Checks a file of opening stock and saves nothing")
+            .WithSummary("Checks a file of opening stock and loads nothing")
             .WithDescription(FileRules
-                + "The answer lists every row as new (to be added), existing (the book holds that quantity; costDiffers says the cost is another one), empty, invalid with its errors, or not booked: not_received (sent here before the date and not taken in before it), more (the book holds more than the file), below_zero, counted (on or after the date), later_opening, no_cost (pieces in the book without a cost), no_value (the row names a value and the book holds the product without one). Each row has the file's quantity, book, toAdd and movedSince (the movements on or after the date), each warehouse their totals, and notInFile the products the book holds and the file does not name (at most 2000 of notInFileCount). A row for which a load would create a series has newCharacteristic. Costs and costDiffers are left out without inventory.cost.read. An error's typed is the start of what the cell holds; without that right it is left out for a cell of the cost column or of a column with no name.");
+                + "The answer lists every row as new (to be added), existing (the book holds that quantity; costDiffers says the cost is another one), empty, invalid with its errors, or not booked: not_received (sent here before the date and not taken in before it), more (the book holds more than the file), below_zero, counted (on or after the date), later_opening, no_cost (pieces in the book without a cost), no_value (the row names a value and the book holds the product without one). Each row has the file's quantity, book, toAdd and movedSince (the movements on or after the date), each warehouse their totals, and notInFile the products the book holds and the file does not name (at most 2000 of notInFileCount). `headerRow` is the row the column names were read from and `totals` the total rows that are not loaded; `remembered` is true when a column was read as it was chosen for an earlier file. A row for which a load would create a series has newCharacteristic. Costs and costDiffers are left out without inventory.cost.read. An error's typed is the start of what the cell holds; without that right it is left out for a cell of the cost column or of a column with no name.");
 
         group.MapPost("/opening-stock/import/apply", async (
                 DateOnly? asOf,
                 Guid? employeeId,
                 string? columns,
+                string? headerRow,
+                string? keepTotals,
                 Guid? warehouseId,
                 HttpRequest request,
                 IOpeningStockImport imports,
                 CancellationToken cancellationToken) =>
             {
-                var choice = ImportChoice.Parse(columns, null);
+                var choice = ImportChoice.Parse(columns, null, headerRow, keepTotals);
                 if (choice.IsFailure)
                 {
                     return InventoryProblems.Failure(choice.Error!);
@@ -147,12 +151,14 @@ internal static class OpeningStockImportEndpoints
 
         group.MapPost("/opening-stock/import/columns", async (
                 string? columns,
+                string? headerRow,
+                string? keepTotals,
                 string? language,
                 HttpRequest request,
                 IOpeningStockImport imports,
                 CancellationToken cancellationToken) =>
             {
-                var choice = ImportChoice.Parse(columns, null);
+                var choice = ImportChoice.Parse(columns, null, headerRow, keepTotals);
                 if (choice.IsFailure)
                 {
                     return InventoryProblems.Failure(choice.Error!);
@@ -171,7 +177,7 @@ internal static class OpeningStockImportEndpoints
             .RequirePermission(InventoryPermissions.Opening)
             .ScopeRefused()
             .WithSummary("Says what the columns of an opening stock file would be, and saves nothing")
-            .WithDescription("The body is the file itself, as for the check. `columns` lists each column with its number, header, up to three `samples`, the `field` it would be and what is wrong with it (`unknown`, `ambiguous`, `repeated`, `unnamed`); `fields` lists what a file may carry and what is `needed`: the warehouse is not when `warehouseId` is sent with the check and the load. Without inventory.cost.read the cost column and a column that is no field have no samples. " + Choice + "`language` is en, az, uk or pl (en for anything else) for the labels.");
+            .WithDescription("The body is the file itself, as for the check. `columns` lists each column with its number, header, up to three `samples`, the `field` it would be and what is wrong with it (`unknown`, `ambiguous`, `repeated`, `unnamed`, or `suggested` for a field that has to be confirmed by sending it); `fields` lists what a file may carry and what is `needed`: the warehouse is not when `warehouseId` is sent with the check and the load. Without inventory.cost.read the cost column and a column that is no field have no samples. `headerRow` is the row the column names are in, `firstRows` the first ten rows to pick another from, `totals` the rows that look like totals, and `remembered` is true when a column is as it was chosen for an earlier file. " + Choice + "`language` is en, az, uk or pl (en for anything else) for the labels.");
 
         return group;
     }

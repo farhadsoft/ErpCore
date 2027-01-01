@@ -165,6 +165,8 @@ export function WarehouseForm({
           id={`${id}-${name}`}
           type="text"
           autoComplete="off"
+          // A new warehouse starts in its first box (ERPCO-1040); an opened one stays where the reader is.
+          autoFocus={name === 'name' && !initial}
           required={required}
           maxLength={maxLength}
           value={draft[name]}

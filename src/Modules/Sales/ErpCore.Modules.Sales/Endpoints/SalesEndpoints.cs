@@ -242,7 +242,18 @@ internal static class SalesEndpoints
             .RequirePermission(SalesPermissions.Read)
             .ScopeFiltered()
             .WithSummary("Lists the invoices and credit notes of the company, newest first")
-            .WithDescription("`status` is `draft` (not marked for deletion), `posted` or `marked`; `from` and `to` (yyyy-MM-dd, inclusive) bound the issue date; `q` matches the number, the printed buyer name or the customer name; `warehouseId` is the issuing warehouse; `correctsInvoiceId` keeps the credit notes of that one invoice (the document structure); pass the last id of a page as `cursor`.");
+            .WithDescription("`status` is `draft` (not marked for deletion), `posted` or `marked`; `from` and `to` (yyyy-MM-dd, inclusive) bound the issue date; `q` matches the number, the printed buyer name, the customer name, the current name of a product on a line or, when it is an amount (`21`, `1 250,40`), the total; `warehouseId` is the issuing warehouse; `correctsInvoiceId` keeps the credit notes of that one invoice (the document structure); pass the last id of a page as `cursor`.");
+
+        group.MapGet("/invoices/drafts/count", async (DateOnly? to, ISalesService sales, CancellationToken cancellationToken) =>
+            {
+                var result = await sales.CountInvoicesAsync(
+                    new InvoiceFilter(null, "draft", null, 1, null, To: to), cancellationToken);
+                return result.IsSuccess ? Results.Ok(new { count = result.Value }) : SalesProblems.Failure(result.Error!);
+            })
+            .RequirePermission(SalesPermissions.Read)
+            .ScopeFiltered()
+            .WithSummary("Counts the invoices and credit notes that are saved and not posted")
+            .WithDescription("`to` (yyyy-MM-dd, inclusive) keeps those dated up to that day, as before the end of a month; without it every draft counts. Drafts marked for deletion are not counted. A member limited to locations gets the count of their own.");
 
         group.MapGet("/invoices/{id:guid}", async (Guid id, ISalesService sales, CancellationToken cancellationToken) =>
             {

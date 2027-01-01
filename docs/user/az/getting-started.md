@@ -4,7 +4,7 @@
 
 ErpCore-da şirkətinizi qeydiyyatdan keçirmək, e-poçtunuzu təsdiqləmək və sistemə ilk dəfə daxil olmaq. Bu səhifədəki bütün şəkillər uydurma AZ şirkəti **"Az Demo Trading MMC"** (AZN, VÖEN 1234567890, owner@az-demo.example.com) üzərində çəkilib.
 
-**Dil qeydi:** hesab səhifələrinin hər birinin aşağısında öz **Azərbaycanca / English** seçimi var. Seçiminiz bu brauzerdə yadda qalır; seçim edənə qədər brauzer Azərbaycan dilini ingilis dilindən üstün tutursa səhifələr Azərbaycan dilində, əks halda ingilis dilində açılır. Tətbiqin **EN / AZ** [dil seçimi](navigation.md) bu səhifələri dəyişmir. Aşağıda hər yazı ingiliscə verilib, yanında Azərbaycan dilində qarşılığı. Şəkillər Azərbaycan dilindəki ekranı göstərir.
+**Dil qeydi:** hesab səhifələrinin hər birinin aşağısında öz **Azərbaycanca / English** seçimi var. Seçiminiz bu brauzerdə yadda qalır; seçim edənə qədər brauzer Azərbaycan dilini ingilis dilindən üstün tutursa səhifələr Azərbaycan dilində, əks halda ingilis dilində açılır. Tətbiqin **EN / AZ** [dil seçimi](navigation.md) bu səhifələri dəyişmir. Əksinə isə keçir (eyni brauzerdə). Tətbiqdə hələ dil seçməmisinizsə, o, bu səhifələrdə seçdiyiniz dildə açılır (0.1.16-dan sonrakı versiyada). Səhifədə dil düyməsini indicə basmısınızsa, tətbiq həmin dildə açılır, tətbiqdə əvvəl başqa dil seçmiş olsanız da. Aşağıda hər yazı ingiliscə verilib, yanında Azərbaycan dilində qarşılığı. Şəkillər Azərbaycan dilindəki ekranı göstərir.
 
 ## İlkin şərtlər
 

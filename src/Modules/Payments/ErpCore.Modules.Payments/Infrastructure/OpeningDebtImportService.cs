@@ -32,6 +32,7 @@ internal sealed partial class OpeningDebtImportService(
     TenantContext tenant,
     ImportLock importLock,
     ImportSlot slot,
+    IImportMemory memories,
     ILogger<OpeningDebtImportService> logger) : IOpeningDebtImport
 {
     /// <summary>How many bad rows the refusal of a load lists; the check lists them all.</summary>
@@ -40,15 +41,46 @@ internal sealed partial class OpeningDebtImportService(
     private static readonly Error NothingToSave = new(
         "payments.opening_file_empty", "No row of the file has a debt, so there is nothing to load.");
 
+    private static readonly Error BooksChanged = new(
+        "payments.opening_file_books_changed",
+        "The books changed while the file was being loaded, so no debt was written. Load the same file again.");
+
     public async Task<Result<ExportFile>> TemplateAsync(PartyRole role, string? language, CancellationToken cancellationToken) =>
         await profiles.GetCurrentAsync(cancellationToken) is { } company
             ? Result.Success(DebtFileTemplate.Write(role, company.BaseCurrency, company.CountryCode, language))
             : Result.Failure<ExportFile>(PaymentsService.TenantRequired);
 
-    public Task<Result<DebtFilePreview>> PreviewAsync(PartyRole role, byte[] content, bool isCsv, CancellationToken cancellationToken) =>
-        GuardedAsync(() => CheckAsync(role, content, isCsv, cancellationToken), cancellationToken);
+    public Task<Result<DebtFilePreview>> PreviewAsync(
+        PartyRole role, byte[] content, bool isCsv, ImportChoice choice, CancellationToken cancellationToken) =>
+        GuardedAsync(
+            () => CheckAsync(role, () => ParseAsync(role, content, isCsv, choice, cancellationToken), cancellationToken), cancellationToken);
 
-    public async Task<Result<DebtFileLoad>> ApplyAsync(PartyRole role, byte[] content, bool isCsv, CancellationToken cancellationToken)
+    public async Task<Result<ImportLook>> LookAsync(
+        PartyRole role, byte[] content, bool isCsv, string? language, ImportChoice said, CancellationToken cancellationToken)
+    {
+        if (await profiles.GetCurrentAsync(cancellationToken) is null)
+        {
+            return Result.Failure<ImportLook>(PaymentsService.TenantRequired);
+        }
+
+        var memory = await memories.ReadAsync(KindOf(role), cancellationToken);
+        return Opened(role, content, isCsv, said, memory, sheet =>
+        {
+            var choice = DebtFileReader.Complete(memory, sheet, said, role);
+            var matches = DebtFileReader.Match(sheet, choice, role);
+            return Result.Success(ImportLook.Of(
+                DebtFileReader.WithoutTotals(sheet, matches, choice, role),
+                DebtFileReader.Shown(matches, role),
+                DebtFileTemplate.Fields(role, language),
+                _ => true) with
+            {
+                Remembered = choice.Remembers,
+            });
+        });
+    }
+
+    public async Task<Result<DebtFileLoad>> ApplyAsync(
+        PartyRole role, byte[] content, bool isCsv, ImportChoice choice, CancellationToken cancellationToken)
     {
         if (tenant.Current is not { } company)
         {
@@ -66,7 +98,13 @@ internal sealed partial class OpeningDebtImportService(
                         "metadata.import_running", "Another file of old debts is being loaded; wait until it has finished."));
                 }
 
-                var read = await CheckAsync(role, content, isCsv, cancellationToken);
+                // Read once: a second check takes these rows again and does not ask for the reading slot, which another file may hold by
+                // then.
+                Result<(IReadOnlyList<DebtFileRow> Rows, DebtFileTable Table)>? kept = null;
+                async Task<Result<(IReadOnlyList<DebtFileRow> Rows, DebtFileTable Table)>> RowsAsync() =>
+                    kept ??= await ParseAsync(role, content, isCsv, choice, cancellationToken);
+
+                var read = await CheckAsync(role, RowsAsync, cancellationToken);
                 if (read.IsFailure)
                 {
                     return Result.Failure<DebtFileLoad>(read.Error!);
@@ -91,11 +129,11 @@ internal sealed partial class OpeningDebtImportService(
 
                 // A line that was right a moment ago is not now: somebody wrote a debt or changed a customer meanwhile. Asked again, the
                 // file names its own rows.
-                var again = await CheckAsync(role, content, isCsv, cancellationToken);
+                var again = await CheckAsync(role, RowsAsync, cancellationToken);
                 return Result.Failure<DebtFileLoad>(
                     again.IsFailure ? again.Error!
                     : again.Value.Totals.Invalid > 0 ? Refused(again.Value)
-                    : new Error("metadata.import_stopped", "The books changed while the file was being loaded. Load the same file again."));
+                    : BooksChanged);
             },
             cancellationToken);
     }
@@ -123,7 +161,9 @@ internal sealed partial class OpeningDebtImportService(
 
     /// <summary>The file's rows with their customers or suppliers, once the company can write such debts.</summary>
     private async Task<Result<DebtFilePreview>> CheckAsync(
-        PartyRole role, byte[] content, bool isCsv, CancellationToken cancellationToken)
+        PartyRole role,
+        Func<Task<Result<(IReadOnlyList<DebtFileRow> Rows, DebtFileTable Table)>>> file,
+        CancellationToken cancellationToken)
     {
         var customer = role == PartyRole.Customer;
         var allowed = customer ? await customerDebts.TermsAsync(cancellationToken) : await supplierDebts.TermsAsync(cancellationToken);
@@ -132,14 +172,16 @@ internal sealed partial class OpeningDebtImportService(
             return Result.Failure<DebtFilePreview>(allowed.Error!);
         }
 
-        var read = Parse(role, content, isCsv);
+        var read = await file();
         if (read.IsFailure)
         {
             return Result.Failure<DebtFilePreview>(read.Error!);
         }
 
         var terms = allowed.Value;
-        var rows = read.Value;
+        var (parsed, table) = read.Value;
+        // A check writes on its rows, so each takes its own.
+        DebtFileRow[] rows = [.. parsed.Select(row => row.Copy())];
         var owing = DebtFileCheck.Owing(rows);
         DebtFileCheck.Resolve(owing, await MatchAsync(role, owing, terms.Country, cancellationToken), role);
         Guid[] named = [.. owing.Select(row => row.PartyId).OfType<Guid>().Distinct()];
@@ -164,7 +206,8 @@ internal sealed partial class OpeningDebtImportService(
             customer ? OldDebtNumbers.TotalIn(terms.Country) : null,
             customer ? terms.Start.AddDays(-1) : null,
             DebtFileTotals.Of(rows),
-            rows));
+            rows,
+            table));
 
         Task<bool> HasAsync(string permission) => AuthorizationSetup.HasPermissionAsync(access, tenant, permission, cancellationToken);
     }
@@ -202,23 +245,52 @@ internal sealed partial class OpeningDebtImportService(
         return matches;
     }
 
+    /// <summary>The rows of the file, once every column of it is settled; what was chosen for the columns is then kept for the next file.</summary>
+    private async Task<Result<(IReadOnlyList<DebtFileRow> Rows, DebtFileTable Table)>> ParseAsync(
+        PartyRole role, byte[] content, bool isCsv, ImportChoice said, CancellationToken cancellationToken)
+    {
+        var memory = await memories.ReadAsync(KindOf(role), cancellationToken);
+        IReadOnlyList<ImportRemembered> chosen = [];
+        var read = Opened(role, content, isCsv, said, memory, sheet =>
+        {
+            var choice = DebtFileReader.Complete(memory, sheet, said, role);
+            var matches = DebtFileReader.Match(sheet, choice, role);
+            var table = DebtFileReader.WithoutTotals(sheet, matches, choice, role);
+            var rows = DebtFileReader.Read(table, matches, role);
+            if (rows.IsFailure)
+            {
+                return Result.Failure<(IReadOnlyList<DebtFileRow>, DebtFileTable)>(rows.Error!);
+            }
+
+            chosen = DebtFileReader.New(memory, sheet, said, role);
+            return Result.Success((rows.Value, new DebtFileTable(table.HeaderRow, table.LeftOut, choice.Remembers)));
+        });
+
+        // Before the rows are judged: the corrected file is read the same way without asking again.
+        if (chosen.Count > 0)
+        {
+            await memories.SaveAsync(KindOf(role), chosen, cancellationToken);
+        }
+
+        return read;
+    }
+
+    private static string KindOf(PartyRole role) => role == PartyRole.Customer ? ImportKinds.CustomerDebts : ImportKinds.SupplierDebts;
+
     /// <summary>Reads the file in the one slot every import shares, and gives the slot back before anything is saved.</summary>
-    private Result<IReadOnlyList<DebtFileRow>> Parse(PartyRole role, byte[] content, bool isCsv)
+    private Result<T> Opened<T>(
+        PartyRole role, byte[] content, bool isCsv, ImportChoice choice, ImportMemory memory, Func<ImportSheet, Result<T>> read)
     {
         if (!slot.TryTake())
         {
-            return Result.Failure<IReadOnlyList<DebtFileRow>>(new Error(
-                "metadata.import_busy", "The server is reading another file; try again in a moment."));
+            return Result.Failure<T>(new Error("metadata.import_busy", "The server is reading another file; try again in a moment."));
         }
 
         try
         {
-            var sheet = isCsv
-                ? ImportFileReader.ReadCsv(content, DebtFileReader.Limits)
-                : ImportFileReader.ReadXlsx(content, DebtFileReader.Limits);
-            return sheet.IsSuccess
-                ? DebtFileReader.Read(sheet.Value, role)
-                : Result.Failure<IReadOnlyList<DebtFileRow>>(ForCaller(sheet.Error!));
+            var sheet = ImportFileReader.ReadTable(
+                content, isCsv, DebtFileReader.Limits, choice, cell => DebtFileReader.IsColumn(cell, role) || memory.KnowsColumn(cell));
+            return sheet.IsSuccess ? read(sheet.Value) : Result.Failure<T>(ForCaller(sheet.Error!));
         }
         finally
         {

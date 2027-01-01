@@ -9,7 +9,7 @@ import { ListExportLinks } from '../components/ListExportLinks'
 import { usePhone } from '../components/usePhone'
 import { draftOf } from '../documents/draft'
 import { PdfScreen } from '../documents/PdfScreen'
-import { keptAsDraft, postRefusal } from '../documents/postRefusal'
+import { closedNamed, keptAsDraft, postRefusal } from '../documents/postRefusal'
 import type { Change, PayRefusal } from '../documents/RetailPayDialog'
 import { useRecordNamed, type Unrecorded } from '../documents/namedSale'
 import { leftOwed, payFigures, paymentKey, usePayRefusal } from '../documents/retailPost'
@@ -85,13 +85,26 @@ type Props = {
   holdsBack?: (row: InvoiceSummary) => boolean
   /** Whose column choice to remember in this browser. */
   userId?: string
+  /** The filters the list opens with, when a link asked for them. */
+  initialPeriod?: PeriodChoice
+  initialStatus?: 'draft' | ''
 }
 
 /**
  * The journal over sales documents. The server filters and pages (50 rows at a time). Amounts are shown as
  * the server sent them; the only sum is the page total, added digit by digit.
  */
-export function DocumentJournal({ kind, onOpen, onCreate, onCopy, onOpenOrder, holdsBack, userId }: Props) {
+export function DocumentJournal({
+  kind,
+  onOpen,
+  onCreate,
+  onCopy,
+  onOpenOrder,
+  holdsBack,
+  userId,
+  initialPeriod = ALL_TIME,
+  initialStatus = '',
+}: Props) {
   const { visit } = useWindowState()
   const intl = useIntl()
   const { user } = useAuth()
@@ -102,9 +115,9 @@ export function DocumentJournal({ kind, onOpen, onCreate, onCopy, onOpenOrder, h
   /** Why the last post was refused: its dialog says it as the document's own does (GH #814). */
   const [refusal, setRefusal] = useState<Said | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
-  const [period, setPeriod] = useState<PeriodChoice>(ALL_TIME)
+  const [period, setPeriod] = useState<PeriodChoice>(initialPeriod)
   const [text, setText] = useState('')
-  const [status, setStatus] = useState<'draft' | 'posted' | 'marked' | ''>('')
+  const [status, setStatus] = useState<'draft' | 'posted' | 'marked' | ''>(initialStatus)
   const [warehouseId, setWarehouseId] = useState('')
   const [customer, setCustomer] = useState({ id: '', label: '' })
   // The row the deletion question is about.
@@ -326,7 +339,7 @@ export function DocumentJournal({ kind, onOpen, onCreate, onCopy, onOpenOrder, h
       // A named customer's money does not go with the post, yet a lost answer keeps their window: the next press asks the same
       // post again and then records it, instead of dropping what was typed.
       const kept = sent || (named && answerLost(cause)) ? payRefusal(cause, read.currency) : null
-      if (kept) return { ...kept, said: keptAsDraft(intl, kept.said, cause, read.kind) }
+      if (kept) return { ...kept, said: keptAsDraft(intl, closedSale(kept.said, cause, read, row.customerName), cause, read.kind) }
       setConfirmId(null)
       // The chosen customer is saved on the draft although it was not posted: the row shows them.
       if (named) reload()
@@ -340,6 +353,10 @@ export function DocumentJournal({ kind, onOpen, onCreate, onCopy, onOpenOrder, h
   /** Why a draft read for its question was not posted, in the words its form would use. */
   const refusalOf = (read: InvoiceDetail, cause: unknown) =>
     postRefusal(intl, failure, cause, draftOf(read), can(user, 'inventory.write')).said
+
+  /** A refused sale dated in the closed period is named by its date and buyer; a return has its own words from the server. */
+  const closedSale = (said: Said, cause: unknown, read: InvoiceDetail, party: string | null | undefined) =>
+    read.kind === 'invoice' ? closedNamed(intl, format, said, cause, { date: read.issueDate, party }) : said
 
   /** Says why the post was refused; the retail refusals also do what answers them. */
   async function postRefused(row: InvoiceSummary, read: InvoiceDetail, cause: unknown) {
@@ -368,7 +385,8 @@ export function DocumentJournal({ kind, onOpen, onCreate, onCopy, onOpenOrder, h
     }
     // Refused for the name: the list asks for another one, and the post is then asked again (ERPCO-548).
     if (employee.refused(cause)) return
-    setRefusal(code === 'sales.payment_not_allowed_on_posted' ? failure(cause) : keptAsDraft(intl, refusalOf(read, cause), cause, read.kind))
+    const said = closedSale(refusalOf(read, cause), cause, read, row.customerName)
+    setRefusal(code === 'sales.payment_not_allowed_on_posted' ? failure(cause) : keptAsDraft(intl, said, cause, read.kind))
   }
 
   const select = intl.formatMessage(message('journal.reason.select'))
@@ -565,6 +583,8 @@ export function DocumentJournal({ kind, onOpen, onCreate, onCopy, onOpenOrder, h
             setConfirmId(null)
           },
           onOpen: (row) => onOpen?.(row),
+          // A return's draft has no number to tap, so on a phone its card opens it (ERPCO-1024).
+          tapOpens: readOnly,
         }}
         loading={journal.loading}
         error={journal.error}

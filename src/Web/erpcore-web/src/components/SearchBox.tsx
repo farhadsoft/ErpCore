@@ -9,6 +9,7 @@ import { readJson } from '../metadata/api'
 import type { Section } from '../navigation'
 import { KIND_PLACES, menuPlaces, sectionOf, type SearchKind } from './searchPlaces'
 import { useShellKey } from './shellKeys'
+import { usePhone } from './usePhone'
 
 type Party = { id: string; name: string; taxId: string | null; isActive: boolean }
 
@@ -71,6 +72,7 @@ export function SearchBox({
   onOpen: (sectionId: string, itemId: string, recordId?: string) => void
 }) {
   const intl = useIntl()
+  const phone = usePhone()
   const reasonOf = useReason()
   const format = useDisplayFormat()
   const id = useId()
@@ -251,7 +253,7 @@ export function SearchBox({
         aria-expanded={expanded}
         aria-controls={expanded ? `${id}-list` : undefined}
         aria-activedescendant={activeId}
-        placeholder={intl.formatMessage(message('nav.search'))}
+        placeholder={intl.formatMessage(message(phone ? 'nav.search.phone' : 'nav.search'))}
         autoComplete="off"
         spellCheck={false}
         maxLength={MAX_LENGTH}

@@ -197,6 +197,22 @@ describe('the supplier of a receipt (GH #81)', () => {
     expect(screen.getByLabelText<HTMLInputElement>(az['form.field.supplierDocument']).maxLength).toBe(64)
   })
 
+  it('names the receipt by date and supplier and says both ways out when the books are closed (decision 224)', async () => {
+    answer = () => json(400, { title: 'Refused.', code: 'identity.period_closed', closedUntil: '2026-12-31', errors: {} })
+    form('receipt')
+    fill('receipt')
+    press(az['form.field.supplier'])
+    await waitFor(() => expect(document.querySelector<HTMLInputElement>('input[type="date"]')!.value).toBe('2026-12-24'))
+    ask()
+    await confirm()
+
+    const said = az['form.postClosed']
+      .replace('{document}', az['nav.item.goodsReceipt'])
+      .replace('{of}', '24.12.2026, Alfa MMC')
+      .replace('{closed}', '31.12.2026')
+    expect((await screen.findByRole('alert')).textContent).toContain(said)
+  })
+
   it('says why a supplier was refused, in the app language', async () => {
     answer = () => json(409, { title: 'This supplier is not active.', code: 'inventory.supplier_inactive', errors: {} })
     form('receipt')

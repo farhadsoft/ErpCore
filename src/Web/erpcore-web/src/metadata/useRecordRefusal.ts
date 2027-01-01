@@ -2,11 +2,13 @@ import { useIntl } from 'react-intl'
 import { holderList } from '../catalog/articles'
 import en from '../locales/en.json'
 import { message, type MessageKey } from '../i18n/locale'
+import { useDisplayFormat } from '../i18n/displayFormat'
+import { formatDate } from '../i18n/format'
 import { holderText } from '../i18n/holderText'
 import { referenceOf } from '../i18n/useProblemTitle'
 import { ForbiddenError } from '../auth/apiFetch'
 import { plainReason } from '../i18n/plainReason'
-import { ProblemError } from './api'
+import { ProblemError, type UnitUse } from './api'
 import type { FieldErrors, FieldRule } from './types'
 
 /**
@@ -35,6 +37,17 @@ const FIELD_CODES: ReadonlySet<string> = new Set([
   'catalog.code_series_exhausted',
 ])
 
+/** The words for each kind of document that keeps a product's unit; `removable` where its line can be taken off. */
+const UNIT_USES: Record<string, { name: MessageKey; removable: boolean }> = {
+  count_draft: { name: 'unitUse.count_draft', removable: true },
+  receipt_draft: { name: 'unitUse.receipt_draft', removable: true },
+  transfer_draft: { name: 'unitUse.transfer_draft', removable: true },
+  order: { name: 'unitUse.order', removable: true },
+  count: { name: 'unitUse.count', removable: false },
+  stock: { name: 'unitUse.stock', removable: false },
+  sale: { name: 'unitUse.sale', removable: false },
+}
+
 /**
  * A refusal on the record page, or on the picker's new record, in the app language, found by the problem's stable `code`; a 403 is found by its code too
  * A code with no `record.refusal.*` message, or a failure with no code at all, reads as the server worded it. The messages
@@ -42,10 +55,37 @@ const FIELD_CODES: ReadonlySet<string> = new Set([
  */
 export function useRecordRefusal(): { text: (cause: unknown) => string; fields: (problem: ProblemError) => FieldErrors } {
   const intl = useIntl()
+  const format = useDisplayFormat()
+  /** Every document that keeps the unit, and what to do (decision 174); null where the server lists none or a kind unknown here. */
+  const unitInUse = (uses: UnitUse[]): string | null => {
+    if (!uses.every((use) => Object.hasOwn(UNIT_USES, use.kind))) return null
+    const list = uses
+      .map(({ kind, documents, more }) => {
+        const named = documents
+          .map(({ number, date, warehouse }) =>
+            number ?? [date && formatDate(date, format), warehouse && `(${warehouse})`].filter(Boolean).join(' '),
+          )
+          .filter(Boolean)
+          .join(', ')
+        const name = intl.formatMessage(message(UNIT_USES[kind].name))
+        if (!named) return name
+        return `${name}: ${named}${more ? ` ${intl.formatMessage(message('unitUse.more'))}` : ''}`
+      })
+      .join('; ')
+    const removable = uses.every((use) => UNIT_USES[use.kind].removable)
+    // A use with no document listed is one the member cannot see: there is no “there” to send them to.
+    const remove = uses.every((use) => use.documents.length > 0) ? 'unitUse.removeThere' : 'unitUse.removeUnseen'
+    return [
+      intl.formatMessage(message('unitUse.lead'), { list }),
+      intl.formatMessage(message(removable ? remove : 'unitUse.newProduct')),
+    ].join(' ')
+  }
   const known = (cause: unknown): string | null => {
     if (!(cause instanceof ProblemError || cause instanceof ForbiddenError) || cause.code === undefined) return null
     const taken = cause instanceof ProblemError ? holderText(intl, cause) : null
     if (taken !== null) return taken
+    const used = cause instanceof ProblemError && cause.unitUses ? unitInUse(cause.unitUses) : null
+    if (used !== null) return used
     const key = `record.refusal.${cause.code}`
     if (!Object.hasOwn(en, key)) return null
     // The server leaves the products out for a member who may not read them: then nobody is named.

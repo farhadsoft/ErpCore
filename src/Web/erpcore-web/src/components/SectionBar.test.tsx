@@ -114,13 +114,13 @@ describe('SectionBar', () => {
     session.permissions = ['reporting.stock', 'inventory.read']
     const { onPick } = renderBar('warehouse')
 
-    // Satış holds the stock report, Anbar the stock report and the lookups of inventory, Hesabatlar the stock report.
-    expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Əsas', 'Satış', 'Anbar', 'Hesabatlar'])
-    expect(screen.queryByRole('button', { name: 'Alış' })).toBeNull()
+    // Satış holds the stock report, Alış the second door to the delivery, Anbar the stock report and the lookups of
+    // inventory, Hesabatlar the stock report.
+    expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Əsas', 'Satış', 'Alış', 'Anbar', 'Hesabatlar'])
     expect(screen.queryByRole('button', { name: 'Tənzimləmələr' })).toBeNull()
 
     fireEvent.keyDown(document.body, { altKey: true, code: 'Digit2', key: '2' })
-    expect(onPick.mock.calls.map(([section]) => section.id)).toEqual(['warehouse'])
+    expect(onPick.mock.calls.map(([section]) => section.id)).toEqual(['purchases'])
     expect(fireEvent.keyDown(document.body, { altKey: true, code: 'Digit5', key: '5' })).toBe(true)
   })
 

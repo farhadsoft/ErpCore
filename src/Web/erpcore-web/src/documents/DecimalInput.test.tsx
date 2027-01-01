@@ -1,7 +1,15 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { useState } from 'react'
+import { act, cleanup, fireEvent, render as renderPlain, screen } from '@testing-library/react'
+import { useState, type ReactElement, type ReactNode } from 'react'
+import { IntlProvider } from 'react-intl'
 import { afterEach, describe, expect, it } from 'vitest'
 import { DecimalInput } from './DecimalInput'
+
+const wrapper = ({ children }: { children: ReactNode }) => (
+  <IntlProvider locale="en" messages={{}} onError={() => undefined}>
+    {children}
+  </IntlProvider>
+)
+const render = (ui: ReactElement) => renderPlain(ui, { wrapper })
 
 // The company's "10,00" for the typed "10": the box shows the one while it rests and the other while it is edited.
 const show = (wire: string) => (wire.includes('.') ? wire.replace('.', ',') : `${wire},00`)

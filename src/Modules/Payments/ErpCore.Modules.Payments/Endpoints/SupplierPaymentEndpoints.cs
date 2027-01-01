@@ -101,13 +101,14 @@ internal static class SupplierPaymentEndpoints
                 DateOnly? from,
                 DateOnly? to,
                 Guid? supplierId,
+                string? method,
                 int? limit,
                 string? cursor,
                 HttpContext http,
                 ISupplierPaymentService payments,
                 CancellationToken cancellationToken) =>
             {
-                var filter = new SupplierPaymentFilter(from, to, supplierId);
+                var filter = new SupplierPaymentFilter(from, to, supplierId, PaymentsEndpoints.Method(method));
 
                 // Without a limit this answers as it did before paging: every row and no cursor.
                 if (limit is not { } size)
@@ -140,7 +141,26 @@ internal static class SupplierPaymentEndpoints
             .RequirePermission(PaymentsPermissions.Out)
             .ScopeRefused()
             .WithSummary("Lists the payments to suppliers, newest first")
-            .WithDescription("`from` and `to` (yyyy-MM-dd, inclusive) bound the date and `supplierId` names one supplier. An undo is a row with the number of its payment and a negative amount. `books` is `posted`, `pending`, or `failed` until the accountant fixes the account and retries. With `limit` (1-500) the list comes in pages: pass the `Next-Cursor` response header back as `cursor`; the last page has none. A cursor that cannot be read is refused (`400` `payments.cursor_invalid`). Without `limit` the whole list is answered and `cursor` is ignored.");
+            .WithDescription("`from` and `to` (yyyy-MM-dd, inclusive) bound the date, `supplierId` names one supplier and `method` (`cash` or `bank`) keeps one method; another one is refused (`400` `payments.method_invalid`). An undo is a row with the number of its payment and a negative amount. `books` is `posted`, `pending`, or `failed` until the accountant fixes the account and retries. With `limit` (1-500) the list comes in pages: pass the `Next-Cursor` response header back as `cursor`; the last page has none. A cursor that cannot be read is refused (`400` `payments.cursor_invalid`). Without `limit` the whole list is answered and `cursor` is ignored.");
+
+        group.MapGet("/supplier-payments/totals", async (
+                DateOnly? from,
+                DateOnly? to,
+                Guid? supplierId,
+                string? method,
+                ISupplierPaymentService payments,
+                CancellationToken cancellationToken) =>
+            {
+                var result = await payments.TotalsAsync(
+                    new SupplierPaymentFilter(from, to, supplierId, PaymentsEndpoints.Method(method)), cancellationToken);
+                return result.IsSuccess ? Results.Ok(PaymentsEndpoints.Response(result.Value)) : PaymentsProblems.Failure(result.Error!);
+            })
+            // As the payment list's totals: a month, or one supplier, does not stand behind a report.
+            .HeavyRead(request => request.NamesOne("supplierId") || request.AsksOneMonth())
+            .RequirePermission(PaymentsPermissions.Out)
+            .ScopeRefused()
+            .WithSummary("Adds up the payments to suppliers by method, over the whole period")
+            .WithDescription("Takes the filters of the list (`from`, `to`, `supplierId`, `method`) and adds up every row they ask for, whatever page is on screen. `methods` has one line each for `cash` and `bank`, with the number of rows in `count` and their net money in `amount`: an undo is a row too and takes its payment off. `count` and `total` are over the two. With `method` the other line is zero. An unknown `method` is refused (`400` `payments.method_invalid`).");
 
         group.MapGet("/supplier-opening-debts", async (ISupplierOpeningDebtService debts, CancellationToken cancellationToken) =>
             {

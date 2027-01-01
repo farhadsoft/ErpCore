@@ -703,6 +703,29 @@ describe('opening stock from a file', () => {
     expect(question).toContain(az['openingFile.confirm.message'])
   })
 
+  it('says what to write for a cost with one mark and three digits, and not what it was to who may not see costs', async () => {
+    const error = { field: 'unitCost', column: 4, code: 'inventory.opening_row_amount_mark', message: 'Server words.' }
+    const bad = (row: number, rest: object) => ({ ...newRow, row, outcome: 'invalid', errors: [{ ...error, ...rest }] })
+    check = () =>
+      json(
+        200,
+        preview({
+          counts: counts({ total: 2, new: 0, invalid: 2 }),
+          rows: [bad(2, { typed: '1.250', meant: ['1250', '1.25'] }), bad(3, {})],
+        }),
+      )
+    await open()
+    choose()
+    const [, told, hidden] = within(await checked()).getAllByRole('row')
+
+    const column = az['openingFile.column.unitCost']
+    const write = az['openingFile.error.amountMark'].replace('{column}', column).replace('{whole}', '1250').replace('{fraction}', '1,25')
+    expect(plain(told)).toContain(`${write} ${az['import.row.typed'].replace('{value}', '1.250')}`)
+    expect(plain(told)).not.toContain(az['import.row.lostZeros'].split('{codes}')[0])
+    expect(plain(hidden)).toContain(az['openingFile.error.amountMarkHidden'].replace('{column}', column))
+    expect(off()).toBe(true)
+  })
+
   it('names what is wrong with each row and loads nothing', async () => {
     check = () =>
       json(
@@ -1056,6 +1079,118 @@ describe('opening stock template with the goods in it', () => {
 })
 
 /* ERPCO-960: which column of the file is which field. */
+describe('a warehouse the program does not know', () => {
+  const refused = (row: number, written: string, code = 'inventory.opening_row_warehouse', warehouses?: string[]) => ({
+    ...newRow,
+    row,
+    outcome: 'invalid',
+    warehouseCode: written,
+    errors: [{ field: 'warehouse', column: 1, code, message: 'Server words.', typed: written, warehouses }],
+  })
+  const refusedPreview = (...rows: object[]) =>
+    json(200, preview({ counts: counts({ total: rows.length, new: 0, invalid: rows.length }), rows }))
+  const use = () => az['openingFile.warehouse.use'].replace('{warehouse}', 'MAIN')
+  const columns = () =>
+    json(200, {
+      rows: 1,
+      headerRow: 1,
+      firstRows: [{ row: 1, cells: ['warehouse', 'code', 'quantity'] }],
+      totals: [],
+      columns: ['warehouse', 'code', 'quantity'].map((field, index) => ({
+        column: index + 1,
+        header: field,
+        samples: ['1'],
+        field,
+        problem: null,
+        elsewhere: [],
+      })),
+      fields: ['warehouse', 'code', 'quantity'].map((name) => ({ name, label: name, needed: true })),
+      words: [],
+      wordCount: 0,
+    })
+
+  it('names the codes there are, and says to add a warehouse where there is none', async () => {
+    check = () =>
+      refusedPreview(
+        refused(2, 'Depo', 'inventory.opening_row_warehouse', ['MAIN (Əsas anbar)', 'SHOP (Mağaza)']),
+        refused(3, 'Mağaza', 'inventory.opening_row_warehouse_name', ['A (Mağaza)', 'B (Mağaza)']),
+        refused(4, 'Yox'),
+      )
+    await open()
+    choose()
+    const rows = await checked()
+
+    expect(plain(rows)).toContain(az['openingFile.error.warehouse'].replace('{warehouses}', 'MAIN (Əsas anbar), SHOP (Mağaza)'))
+    expect(plain(rows)).toContain(az['openingFile.error.warehouseName'].replace('{warehouses}', 'A (Mağaza), B (Mağaza)'))
+    expect(plain(rows)).toContain(az['openingFile.error.noWarehouse'])
+    expect(plain(rows)).not.toContain('Server words.')
+  })
+
+  it('offers the only warehouse for every row, and loads without the file column', async () => {
+    look = columns
+    check = () => (sent.at(-1)!.query.includes('columns=') ? json(200, preview()) : refusedPreview(refused(2, 'Depo'), refused(3, 'Depo')))
+    await open()
+    choose()
+    await checked()
+    fireEvent.click(await screen.findByRole('button', { name: use() }))
+
+    await waitFor(() => expect(off()).toBe(false))
+    const asked = new URLSearchParams(sent.at(-1)!.query)
+    expect([asked.get('columns'), asked.get('warehouseId')]).toEqual(['1:-,2:code,3:quantity', 'w-1'])
+    confirmLoad()
+    await waitFor(() => expect(applied()).toHaveLength(1))
+    const loadedWith = new URLSearchParams(applied()[0].query)
+    expect([loadedWith.get('columns'), loadedWith.get('warehouseId')]).toEqual(['1:-,2:code,3:quantity', 'w-1'])
+  })
+
+  it('keeps the columns matched by hand when the only warehouse is taken', async () => {
+    look = () =>
+      json(200, {
+        rows: 1,
+        headerRow: 1,
+        firstRows: [{ row: 1, cells: ['Anbar', 'Artikul', 'Say'] }],
+        totals: [],
+        columns: [
+          { column: 1, header: 'Anbar', samples: ['Depo'], field: 'warehouse', problem: null, elsewhere: [] },
+          { column: 2, header: 'Artikul', samples: ['1'], field: 'code', problem: null, elsewhere: [] },
+          { column: 3, header: 'Say', samples: ['1'], field: null, problem: 'unknown', elsewhere: [] },
+        ],
+        fields: ['warehouse', 'code', 'quantity'].map((name) => ({ name, label: name, needed: true })),
+        words: [],
+        wordCount: 0,
+      })
+    check = () => {
+      const chosen = new URLSearchParams(sent.at(-1)!.query).get('columns')
+      if (!chosen) return problem(400, 'metadata.import_header_invalid', { columns: [{ column: 3, header: 'Say', problem: 'unknown' }] })
+      return chosen.startsWith('1:-') ? json(200, preview()) : refusedPreview(refused(2, 'Depo'))
+    }
+    await open()
+    choose()
+    await screen.findByRole('table', { name: az['columnMatch.columns'] })
+    fireEvent.change(screen.getByRole('combobox', { name: 'Say' }), { target: { value: 'quantity' } })
+    press(az['columnMatch.check'].replace('{count}', '1'))
+    await checked()
+    fireEvent.click(await screen.findByRole('button', { name: use() }))
+
+    await waitFor(() => expect(off()).toBe(false))
+    const asked = new URLSearchParams(sent.at(-1)!.query)
+    expect([asked.get('columns'), asked.get('warehouseId')]).toEqual(['1:-,2:code,3:quantity', 'w-1'])
+  })
+
+  it.each([
+    ['the file writes two warehouses', ['Depo', 'Mağaza'], [main]],
+    ['the company has two warehouses', ['Depo'], [main, { ...main, id: 'w-2', code: 'SHOP' }]],
+  ])('offers nothing when %s', async (_, names, there) => {
+    warehouses = there
+    check = () => refusedPreview(...names.map((name, index) => refused(index + 2, name)))
+    await open()
+    choose()
+    await checked()
+
+    expect(screen.queryByRole('button', { name: use() })).toBeNull()
+  })
+})
+
 describe('matching the columns of an opening stock file', () => {
   const column = (number: number, header: string, field: string | null) => ({
     column: number,
@@ -1068,6 +1203,15 @@ describe('matching the columns of an opening stock file', () => {
   const found = () =>
     json(200, {
       rows: 1,
+      headerRow: 3,
+      firstRows: [
+        { row: 1, cells: ['Qalıq hesabatı'] },
+        { row: 2, cells: [] },
+        { row: 3, cells: ['Artikul', 'Say'] },
+        { row: 4, cells: ['P-1', '5'] },
+        { row: 5, cells: ['Cəmi', '5'] },
+      ],
+      totals: [{ row: 5, word: 'Cəmi' }],
       columns: [column(1, 'Artikul', 'code'), column(2, 'Say', null)],
       fields: [
         { name: 'warehouse', label: 'Anbar', needed: true },
@@ -1138,6 +1282,9 @@ describe('matching the columns of an opening stock file', () => {
     look = () =>
       json(200, {
         rows: 1,
+        headerRow: 1,
+        firstRows: [{ row: 1, cells: ['Artikul', 'Say', 'Seriya'] }],
+        totals: [],
         columns: [column(1, 'Artikul', 'code'), column(2, 'Say', 'quantity'), column(3, 'Seriya', 'characteristic')],
         fields: [
           { name: 'warehouse', label: 'Anbar', needed: true },
@@ -1188,5 +1335,45 @@ describe('matching the columns of an opening stock file', () => {
     expect(screen.queryByRole('alert')).toBeNull()
     press(az['columnMatch.change'])
     expect(await screen.findByRole('alert')).toBeTruthy()
+  })
+
+  /* ERPCO-995: a title above the column names, and a total under the rows. */
+  it('sends the row of the column names with the check and the load, and names the rows left out', async () => {
+    look = found
+    check = headerRefusedUntilMatched(() => json(200, preview({ headerRow: 3, totals: [{ row: 5, word: 'Cəmi' }] })))
+    await open()
+    choose()
+    await screen.findByRole('table', { name: az['columnMatch.columns'] })
+    pick('Say', 'quantity')
+    fireEvent.click(run())
+    await checked()
+
+    const line = document.querySelector('.left-out')!.textContent!
+    expect(line).toContain('(1–2)')
+    expect(line).toContain('(5)')
+    confirmLoad()
+    await waitFor(() => expect(applied()).toHaveLength(1))
+    expect(new URLSearchParams(applied()[0].query).get('headerRow')).toBe('3')
+  })
+
+  it('says that the columns are read as they were chosen for an earlier file (ERPCO-996)', async () => {
+    check = () => json(200, preview({ remembered: true }))
+    await open()
+    choose()
+    await checked()
+    expect(screen.getByText(az['columnMatch.remembered'])).toBeTruthy()
+  })
+
+  it('counts and sends a total row that is kept', async () => {
+    look = found
+    check = headerRefusedUntilMatched(() => json(200, preview()))
+    await open()
+    choose()
+    await screen.findByRole('table', { name: az['columnMatch.columns'] })
+    pick('Say', 'quantity')
+    fireEvent.click(screen.getByRole('checkbox', { name: az['columnMatch.total'].replace('{row}', '5').replace('{word}', 'Cəmi') }))
+    fireEvent.click(button(az['columnMatch.check'].replace('{count}', '2')))
+    await checked()
+    expect(new URLSearchParams(sent.at(-1)!.query).get('keepTotals')).toBe('true')
   })
 })

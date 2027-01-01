@@ -601,9 +601,15 @@ internal sealed class PaymentsService(
         CancellationToken cancellationToken,
         DateOnly? from = null,
         DateOnly? to = null,
-        Guid? openingDebtId = null)
+        Guid? openingDebtId = null,
+        string? method = null)
     {
-        var (payments, refunds) = Asked(invoiceId, from, to, openingDebtId);
+        if (MethodFilter.Refusal(method, PaymentMethods.All) is { } refused)
+        {
+            return Result.Failure<IReadOnlyList<PaymentView>>(refused);
+        }
+
+        var (payments, refunds) = Asked(invoiceId, from, to, openingDebtId, method);
 
         // Joined to the whole table and not to the filtered rows: an undo dated outside the period still marks its row.
         var recorded = await payments.ToListAsync(cancellationToken);
@@ -644,7 +650,7 @@ internal sealed class PaymentsService(
         // Asked for one invoice or old debt, the list holds its money only: an order's money belongs to neither.
         if (invoiceId is null && openingDebtId is null)
         {
-            rows = rows.Concat(await advances.ListAsync(from, to, scope, cancellationToken));
+            rows = rows.Concat(await advances.ListAsync(from, to, method, scope, cancellationToken));
         }
 
         return Result.Success(await NamedAsync(
@@ -659,9 +665,15 @@ internal sealed class PaymentsService(
         Guid? invoiceId = null,
         DateOnly? from = null,
         DateOnly? to = null,
-        Guid? openingDebtId = null)
+        Guid? openingDebtId = null,
+        string? method = null)
     {
-        var (payments, refunds) = Asked(invoiceId, from, to, openingDebtId);
+        if (MethodFilter.Refusal(method, PaymentMethods.All) is { } refused)
+        {
+            return Result.Failure<PaymentPage>(refused);
+        }
+
+        var (payments, refunds) = Asked(invoiceId, from, to, openingDebtId, method);
         var scope = await dataScope.GetAsync(cancellationToken);
         var wanted = size + 1;
 
@@ -683,7 +695,7 @@ internal sealed class PaymentsService(
             wanted,
             chunk);
         IReadOnlyList<PaymentView> ofOrders = invoiceId is null && openingDebtId is null
-            ? await advances.PageAsync(from, to, scope, after, wanted, cancellationToken)
+            ? await advances.PageAsync(from, to, method, scope, after, wanted, cancellationToken)
             : [];
 
         var found = paid.Select(View)
@@ -699,11 +711,66 @@ internal sealed class PaymentsService(
         return Result.Success(new PaymentPage(await NamedAsync(await MarkedAsync(rows, cancellationToken), cancellationToken), next));
     }
 
+    public async Task<Result<MethodTotals>> TotalsAsync(
+        CancellationToken cancellationToken,
+        Guid? invoiceId = null,
+        DateOnly? from = null,
+        DateOnly? to = null,
+        Guid? openingDebtId = null,
+        string? method = null)
+    {
+        if (MethodFilter.Refusal(method, PaymentMethods.All) is { } refused)
+        {
+            return Result.Failure<MethodTotals>(refused);
+        }
+
+        if (await profiles.GetCurrentAsync(cancellationToken) is not { } profile)
+        {
+            return Result.Failure<MethodTotals>(TenantRequired);
+        }
+
+        var (payments, refunds) = Asked(invoiceId, from, to, openingDebtId, method);
+        var scope = await dataScope.GetAsync(cancellationToken);
+
+        // Money given back is stored as a positive amount, and its undo as a negative one: both change sign here, as in the list.
+        var money = payments
+            .Select(payment => new { payment.InvoiceId, payment.WarehouseId, payment.Method, payment.Amount })
+            .Concat(refunds.Select(refund => new { InvoiceId = (Guid?)refund.InvoiceId, refund.WarehouseId, refund.Method, Amount = -refund.Amount }));
+        List<MethodTotal> parts;
+        if (scope.IsRestricted)
+        {
+            // Whose shop an invoice is, is Sales' to say, so a limited member's money is added up per invoice and till first.
+            var perInvoice = await money
+                .GroupBy(row => new { row.InvoiceId, row.WarehouseId, row.Method })
+                .Select(group => new { group.Key.InvoiceId, group.Key.WarehouseId, group.Key.Method, Count = group.Count(), Amount = group.Sum(row => row.Amount) })
+                .ToListAsync(cancellationToken);
+            var own = await InScopeAsync(perInvoice, row => row.InvoiceId, row => row.WarehouseId, scope, cancellationToken);
+            parts = [.. own.Select(row => new MethodTotal(row.Method, row.Count, row.Amount))];
+        }
+        else
+        {
+            var perMethod = await money
+                .GroupBy(row => row.Method)
+                .Select(group => new { Method = group.Key, Count = group.Count(), Amount = group.Sum(row => row.Amount) })
+                .ToListAsync(cancellationToken);
+            parts = [.. perMethod.Select(row => new MethodTotal(row.Method, row.Count, row.Amount))];
+        }
+
+        // As in the list: an order's money belongs to no invoice and no old debt.
+        if (invoiceId is null && openingDebtId is null)
+        {
+            parts.AddRange(await advances.TotalsAsync(from, to, method, scope, cancellationToken));
+        }
+
+        return Result.Success(MethodTotals.Of(profile.BaseCurrency.Code, PaymentMethods.All, parts));
+    }
+
     /// <summary>How many rows a member limited to shops is read at a time.</summary>
     private const int ScopedChunk = 500;
 
     /// <summary>The payments and the refunds the filters of the list ask for, before the member's shops are applied.</summary>
-    private (IQueryable<Payment> Payments, IQueryable<Refund> Refunds) Asked(Guid? invoiceId, DateOnly? from, DateOnly? to, Guid? openingDebtId)
+    private (IQueryable<Payment> Payments, IQueryable<Refund> Refunds) Asked(
+        Guid? invoiceId, DateOnly? from, DateOnly? to, Guid? openingDebtId, string? method)
     {
         var payments = db.Payments.AsNoTracking();
         var refunds = db.Refunds.AsNoTracking();
@@ -730,6 +797,12 @@ internal sealed class PaymentsService(
         {
             payments = payments.Where(payment => payment.PaymentDate <= end);
             refunds = refunds.Where(refund => refund.RefundDate <= end);
+        }
+
+        if (method is not null)
+        {
+            payments = payments.Where(payment => payment.Method == method);
+            refunds = refunds.Where(refund => refund.Method == method);
         }
 
         return (payments, refunds);

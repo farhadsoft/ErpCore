@@ -71,7 +71,20 @@ internal sealed class CustomerOrderQuery(
             posted.Select(invoice => (IReadOnlyList<SoldPiece>)[.. sold
                 .Where(line => line.InvoiceId == invoice)
                 .Select(line => new SoldPiece(line.ProductId, line.Quantity, line.UnitPrice, line.DiscountPercent, line.CharacteristicId))]));
-        var value = lines.Sum(line => VatCalculator.LineNet(open[line.Id.Value], line.UnitPrice, line.DiscountPercent, policy));
+        decimal[] values = [.. lines.Select(line => VatCalculator.LineNet(open[line.Id.Value], line.UnitPrice, line.DiscountPercent, policy))];
+
+        // An order saved before amounts were limited can be too large to sum (ERPCO-992).
+        if (VatCalculator.TooLargeLines(values) is { } tooLarge)
+        {
+            return Result.Failure<Money>(tooLarge);
+        }
+
+        var value = values.Sum();
+        if (value > VatCalculator.MaxAmount)
+        {
+            return Result.Failure<Money>(VatCalculator.TotalTooLarge);
+        }
+
         return Result.Success(new Money(value, profile.BaseCurrency));
     }
 

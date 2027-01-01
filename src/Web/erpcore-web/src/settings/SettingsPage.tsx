@@ -16,7 +16,10 @@ import { ProductsTab } from './ProductsTab'
 import { SessionTab } from './SessionTab'
 import { VatTab } from './VatTab'
 
-const TABS: ReadonlyArray<{ id: SettingsTab; label: MessageKey; Panel: () => React.ReactNode }> = [
+/** Leads to another screen, for a tab that points at one. */
+type Open = (sectionId: string, itemId: string, recordId?: string) => void
+
+const TABS: ReadonlyArray<{ id: SettingsTab; label: MessageKey; Panel: (props: { onOpen: Open }) => React.ReactNode }> = [
   { id: 'company', label: 'nav.item.company', Panel: CompanyTab },
   { id: 'legal', label: 'settings.tab.legal', Panel: LegalTab },
   { id: 'formats', label: 'nav.item.formats', Panel: FormatsTab },
@@ -31,7 +34,7 @@ const TABS: ReadonlyArray<{ id: SettingsTab; label: MessageKey; Panel: () => Rea
 const SESSION_PERMISSION = 'identity.company.manage'
 
 /** Settings: one page, a tab per subject. Each tab loads and saves on its own. */
-export function SettingsPage({ initialTab = 'company' }: { initialTab?: SettingsTab }) {
+export function SettingsPage({ initialTab = 'company', onOpen = () => {} }: { initialTab?: SettingsTab; onOpen?: Open }) {
   const intl = useIntl()
   const ids = useId()
   const t = (id: MessageKey) => intl.formatMessage(message(id))
@@ -88,7 +91,7 @@ export function SettingsPage({ initialTab = 'company' }: { initialTab?: Settings
       )}
       <div role="tabpanel" id={`${ids}panel`} aria-labelledby={`${ids}tab-${shown}`}>
         {/* Keyed by company too: after a switch nothing of the other company stays on screen. */}
-        <Panel key={`${shown}:${user?.tenantId}`} />
+        <Panel key={`${shown}:${user?.tenantId}`} onOpen={onOpen} />
       </div>
     </section>
   )

@@ -101,6 +101,22 @@ describe('a refusal in the app language, by its code (GH #591)', () => {
     expect(result.current(problem('sales.seller_tax_id_missing')).screen).toBe('settings.company')
   })
 
+  it('says what to write for an amount with one mark and three digits (decision 217)', () => {
+    const { result } = renderHook(() => useProblemTitle(), { wrapper: inLocale('az') })
+    const refused = (facts: object) => {
+      const price = priceOf({ code: 'payments.amount_mark', ...facts })
+      return new ProblemError(400, 'English words.', 'payments.amount_mark', {}, undefined, {}, undefined, undefined, price)
+    }
+
+    expect(result.current(refused({ typed: '1.250', whole: '1250', fraction: '1.25' }))).toBe(
+      az['refusalFacts.payments.amount_mark'].replace('{typed}', '1.250').replace('{whole}', '1250').replace('{fraction}', '1,25'),
+    )
+    // Where the third digit is not 0, the fraction is no amount of money and is not offered.
+    expect(result.current(refused({ typed: '1,005', whole: '1005' }))).toBe(
+      az['refusalFacts.payments.amount_mark.whole'].replace('{typed}', '1,005').replace('{whole}', '1005'),
+    )
+  })
+
   it('keeps no interest wording in a message', () => {
     for (const locale of [az, en, uk])
       for (const code of CODES) expect(locale[`refusal.${code}` as keyof typeof en], code).not.toMatch(/faiz|sələm|interest|відсотк|odsetk|Zinsen/i)
@@ -202,5 +218,29 @@ describe('why a request failed, whatever it threw (GH #1660)', () => {
 
     expect(renderHook(() => useFailureText(), { wrapper: inLocale('az') }).result.current(lost)).toEqual({ text: az['problem.noAnswer'] })
     expect(renderHook(() => useInventoryFailure(), { wrapper: inLocale('az') }).result.current(lost)).toEqual({ text: az['problem.noAnswer'] })
+  })
+})
+
+describe('a sales refusal that names what is wrong (decision 174)', () => {
+  const said = async (locale: keyof typeof catalogs, body: Record<string, unknown>) => {
+    const refused = await readProblem(
+      new Response(JSON.stringify({ title: 'English.', ...body }), {
+        status: 409,
+        headers: { 'Content-Type': 'application/problem+json' },
+      }),
+    )
+    return renderHook(() => useProblemDetail(), { wrapper: inLocale(locale) }).result.current(refused).text
+  }
+
+  it.each(['az', 'en', 'uk'] as const)('says the last number, the rows, the customer and the quantities in %s', async (locale) => {
+    const early = { code: 'sales.issue_date_before_last', lastDate: '2026-12-03' }
+    expect(await said(locale, { ...early, lastNumber: 'FV/2026/0001' })).toContain('FV/2026/0001')
+    expect(await said(locale, early)).not.toContain('FV/')
+    expect(await said(locale, { code: 'sales.exemption_basis_missing', rows: '1, 3' })).toContain('1, 3')
+    expect(await said(locale, { code: 'sales.customer_invalid', customerName: 'Acme 2' })).toContain('Acme 2')
+
+    const taken = await said(locale, { code: 'sales.order_quantity_exceeded', productName: 'Detal', holds: '10.0000', left: '7.0000' })
+    for (const part of ['Detal', '10', '7']) expect(taken).toContain(part)
+    expect(taken).not.toContain('10.0000')
   })
 })

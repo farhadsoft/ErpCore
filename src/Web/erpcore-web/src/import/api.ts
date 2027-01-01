@@ -3,11 +3,12 @@ import type { ArticleHolder } from '../catalog/articles'
 import { saveBlob, serverFileName } from '../download'
 import { ProblemError, readProblem } from '../metadata/api'
 import type { FieldRule } from '../metadata/types'
+import type { LeftOutRows } from './LeftOut'
 import { choiceQuery, lookAtFile, type FileChoice, type ImportLook } from './match'
 
 /* Products and customers from a file: the template, the check that writes nothing, and the load. */
 
-export type ImportEntity = 'product' | 'customer'
+export type ImportEntity = 'product' | 'customer' | 'supplier'
 
 export type ImportRowError = {
   /** The field's name in the definition, where the fault is one field's. */
@@ -27,19 +28,30 @@ export type ImportRowError = {
   /** What a cell holds that is none of its field's choices, and the values that are. */
   typed?: string | null
   allowed?: string[] | null
+  /** What to write instead of an amount that can be read two ways; `typed` holds what was written. */
+  meant?: string[] | null
+  /** How many digits a tax ID must have; `typed` holds the ones that were written. */
+  needs?: number
+  /** The card of the other role that has the row's name and phone. */
+  card?: { name: string; phone?: string | null }
 }
 
 /** A check says `new`, `existing` or `invalid`; a load says `created`, `skipped` or `failed`. */
-export type ImportOutcome = 'invalid' | 'new' | 'existing' | 'failed' | 'created' | 'skipped'
+/** `role`: the company has the party as the other of customer and supplier, and a load makes it both. */
+export type ImportOutcome = 'invalid' | 'new' | 'role' | 'existing' | 'failed' | 'created' | 'roleAdded' | 'skipped'
 
 export type ImportRow = {
   /** The row's number in the file; the header is row 1. */
   number: number
   outcome: ImportOutcome
   name?: string | null
-  /** A product's code, a customer's tax ID. */
+  /** A product's code, a customer's or a supplier's tax ID. */
   key?: string | null
   existing?: { id: string; isActive: boolean; markedForDeletion: boolean } | null
+  /** The name on the card that gets a role; the file may write another. */
+  existingName?: string
+  /** The kind the row's new card gets, written in the file or not. */
+  kind?: string
   errors: ImportRowError[]
   /** What to look at in a row that is loaded all the same. */
   warnings?: ImportRowError[] | null
@@ -50,9 +62,9 @@ export type ImportReport = {
   rows: ImportRow[]
   /** The product groups the company does not have, as paths: a check names them, a load has made them. */
   newGroups?: string[]
-}
+} & LeftOutRows
 
-/** One wrong name in the first row of a file; `column` is null when the column is not there at all. */
+/** One wrong column name of a file; `column` is null when the column is not there at all. */
 export type HeaderProblem = { column?: number | null; header?: string | null; field?: string | null; problem: string }
 
 type RefusalBody = {
@@ -120,8 +132,8 @@ export function lookImportFile(
   entity: ImportEntity,
   upload: ImportUpload,
   language: string,
-  columns?: string,
+  choice?: FileChoice,
   signal?: AbortSignal,
 ): Promise<ImportLook> {
-  return lookAtFile(`${path(entity)}/columns`, upload, choiceQuery({ columns }, new URLSearchParams({ language })), signal)
+  return lookAtFile(`${path(entity)}/columns`, upload, choiceQuery(choice, new URLSearchParams({ language })), signal)
 }

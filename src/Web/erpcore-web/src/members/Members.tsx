@@ -6,7 +6,7 @@ import { can } from '../auth/session'
 import { moveRow } from '../components/arrowKeys'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { useShellKey } from '../components/shellKeys'
-import { foldSearch } from '../documents/foldSearch'
+import { matchesSearch } from '../documents/foldSearch'
 import { useDisplayFormat } from '../i18n/displayFormat'
 import { formatDate, formatDateTime, formatPercent, trimZeros } from '../i18n/format'
 import { message, type MessageKey } from '../i18n/locale'
@@ -389,11 +389,11 @@ export function Members({ userId }: { userId?: string }) {
   const actor = data?.members.find((member) => member.userId === userId)
   const blocked = data?.roles ? ungrantable(data.roles, actor) : []
   const members = data?.members ?? []
-  const wanted = foldSearch(search.trim())
+  const wanted = search.trim()
   const shown = members.filter(
     (member) =>
       (statusFilter === '' || statusOf(member, data!.at) === statusFilter) &&
-      [member.email, member.worker?.personName ?? ''].some((part) => foldSearch(part).includes(wanted)),
+      [member.email, member.worker?.personName ?? ''].some((part) => matchesSearch(part, wanted)),
   )
   const focusable = shown.some((member) => member.membershipId === current) ? current : shown[0]?.membershipId
   const active = members.filter((member) => member.status === 'Active').length

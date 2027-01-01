@@ -248,12 +248,7 @@ internal sealed partial class AccountService(
             return Result.Success();
         }
 
-        if (DecodeCode(code) is not { } token
-            || !await userManager.VerifyUserTokenAsync(
-                user,
-                userManager.Options.Tokens.EmailConfirmationTokenProvider,
-                UserManager<AppUser>.ConfirmEmailTokenPurpose,
-                token))
+        if (await VerifiedConfirmationTokenAsync(user, code) is not { } token)
         {
             return Result.Failure(InvalidToken);
         }
@@ -280,6 +275,23 @@ internal sealed partial class AccountService(
         await transaction.CommitAsync(cancellationToken);
         return Result.Success();
     }
+
+    public async Task<string?> ConfirmationLinkAddressAsync(Guid userId, string? code, CancellationToken cancellationToken)
+    {
+        var user = await userManager.FindByIdAsync(userId.ToString());
+        return user is not null && await VerifiedConfirmationTokenAsync(user, code) is not null ? user.Email : null;
+    }
+
+    /// <summary>The token inside <paramref name="code"/> when it is a confirmation link's token for this user; null otherwise.</summary>
+    private async Task<string?> VerifiedConfirmationTokenAsync(AppUser user, string? code) =>
+        DecodeCode(code) is { } token
+        && await userManager.VerifyUserTokenAsync(
+            user,
+            userManager.Options.Tokens.EmailConfirmationTokenProvider,
+            UserManager<AppUser>.ConfirmEmailTokenPurpose,
+            token)
+            ? token
+            : null;
 
     public async Task<Result> RequestPasswordResetAsync(string emailAddress, Uri resetPage, string? language, CancellationToken cancellationToken)
     {

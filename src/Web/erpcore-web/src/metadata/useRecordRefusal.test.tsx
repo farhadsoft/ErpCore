@@ -94,6 +94,31 @@ describe('useRecordRefusal', () => {
     expect(result.current.fields(problem)).toEqual({ [pointer]: [words] })
   })
 
+  it('names every document that keeps a product’s unit, and what to do (decision 174)', async () => {
+    const { result } = renderHook(() => useRecordRefusal(), { wrapper: inAz })
+    const uses = [
+      { kind: 'count_draft', documents: [{ date: '2026-12-30', warehouse: 'Mərkəz' }], more: false },
+      { kind: 'order', documents: [{ number: 'SO/2026/0001' }, { number: 'SO/2026/0002' }], more: true },
+    ]
+    const body = JSON.stringify({ title: 'Server.', code: 'catalog.unit_in_use', errors: { '/unit': ['Server.'] }, uses })
+    const problem = await readProblem(new Response(body, { status: 400, headers: { 'Content-Type': 'application/problem+json' } }))
+    const list = `${az['unitUse.count_draft']}: 30.12.2026 (Mərkəz); ${az['unitUse.order']}: SO/2026/0001, SO/2026/0002 ${az['unitUse.more']}`
+    const words = `${az['unitUse.lead'].replace('{list}', list)} ${az['unitUse.removeThere']}`
+
+    expect(result.current.text(problem)).toBe(words)
+    expect(result.current.fields(problem)).toEqual({ '/unit': [words] })
+  })
+
+  it('does not send a member to documents it names none of', async () => {
+    const { result } = renderHook(() => useRecordRefusal(), { wrapper: inAz })
+    const uses = [{ kind: 'transfer_draft', documents: [], more: false }]
+    const body = JSON.stringify({ title: 'Server.', code: 'catalog.unit_in_use', errors: { '/unit': ['Server.'] }, uses })
+    const problem = await readProblem(new Response(body, { status: 400, headers: { 'Content-Type': 'application/problem+json' } }))
+    const lead = az['unitUse.lead'].replace('{list}', az['unitUse.transfer_draft'])
+
+    expect(result.current.text(problem)).toBe(`${lead} ${az['unitUse.removeUnseen']}`)
+  })
+
   it.each([
     'parties.tax_id_taken_customer',
     'parties.tax_id_taken_inactive_customer',

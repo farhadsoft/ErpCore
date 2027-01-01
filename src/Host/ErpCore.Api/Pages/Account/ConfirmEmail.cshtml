@@ -15,6 +15,13 @@
     <form method="post">
         <input type="hidden" asp-for="UserId" />
         <input type="hidden" asp-for="Code" />
+        @if (Model.Address is not null)
+        {
+            <div class="field">
+                <label for="Address">@HttpContext.T("Email")</label>
+                <input id="Address" type="email" value="@Model.Address" autocomplete="username" readonly />
+            </div>
+        }
         <div class="field">
             <label asp-for="Password">@HttpContext.T("The password you chose at sign-up")</label>
             <input asp-for="Password" type="password" autocomplete="current-password" required />
@@ -22,7 +29,7 @@
         <button type="submit">@HttpContext.T("Confirm the address")</button>
     </form>
     <div class="links">
-        <a asp-page="/Account/ForgotPassword">@HttpContext.T("I do not know that password")</a>
+        <a asp-page="/Account/ForgotPassword" asp-route-userId="@Model.UserId" asp-route-code="@Model.Code">@HttpContext.T("I do not know that password")</a>
     </div>
 }
 else if (Model.Done)

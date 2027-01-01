@@ -14,9 +14,7 @@ internal static class DebtFileTemplate
         var (chosen, texts) = ImportTemplateTexts.For(language);
         var words = DebtTemplateWords.For(chosen);
         var customer = role == PartyRole.Customer;
-        var shown = DebtFileReader.Columns(role)
-            .Where(column => customer || column.Name is DebtFileReader.Supplier or DebtFileReader.TaxId or DebtFileReader.Amount)
-            .ToList();
+        var shown = DebtFileReader.Columns(role).Where(column => DebtFileReader.Takes(column.Name, role)).ToList();
         string[] headers = [.. shown.Select(column => column.Label(chosen))];
         var notes = new List<IReadOnlyList<string>> { new[] { texts.Column, texts.Required, texts.Rule } };
         notes.AddRange(shown.Select((column, index) => new[]
@@ -59,6 +57,18 @@ internal static class DebtFileTemplate
         notes.AddRange(examples);
         return ImportTemplateWriter.Write(
             customer ? "old-debts" : "supplier-debts", customer ? words.CustomerSheet : words.SupplierSheet, headers, texts.Sheet, notes);
+    }
+
+    /// <summary>What a column of the file may be, as the template calls it. That a tax ID will do for the name is not said here.</summary>
+    public static IReadOnlyList<ImportLookField> Fields(PartyRole role, string? language)
+    {
+        var (chosen, _) = ImportTemplateTexts.For(language);
+        return
+        [
+            .. DebtFileReader.Columns(role)
+                .Where(column => DebtFileReader.Takes(column.Name, role))
+                .Select(column => new ImportLookField(column.Name, column.Label(chosen), column.Name == DebtFileReader.Amount)),
+        ];
     }
 
     private static string Format(string text, params object[] values) => string.Format(CultureInfo.InvariantCulture, text, values);

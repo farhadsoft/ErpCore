@@ -225,6 +225,16 @@ describe('a credit note names what it will not take (decision 174)', () => {
     await waitFor(() => expect(api.sent('POST', CREATE)).toHaveLength(1))
   })
 
+  it('refuses a returned quantity finer than 4 decimals and sends nothing (ERPCO-971)', async () => {
+    const api = await openCreditNote({ [`POST ${CREATE}`]: () => json(201, note) })
+    type('Qaytarılan miqdar 1', '1,00005')
+
+    save()
+
+    expect((await screen.findByRole('alert')).textContent).toContain('Qaytarılan: 1,00005. Vergüldən sonra ən çoxu 4 rəqəm yazın.')
+    expect(api.sent('POST', CREATE)).toHaveLength(0)
+  })
+
   it('says why a new price will not do, and which price it has to be below', async () => {
     const api = await openCreditNote({ 'GET /api/sales/invoices/i-1': () => json(200, figures('2', '2')) })
     fireEvent.click(screen.getByRole('radio', { name: az['credit.kind.price'] }))
@@ -378,21 +388,27 @@ describe('a return leads to the money (ERPCO-804)', () => {
   const band = () => document.querySelector<HTMLElement>('.refund-band')
   const words = () => band()!.textContent!.replace(/\s/g, ' ')
 
-  it('stays open when money is to be given back, says how much and gives it with the sum filled in', async () => {
-    const onClose = await post({ paid: '23.60', outstanding: '-2.24', refundable: '2.24' })
-
-    await waitFor(() => expect(band()).not.toBeNull())
-    expect(onClose).not.toHaveBeenCalled()
-    expect(words()).toContain('Demo Müştəri MMC: 2,24 ₼ qaytarılmalıdır.')
-    const give = within(band()!).getByRole('button', { name: az['refund.title'] })
-    expect(document.activeElement).toBe(give)
-    expect(give.querySelector('kbd')?.textContent).toBe('Enter')
-
-    fireEvent.click(give)
+  /** The refund window opens by itself (ERPCO-1009); shutting it leaves the banner and its button. */
+  async function shutRefundWindow() {
     const dialog = await screen.findByRole('dialog', { name: az['refund.title'] })
     await waitFor(() =>
       expect(within(dialog).getByRole<HTMLInputElement>('textbox', { name: 'Məbləğ' }).value).toMatch(/^2[.,]24$/),
     )
+    fireEvent.click(within(dialog).getByRole('button', { name: az['dialog.close'] }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  }
+
+  it('stays open when money is to be given back, says how much and gives it with the sum filled in', async () => {
+    const onClose = await post({ paid: '23.60', outstanding: '-2.24', refundable: '2.24' })
+
+    await shutRefundWindow()
+    expect(onClose).not.toHaveBeenCalled()
+    expect(words()).toContain('Demo Müştəri MMC: 2,24 ₼ qaytarılmalıdır.')
+    const give = within(band()!).getByRole('button', { name: az['refund.title'] })
+    expect(give.querySelector('kbd')?.textContent).toBe('Enter')
+
+    fireEvent.click(give)
+    expect(await screen.findByRole('dialog', { name: az['refund.title'] })).toBeTruthy()
   })
 
   it('leaves a phone one yellow button while money is owed: the one that gives it', async () => {
@@ -403,7 +419,7 @@ describe('a return leads to the money (ERPCO-804)', () => {
     }))
     await post({ paid: '23.60', outstanding: '-2.24', refundable: '2.24' })
 
-    await waitFor(() => expect(band()).not.toBeNull())
+    await shutRefundWindow()
     expect(screen.getByRole('button', { name: az['form.action.show.return'] }).classList.contains('primary')).toBe(false)
   })
 
@@ -648,5 +664,102 @@ describe('the draft PDF preview', () => {
     await screen.findByRole('heading', { name: 'Qaimə INV/2026/000001' })
 
     expect(screen.queryByRole('button', { name: az['form.action.preview'] })).toBeNull()
+  })
+})
+
+describe('one press takes the goods back (ERPCO-1009)', () => {
+  const POST = '/api/sales/invoices/c-9/post'
+  const post = () => fireEvent.click(screen.getByRole('button', { name: az['journal.action.post'] }))
+  const answers = {
+    [`POST ${CREATE}`]: () => json(201, note),
+    [`POST ${POST}`]: () => json(200, {}),
+  }
+  const question = () => screen.findByRole('alertdialog')
+
+  it('saves and asks the one question, then posts', async () => {
+    const api = await openCreditNote(answers)
+    type('Qaytarılan miqdar 1', '1')
+    post()
+
+    const dialog = await question()
+    expect(dialog.textContent).toContain(az['journal.post.confirm.creditNote'])
+    expect(api.sent('POST', CREATE)).toHaveLength(1)
+    expect(api.sent('POST', POST)).toHaveLength(0)
+
+    fireEvent.click(within(dialog).getByRole('button', { name: az['journal.confirm.yes'] }))
+    await waitFor(() => expect(api.sent('POST', POST)).toHaveLength(1))
+    expect(api.sent('POST', CREATE)).toHaveLength(1)
+  })
+
+  it('leaves the saved draft when the question is cancelled', async () => {
+    const api = await openCreditNote(answers)
+    type('Qaytarılan miqdar 1', '1')
+    post()
+
+    fireEvent.click(within(await question()).getByRole('button', { name: az['journal.confirm.no'] }))
+
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(screen.getByRole('heading', { name: az['form.title.creditDraft'] })).toBeTruthy()
+    expect(api.sent('POST', POST)).toHaveLength(0)
+  })
+
+  it('only saves for a member without the right to post', async () => {
+    permissions.current = ['sales.read', 'sales.write', 'sales.credit']
+    await openCreditNote()
+
+    expect(screen.queryByRole('button', { name: az['journal.action.post'] })).toBeNull()
+    expect(screen.getByRole('button', { name: az['form.action.save'] }).classList.contains('primary')).toBe(true)
+  })
+
+  it('opens the window that gives the money back when the note leaves some', async () => {
+    let status: 'draft' | 'posted' = 'draft'
+    await openCreditNote({
+      [`POST ${CREATE}`]: () => json(201, note),
+      'GET /api/sales/invoices/c-9': () =>
+        json(200, stored({ ...note, correctsInvoiceId: 'i-1', status, number: status === 'posted' ? 'CN/1' : null })),
+      [`POST ${POST}`]: () => {
+        status = 'posted'
+        return json(200, {})
+      },
+      'GET /api/payments/receivables/i-1': () =>
+        json(200, { invoiceId: 'i-1', currency: 'AZN', gross: '23.60', credited: '11.80', paid: '23.60', outstanding: '-11.80', refundable: '11.80' }),
+    })
+    type('Qaytarılan miqdar 1', '1')
+    post()
+    fireEvent.click(within(await question()).getByRole('button', { name: az['journal.confirm.yes'] }))
+
+    expect(await screen.findByRole('dialog', { name: az['refund.title'] })).toBeTruthy()
+  })
+
+  const phone = () =>
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === 'screen and (max-width: 600px)',
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }))
+  const cardOf = () => screen.getByRole('textbox', { name: 'Qaytarılan miqdar 1' }).closest('tr')!
+  const figures = () => [...cardOf().cells].map((cell) => cell.textContent!.trim())
+
+  it('on a phone shows what was sold, its price with VAT before the discount, and one field', async () => {
+    phone()
+    const sold = posted({ lines: [{ ...goods, unitPrice: '10.0000', discountPercent: '5', vatPercent: '18' }] })
+    await openCreditNote({ 'GET /api/sales/invoices/i-1': () => json(200, sold) })
+
+    const [, name, quantity, price, entry, ...rest] = figures()
+    expect(name).toContain(goods.productName)
+    expect(quantity).toMatch(/^2( |$)/)
+    expect(price).toMatch(/^11[.,]80, −5 ?%$/)
+    expect(entry).toBe('')
+    expect(rest).toEqual([])
+    expect(cardOf().cells[3].dataset.label).toBe(az['pickPrice.withVat'])
+  })
+
+  it('on a phone adds no VAT for a company that does not pay it', async () => {
+    phone()
+    const sold = posted({ isVatPayer: false, lines: [{ ...goods, unitPrice: '10.0000', vatPercent: '18' }] })
+    await openCreditNote({ 'GET /api/sales/invoices/i-1': () => json(200, sold) })
+
+    expect(figures()[3]).toMatch(/^10[.,]00$/)
+    expect(cardOf().cells[3].dataset.label).toBe(az['credit.line.invoicePrice'])
   })
 })

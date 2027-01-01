@@ -23,7 +23,7 @@ internal static class XlsxReader
 
     private const int LastColumn = 16_384;
 
-    public static ImportSheet Read(byte[] content, ImportLimits limits)
+    public static void Read(byte[] content, ImportLimits limits, ImportSheetBuilder builder)
     {
         CheckZip(content, limits);
 
@@ -35,18 +35,17 @@ internal static class XlsxReader
         var (sheet, from1904) = FirstSheet(package, workbook, relationships);
         var strings = Strings(Target(package, workbook, relationships.Values, "sharedStrings"));
         var dates = DateStyles(Target(package, workbook, relationships.Values, "styles"));
-        return Sheet(sheet, new CellValues(strings, dates, from1904), limits);
+        Sheet(sheet, new CellValues(strings, dates, from1904), limits, builder);
     }
 
-    private static ImportSheet Sheet(PackagePart part, CellValues values, ImportLimits limits)
+    private static void Sheet(PackagePart part, CellValues values, ImportLimits limits, ImportSheetBuilder builder)
     {
         using var xml = Open(part);
-        var builder = new ImportSheetBuilder(limits);
         while (xml.LocalName != "sheetData" || xml.NodeType != XmlNodeType.Element)
         {
             if (!xml.Read())
             {
-                return builder.Build();
+                return;
             }
         }
 
@@ -58,8 +57,6 @@ internal static class XlsxReader
             number = xml.GetAttribute("r") is { } written ? After(number, Whole(written), LastRow) : After(number, number + 1, LastRow);
             builder.Add(number, Row(xml, number, values, builder, filledTo));
         }
-
-        return builder.Build();
     }
 
     private static List<ImportCell> Row(XmlReader xml, int number, CellValues values, ImportSheetBuilder builder, int[] filledTo)

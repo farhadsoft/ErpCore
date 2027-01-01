@@ -16,7 +16,10 @@ internal static class PageText
     /// <summary>The query parameter of the switch's links.</summary>
     private const string ChoiceQuery = "lang";
 
-    /// <summary>The cookie that keeps the choice on the pages reached afterwards.</summary>
+    /// <summary>
+    /// The cookie that keeps the choice on the pages reached afterwards. The app reads it too, to start in that language until one is
+    /// chosen there (ERPCO-999), so it is not HttpOnly; it holds only a language code.
+    /// </summary>
     private const string ChoiceCookie = "erpcore.lang";
 
     /// <summary>
@@ -214,7 +217,7 @@ internal static class PageText
         {
             context.Response.Cookies.Append(ChoiceCookie, chosen, new CookieOptions
             {
-                HttpOnly = true,
+                HttpOnly = false,
                 IsEssential = true,
                 MaxAge = TimeSpan.FromDays(365),
                 SameSite = SameSiteMode.Lax,

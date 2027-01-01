@@ -14,6 +14,9 @@ internal interface IReportService
 
     Task<Result<ReceivablesReportView>> ReceivablesAsync(ReceivablesReportQuery query, CancellationToken cancellationToken);
 
+    /// <summary>Stock value, receivables, sales and their VAT of one month, by documents and by the journal.</summary>
+    Task<Result<MonthEndView>> MonthEndAsync(MonthEndQuery query, CancellationToken cancellationToken);
+
     Task<Result<DashboardView>> DashboardAsync(DashboardQuery query, CancellationToken cancellationToken);
 
     /// <summary>Today by shop as <see cref="DashboardAsync"/> gives it, on its own: it reads one day and none of the other figures.</summary>

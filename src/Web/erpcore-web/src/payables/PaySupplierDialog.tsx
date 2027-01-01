@@ -1,5 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { useIntl } from 'react-intl'
+import { useAuth } from '../auth/AuthProvider'
+import { can, isLimited } from '../auth/session'
 import { ProblemText } from '../components/ProblemText'
 import { Skeleton } from '../components/states'
 import { DecimalInput } from '../documents/DecimalInput'
@@ -16,9 +18,10 @@ import { message, type MessageKey } from '../i18n/locale'
 import type { Said } from '../i18n/useProblemTitle'
 import { addDecimals } from '../journal/decimal'
 import { ProblemError } from '../metadata/api'
-import { normalizeDecimal } from '../metadata/fields'
+import { amountWire } from '../components/amountMark'
 import type { ActionKeys } from '../sales/actionKeys'
 import { listTills, type Till } from '../tills/api'
+import { OwnerMoneyDialog } from '../tills/OwnerMoneyDialog'
 import { opposite, TillAfter } from '../tills/TillAfter'
 import { useCompanyToday, useOwnDayOnly } from '../today'
 import { allocate, type Part } from './allocate'
@@ -52,17 +55,25 @@ type Props = {
 
 /**
  * One payment to a supplier. It names no receipt: the debts are closed oldest first, and the window shows which before the money
- * is sent.
+ * is sent. Cash above what the program has in the till is asked about first (decision 222): the owner's money may be missing.
  */
 export function PaySupplierDialog({ supplierId, keys, onChanged, onClose }: Props) {
   const intl = useIntl()
   const format = useDisplayFormat()
   const failure = useFailureText()
   const lostAnswer = useLostAnswer()
+  const { user } = useAuth()
   const id = useId()
   const entry = useRef<HTMLDivElement>(null)
   const [account, setAccount] = useState<Payable | null>(null)
-  const [tills, setTills] = useState<readonly Till[]>([])
+  // Null while they are read.
+  const [tills, setTills] = useState<readonly Till[] | null>(null)
+  // Whether the question about a till that does not hold the sum is on, or the owner's money is being recorded from it.
+  const [step, setStep] = useState<'form' | 'ask' | 'owner'>('form')
+  // Back from the question the keyboard is in the amount again.
+  const [asked, setAsked] = useState(false)
+  /** The owner's money recorded from the question, and how often it was: the tills are read again each time. */
+  const [added, setAdded] = useState<{ amount: string; times: number } | null>(null)
   const [method, setMethod] = useState<'cash' | 'bank'>('cash')
   const till = useTill(null, method)
   const [amount, setAmount] = useState('')
@@ -86,30 +97,55 @@ export function PaySupplierDialog({ supplierId, keys, onChanged, onClose }: Prop
       (next) => !abort.signal.aborted && setAccount(next),
       (cause: unknown) => !abort.signal.aborted && setError({ said: failure(cause) }),
     )
-    // Without the right to read the tills the window only leaves out what they hold.
-    listTills(abort.signal).then(
-      (list) => !abort.signal.aborted && setTills(list.rows),
-      () => undefined,
-    )
     return () => abort.abort()
     // The failure text reads the locale; a language change must not ask again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [supplierId])
 
-  const wire = normalizeDecimal(amount.trim())
-  const typed = SUM.test(wire) && !isZero(wire)
-  const drawn = method === 'cash' ? tillOf(tills, till.value, till.shown) : undefined
+  const times = added?.times ?? 0
+  useEffect(() => {
+    const abort = new AbortController()
+    // Without the right to read the tills the window only leaves out what they hold.
+    listTills(abort.signal).then(
+      (list) => !abort.signal.aborted && setTills(list.rows),
+      () => !abort.signal.aborted && setTills([]),
+    )
+    return () => abort.abort()
+  }, [times])
 
-  async function save(event: FormEvent) {
+  const wire = amountWire(amount)
+  const typed = SUM.test(wire) && !isZero(wire)
+  const drawn = method === 'cash' ? tillOf(tills ?? [], till.value, till.shown) : undefined
+  const reading = method === 'cash' && tills === null
+  /** What the till would hold after the payment. */
+  const rest = drawn && typed ? less(drawn.balance, wire) : null
+  // A member limited to shops who may not undo payments is stopped by the server (decision 193): there is nothing to ask.
+  const stopped = isLimited(user) && !can(user, 'payments.reverse')
+
+  function save(event: FormEvent) {
     event.preventDefault()
     // The money is on its way: a second Enter must not pay it again.
-    if (busy || !account) return
+    if (busy || !account || reading) return
     till.clearRefusal()
     setOver(null)
     if (!typed || !date) {
       setError({ said: { text: label(typed ? 'refusal.payments.date_invalid' : 'refusal.payments.amount_invalid') } })
       return
     }
+    // A sum above the debt is refused by the server, and after a lost answer the till's figure is not to be trusted.
+    const short = rest !== null && rest.startsWith('-') && !isZero(rest) && allocate(account.debts, wire).some((part) => part.take)
+    if (short && !unsure && !stopped) {
+      setError(null)
+      setAsked(true)
+      setStep('ask')
+      return
+    }
+    void send()
+  }
+
+  async function send() {
+    if (busy || !account) return
+    setStep('form')
     const input = {
       supplierId,
       date,
@@ -233,9 +269,87 @@ export function PaySupplierDialog({ supplierId, keys, onChanged, onClose }: Prop
       date: over.date ? formatDate(over.date, format) : '',
     })
 
+  if (step === 'owner' && account && drawn && rest !== null) {
+    return (
+      <OwnerMoneyDialog
+        tillId={drawn.warehouseId}
+        tills={tills ?? []}
+        currency={account.currency}
+        keys={keys}
+        onChanged={onChanged}
+        onClose={() => setStep('form')}
+        lacking={{
+          amount: opposite(rest),
+          words: 'ownerMoney.short',
+          date,
+          onRecorded: (record) => {
+            setAdded({ amount: record.amount, times: times + 1 })
+            setTills(null)
+            setStep('form')
+          },
+        }}
+      />
+    )
+  }
+
+  if (step === 'ask' && account && drawn && rest !== null) {
+    return (
+      <DocumentDialog title={label('supplierPayments.pay.title')} onClose={() => setStep('form')} className="supplier-pay">
+        <div className="till-ask">
+          <p className="till-ask-title" id={`${id}ask`}>
+            {intl.formatMessage(message('supplierPayments.pay.ask.title'), {
+              hasShop: drawn.name ? 'yes' : 'no',
+              shop: drawn.name ?? '',
+            })}
+          </p>
+          <dl className="dialog-summary">
+            <div>
+              <dt>{label('till.inTill')}</dt>
+              <dd>{money(drawn.balance)}</dd>
+            </div>
+            <div>
+              <dt>{intl.formatMessage(message('supplierPayments.pay.ask.payment'), { supplier: account.supplierName })}</dt>
+              <dd>{money(opposite(wire))}</dd>
+            </div>
+            <div className="dialog-summary-total">
+              <dt>{label('supplierPayments.pay.ask.after')}</dt>
+              <dd>{money(rest)}</dd>
+            </div>
+          </dl>
+          <p id={`${id}hint`}>{label('supplierPayments.pay.ask.hint')}</p>
+        </div>
+        <div className="modal-actions">
+          <button
+            type="button"
+            className="journal-button primary"
+            autoFocus
+            aria-describedby={`${id}ask ${id}hint`}
+            onClick={() => setStep('owner')}
+          >
+            {label('supplierPayments.pay.ask.owner')}
+          </button>
+          <button type="button" className="journal-button" onClick={() => void send()}>
+            {intl.formatMessage(message('supplierPayments.pay.ask.anyway'), { amount: money(wire) })}
+          </button>
+          <button type="button" className="journal-button" onClick={() => setStep('form')}>
+            {label('supplierPayments.pay.ask.back')}
+            <kbd aria-hidden="true">Esc</kbd>
+          </button>
+        </div>
+      </DocumentDialog>
+    )
+  }
+
   return (
     <DocumentDialog title={label('supplierPayments.pay.title')} onClose={onClose} className="supplier-pay">
-      <form noValidate onSubmit={(event) => void save(event)}>
+      <form noValidate onSubmit={save}>
+        {/* After a lost answer the payment may be saved, so the line that says it is not goes away. */}
+        {added && account && !unsure && (
+          <p role="status" className="till-count-done">
+            <span aria-hidden="true">✓ </span>
+            {intl.formatMessage(message('supplierPayments.pay.ownerRecorded'), { amount: money(added.amount) })}
+          </p>
+        )}
         {(error || over) && (
           <p role="alert" className="error state-error">
             {(over || error?.refused) && <strong>{label('supplierPayments.pay.notRecorded')} </strong>}
@@ -259,6 +373,8 @@ export function PaySupplierDialog({ supplierId, keys, onChanged, onClose }: Prop
                 <span aria-hidden="true">{label('payment.amount')}</span>
                 <div className="supplier-pay-amount">
                   <DecimalInput
+                    money
+                    autoFocus={asked}
                     label={label('payment.amount')}
                     value={amount}
                     invalid={over !== null}
@@ -403,7 +519,7 @@ export function PaySupplierDialog({ supplierId, keys, onChanged, onClose }: Prop
           <span className="dialog-hint">
             <kbd>Tab</kbd> {label('dialog.tabHint')}
           </span>
-          <button type="submit" className="journal-button primary" disabled={busy || !account}>
+          <button type="submit" className="journal-button primary" disabled={busy || !account || reading}>
             {account && typed
               ? intl.formatMessage(message('expense.save'), { amount: money(wire) })
               : label('form.action.save')}

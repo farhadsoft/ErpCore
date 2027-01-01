@@ -26,6 +26,7 @@ internal sealed partial class PriceFileService(
     IPriceSettingService documents,
     ImportLock importLock,
     ImportSlot slot,
+    IImportMemory memories,
     ILogger<PriceFileService> logger) : IPriceFileService
 {
     /// <summary>What the import lock calls this load; one runs at a time in a company.</summary>
@@ -93,20 +94,33 @@ internal sealed partial class PriceFileService(
                 "metadata.import_running", "Another price file is being loaded; wait until it has finished."));
         }
 
-        var read = Parse(content, isCsv, await ListsAsync(cancellationToken), choice);
+        var lists = await ListsAsync(cancellationToken);
+        var seesCost = await cost.CanReadAsync(cancellationToken);
+        var memory = await memories.ReadAsync(ImportKinds.Prices, cancellationToken);
+        var read = Opened(content, isCsv, choice, lists, memory, sheet =>
+        {
+            var completed = PriceFileReader.Complete(memory, sheet, choice, lists);
+            var parsed = PriceFileReader.Read(sheet, lists, completed);
+            return parsed.IsSuccess
+                ? Result.Success((
+                    File: parsed.Value with { Remembered = completed.Remembers },
+                    New: PriceFileReader.New(memory, sheet, choice, lists, seesCost)))
+                : Result.Failure<(PriceFile File, IReadOnlyList<ImportRemembered> New)>(parsed.Error!);
+        });
         if (read.IsFailure)
         {
             return Result.Failure<PriceFileLoad>(read.Error!);
         }
 
-        var file = read.Value;
+        // Before the rows are judged: the corrected file is read the same way without asking again.
+        await memories.SaveAsync(ImportKinds.Prices, read.Value.New, cancellationToken);
+        var file = read.Value.File;
         if (file.Rows.Count == 0)
         {
             return Result.Failure<PriceFileLoad>(new Error("catalog.price_file.no_prices", "The file has no price, so nothing was loaded."));
         }
 
         var products = await ResolveAsync(file.Rows, cancellationToken);
-        var seesCost = await cost.CanReadAsync(cancellationToken);
         var bad = file.Rows.Where(row => row.Errors.Count > 0).ToList();
         if (bad.Count > 0)
         {
@@ -138,25 +152,35 @@ internal sealed partial class PriceFileService(
             new PriceSettingInput(null, null, null, [.. file.Lists.Where(priced.Contains)], lines, null),
             cancellationToken);
         return draft.IsSuccess
-            ? Result.Success(new PriceFileLoad(draft.Value.Id, lines.Count, file.Rows.Sum(row => row.Prices.Count)))
+            ? Result.Success(new PriceFileLoad(
+                draft.Value.Id, lines.Count, file.Rows.Sum(row => row.Prices.Count), file.HeaderRow, file.Totals, file.Remembered))
             : Result.Failure<PriceFileLoad>(draft.Error!);
     }
 
     public async Task<Result<ImportLook>> LookAsync(
-        byte[] content, bool isCsv, string? language, ImportChoice choice, CancellationToken cancellationToken)
+        byte[] content, bool isCsv, string? language, ImportChoice said, CancellationToken cancellationToken)
     {
         var lists = await ListsAsync(cancellationToken);
         var seesCost = await cost.CanReadAsync(cancellationToken);
-        return Opened(content, isCsv, sheet => Result.Success(ImportLook.Of(
-            sheet,
-            PriceFileReader.Match(sheet, lists, choice),
-            [
-                new ImportLookField(PriceFileReader.CodeColumn, PriceFileReader.Label(PriceFileReader.CodeColumn, language), Needed: true),
-                new ImportLookField(PriceFileReader.NameColumn, PriceFileReader.Label(PriceFileReader.NameColumn, language), Needed: false),
-                .. lists.Select(list => new ImportLookField(PriceFileReader.FieldOf(list), list.Name, Needed: false)),
-            ],
-            // A column nothing names may hold costs, the cost list's own column above all, which is not named to this caller either.
-            field => seesCost || field is not null)));
+        var memory = await memories.ReadAsync(ImportKinds.Prices, cancellationToken);
+        return Opened(content, isCsv, said, lists, memory, sheet =>
+        {
+            var choice = PriceFileReader.Complete(memory, sheet, said, lists);
+            var matches = PriceFileReader.Suggest(PriceFileReader.Match(sheet, lists, choice), lists, choice);
+            return Result.Success(ImportLook.Of(
+                ImportTotals.Without(sheet, ImportSuggestion.Agreed(matches), PriceFileReader.CodeColumn, choice),
+                matches,
+                [
+                    new ImportLookField(PriceFileReader.CodeColumn, PriceFileReader.Label(PriceFileReader.CodeColumn, language), Needed: true),
+                    new ImportLookField(PriceFileReader.NameColumn, PriceFileReader.Label(PriceFileReader.NameColumn, language), Needed: false),
+                    .. lists.Select(list => new ImportLookField(PriceFileReader.FieldOf(list), list.Name, Needed: false)),
+                ],
+                // A column nothing names may hold costs, the cost list's own column above all, which is not named to this caller either.
+                field => seesCost || field is not null) with
+            {
+                Remembered = choice.Remembers,
+            });
+        });
     }
 
     /// <summary>The price types the caller may see, in the order of the download's columns.</summary>
@@ -167,15 +191,18 @@ internal sealed partial class PriceFileService(
             .OrderByDescending(list => list.IsDefault)
             .ThenBy(list => list.Name)
             .ThenBy(list => list.Id)
-            .Select(list => new PriceFileList(list.Id.Value, list.Name))
+            .Select(list => new PriceFileList(list.Id.Value, list.Name, list.StandardKind))
             .ToListAsync(cancellationToken);
     }
 
-    private Result<PriceFile> Parse(byte[] content, bool isCsv, IReadOnlyList<PriceFileList> lists, ImportChoice choice) =>
-        Opened(content, isCsv, sheet => PriceFileReader.Read(sheet, lists, choice));
-
     /// <summary>Reads the file in the one slot every import shares.</summary>
-    private Result<T> Opened<T>(byte[] content, bool isCsv, Func<ImportSheet, Result<T>> read)
+    private Result<T> Opened<T>(
+        byte[] content,
+        bool isCsv,
+        ImportChoice choice,
+        IReadOnlyList<PriceFileList> lists,
+        ImportMemory memory,
+        Func<ImportSheet, Result<T>> read)
     {
         if (!slot.TryTake())
         {
@@ -185,9 +212,8 @@ internal sealed partial class PriceFileService(
 
         try
         {
-            var sheet = isCsv
-                ? ImportFileReader.ReadCsv(content, PriceFileReader.Limits)
-                : ImportFileReader.ReadXlsx(content, PriceFileReader.Limits);
+            var sheet = ImportFileReader.ReadTable(
+                content, isCsv, PriceFileReader.Limits, choice, cell => PriceFileReader.IsColumn(cell, lists) || memory.KnowsColumn(cell));
             return sheet.IsSuccess ? read(sheet.Value) : Result.Failure<T>(ForCaller(sheet.Error!));
         }
         finally

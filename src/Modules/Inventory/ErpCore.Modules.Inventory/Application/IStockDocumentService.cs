@@ -61,6 +61,9 @@ internal interface IStockDocumentService
     /// <summary>Receipts and transfers that are saved and not posted, newest first, in keyset pages; those marked for deletion too.</summary>
     Task<Result<StockDraftList>> ListDraftsAsync(StockDraftFilter filter, CancellationToken cancellationToken);
 
+    /// <summary>How many receipts and transfers are saved and not posted, without those marked for deletion.</summary>
+    Task<int> CountDraftsAsync(CancellationToken cancellationToken);
+
     /// <summary>One draft with its lines; <c>inventory.draft_posted</c>, naming the number, once it is posted.</summary>
     Task<Result<StockDraftView>> GetDraftAsync(Guid id, CancellationToken cancellationToken);
 

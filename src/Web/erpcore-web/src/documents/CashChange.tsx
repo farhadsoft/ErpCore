@@ -2,14 +2,14 @@ import { useIntl } from 'react-intl'
 import { MoneyText, useDisplayFormat } from '../i18n/displayFormat'
 import { message, type MessageKey } from '../i18n/locale'
 import { addDecimals } from '../journal/decimal'
-import { normalizeDecimal } from '../metadata/fields'
+import { amountWire } from '../components/amountMark'
 import { opposite } from '../tills/TillAfter'
 import { DecimalInput } from './DecimalInput'
 import { showTyped } from './draft'
 
 /** The money received less the money taken; below zero when too little was received. */
 export const changeBack = (received: string, amount: string) =>
-  addDecimals([normalizeDecimal(received.trim()), opposite(amount)])
+  addDecimals([amountWire(received), opposite(amount)])
 
 /**
  * "Money received" and the change to give back, for a payment in cash (ERPCO-762). For the person at the till only: nothing
@@ -39,6 +39,7 @@ export function CashChange({
       <label className="cash-received">
         {label('payment.received')}
         <DecimalInput
+          money="aside"
           label={label('payment.received')}
           value={received}
           show={(wire) => showTyped(wire, format)}

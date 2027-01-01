@@ -25,21 +25,29 @@ internal static class PaymentsExportEndpoints
                 Guid? openingDebtId,
                 DateOnly? from,
                 DateOnly? to,
+                string? method,
                 string? format,
                 string? csv,
                 IPaymentsService payments,
                 IAuditTrail audit,
                 CancellationToken cancellationToken) =>
             {
+                // Refused before the file starts: once rows are written the answer can no longer say why.
+                var only = PaymentsEndpoints.Method(method);
+                if (MethodFilter.Refusal(only, PaymentMethods.All) is { } refused)
+                {
+                    return PaymentsProblems.Failure(refused);
+                }
+
                 return await ListExport.RowsAsync(
                     "payments.payments",
                     "payments",
                     PaymentColumns,
                     null,
-                    PaymentRowsAsync(payments, invoiceId, openingDebtId, from, to, cancellationToken),
+                    PaymentRowsAsync(payments, invoiceId, openingDebtId, from, to, only, cancellationToken),
                     format,
                     csv,
-                    new { invoiceId, openingDebtId, from, to },
+                    new { invoiceId, openingDebtId, from, to, method = only },
                     audit.RecordAsync,
                     cancellationToken);
             })
@@ -48,7 +56,7 @@ internal static class PaymentsExportEndpoints
             .RequirePermission(ReportingPermissions.Export)
             .ScopeFiltered()
             .WithSummary("Downloads the payments, refunds and order money, newest first, as CSV or XLSX")
-            .WithDescription("The payment list's filters: invoiceId, openingDebtId, and from/to (yyyy-MM-dd, inclusive) on the date. The amount of money given back is negative. Money of a customer order has no invoice id and names its order. A payment of an old debt has no invoice id either and names the debt, the old document number and the customer. An undo is of kind `payment_undo`, `refund_undo`, `advance_undo` or `advance_refund_undo`, has the opposite amount of the row it takes back, and names that row and the reason.");
+            .WithDescription("The payment list's filters: invoiceId, openingDebtId, from/to (yyyy-MM-dd, inclusive) on the date, and method (cash, card or bank). The amount of money given back is negative. Money of a customer order has no invoice id and names its order. A payment of an old debt has no invoice id either and names the debt, the old document number and the customer. An undo is of kind `payment_undo`, `refund_undo`, `advance_undo` or `advance_refund_undo`, has the opposite amount of the row it takes back, and names that row and the reason.");
 
         return group;
     }
@@ -82,12 +90,13 @@ internal static class PaymentsExportEndpoints
         Guid? openingDebtId,
         DateOnly? from,
         DateOnly? to,
+        string? method,
         [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         PaymentCursor? after = null;
         do
         {
-            var page = await payments.ListPageAsync(BatchRows, after, cancellationToken, invoiceId, from, to, openingDebtId);
+            var page = await payments.ListPageAsync(BatchRows, after, cancellationToken, invoiceId, from, to, openingDebtId, method);
             yield return [.. page.Value.Rows.Select(PaymentRow)];
             after = page.Value.Next;
         }

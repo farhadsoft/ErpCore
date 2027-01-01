@@ -66,6 +66,23 @@ internal static class ReportingWire
     /// <summary>The same, or the whole report: a screen that shows every row takes one turn for it, not one a page.</summary>
     public static int Limit(int? requested, bool? all) => all == true ? ReportingLimits.ExportRows : Limit(requested);
 
+    public static object MonthEnd(MonthEndView view) => new
+    {
+        month = view.Month.ToString(),
+        from = Date(view.Month.First),
+        to = Date(view.Month.Last),
+        currency = view.Currency,
+        checks = view.Checks.Select(check => new
+        {
+            number = check.Number,
+            key = check.Key,
+            documents = check.Sides is { } sides ? DecimalText.Amount(sides.Documents) : null,
+            journal = check.Sides is { } booked ? DecimalText.Amount(booked.Journal) : null,
+            difference = check.Sides is { } compared ? DecimalText.Amount(compared.Difference) : null,
+            matches = check.Sides?.Matches,
+        }),
+    };
+
     public static object Sales(SalesReportView view) => new
     {
         from = Date(view.From),

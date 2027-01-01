@@ -30,6 +30,18 @@ const today = {
 let answers: (() => Response | Promise<Response>)[] = []
 let asked: string[] = []
 let payer = true
+let tills: (() => Response)[] = []
+const TILLS = '/api/payments/tills'
+const shop = (warehouseId: string | null, name: string | null, balance: string, extra: object = {}) => ({
+  warehouseId,
+  name,
+  active: true,
+  startDate: '2026-12-01',
+  balance,
+  hasMoney: balance !== '0.00',
+  ...extra,
+})
+const tillList = (rows: unknown[], total: string | null) => ({ rows, total, bookBalance: total, currency: 'AZN' })
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status })
 
 beforeEach(() => {
@@ -38,10 +50,20 @@ beforeEach(() => {
   answers = [() => json(today)]
   asked = []
   payer = true
+  tills = [
+    () =>
+      json(
+        tillList(
+          [shop('w1', 'Gənclik', '1450.00'), shop('w2', 'Nərimanov', '-12.50'), shop('w3', 'Köhnə', '0.00', { active: false })],
+          '1437.50',
+        ),
+      ),
+  ]
   vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
     const path = String(input)
     asked.push(path)
     if (path === DAY) return (answers.length > 1 ? answers.shift()! : answers[0])()
+    if (path === TILLS) return (tills.length > 1 ? tills.shift()! : tills[0])()
     if (path.startsWith('/api/sales/vat-status')) return json({ today: '2026-12-28', isVatPayer: payer })
     return json({}, 404)
   })
@@ -146,5 +168,64 @@ describe('today by shop on Home (ERPCO-809)', () => {
     await waitFor(() => expect(asked.length).toBeGreaterThan(0))
     expect(screen.queryByRole('region', { name: 'Bu gün' })).toBeNull()
     expect(asked).not.toContain(DAY)
+  })
+})
+
+describe('what should be in the till on Home (ERPCO-1039)', () => {
+  const rowsOf = (table: HTMLElement) =>
+    within(table)
+      .getAllByRole('row')
+      .map((row) => Array.from(row.children, (cell) => cell.textContent?.replace(/\s/g, ' ')))
+  const tillTable = async () => (await within(card()).findByRole('columnheader', { name: az['home.today.till'] })).closest('table')!
+
+  beforeEach(() => {
+    session.permissions = [...RIGHTS, 'payments.out']
+  })
+
+  it('shows each till and their total, with a shop below zero, and opens the tills', async () => {
+    const onOpen = renderHome()
+
+    const table = await tillTable()
+    expect(rowsOf(table)).toEqual([
+      [az['home.today.till'], az['dayTotal.inTills']],
+      ['Gənclik', '1 450,00 ₼'],
+      ['Nərimanov', '−12,50 ₼'],
+      ['Cəmi', '1 437,50 ₼'],
+    ])
+    fireEvent.click(within(table).getByRole('button', { name: 'Gənclik' }))
+    expect(onOpen).toHaveBeenLastCalledWith('cash', 'cash.tills')
+  })
+
+  it('is there on a day with no sales, one till without a total of its own', async () => {
+    answers = [() => json({ ...today, day: { sales: '0', money: '0', shops: [] } })]
+    tills = [() => json(tillList([shop('w1', 'Gənclik', '90.00')], '90.00'))]
+    renderHome()
+
+    expect(rowsOf(await tillTable())).toEqual([
+      [az['home.today.till'], az['dayTotal.inTills']],
+      ['Gənclik', '90,00 ₼'],
+    ])
+    expect(within(card()).getByText('Bu gün hələ satış yoxdur.')).toBeTruthy()
+  })
+
+  it('is not asked for a member who may not see the tills', async () => {
+    session.permissions = RIGHTS
+    renderHome()
+
+    await table()
+    expect(within(card()).queryByRole('columnheader', { name: az['home.today.till'] })).toBeNull()
+    expect(asked).not.toContain(TILLS)
+  })
+
+  it('says that the tills were not read, keeps the sales, and reads again when asked', async () => {
+    tills = [() => json({ title: 'broken' }, 500), () => json(tillList([shop('w1', 'Gənclik', '90.00')], '90.00'))]
+    renderHome()
+
+    expect((await within(card()).findByRole('alert')).textContent).toContain(az['home.today.tills.failed'])
+    expect(within(card()).getByRole('table')).toBeTruthy()
+    fireEvent.click(within(card()).getByRole('button', { name: 'Yenidən cəhd et' }))
+
+    expect(await tillTable()).toBeTruthy()
+    expect(within(card()).queryByRole('alert')).toBeNull()
   })
 })

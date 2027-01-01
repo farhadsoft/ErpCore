@@ -222,8 +222,7 @@ internal sealed class PriceSettingService(
             Cells = [.. stored.Cells.Where(cell => !hidden.Contains(cell.PriceListId.Value))],
         };
         var profile = await profiles.GetCurrentAsync(cancellationToken);
-        var utc = clock.UtcNow.UtcDateTime;
-        var findings = await PriceDocumentCheck.FindAsync(db, content, profile, new DateOnly(utc.Year, utc.Month, utc.Day), cancellationToken);
+        var findings = await PriceDocumentCheck.FindAsync(db, content, profile, CompanyDay(clock.UtcNow, profile), cancellationToken);
         var (belowCost, aboveSale) = await PriceDocumentCheck.WarnAsync(db, content, await cost.CanReadAsync(cancellationToken), cancellationToken);
         return Result.Success(new PriceCheckView(findings.Faults, belowCost, aboveSale));
     }
@@ -261,10 +260,9 @@ internal sealed class PriceSettingService(
         }
 
         // One reading of the clock, after the waits, for the date rule, the number's year and the posting time: a post that queued
-        // across midnight belongs to the new day in all three.
+        // across midnight belongs to the new day in all three. The day is the company's, not the UTC one (decision 223).
         var now = clock.UtcNow;
-        var utc = now.UtcDateTime;
-        var utcToday = new DateOnly(utc.Year, utc.Month, utc.Day);
+        var today = CompanyDay(now, profile);
         var content = await PriceDocumentCheck.LoadAsync(db, document, cancellationToken);
         if (content.Lists.Any(list => hidden.Contains(list.PriceListId.Value)) || content.Cells.Any(cell => hidden.Contains(cell.PriceListId.Value)))
         {
@@ -278,7 +276,7 @@ internal sealed class PriceSettingService(
                 "The document has no price to post. Choose a price list and enter at least one price; a zero is not posted while zero prices are off."));
         }
 
-        var (faults, written, existing) = await PriceDocumentCheck.FindAsync(db, content, profile, utcToday, cancellationToken);
+        var (faults, written, existing) = await PriceDocumentCheck.FindAsync(db, content, profile, today, cancellationToken);
         if (faults.Count > 0)
         {
             return Result.Failure<PriceSettingView>(PriceFaults.Refusal(faults));
@@ -303,7 +301,7 @@ internal sealed class PriceSettingService(
         await db.SaveChangesAsync(cancellationToken);
 
         // The number comes last: a post refused above burns none.
-        var number = await TakeNumberAsync(utc.Year, cancellationToken);
+        var number = await TakeNumberAsync(today.Year, cancellationToken);
         if (number.IsFailure)
         {
             return Result.Failure<PriceSettingView>(number.Error!);
@@ -483,7 +481,11 @@ internal sealed class PriceSettingService(
             });
     }
 
-    /// <summary>The next PRS number of the posting day's UTC year, on this context's open transaction; the year's first post creates the series.</summary>
+    /// <summary>The company's calendar day at the instant, as every other dated rule reads it.</summary>
+    private static DateOnly CompanyDay(DateTimeOffset instant, TenantProfile? profile) =>
+        CompanyTime.Today(instant, profile?.TimeZone ?? CompanyTime.Utc);
+
+    /// <summary>The next PRS number of the year the company posts in, on this context's open transaction; the year's first post creates the series.</summary>
     private async Task<Result<string>> TakeNumberAsync(int year, CancellationToken cancellationToken)
     {
         var transaction = db.Database.CurrentTransaction?.GetDbTransaction()

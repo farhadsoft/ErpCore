@@ -86,6 +86,29 @@ describe('the payment window', () => {
     expect(body).not.toHaveProperty('received')
   })
 
+  // Decision 217: "12.500" is 12500 to one reader and 12,5 to another.
+  it('records no payment for an amount that could be a thousand or a fraction, and says what to write', async () => {
+    const { api, dialog } = await open()
+    fireEvent.change(amount(dialog), { target: { value: '12.500' } })
+    fireEvent.blur(amount(dialog))
+    expect(amount(dialog).value).toBe('12.500')
+    const said = az['record.amountMark'].replace('{typed}', '12.500').replace('{whole}', '12500').replace('{fraction}', '12,5')
+    expect(within(dialog).getByRole('alert').textContent).toBe(said)
+
+    save(dialog)
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+    expect(api.sent('POST', PAYMENTS)).toHaveLength(0)
+    expect(document.activeElement).toBe(amount(dialog))
+
+    fireEvent.change(amount(dialog), { target: { value: '12,50' } })
+    expect(within(dialog).queryByRole('alert')).toBeNull()
+    save(dialog)
+    await waitFor(() => expect(api.sent('POST', PAYMENTS)).toHaveLength(1))
+    expect(api.sent('POST', PAYMENTS)[0].body).toMatchObject({ amount: '12.50' })
+  })
+
   it.each(['-59.00', '0.00'])('offers no amount when %s is still owed', async (outstanding) => {
     const { dialog } = await open({ outstanding })
     expect(amount(dialog).value).toBe('')

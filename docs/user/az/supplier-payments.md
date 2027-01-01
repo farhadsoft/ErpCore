@@ -42,11 +42,12 @@ API: `GET /api/payments/payables`, `GET /api/payments/payables/{supplierId}`.
 
 ## Təchizatçıya ödəniş
 
-Üç yerdən başlamaq olar:
+Dörd yerdən başlamaq olar:
 
 - **Kimə borcluyuq:** təchizatçını seçin, sonra **Ödəniş et**.
 - **Kimə borcluyuq** altında təchizatçının səhifəsi: **Ödəniş et**.
 - Yenicə təsdiqlədiyiniz mal mədaxili: altında "<təchizatçı>: borcumuz", məbləğ və **Ödəniş et** dayanır. **Təsdiqlə** basın: **Təsdiqlə və bağla** mədaxili bağlayır. Bu yalnız `payments.out` və `inventory.cost.read` hüququ olana görünür, ƏDV ödəyicisində görünmür.
+- **Pul vəsaitləri > Təchizatçılara ödənişlər:** **Ödəniş et** (Ins). Əvvəlcə kimə ödədiyiniz soruşulur: yalnız borclu olduğunuz təchizatçılar, hər birinin borcu ilə. Düymə maya dəyərini görmək hüququ olana görünür, ƏDV ödəyicisində görünmür.
 
 **Təchizatçıya ödəniş** pəncərəsində:
 
@@ -56,6 +57,8 @@ API: `GET /api/payments/payables`, `GET /api/payments/payables/{supplierId}`.
 4. **Tarix**i yoxlayın. Bu günlə başlayır.
 5. Cədvələ baxın. Məbləğin hansı borcları bağladığını ən köhnədən göstərir: **Bağlanır** və ya **Qismən**, həmçinin **Qalan borc**. Nağd üçün kassada nə qədər var və nə qədər qalacağı da görünür.
 6. **Yadda saxla** basın.
+
+Nağd ödəniş proqrama görə kassada olandan çoxdursa, **Yadda saxla** əvvəlcə soruşur: **Kassada** olan pul, ödəniş və **Ödənişdən sonra** qalan məbləğ görünür. Hələ heç nə yazılmır. Sahibkar öz pulunu qoyubsa **Sahibkarın pulunu yaz** (ödəniş pəncərəsi dolu qalır, sonra yenidən **Yadda saxla** basın), ödənişi yazdığınız kimi saxlamaq üçün **Yenə də ödə**, məbləği və kassanı yoxlamaq üçün **Geri** seçin. Bank ödənişi soruşulmur; `payments.reverse` hüququ olmayan, mağazalarla məhdudlaşdırılmış istifadəçini isə server əvvəlki kimi rədd edir.
 
 **Gözlənilən nəticə:** **Ödəniş qeydə alındı.** Pəncərə nömrəni (`TO` seriyası, məsələn TO/2026/0001), pulun getdiyi borcları, **Qalan borc**u və nağd üçün **Kassada qaldı** göstərir.
 
@@ -92,9 +95,11 @@ API: `POST /api/payments/supplier-payments/{id}/reverse`.
 
 Siyahı **Bu ay** ilə açılır; dövrü yuxarıda dəyişin. Sütunlar: **Nömrə**, **Tarix**, **Təchizatçı**, **Haradan** (nağd üçün mağaza ilə), **Məbləğ**, **Vəziyyət**. Vəziyyət yazılışın jurnalda olub-olmadığını deyir: **Təsdiqlənib**, **Hələ jurnalda deyil** və ya **Jurnala yazılmayıb**, həm də ləğvləri göstərir. Bir dəfəyə 50 sətir göstərilir, ən yenisi birinci; qalanlarını siyahının altındakı oxlar gətirir.
 
+Siyahının üstündəki **Ödəniş üsulu** yalnız nağd və ya yalnız bank ödənişlərini göstərir. Sətirlərin altında **Nağd, bütün dövr**, **Bank, bütün dövr** və **Cəmi, bütün dövr** durur: ekrandakıların yox, dövrün bütün ödənişləri, ləğvlər çıxılmaqla. Jurnalı oxumaq icazəsi olanda cəmin yanındakı **hesab kartı** hesabı həmin dövr üçün açır.
+
 Bu günün nağd ödənişləri **Pul vəsaitləri > Kassa** altında həmin kassanın günündə **Təchizatçılara ödənilən** kimi də görünür.
 
-API: `GET /api/payments/supplier-payments` (`from`, `to`, `supplierId`; səhifələr üçün `limit` 1-500 və `cursor`, növbəti səhifə `Next-Cursor` başlığındadır).
+API: `GET /api/payments/supplier-payments` (`from`, `to`, `supplierId`, `method`; səhifələr üçün `limit` 1-500 və `cursor`, növbəti səhifə `Next-Cursor` başlığındadır). `GET /api/payments/supplier-payments/totals` eyni filtrlərlə bütün dövrü üsullar üzrə cəmləyir.
 
 ## Təchizatçılara ilkin borclar
 
@@ -117,7 +122,7 @@ Geri götürmək üçün yanındakı **Ləğv et** basın, səbəbi yazın və *
 - Məbləğ yazıldığı kimi qalır: ödənişlərlə azalmır. İlkin borc durarkən başlanğıc tarixi dəyişdirilə bilməz.
 - ƏDV ödəyicisi hələ ilkin borc yaza bilmir.
 
-Çoxlu təchizatçı üçün borcları fayldan yükləyin: həmin hissədə **Təchizatçılara borcları fayldan yüklə** basın (bəzi mağazalarla məhdud üzv görmür). Addımlar [müştəri borclarında](old-debts.md#borcları-fayldan-yükləmək) olduğu kimidir. Sətirdə **Təchizatçı** və ya **VÖEN** və **Məbləğ** olur. Təchizatçının sətirləri toplanır və hər təchizatçıya bir borc yazılır; sənəd nömrələri və tarixləri saxlanmır. Borcları bir neçə fayla bölsəniz, bir təchizatçının bütün sətirləri eyni faylda olmalıdır: borcu artıq yazılmış təchizatçı qəbul edilmir.
+Çoxlu təchizatçı üçün borcları fayldan yükləyin: həmin hissədə **Təchizatçılara borcları fayldan yüklə** basın (bəzi mağazalarla məhdud üzv görmür). Addımlar [müştəri borclarında](old-debts.md#borcları-fayldan-yükləmək) olduğu kimidir. Sətirdə **Təchizatçı** və ya **VÖEN** və **Məbləğ** olur. Təchizatçının sətirləri toplanır və hər təchizatçıya bir borc yazılır; sənəd nömrələri və tarixləri saxlanmır, sütunlar cədvəlində də bu yazılır. Sütunlar üçün seçdikləriniz müştəri borcları faylından ayrıca yadda qalır. Borcları bir neçə fayla bölsəniz, bir təchizatçının bütün sətirləri eyni faylda olmalıdır: borcu artıq yazılmış təchizatçı qəbul edilmir. Proqramda olmayan təchizatçıların sayı bir sətirdə yazılır; yanındakı **Təchizatçıları fayldan yüklə** (`parties.write` icazəsi) onları əlavə edir və borc faylı yenidən yoxlanır.
 
 API: `POST` və `GET /api/payments/supplier-opening-debts`, `POST …/{id}/reverse`.
 

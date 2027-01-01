@@ -63,9 +63,9 @@ const MENU_HITS = 5
 const MENU_MIN_LENGTH = 2
 
 /**
- * The menu places whose "section > item" holds every typed word, one for each screen (the first in menu order), those whose
- * own name matches before those only their section's name brings. The tree given is the member's own, so a hidden item is
- * never offered.
+ * The menu places whose "section > item" holds every typed word, one for each screen (the first in menu order, a second door
+ * only when no other line of the screen matches), those whose own name matches before those only their section's name brings.
+ * The tree given is the member's own, so a hidden item is never offered.
  */
 export function menuPlaces(intl: IntlShape, sections: readonly Section[], query: string): MenuPlace[] {
   const typed = foldSearch(query)
@@ -74,17 +74,18 @@ export function menuPlaces(intl: IntlShape, sections: readonly Section[], query:
   const screens = new Set<string>()
   const named: MenuPlace[] = []
   const rest: MenuPlace[] = []
-  for (const section of sections) {
+  const lines = sections.flatMap((section) => section.groups.flatMap((group) => group.items).map((item) => ({ section, item })))
+  // A stable sort: the menu's order stays, with the second doors after every screen's own line.
+  lines.sort((a, b) => Number(Boolean(a.item.secondDoor)) - Number(Boolean(b.item.secondDoor)))
+  for (const { section, item } of lines) {
+    if (!item.dest || screens.has(screenOf(item.dest))) continue
     const sectionName = intl.formatMessage(message(section.label))
-    for (const item of section.groups.flatMap((group) => group.items)) {
-      if (!item.dest || screens.has(screenOf(item.dest))) continue
-      const name = intl.formatMessage(message(item.label))
-      const text = foldSearch(`${sectionName} ${name}`)
-      if (!words.every((word) => text.includes(word))) continue
-      screens.add(screenOf(item.dest))
-      const list = words.some((word) => foldSearch(name).includes(word)) ? named : rest
-      list.push({ sectionId: section.id, itemId: item.id, title: `${sectionName} > ${name}` })
-    }
+    const name = intl.formatMessage(message(item.label))
+    const text = foldSearch(`${sectionName} ${name}`)
+    if (!words.every((word) => text.includes(word))) continue
+    screens.add(screenOf(item.dest))
+    const list = words.some((word) => foldSearch(name).includes(word)) ? named : rest
+    list.push({ sectionId: section.id, itemId: item.id, title: `${sectionName} > ${name}` })
   }
   return [...named, ...rest].slice(0, MENU_HITS)
 }

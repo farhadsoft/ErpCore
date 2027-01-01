@@ -59,7 +59,8 @@ async function open(answers: Parameters<typeof stubApi>[0] = {}, onClose = vi.fn
 
 const button = (name: string) => screen.getByRole('button', { name })
 const press = (key: string, more: KeyboardEventInit = {}, on: Element = document.body) => fireEvent.keyDown(on, { key, ...more })
-const unsaved = () => screen.queryByText('Dəyişikliklər yadda saxlanılmayıb')
+// What is typed and not recorded: the kept line, which takes the place of the unsaved one once the device holds it.
+const unsaved = () => screen.queryByText(/^(Dəyişikliklər yadda saxlanılmayıb|Bu cihazda saxlanılır, hələ qeydə alınmayıb\.)$/)
 const rows = () => Array.from(document.querySelectorAll<HTMLTableRowElement>('.document-lines tbody tr'))
 const quantity = (n: number) => screen.getByRole<HTMLInputElement>('textbox', { name: `Miqdar ${n}` })
 const posts = (calls: { method: string; path: string }[]) => calls.filter((call) => call.method !== 'GET' && !call.path.endsWith('preview') && !call.path.endsWith('/stock-check'))

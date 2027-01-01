@@ -13,7 +13,7 @@ import { formatDate, formatMoney } from '../i18n/format'
 import { message, type MessageKey } from '../i18n/locale'
 import { inSentence, type Said } from '../i18n/useProblemTitle'
 import { ProblemError } from '../metadata/api'
-import { normalizeDecimal } from '../metadata/fields'
+import { amountWire } from '../components/amountMark'
 import type { ActionKeys } from '../sales/actionKeys'
 import { useCompanyToday, useOwnDayOnly } from '../today'
 import {
@@ -103,7 +103,7 @@ export function ExpenseDialog({ atShop = false, warehouseId, currency, keys, onC
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [atShop])
 
-  const wire = normalizeDecimal(amount.trim())
+  const wire = amountWire(amount)
 
   function change() {
     changed.current = true
@@ -267,6 +267,7 @@ export function ExpenseDialog({ atShop = false, warehouseId, currency, keys, onC
           <label>
             {label('payment.amount')}
             <DecimalInput
+              money
               label={label('payment.amount')}
               value={amount}
               show={(typed) => showTyped(typed, format)}

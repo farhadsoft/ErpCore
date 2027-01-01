@@ -16,7 +16,7 @@ internal sealed record SupplierPaymentInput(
     string? Comment = null);
 
 /// <summary>What the list of payments to suppliers is narrowed to; every part is optional and the dates are inclusive.</summary>
-internal sealed record SupplierPaymentFilter(DateOnly? From, DateOnly? To, Guid? SupplierId);
+internal sealed record SupplierPaymentFilter(DateOnly? From, DateOnly? To, Guid? SupplierId, string? Method = null);
 
 internal sealed record SupplierPaymentView(MoveDetails Details, Guid SupplierId, string SupplierName, MoneyPlace Place);
 
@@ -72,4 +72,7 @@ internal interface ISupplierPaymentService
     /// <summary>The rows of <see cref="ListAsync"/> behind <paramref name="after"/>, at most <paramref name="size"/> of them.</summary>
     Task<Result<SupplierPaymentPage>> ListPageAsync(
         SupplierPaymentFilter filter, int size, PaymentCursor? after, CancellationToken cancellationToken);
+
+    /// <summary>What the rows of <see cref="ListAsync"/> add up to, by method.</summary>
+    Task<Result<MethodTotals>> TotalsAsync(SupplierPaymentFilter filter, CancellationToken cancellationToken);
 }

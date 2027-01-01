@@ -4,6 +4,7 @@ import { useIntl } from 'react-intl'
 import { ForbiddenError, wasNotSent } from '../auth/apiFetch'
 import { SessionError } from '../auth/sessionHold'
 import { ConfirmDialog } from '../components/ConfirmDialog'
+import { useScreenLink } from '../components/screenLinks'
 import { Close, FileIcon, UploadIcon, WarningIcon } from '../components/icons'
 import { useWindowState } from '../components/windowContext'
 import { useDisplayFormat } from '../i18n/displayFormat'
@@ -24,7 +25,8 @@ import {
 } from './api'
 import { ColumnMatch, useColumnMatchText } from './ColumnMatch'
 import { ImportTable } from './ImportTable'
-import { choiceOf, newMatch, type Match } from './match'
+import { LeftOut, leftOutCount } from './LeftOut'
+import { choiceOf, newMatch, rowsOf, type Match } from './match'
 import { useImportText } from './text'
 
 /** The server's bound on the body; a larger file is not sent. */
@@ -59,6 +61,26 @@ const nothingWritten = (cause: unknown) =>
   cause instanceof SessionError ||
   (cause instanceof ProblemError && cause.status < 500)
 
+/** A file of cards carries no debts: the page that takes them, as a link for a member who has it (decision 225). */
+function DebtsElsewhere() {
+  const intl = useIntl()
+  const go = useScreenLink()('cash.openingMoney')
+  const text = (key: MessageKey) => intl.formatMessage(message(key))
+  const page = `${text('nav.section.cash')} > ${text('nav.item.openingMoney')}`
+  const link = go ? (
+    <Button className="link-button" onPress={go}>
+      {page}
+    </Button>
+  ) : (
+    page
+  )
+  return (
+    <p>
+      {text('import.debtsElsewhere')} {link}
+    </p>
+  )
+}
+
 /** What is wrong with the file or the load, in red with its mark. */
 function Problem({ children }: { children: ReactNode }) {
   return (
@@ -70,16 +92,19 @@ function Problem({ children }: { children: ReactNode }) {
 }
 
 /**
- * Products or customers from a file. A chosen file is checked at once and nothing is written; "Load" creates the new rows, and
- * is off while any row is bad. Records that exist are never changed.
+ * Products, customers or suppliers from a file. A chosen file is checked at once and nothing is written; "Load" creates the new
+ * rows, and is off while any row is bad. Records that exist are never changed, but a customer can become a supplier too.
  */
 export function RecordImport({
   entity,
   definition,
+  back = 'import.back',
   onClose,
 }: {
   entity: ImportEntity
   definition: EntityDefinition
+  /** Where the button after a load leads. */
+  back?: MessageKey
   /** `wrote` says the list may have new records. */
   onClose: (wrote: boolean) => void
 }) {
@@ -192,7 +217,8 @@ export function RecordImport({
       setStep({ at: 'done', name: file.name, report: done })
     } catch (cause) {
       if (cause instanceof ImportRefusal && cause.code === 'metadata.import_rows_invalid' && cause.report) {
-        setStep({ at: 'preview', file, report: cause.report, refused: true })
+        const { headerRow, totals, remembered } = report
+        setStep({ at: 'preview', file, report: { ...cause.report, headerRow, totals, remembered }, refused: true })
       } else if (nothingWritten(cause)) {
         // A session that is gone says so itself.
         const failure = cause instanceof SessionError && cause.told ? undefined : cause
@@ -222,7 +248,9 @@ export function RecordImport({
 
   const table = step.at === 'preview' || step.at === 'loading' ? step.report : null
   const bad = table?.counts.invalid ?? 0
-  const fresh = table?.counts.new ?? 0
+  const joining = table?.counts.role ?? 0
+  // What a load writes: new cards, and cards that get a role.
+  const fresh = (table?.counts.new ?? 0) + joining
   // Rows that will be loaded and have something to look at first.
   const warned = table?.rows.filter((row) => row.outcome === 'new' && row.warnings?.length).length ?? 0
   const off: MessageKey | null = !table
@@ -236,6 +264,8 @@ export function RecordImport({
           : null
   const refusedRows = step.at === 'preview' && step.refused
   const unmatched = step.at === 'match' ? matchText.problems(step.file.match) : []
+  // Opened from the debt file, the person is on the debts' own page already.
+  const debtsElsewhere = entity !== 'product' && back !== 'debtFile.backToDebts' && <DebtsElsewhere />
   const changeMatch = (change: (match: Match) => Match) =>
     setStep((now) => (now.at === 'match' ? { ...now, file: { ...now.file, match: change(now.file.match) } } : now))
 
@@ -345,7 +375,7 @@ export function RecordImport({
 
                 {step.at === 'match' && (
                   <>
-                    {fileLine(step.file.name, step.file.match.look.rows)}
+                    {fileLine(step.file.name, rowsOf(step.file.match))}
                     {step.refusal !== undefined && (
                       <Problem>
                         {refused(step.refusal).map((line) => (
@@ -356,9 +386,11 @@ export function RecordImport({
                     <ColumnMatch
                       match={step.file.match}
                       onChange={changeMatch}
-                      relook={(columns) => lookImportFile(entity, step.file, language, columns)}
+                      relook={(choice) => lookImportFile(entity, step.file, language, choice)}
                       problems={unmatched}
-                    />
+                    >
+                      {debtsElsewhere}
+                    </ColumnMatch>
                   </>
                 )}
 
@@ -372,6 +404,7 @@ export function RecordImport({
                     )}
                     {step.at === 'preview' && step.failure !== undefined && <Problem>{refused(step.failure).join(' ')}</Problem>}
                     <ImportTable entity={entity} definition={definition} report={step.report} loaded={false}>
+                      <LeftOut headerRow={step.report.headerRow} totals={step.report.totals} remembered={step.report.remembered} />
                       {bad > 0 && <Problem>{text(refusedRows ? 'import.banner.refused' : 'import.banner.bad')}</Problem>}
                       {warned > 0 && (
                         <p role="status" className="import-warned">
@@ -387,7 +420,10 @@ export function RecordImport({
                   <>
                     <h3>{text('import.done')}</h3>
                     {fileLine(step.name, step.report.rows.length)}
-                    <ImportTable entity={entity} definition={definition} report={step.report} loaded />
+                    <ImportTable entity={entity} definition={definition} report={step.report} loaded>
+                      {debtsElsewhere}
+                      <LeftOut headerRow={step.report.headerRow} totals={step.report.totals} remembered={step.report.remembered} />
+                    </ImportTable>
                   </>
                 )}
 
@@ -405,7 +441,7 @@ export function RecordImport({
                 <div className="selection-answers">
                   {step.at === 'done' ? (
                     <Button className="journal-button primary" autoFocus onPress={close}>
-                      {text('import.back')}
+                      {text(back)}
                     </Button>
                   ) : step.at === 'stopped' ? (
                     <>
@@ -427,7 +463,7 @@ export function RecordImport({
                           isDisabled={unmatched.length > 0}
                           onPress={() => void check(step.file)}
                         >
-                          {text('columnMatch.check', { count: step.file.match.look.rows })}
+                          {text('columnMatch.check', { count: rowsOf(step.file.match) })}
                         </Button>
                       )}
                       {table && (
@@ -452,11 +488,13 @@ export function RecordImport({
           title={intl.formatMessage(message(`import.confirm.${entity}`), { count: fresh })}
           details={[
             [text('import.detail.file'), step.file.name],
-            [text('import.detail.create'), number(fresh)],
+            [text('import.detail.create'), number(fresh - joining)],
+            [text('import.detail.role'), joining > 0 ? number(joining) : null],
             [text('import.detail.skip'), number(step.report.counts.existing ?? 0)],
+            [text('import.detail.leftOut'), leftOutCount(step.report) > 0 ? number(leftOutCount(step.report)) : null],
             [text('import.detail.warned'), warned > 0 ? number(warned) : null],
           ]}
-          message={text('import.confirm.unchanged')}
+          message={text(joining > 0 ? 'import.confirm.onlyRole' : 'import.confirm.unchanged')}
           confirmLabel={text('journal.confirm.yes')}
           cancelLabel={text('journal.confirm.no')}
           // A load cannot be undone, so Enter does not say yes.

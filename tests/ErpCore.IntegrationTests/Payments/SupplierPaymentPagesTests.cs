@@ -73,6 +73,42 @@ public sealed class SupplierPaymentPagesTests(PostgresFixture postgres, RefundHo
     }
 
     [Fact]
+    public async Task The_totals_are_the_whole_period_by_method_and_one_method_can_be_asked_for()
+    {
+        await using var company = await BuyerAsync("spg-totals");
+        var sales = company.Sales;
+        await sales.OpenedAsync("300.00", shop: company.Shop, date: Today.AddDays(-10));
+        var alfa = await sales.SupplierAsync("Alfa");
+        var beta = await sales.SupplierAsync("Beta");
+        await sales.BoughtAsync(company.Shop, company.Product, alfa, "500.00", Text(Today.AddDays(-9)));
+        await sales.BoughtAsync(company.Shop, company.Product, beta, "100.00", Text(Today.AddDays(-9)));
+        await sales.PaidSupplierAsync(alfa, "10.00", "500.00", date: Text(Today.AddDays(-3)));
+        await sales.PaidSupplierAsync(alfa, "25.50", "490.00", "cash", company.Shop, Text(Today.AddDays(-2)));
+        await sales.PaidSupplierAsync(beta, "20.00", "100.00", date: Text(Today.AddDays(-1)));
+        var wrong = await sales.PaidSupplierAsync(beta, "30.00", "80.00", date: Text(Today.AddDays(-1)));
+        await sales.MoveUndoneAsync(SupplierPayments, wrong, Text(Today));
+        var currency = (await ReadAsync(company, "/totals")).GetProperty("currency").GetString();
+
+        Assert.False(string.IsNullOrEmpty(currency));
+        Assert.Equal("5 55.50: cash 1 25.50, bank 4 30.00", await TotalsAsync(company, string.Empty));
+        Assert.Equal("2 35.50: cash 1 25.50, bank 1 10.00", await TotalsAsync(company, $"?supplierId={alfa}"));
+        Assert.Equal("3 75.50: cash 1 25.50, bank 2 50.00", await TotalsAsync(company, $"?from={Text(Today.AddDays(-2))}&to={Text(Today.AddDays(-1))}"));
+        Assert.Equal("4 30.00: cash 0 0.00, bank 4 30.00", await TotalsAsync(company, "?method=bank"));
+
+        var bank = (await ListAsync(company, string.Empty)).Where(row => row.Contains("\"method\":\"bank\"", StringComparison.Ordinal)).ToList();
+        Assert.Equal(4, bank.Count);
+        Assert.Equal(bank, await ListAsync(company, "?method=bank"));
+        Assert.Equal(bank, await WalkedAsync(company, 1, "&method=bank"));
+
+        // A supplier is not paid by card.
+        foreach (var query in new[] { "?method=card", "?method=card&limit=2", "/totals?method=card" })
+        {
+            var problem = await ProblemAsync(company.Sales.Client.GetAsync(SupplierPayments + query, Ct), HttpStatusCode.BadRequest, "payments.method_invalid");
+            Assert.Contains("cash, bank", problem.GetProperty("title").GetString(), StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
     public async Task A_cursor_the_list_did_not_return_is_refused()
     {
         await using var company = await BuyerAsync("spg-cursor");
@@ -93,6 +129,23 @@ public sealed class SupplierPaymentPagesTests(PostgresFixture postgres, RefundHo
         await company.Sales.MapOpeningsAsync();
         await company.Sales.StartedAsync(Today.AddDays(-10));
         return company;
+    }
+
+    private static async Task<JsonElement> ReadAsync(RefundCompany company, string path)
+    {
+        var response = await company.Sales.Client.GetAsync(SupplierPayments + path, Ct);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(Ct));
+        return body.RootElement.Clone();
+    }
+
+    /// <summary>The totals as "count total: " and "method count amount" for each method.</summary>
+    private static async Task<string> TotalsAsync(RefundCompany company, string query)
+    {
+        var totals = await ReadAsync(company, "/totals" + query);
+        var methods = totals.GetProperty("methods").EnumerateArray()
+            .Select(line => $"{line.GetProperty("method").GetString()} {line.GetProperty("count").GetInt32()} {line.GetProperty("amount").GetString()}");
+        return $"{totals.GetProperty("count").GetInt32()} {totals.GetProperty("total").GetString()}: {string.Join(", ", methods)}";
     }
 
     private static async Task<List<string>> ListAsync(RefundCompany company, string query)

@@ -23,4 +23,4 @@ internal interface IPriceFileService
 internal sealed record PriceFileDownload(DateOnly On, ExportTable Table);
 
 /// <summary>The draft a load made, with how many products and prices it holds.</summary>
-internal sealed record PriceFileLoad(Guid Id, int Products, int Prices);
+internal sealed record PriceFileLoad(Guid Id, int Products, int Prices, int HeaderRow, IReadOnlyList<ImportTotalRow> Totals, bool Remembered);

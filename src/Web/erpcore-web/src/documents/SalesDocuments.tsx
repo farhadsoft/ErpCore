@@ -4,6 +4,7 @@ import { useAuth } from '../auth/AuthProvider'
 import { can } from '../auth/session'
 import { useDocuments } from '../components/documentWindows'
 import { DocumentJournal } from '../journal/DocumentJournal'
+import { linkedPeriod, type ListLink } from '../journal/listLink'
 import type { InvoiceSummary } from '../sales/api'
 import { documentName } from './documentName'
 import { InvoicePicker } from './InvoicePicker'
@@ -11,13 +12,15 @@ import { InvoicePicker } from './InvoicePicker'
 type Props = {
   kind: InvoiceSummary['kind']
   userId?: string
+  /** What a link asked the list to open on: the drafts up to a day. */
+  initial?: ListLink
 }
 
 /**
  * Satış sənədləri and Qaytarmalar: the journal and the invoice picker of Qaytarmalar's + Yarat. Each document opens in a window
  * of its own (decision 175), so the list stays as it was left.
  */
-export function SalesDocuments({ kind, userId }: Props) {
+export function SalesDocuments({ kind, userId, initial }: Props) {
   const intl = useIntl()
   const documents = useDocuments()
   // Qaytarmalar's Yarat: the invoice the return is for is chosen first.
@@ -32,6 +35,8 @@ export function SalesDocuments({ kind, userId }: Props) {
       <DocumentJournal
         kind={kind}
         userId={userId}
+        initialPeriod={linkedPeriod(initial)}
+        initialStatus={initial?.drafts ? 'draft' : undefined}
         onOpenOrder={(id) => documents.open({ type: 'order', id })}
         onOpen={(row) => documents.open({ type: row.kind, id: row.id })}
         holdsBack={(row) =>

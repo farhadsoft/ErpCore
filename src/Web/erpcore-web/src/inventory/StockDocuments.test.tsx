@@ -3,6 +3,7 @@ import axe from 'axe-core'
 import { IntlProvider } from 'react-intl'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { InWindows } from '../documents/testingWindows'
+import type { ListLink } from '../journal/listLink'
 import az from '../locales/az.json'
 import type { PostingKind, StockDocument, StockDocumentRow, StockDraftRow } from './api'
 import { StockDocuments } from './StockDocuments'
@@ -82,13 +83,13 @@ function stubApi(rows: StockDocumentRow[], document: StockDocument = receipt, ne
   }
 }
 
-function show(kind: PostingKind, permissions = ['inventory.read', 'inventory.write']) {
+function show(kind: PostingKind, permissions = ['inventory.read', 'inventory.write'], initial?: ListLink) {
   signedIn.permissions = permissions
   render(
     <IntlProvider locale="az" messages={az} defaultLocale="en">
       <main>
         <InWindows>
-          <StockDocuments kind={kind} />
+          <StockDocuments kind={kind} initial={initial} />
         </InWindows>
       </main>
     </IntlProvider>,
@@ -412,5 +413,68 @@ describe('a posted stock document (GH #772)', () => {
     await open('MD-000012')
     fireEvent.keyDown(screen.getByRole('button', { name: new RegExp(`^${az['form.close']}`) }), { key: 'Escape' })
     await waitFor(() => expect(screen.queryByText(az['stockDoc.locked'])).toBeNull())
+  })
+})
+
+describe('the state filter of receipts and transfers (ERPCO-1048)', () => {
+  const draft = (id: string, savedOn: string, deletionMarked = false): StockDraftRow => ({
+    id,
+    kind: 'receipt',
+    warehouseId: 'w-1',
+    targetWarehouseId: null,
+    savedOn,
+    ageDays: 0,
+    old: false,
+    deletionMarked,
+    version: 1,
+    lineCount: 1,
+  })
+  const drafts = [draft('dr-dec', '2026-12-31'), draft('dr-nov', '2026-11-30'), draft('dr-marked', '2026-11-20', true)]
+  const dates = () => bodyRows().map((line) => line.querySelectorAll('td')[2].textContent)
+  const state = () => screen.getByLabelText<HTMLSelectElement>(az['journal.filter.status'])
+  const pick = (value: string) => fireEvent.change(state(), { target: { value } })
+
+  it('narrows the list to drafts, to the marked ones and to posted documents', async () => {
+    const api = stubApi([row], receipt, null, true, drafts)
+    show('receipt')
+    await waitFor(() => expect(bodyRows()).toHaveLength(4))
+
+    pick('draft')
+    await waitFor(() => expect(dates()).toEqual(['31.12.2026', '30.11.2026']))
+    pick('marked')
+    await waitFor(() => expect(dates()).toEqual(['20.11.2026']))
+
+    const read = api.drafts().length
+    pick('posted')
+    await waitFor(() => expect(dates()).toEqual(['22.12.2026']))
+    expect(api.drafts()).toHaveLength(read)
+  })
+
+  it('opens from month end on the drafts up to its last day, and asks for no posted document', async () => {
+    const api = stubApi([row], receipt, null, true, drafts)
+    show('receipt', undefined, { to: '2026-11-30', drafts: true })
+
+    await waitFor(() => expect(dates()).toEqual(['30.11.2026']))
+    expect(state().value).toBe('draft')
+    expect(api.lists()).toEqual([])
+
+    fireEvent.click(screen.getByRole('button', { name: az['journal.filter.clear'] }))
+    await waitFor(() => expect(bodyRows()).toHaveLength(4))
+    expect(state().value).toBe('')
+  })
+
+  it('leaves out the drafts saved before the first day of the period', async () => {
+    stubApi([row], receipt, null, true, drafts)
+    show('receipt', undefined, { from: '2026-12-01', to: '2026-12-31', drafts: true })
+
+    await waitFor(() => expect(dates()).toEqual(['31.12.2026']))
+  })
+
+  it('offers no state filter where a document is never saved as a draft', async () => {
+    stubApi([{ ...row, kind: 'issue' }])
+    show('issue')
+    await waitFor(() => expect(bodyRows()).toHaveLength(1))
+
+    expect(screen.queryByLabelText(az['journal.filter.status'])).toBeNull()
   })
 })

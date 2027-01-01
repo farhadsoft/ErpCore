@@ -24,4 +24,10 @@ describe('the first screen of a new sale', () => {
     expect(phone).toMatch(/\.sale-lines,\s*\.sale-lines \.line-panel \{\s*display: flex;\s*flex-direction: column;/)
     expect(phone).toMatch(/\.sale-lines > \.state-locked,\s*\.sale-lines \.line-toolbar \{\s*order: 1;/)
   })
+
+  it('folds the header of an open phone sale into one row and keeps the price lock only for a screen reader', () => {
+    const phone = read('phone.css')
+    expect(phone).toMatch(/\.invoice-header\[data-head-folded\] > :is\(\[data-field='date'\], \[data-field='warehouse'\], \[data-field='saleDate'\], \[data-field='priceList'\]\) \{\s*display: none;/)
+    expect(phone).toMatch(/\.sale-lines \.price-lock \{\s*position: absolute;[^}]*clip-path: inset\(50%\);/)
+  })
 })

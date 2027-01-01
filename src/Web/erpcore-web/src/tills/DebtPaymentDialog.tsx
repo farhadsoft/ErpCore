@@ -18,7 +18,7 @@ import { message, type MessageKey } from '../i18n/locale'
 import { inSentence, type Said } from '../i18n/useProblemTitle'
 import { addDecimals } from '../journal/decimal'
 import { ProblemError } from '../metadata/api'
-import { normalizeDecimal } from '../metadata/fields'
+import { amountWire } from '../components/amountMark'
 import type { ActionKeys } from '../sales/actionKeys'
 import type { PaymentMethod } from '../sales/payments'
 import { useCompanyToday } from '../today'
@@ -81,7 +81,7 @@ export function DebtPaymentDialog({
 
   const label = (key: MessageKey, values?: Record<string, string>) => intl.formatMessage(message(key), values)
   const money = (value: string) => formatMoney(value, debt?.currency ?? '', format)
-  const typed = normalizeDecimal(amount.trim())
+  const typed = amountWire(amount)
   const valid = AMOUNT.test(typed) && !isNotPositive(typed)
   // Someone else may have taken the whole share: no amount fits, so none is asked for.
   const nothingHere = debt !== null && isNotPositive(debt.here)
@@ -194,6 +194,7 @@ export function DebtPaymentDialog({
             <label>
               {label('payment.amount')}
               <DecimalInput
+                money
                 autoFocus
                 label={label('payment.amount')}
                 value={amount}

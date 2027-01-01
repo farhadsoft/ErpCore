@@ -44,6 +44,7 @@ import { useWindowState } from '../components/windowContext'
 import { retailBuyer } from '../sales/retail'
 import { UnpaidRetailSummary } from '../journal/UnpaidRetailSummary'
 import { useUnpaidRetail } from '../journal/useUnpaidRetail'
+import type { ListLink } from '../journal/listLink'
 import { useCompanyToday } from '../today'
 import { useVatWords } from '../sales/useVatWords'
 
@@ -71,15 +72,21 @@ const REPORTS = [
 /** The three reports as tabs, each in the report pattern: its parameters, its table and its CSV/XLSX buttons. */
 export function ReportsPage({
   initialTab = 'sales',
+  initial,
   userId,
   tenantId,
   onOpenCustomer,
+  onOpenMonthEnd,
 }: {
   initialTab?: Tab
+  /** The period or the day a link asked for, in place of this month and today. */
+  initial?: ListLink
   userId?: string
   tenantId?: string
   /** Opens a customer's card from the debts report (GH #1590). */
   onOpenCustomer?: (customerId: string) => void
+  /** Opens Month end from the stock report's warning, for who reads the journal. */
+  onOpenMonthEnd?: () => void
 }) {
   const intl = useIntl()
   const failureReason = useFailureReason()
@@ -92,10 +99,10 @@ export function ReportsPage({
   // The tab asked for, or the first one the member may read; with none, the server's refusal says why.
   const tab = allowed.includes(chosen) ? chosen : (allowed[0] ?? chosen)
   const retail = useRetailBuyers(undefined, tab === 'receivables')
-  const [from, setFrom] = useState('')
-  const [to, setTo] = useState('')
+  const [from, setFrom] = useState(initial?.from ?? '')
+  const [to, setTo] = useState(initial?.to ?? '')
   const [groupBy, setGroupBy] = useState('customer')
-  const [asOf, setAsOf] = useState('')
+  const [asOf, setAsOf] = useState(initial?.asOf ?? '')
   // The reports wait for the company's date; a date typed meanwhile stays. Without an answer the server's own defaults apply.
   const [calendarRead, setCalendarRead] = useState(false)
   const today = useCompanyToday((date) => {
@@ -114,7 +121,10 @@ export function ReportsPage({
   const [stock, setStock] = useState<{ query: string; report: StockReport } | null>(null)
   // The comparison with the journal comes after the rows; it belongs to the report it was asked for, and never shows over another.
   const [stockCheck, setStockCheck] = useState<{ of: StockReport; found?: Reconciliation | null; failed?: unknown } | null>(null)
-  const [stockSettings, saveStockSettings] = useStockSettings(userId, tenantId)
+  const [keptStockSettings, keepStockSettings] = useStockSettings(userId, tenantId)
+  // A link to the stock of a day asks for all of it: the kept warehouse and product are left aside, not changed.
+  const [wholeStock, setWholeStock] = useState(initialTab === 'stock' && initial?.asOf !== undefined)
+  const stockSettings = wholeStock ? { ...keptStockSettings, warehouseId: '', product: '' } : keptStockSettings
   const [settingsOpen, setSettingsOpen] = useState(false)
   // "Generate" reads the same query again.
   const [generation, setGeneration] = useState(0)
@@ -205,7 +215,7 @@ export function ReportsPage({
   const stockFiltered = stockSettings.warehouseId !== '' || stockSettings.product.trim() !== ''
   let line: ReconciliationLine | null = null
   if (reconciliation && tab === 'stock') {
-    line = stockReconciliationLine(reconciliation, format, stockFiltered)
+    line = stockReconciliationLine(reconciliation, format, stockFiltered, onOpenMonthEnd !== undefined && can(user, 'ledger.read'))
   } else if (reconciliation) {
     const banner = reconciliationBanner(reconciliation, format)
     line = banner && { tone: 'warn', text: banner }
@@ -404,7 +414,8 @@ export function ReportsPage({
           offersSplit={!stockSettings.split || (stockReport?.rows.some((row) => row.parts?.length) ?? false)}
           onCancel={() => setSettingsOpen(false)}
           onApply={(settings, date) => {
-            saveStockSettings(settings)
+            keepStockSettings(settings)
+            setWholeStock(false)
             setAsOf(date)
             setSettingsOpen(false)
             generate()
@@ -435,7 +446,7 @@ export function ReportsPage({
           onRetry={() => setStockCheck(null)}
         />
       )}
-      {line && <ReconciliationNotice line={line} />}
+      {line && <ReconciliationNotice line={line} onMonthEnd={onOpenMonthEnd} />}
       {note && <p className="note">{note}</p>}
       {!answer && !error && <Skeleton silent={answered !== asked} />}
       {answer && answer.rows.length === 0 && <EmptyState title={t('journal.empty.rowsFiltered')} />}

@@ -4,16 +4,18 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { json, refusal, TODAY } from '../expenses/testing'
 import az from '../locales/az.json'
 import { ActionKeys } from '../sales/actionKeys'
+import { ownerMoney, till } from '../tills/testing'
 import { PaySupplierDialog } from './PaySupplierDialog'
-import { till } from '../tills/testing'
-import { account, serveSuppliers, text } from './testing'
+import { account, serveSuppliers, supplierPayment, text } from './testing'
 
 vi.setConfig({ testTimeout: 15_000 })
-vi.mock('../auth/AuthProvider', () => ({ useAuth: () => ({ user: { userId: 'u-me', permissions: ['payments.out'] } }) }))
+const member = vi.hoisted(() => ({ extra: {} as object }))
+vi.mock('../auth/AuthProvider', () => ({ useAuth: () => ({ user: { userId: 'u-me', permissions: ['payments.out'], ...member.extra } }) }))
 
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
+  member.extra = {}
 })
 
 async function open() {
@@ -198,5 +200,93 @@ describe('paying a supplier', () => {
 
     expect((await within(dialog).findByRole('alert')).textContent).toContain(az['supplierPayments.pay.notRecorded'])
     expect(text(dialog.querySelector('.till-after'))).toMatch(/1 450,00.*1 350,00/)
+  })
+})
+
+/* Decision 222 (ERPCO-1035): cash above what the program has in the till is asked about before it is sent. */
+describe('paying more cash than the till holds', () => {
+  const button = (name: string | RegExp) => screen.getByRole('button', { name })
+  const short = () => [till('w-1', 'Gənclik', { balance: '150.00' })]
+
+  it('asks first, sends nothing, and keeps what was typed on the way back', async () => {
+    const { sent } = serveSuppliers({ tills: short() })
+    const { dialog } = await open()
+    type(dialog, '500')
+    // The warning under the till stays as it was.
+    expect(text(dialog.querySelector('.till-after'))).toMatch(/150,00.*350,00/)
+    submit(dialog)
+
+    const asked = screen.getByRole('dialog')
+    expect(within(asked).getByText('Gənclik kassasında bu qədər pul yoxdur.')).toBeTruthy()
+    expect(text(asked.querySelector('.dialog-summary'))).toMatch(/150,00.*Alfa MMC.*500,00.*350,00/)
+    // A second Enter lands on the owner's money, never on the payment.
+    expect(document.activeElement).toBe(button(az['supplierPayments.pay.ask.owner']))
+    expect(sent).toEqual([])
+
+    fireEvent.click(button(az['supplierPayments.pay.ask.back']))
+    expect(amount(screen.getByRole('dialog')).value).toMatch(/^500(,00)?$/)
+    expect(document.activeElement).toBe(amount(screen.getByRole('dialog')))
+    expect(sent).toEqual([])
+  })
+
+  it('pays anyway when that is chosen', async () => {
+    const { sent } = serveSuppliers({ tills: short() })
+    const { dialog } = await open()
+    type(dialog, '500')
+    submit(dialog)
+    fireEvent.click(button(/^Yenə də ödə: 500,00/))
+
+    expect(await screen.findByText(az['supplierPayments.pay.recorded'])).toBeTruthy()
+    expect(sent.map(({ path, body }) => [path, body.amount])).toEqual([['/api/payments/supplier-payments', '500']])
+  })
+
+  it("records the owner's money from the question, reads the till again, and pays only on a new Save", async () => {
+    const tills = short()
+    const { sent } = serveSuppliers({
+      tills,
+      answer: (write) => {
+        if (!write.path.endsWith('/owner-money')) return json(supplierPayment('1', { date: TODAY }), 201)
+        tills[0] = { ...tills[0], balance: '500.00' }
+        return json(ownerMoney('1', { date: TODAY, amount: '350.00' }), 201)
+      },
+    })
+    const { dialog } = await open()
+    type(dialog, '500')
+    submit(dialog)
+    fireEvent.click(button(az['supplierPayments.pay.ask.owner']))
+
+    const owner = await screen.findByRole('dialog', { name: az['ownerMoney.title'] })
+    expect(within(owner).getByLabelText<HTMLInputElement>(az['ownerMoney.in']).checked).toBe(true)
+    expect(amount(owner).value).toBe('')
+    expect(document.activeElement).toBe(amount(owner))
+    await waitFor(() => expect(within(owner).getByLabelText<HTMLInputElement>(az['payment.date']).value).toBe(TODAY))
+    fireEvent.click(button(/^Çatışmayan: 350,00/))
+    fireEvent.submit(owner.querySelector('form')!)
+
+    expect(await screen.findByText(/^Sahibkarın pulu qeydə alındı: 350,00/, { exact: false })).toBeTruthy()
+    const form = screen.getByRole('dialog')
+    expect(amount(form).value).toMatch(/^500(,00)?$/)
+    await waitFor(() => expect(text(form.querySelector('.till-after'))).toMatch(/500,00.*0,00/))
+    expect(sent).toHaveLength(1)
+    expect(sent[0]).toMatchObject({ path: '/api/payments/owner-money', body: { direction: 'in', amount: '350.00', date: TODAY } })
+    submit(form)
+
+    expect(await screen.findByText(az['supplierPayments.pay.recorded'])).toBeTruthy()
+    expect(sent[1]).toMatchObject({ path: '/api/payments/supplier-payments', body: { amount: '500' } })
+  })
+
+  it.each([
+    // The server refuses this member itself (decision 193).
+    ['a member limited to shops', { restrictLocations: true, warehouseIds: ['w-1'] }, 'cash'],
+    ['a bank payment', {}, 'bank'],
+  ])('does not ask for %s', async (_, extra, from) => {
+    member.extra = extra
+    const { sent } = serveSuppliers({ tills: short() })
+    const { dialog } = await open()
+    if (from === 'bank') fireEvent.change(within(dialog).getByLabelText(az['expense.from']), { target: { value: 'bank' } })
+    type(dialog, '500')
+    submit(dialog)
+
+    await waitFor(() => expect(sent[0]?.body).toMatchObject({ method: from, amount: '500' }))
   })
 })

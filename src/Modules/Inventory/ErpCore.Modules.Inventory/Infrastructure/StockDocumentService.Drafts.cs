@@ -84,6 +84,20 @@ internal sealed partial class StockDocumentService
             page.Count > limit ? shown[^1].Id.Value : null));
     }
 
+    public async Task<int> CountDraftsAsync(CancellationToken cancellationToken)
+    {
+        var scope = await dataScope.GetAsync(cancellationToken);
+        var query = db.Documents.IgnoreQueryFilters().AsNoTracking()
+            .Where(document => document.Status == StockDocumentStatus.Draft && !document.DeletionMarked);
+        if (scope.IsRestricted)
+        {
+            var own = scope.Warehouses();
+            query = query.Where(document => own.Contains(document.WarehouseId));
+        }
+
+        return await query.CountAsync(cancellationToken);
+    }
+
     public async Task<Result<StockDraftView>> GetDraftAsync(Guid id, CancellationToken cancellationToken)
     {
         var draft = await FindDraftAsync(id, version: null, cancellationToken);

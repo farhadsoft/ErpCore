@@ -39,6 +39,11 @@ internal sealed partial class UnpostedCheck(
         catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
         {
             ListFailed(logger, exception);
+            foreach (var company in _bookedUntil.Keys)
+            {
+                status.Booked(company, null);
+            }
+
             status.Fail();
             return;
         }
@@ -55,6 +60,7 @@ internal sealed partial class UnpostedCheck(
             {
                 // The others are still read, so that every company that cannot be is named in the log.
                 CompanyFailed(logger, exception, company.Value);
+                status.Booked(company, null);
                 failed = true;
             }
         }
@@ -80,7 +86,10 @@ internal sealed partial class UnpostedCheck(
         DateTimeOffset? from = _bookedUntil.TryGetValue(company, out var until) ? until - Overlap : null;
         var missing = await scope.ServiceProvider.GetRequiredService<UnpostedDocuments>().FindAsync(from, before, cancellationToken);
         // One document that stays unbooked, refused or lost, keeps every later run reading from its day to now.
-        _bookedUntil[company] = missing.Count == 0 ? before : missing.Min(document => document.RecordedAt);
+        var booked = missing.Count == 0 ? before : missing.Min(document => document.RecordedAt);
+        _bookedUntil[company] = booked;
+        // The same margin for a reader: a document may be saved a little after the moment it carries.
+        status.Booked(company, booked - Overlap);
         return missing.Count;
     }
 

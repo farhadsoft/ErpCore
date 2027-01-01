@@ -28,9 +28,9 @@ internal static class AdvanceEndpoints
                     return refused;
                 }
 
-                if (!DecimalText.TryParseAmount(body.Amount, out var amount))
+                if (PaymentsProblems.AmountProblem(body.Amount, out var amount) is { } unread)
                 {
-                    return PaymentsProblems.Failure(AmountFormat);
+                    return PaymentsProblems.Failure(unread);
                 }
 
                 var result = await advances.TakeAsync(
@@ -56,9 +56,9 @@ internal static class AdvanceEndpoints
                     return refused;
                 }
 
-                if (!DecimalText.TryParseAmount(body.Amount, out var amount))
+                if (PaymentsProblems.AmountProblem(body.Amount, out var amount) is { } unread)
                 {
-                    return PaymentsProblems.Failure(AmountFormat);
+                    return PaymentsProblems.Failure(unread);
                 }
 
                 var result = await advances.GiveBackAsync(
@@ -148,8 +148,6 @@ internal static class AdvanceEndpoints
         total = DecimalText.Amount(held.Orders.Sum(order => order.Amount)),
         orders = held.Orders.Select(PaymentsEndpoints.Response),
     };
-
-    private static readonly Error AmountFormat = new("payments.amount_format", "An amount is a decimal string.");
 
     /// <summary>The answer to a recorded row; the idempotency key stores exactly this, inside the same transaction.</summary>
     private static IResult Created(AdvanceView row) => Results.Created($"/api/payments/orders/{row.OrderId}/advances", Response(row));

@@ -42,11 +42,12 @@ API: `GET /api/payments/payables`, `GET /api/payments/payables/{supplierId}`.
 
 ## Pay a supplier
 
-You can start in three places:
+You can start in four places:
 
 - **Whom we owe:** select a supplier, then **Pay**.
 - A supplier's page under **Whom we owe:** **Pay**.
 - A goods receipt you have just posted: under it stands "<supplier>: we owe" with the sum and **Pay**. Use **Post**: **Post and close** closes the receipt. It is shown only to a member with `payments.out` and `inventory.cost.read`, and not for a VAT payer.
+- **Cash and bank > Payments to suppliers:** **Pay** (Ins). It first asks whom you are paying: only the suppliers you owe, each with the debt. The button is shown with the right to see costs, and not in a company that pays VAT.
 
 In the **Payment to a supplier** window:
 
@@ -56,6 +57,8 @@ In the **Payment to a supplier** window:
 4. Check the **Date**. It starts on today.
 5. Look at the table. It shows which debts the sum closes, oldest first: **Paid off** or **In part**, and what is **Left owed**. For cash it also shows what is in the till and what will be left.
 6. Press **Save**.
+
+If a cash payment is above what the program has in the till, **Save** asks first: it shows what is **In the till**, the payment and what stands **After the payment**. Nothing is saved yet. Choose **Record the owner's money** when the owner put in their own money (the payment stays filled in; press **Save** again afterwards), **Pay anyway** to save the payment as typed, or **Back** to check the sum and the till. A bank payment is not asked about, and a member limited to shops without `payments.reverse` is refused by the server as before.
 
 **Expected:** **Payment recorded.** The window shows the number (series `TO`, for example TO/2026/0001), the debts it went to, **Debt left** and, for cash, **Left in the till**.
 
@@ -92,9 +95,11 @@ API: `POST /api/payments/supplier-payments/{id}/reverse`.
 
 The list opens on **This month**; change the period above it. Columns: **Number**, **Date**, **Supplier**, **Paid from** (with the shop for cash), **Amount**, **Status**. The status says whether the books have the row: **Posted**, **Not in the journal yet** or **Posting failed**, and marks reversals. It shows 50 rows at a time, newest first; the arrows under the list bring the next ones.
 
+**Method** above the list shows cash or bank payments only. Under the rows stand **Cash, whole period**, **Bank, whole period** and **Total, whole period**: all payments of the period, not only those on screen, with reversals taken off. With the right to read the journal, **account card** beside a total opens the account on the same period.
+
 Today's cash payments also show in that till's day, under **Cash and bank > Tills**, as **Paid to suppliers**.
 
-API: `GET /api/payments/supplier-payments` (`from`, `to`, `supplierId`; `limit` 1-500 and `cursor` for pages, the next one in the `Next-Cursor` header).
+API: `GET /api/payments/supplier-payments` (`from`, `to`, `supplierId`, `method`; `limit` 1-500 and `cursor` for pages, the next one in the `Next-Cursor` header). `GET /api/payments/supplier-payments/totals` with the same filters adds up the whole period by method.
 
 ## Opening debts to suppliers
 
@@ -117,7 +122,7 @@ To take one back: press **Reverse** beside it, write the reason and press **Reve
 - The amount stays as typed: it does not go down with payments. The start date cannot move while an opening debt stands.
 - A VAT payer cannot enter opening debts yet.
 
-For many suppliers, load the debts from a file: press **Load debts to suppliers from a file** in the same part (a member limited to some shops does not see it). The steps are those of [customers' debts](old-debts.md#load-debts-from-a-file). A row holds the supplier's name or tax ID and the amount. A supplier's rows are added up into one debt; document numbers and dates are not saved. If you split the debts into several files, keep all rows of one supplier in the same file: a supplier whose debt is already written is refused.
+For many suppliers, load the debts from a file: press **Load debts to suppliers from a file** in the same part (a member limited to some shops does not see it). The steps are those of [customers' debts](old-debts.md#load-debts-from-a-file). A row holds the supplier's name or tax ID and the amount. A supplier's rows are added up into one debt; document numbers and dates are not saved, and the table of columns says so. What you choose for the columns is remembered separately from the file of customers' debts. If you split the debts into several files, keep all rows of one supplier in the same file: a supplier whose debt is already written is refused. Suppliers the program does not have are counted in one line; **Load suppliers from a file** beside it (right `parties.write`) adds them, and the debt file is checked again.
 
 API: `POST` and `GET /api/payments/supplier-opening-debts`, `POST …/{id}/reverse`.
 

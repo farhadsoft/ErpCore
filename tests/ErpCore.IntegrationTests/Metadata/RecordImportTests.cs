@@ -1,5 +1,7 @@
+using System.Globalization;
 using System.Net;
 using System.Text;
+using System.Text.Json;
 using ClosedXML.Excel;
 using ErpCore.Infrastructure.Import;
 using ErpCore.IntegrationTests.Auth;
@@ -9,7 +11,7 @@ using Microsoft.Extensions.Logging;
 namespace ErpCore.IntegrationTests.Metadata;
 
 /// <summary>
-/// Products and customers from a file (<c>POST /api/metadata/records/{entity}/import</c>), over HTTP and with the application's database
+/// Products, customers and suppliers from a file (<c>POST /api/metadata/records/{entity}/import</c>), over HTTP and with the application's database
 /// role: a check that writes nothing, a load that saves all or nothing bad, and a file that can be loaded again.
 /// </summary>
 public sealed partial class RecordImportTests(PostgresFixture postgres, ImportTestHost host)
@@ -181,16 +183,152 @@ public sealed partial class RecordImportTests(PostgresFixture postgres, ImportTe
         Assert.Equal(["existing"], preview.Outcomes);
     }
 
-    [Fact]
-    public async Task A_supplier_with_the_tax_id_is_reported_and_not_created_twice()
+    /// <summary>One party is both: the file gives it the role it lacks and leaves its name, its phone and its first role as they are.</summary>
+    [Theory]
+    [InlineData("supplier", "customer")]
+    [InlineData("customer", "supplier")]
+    public async Task A_party_of_the_other_role_with_the_tax_id_gets_the_role_and_nothing_else(string entity, string other)
     {
         var browser = await host.CompanyAsync();
-        await CreateAsync(browser, "supplier", new { name = "Alfa MMC", taxId = "1234567890", kind = "legal", country = "AZ" });
+        await CreateAsync(browser, other, new { name = "Alfa Ticarət", taxId = "1234567890", phone = "0501112233", kind = "legal", country = "AZ" });
+        const string file = "Ad,VÖEN,Telefon\nAlfa MMC,1234567890,0559998877\nBeta MMC,2234567890,\n";
 
-        var preview = await ImportTestHost.ImportAsync(browser, "customer", ThreeCustomers, apply: false);
+        var preview = await ImportTestHost.ImportAsync(browser, entity, file, apply: false);
 
-        Assert.Equal(["invalid", "new", "new"], preview.Outcomes);
-        Assert.Equal(["taxId:parties.exists_as_supplier"], preview.Errors(0));
+        Assert.Equal(["role", "new"], preview.Outcomes);
+        Assert.Equal(1, preview["counts"].GetProperty("role").GetInt32());
+        Assert.Equal("Alfa Ticarət", preview.Rows[0].GetProperty("existingName").GetString());
+        Assert.Empty(await ImportTestHost.NamesAsync(browser, entity));
+
+        var applied = await ImportTestHost.ImportAsync(browser, entity, file, apply: true);
+
+        Assert.Equal(["roleAdded", "created"], applied.Outcomes);
+        Assert.Equal(1, applied["counts"].GetProperty("roleAdded").GetInt32());
+        Assert.Equal(["Alfa Ticarət", "Beta MMC"], await ImportTestHost.NamesAsync(browser, entity));
+        var before = Assert.Single(await ImportTestHost.RecordsAsync(browser, other));
+        var after = (await ImportTestHost.RecordsAsync(browser, entity)).Single(record => record.GetProperty("data").GetProperty("name").GetString() == "Alfa Ticarət");
+        Assert.Equal(before.GetProperty("id").GetGuid(), after.GetProperty("id").GetGuid());
+        Assert.Contains("50", after.GetProperty("data").GetProperty("phone").GetString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("9998877", after.GetProperty("data").GetProperty("phone").GetString()!.Replace(" ", string.Empty, StringComparison.Ordinal), StringComparison.Ordinal);
+        Assert.Equal(["existing", "existing"], (await ImportTestHost.ImportAsync(browser, entity, file, apply: false)).Outcomes);
+    }
+
+    [Fact]
+    public async Task A_role_someone_else_gives_while_the_file_loads_is_skipped()
+    {
+        var browser = await host.CompanyAsync();
+        await CreateAsync(browser, "customer", new { name = "Alfa MMC", taxId = "1234567890", kind = "legal", country = "AZ" });
+        var party = Assert.Single(await ImportTestHost.RecordsAsync(browser, "customer")).GetProperty("id").GetGuid();
+        host.BeforeJoin = async () =>
+        {
+            host.BeforeJoin = null;
+            var granted = await BffHarness.PostJsonAsync(browser, $"/api/parties/{party}/roles", new { role = "supplier" });
+            Assert.True(granted.IsSuccessStatusCode, await granted.Content.ReadAsStringAsync(Ct));
+        };
+
+        var applied = await ImportTestHost.ImportAsync(browser, "supplier", "Ad,VÖEN\nAlfa MMC,1234567890\n", apply: true);
+
+        Assert.Equal(["skipped"], applied.Outcomes);
+    }
+
+    /// <summary>A name and a phone do not say that two cards are one party, so the supplier gets a card of its own.</summary>
+    [Fact]
+    public async Task A_supplier_without_a_tax_id_is_new_beside_a_customer_of_its_name()
+    {
+        var browser = await host.CompanyAsync();
+        await CreateAsync(browser, "customer", new { name = "Veli", phone = "0501112233", kind = "individual", country = "AZ" });
+
+        var applied = await ImportTestHost.ImportAsync(browser, "supplier", "Ad,Telefon\nVeli,050 111 22 33\n", apply: true);
+
+        Assert.Equal(["created"], applied.Outcomes);
+        Assert.Equal(["Veli"], await ImportTestHost.NamesAsync(browser, "customer"));
+    }
+
+    /// <summary>
+    /// The row stays a card of its own, but it names the card of the other role it looks like (decision 225). Not where the row has a
+    /// tax ID, another phone, or a card of its own role already.
+    /// </summary>
+    [Theory]
+    [InlineData("customer", "supplier")]
+    [InlineData("supplier", "customer")]
+    public async Task A_row_without_a_tax_id_names_the_card_of_the_other_role_it_looks_like(string has, string loads)
+    {
+        var browser = await host.CompanyAsync();
+        await CreateAsync(browser, has, new { name = "Veli", phone = "0501112233", kind = "individual", country = "AZ" });
+        await CreateAsync(browser, has, new { name = "Aysel", kind = "individual", country = "AZ" });
+        await CreateAsync(browser, has, new { name = "Nigar", kind = "individual", country = "AZ" });
+        await CreateAsync(browser, has, new { name = "Orxan", kind = "individual", country = "AZ" });
+        await CreateAsync(browser, loads, new { name = "Orxan", kind = "individual", country = "AZ" });
+        const string File = "Ad,Telefon,VÖEN\nveli,050 111 22 33,\nAysel,,\nVeli,0509998877,\nNigar,,1234567890\nOrxan,,\n";
+
+        var preview = await ImportTestHost.ImportAsync(browser, loads, File, apply: false);
+        var applied = await ImportTestHost.ImportAsync(browser, loads, File, apply: true);
+
+        Assert.Equal(["new", "new", "new", "new", "existing"], preview.Outcomes);
+        Assert.Equal(["created", "created", "created", "created", "skipped"], applied.Outcomes);
+        foreach (var answer in new[] { preview, applied })
+        {
+            Assert.Equal(["Veli/0501112233", "Aysel/", "", "", ""], answer.Rows.Select(Card));
+        }
+
+        static string Card(JsonElement row) =>
+            row.TryGetProperty("warnings", out var warnings) && warnings.ValueKind == JsonValueKind.Array && warnings.GetArrayLength() > 0
+                ? $"{warnings[0].GetProperty("card").GetProperty("name").GetString()}/{warnings[0].GetProperty("card").GetProperty("phone").GetString()}"
+                : string.Empty;
+    }
+
+    /// <summary>
+    /// A number cell with all the digits of the row's country has lost no zero, so it is the tax ID; a shorter one, in a number cell or
+    /// as text, says how many digits it has and needs (decision 225). The country stands after the tax ID here.
+    /// </summary>
+    [Fact]
+    public async Task A_tax_id_in_a_number_cell_is_read_when_it_has_all_its_digits()
+    {
+        var browser = await host.CompanyAsync();
+        var file = ImportTestHost.Xlsx(sheet =>
+        {
+            object[][] rows =
+            [
+                ["Ad", "VÖEN", "Ölkə"],
+                ["Alfa", 1234567890, ""],
+                ["Beta", 123456789, ""],
+                ["Qamma", "12345", ""],
+                ["Delta", 123456789, "DE"],
+                ["Epsilon", 12345678901, ""],
+                ["Zeta", 1234567890.5, ""],
+            ];
+            for (var row = 0; row < rows.Length; row++)
+            {
+                for (var column = 0; column < rows[row].Length; column++)
+                {
+                    sheet.Cell(row + 1, column + 1).Value = XLCellValue.FromObject(rows[row][column], CultureInfo.InvariantCulture);
+                }
+            }
+        });
+
+        var preview = await ImportTestHost.ImportAsync(browser, "supplier", new ByteArrayContent(file), ImportFormats.XlsxContentType, apply: false);
+
+        Assert.Equal(["new", "invalid", "invalid", "new", "invalid", "invalid"], preview.Outcomes);
+        Assert.Equal("1234567890", preview.Rows[0].GetProperty("key").GetString());
+        Assert.Equal(["taxId:metadata.import_cell_digits"], preview.Errors(1));
+        Assert.Equal("123456789", preview.Rows[1].GetProperty("key").GetString());
+        var error = preview.Rows[1].GetProperty("errors")[0];
+        Assert.Equal(("123456789", 10), (error.GetProperty("typed").GetString(), error.GetProperty("needs").GetInt32()));
+        Assert.Equal(["taxId:metadata.import_cell_digits"], preview.Errors(2));
+        Assert.Equal(["taxId:parties.tax_id_invalid"], preview.Errors(4));
+        Assert.Equal(["taxId:metadata.import_cell_not_text"], preview.Errors(5));
+    }
+
+    /// <summary>A file without a kind column gives each new card a kind all the same, so the check shows it (decision 225).</summary>
+    [Fact]
+    public async Task The_check_shows_the_kind_a_new_card_gets()
+    {
+        var browser = await host.CompanyAsync();
+        await CreateAsync(browser, "supplier", new { name = "Orxan", kind = "individual", country = "AZ" });
+
+        var preview = await ImportTestHost.ImportAsync(browser, "supplier", "Ad,VÖEN\nAlfa,1234567890\nVeli,\nOrxan,\n", apply: false);
+
+        Assert.Equal(["legal", "individual", null], preview.Rows.Select(row => row.TryGetProperty("kind", out var kind) ? kind.GetString() : null));
     }
 
     [Fact]
@@ -379,6 +517,10 @@ public sealed partial class RecordImportTests(PostgresFixture postgres, ImportTe
         Assert.Equal(["vatRate:catalog.vat_rate_no_default"], preview.Errors(0));
         Assert.Equal(["vatRate:catalog.vat_rate_disabled"], preview.Errors(2));
         Assert.Equal(["vatRate:catalog.vat_rate_invalid"], preview.Errors(3));
+        // Rule 174 (ERPCO-1040): the refusal says what the file holds, a rate that is switched off included.
+        Assert.Equal(("18", "99"), (Typed(2), Typed(3)));
+
+        string? Typed(int row) => preview["rows"][row].GetProperty("errors")[0].GetProperty("typed").GetString();
     }
 
     [Fact]
@@ -420,6 +562,36 @@ public sealed partial class RecordImportTests(PostgresFixture postgres, ImportTe
         Assert.Equal("008", preview.Rows[2].GetProperty("key").GetString());
     }
 
+    /// <summary>
+    /// "1.250" is 1250 to one writer and 1.25 to another, so money written so is not guessed (decision 217). A field the company added:
+    /// a customer file carries no other money, the credit limit is not loaded from a file.
+    /// </summary>
+    [Fact]
+    public async Task A_company_money_field_that_can_be_read_two_ways_is_refused_with_what_to_write_and_nothing_is_saved()
+    {
+        var browser = await host.CompanyAsync();
+        var deposit = new { name = "x_deposit", type = "money", precision = 2, label = new { en = "Deposit" } };
+        var added = await BffHarness.PostJsonAsync(
+            browser,
+            "/api/metadata/entities/customer/overlay",
+            new { baseVersion = 0, patch = new object[] { new { op = "add", path = "/customFields/-", value = deposit } } });
+        Assert.True(added.StatusCode == HttpStatusCode.Created, await added.Content.ReadAsStringAsync(Ct));
+        const string File = "name,x_deposit\nAlfa,1.250\nBeta,\"1,250\"\nQamma,\"1250,40\"\n";
+
+        var preview = await ImportTestHost.ImportAsync(browser, "customer", File, apply: false);
+        var applied = await ImportTestHost.ImportAsync(browser, "customer", File, apply: true);
+
+        Assert.True(preview.Status == 200, preview.Body);
+        Assert.Equal(["invalid", "invalid", "new"], preview.Outcomes);
+        Assert.Equal(["x_deposit:metadata.import_amount_mark"], preview.Errors(0));
+        Assert.Equal(["x_deposit:metadata.import_amount_mark"], preview.Errors(1));
+        var refused = preview.Rows[1].GetProperty("errors")[0];
+        Assert.Equal("1,250", refused.GetProperty("typed").GetString());
+        Assert.Equal(["1250", "1.25"], refused.GetProperty("meant").EnumerateArray().Select(meant => meant.GetString()));
+        Assert.Equal((422, "metadata.import_rows_invalid"), (applied.Status, applied.Code));
+        Assert.Empty(await ImportTestHost.NamesAsync(browser, "customer"));
+    }
+
     /// <summary>With no declared length the size is known only by reading: the body must be counted, or a file of any size is read.</summary>
     [Theory]
     [InlineData(true)]
@@ -448,7 +620,7 @@ public sealed partial class RecordImportTests(PostgresFixture postgres, ImportTe
     }
 
     [Theory]
-    [InlineData("supplier")]
+    [InlineData("invoice")]
     [InlineData("x_contract")]
     public async Task Any_other_entity_is_not_found(string entity)
     {
@@ -527,6 +699,7 @@ public sealed partial class RecordImportTests(PostgresFixture postgres, ImportTe
     [Theory]
     [InlineData("product")]
     [InlineData("customer")]
+    [InlineData("supplier")]
     public async Task The_templates_examples_can_be_loaded(string entity)
     {
         var browser = await host.CompanyAsync();

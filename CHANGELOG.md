@@ -2,6 +2,86 @@
 
 Notable user-visible, operational and security changes.
 
+## [0.1.17] - 2027-01-01
+
+**Advances: the account that holds money taken in advance, 543, still waits for the accountant. Do not take real money in advance until the accountant says it is right.**
+
+**Old debts and opening stock are booked against account 000, which also waits for the accountant. Do not load real company figures until the accountant has confirmed it.**
+
+### Read before you upgrade
+
+- **Three new database migrations, applied by the upgrade itself:** an index on the stock movements, a tighter search path for one database function and a new table for the remembered file choices. No existing data changes. Make a backup first. No new `.env` keys. Posting stock waits while the index is built: 2 to 3 seconds for 2 million movements on our test server.
+- **Some own set-ups no longer start.** Outside Development the app refuses a database login that owns a table under row-level security, is a superuser or `BYPASSRLS` role, or is a member of one of these. Point `ConnectionStrings__erpcore` at `erpcore_app`. The shipped set-up is not affected. See [what the app checks](docs/self-hosting.md#database-roles-and-connection-strings).
+- **Upgrading from 0.1.15 or older:** read 0.1.16 below too.
+- **Going back means restoring the backup made before the upgrade.** Behind a reverse proxy, set `FORWARDED_KNOWN_NETWORK` again afterwards, or sign-in can be refused while `/health` is green. See [what is new in 0.1.17](docs/user/en/whats-new-0.1.17.md#going-back-to-0116).
+
+### Added
+
+- **Month end page.** **Reports > Accounting > Month end** shows the seven checks of a month, by the documents and by the journal, with the difference. The name of a check opens its report or list, and the account name opens the account card (a VAT check that adds up several accounts, as in the German chart, links each of them). Whether the month is closed shows above the table, and **Before closing** shows drafts, unfinished stock counts and what is not in the journal, with a count on each draft list link. A figure your role may not read is a dash. The money checks, 5 to 7 (`GET /api/payments/month-end`), ask `payments.read`, `payments.out` and `ledger.read`. In the first 15 days of a month it opens on the previous month, until that month is closed.
+- **Suppliers load from a file**, above the supplier list, with the same template, check and result as for customers. A tax ID that belongs to the other role adds that role to the card and changes nothing else (a customer file refused such a row in 0.1.16). From an old-debts file with unknown customers or suppliers, their load opens and the debt file is checked again. API: the entity `supplier` of the record import.
+- **A file with a title and a total row loads as it is** (products, customers, suppliers, prices, opening stock, old debts): the column names are looked for in the first ten rows, the rows above them and the total rows are left out and named. A subtotal with the name of a group is not recognised.
+- **A file with the same columns is not asked about twice:** the choices for its columns and words are remembered for the company, per kind of file. Only a fingerprint of a column name or word is kept, never the text. A member without the cost right does not decide for others what is read as a purchase price.
+- **Old debts load from the old program's own list:** a file of customers' debts or of debts to suppliers with a column the program does not know asks which is which instead of being refused. A balance column (**Saldo**) is taken for the debt only when you choose it. API: `POST /api/payments/opening-debts/import/columns` and `POST /api/payments/supplier-opening-debts/import/columns`; the check and the load take `columns`, `headerRow` and `keepTotals`.
+- **A half-made sale and typed opening stock are kept on the device** and offered back after a reload or an ended session, with **Continue** and **Delete**. An entry unchanged for 30 days is removed when the app is next opened, whoever it belongs to.
+- **Totals by method** of payment receipts and supplier payments for the whole chosen period, with a **Method** filter on both lists.
+- **Guide pages:** [month end checks](docs/user/en/month-end-checks.md) and [moving from an old program](docs/user/en/moving-from-old-program.md).
+- **API:** `GET /api/reporting/month-end`, `GET /api/payments/month-end`, `GET /api/payments/payments/totals`, `GET /api/payments/supplier-payments/totals`, two draft counts (`GET /api/sales/invoices/drafts/count`, `GET /api/inventory/documents/drafts/count`) and a `method` filter on the two payment lists (`400` `payments.method_invalid` for an unknown value). `GET /api/payments/month-end` also returns `tillsBelowZero` and `counts`. The file loads and their column looks take `headerRow` and `keepTotals`; their answers say `headerRow` and `totals`.
+
+### Changed
+
+- **An amount of money written `1.250` or `1,250` is not guessed.** A money box keeps the text, says what to write and saves nothing until then. The server refuses it too, with what to write instead, as a unit cost in the opening stock file, a price in the price file (also `1.125`: write `1.1250`), money taken or given back on a customer order and the opening figure of a till or the bank. API: `payments.amount_mark` and `inventory.opening_row_amount_mark` are new codes, and `catalog.price_file.price_ambiguous` covers a point as well as a comma. A money field your company added, in a product, customer or supplier file, is refused the same way (`metadata.import_amount_mark`). Quantities, percents, unit prices typed in a document and XLSX number cells are read as before. Some other money fields of the API, such as the amount of a payment, a refund or an expense, still read such a text as a fraction.
+- **Saving a later closing date with work still open asks first:** **Settings > Company** lists checks with a difference, draft sales and stock documents, unfinished stock counts and documents not in the journal, and says when something could not be checked. It never refuses.
+- **Goods receipt** and **Warehouse transfer** have a **Status** filter.
+- **Printed reports and Month end** start with the company name, its tax number and the time of printing.
+- **Shorter ways to the owner's daily work:** **Goods receipt** is under **Purchases** too; **Payments to suppliers** has **Pay** (`payments.out` and `inventory.cost.read`, not in a VAT payer company); a supplier that is not found is created from the field with its name filled in; **Today** on **Home** lists what should be in each till (`payments.out`, on a card shown with `reporting.sales` and `payments.read` to a member not limited to a shop).
+- **Selling is faster:** a line short of stock says so at once, and **New sale** stands beside **Print receipt**. On a phone, one tap chooses a row and an open sale's header folds into one row.
+- **Search finds words typed in any order.** Each word is looked for on its own, and all of them must be in the same field (name, code, article, tax ID or number): "boya 10" finds "Boya ağ 10 l". This holds in the product choice of a sale, the search box and the lists.
+- **An invoice is found by its goods and its total:** the search of sales documents, and of the window that chooses the invoice to return, also matches the current name of a product on a line or, when the text is an amount, the exact total (`q` of `GET /api/sales/invoices`).
+- **Prices and counted quantities are typed down a column:** in a price document and a stock count, **Enter** and **↓** go to the next line and **↑** to the line before. On a phone a price document shows one row per price type, and its header is shorter.
+- **A new price setting document no longer has the cost list (Maya) as a column.** **Add price list** puts it back. A copied or saved document keeps its own columns.
+- **A return has Post:** one confirm saves and posts, and the money-back window opens by itself when money is owed.
+- **An opening stock file may name the warehouse** by code or name, and one button applies the single warehouse to every row.
+- **A supplier file from an old program says more of what to do:** "Malsatanın adı" is read as the supplier's name; the customer and supplier files say that debts are not loaded from them and name **Opening money and debts**; a row written twice says to keep one; the old debts line on Home says to add customers and suppliers first.
+- **The check of a customer or supplier file says more:** a row without a tax ID with the name and phone of a card of the other role names that card and says how to keep one card (nothing is merged by itself); a tax ID in a number cell is read when it has all the digits of its country, and a shorter one is refused with both counts; a **Kind** column shows what each new card will be.
+- **Refusals of sales, receipts and transfers name the lines, products and documents.** On the transfer screen the general sentence still shows; the server's answer names every line.
+- **The stock report's comparison with the journal is faster,** and a nightly check of the stock movements shows in `/health` as `stock_books`.
+- **A cash payment to a supplier above what the till holds asks first.** A till below zero is named: its count says **Money not recorded**, and **Month end** lists it under **Before closing**.
+- **A goods receipt price above the product's sale price is marked.** Nothing is blocked.
+- A posted sale that still owes money has a **Take payment** button.
+- The customer list under the field shows the phone number, the payment receipt of one invoice lists its goods, and the menu leaves out supplier and stock pages for users who may not change them.
+- **Debt files and the start date say what to do:** a start date still to come is answered without a support code; a minus amount says to take the row out and where, if anywhere, it is entered by hand; a row with 0 is counted among the rows left out, not called empty; the first screen says your own file will do; the column table of a file load has no inner scroll.
+
+### Fixed
+
+- A sale paid by card or bank, or a shop's sale left on credit, stays on screen with the receipt (or the invoice), **New sale** and **Close**, as a cash sale does.
+- **Give money back** starts on the way the sale was paid, an order advance included, instead of always on **Cash**.
+- On a phone, a tap on a row of **Returns** opens it; a draft return opened only by tapping "—".
+- The program opens in the language of the sign-up.
+- A post refused because the books are closed names the invoice or the goods receipt and says what to do. The stock report's warning links to **Month end** for those who may read the journal. **Entered by** shows the name to an Accountant too, not only to an Admin.
+- Cancelling a goods receipt is faster when several people do it at once.
+- Two short sale lines with the same goods no longer offer the same stock twice.
+- A quantity with more than 4 digits after the decimal point is refused on orders, invoices, sales from an order and returns. Before, it was priced as typed and stored rounded.
+- A very large quantity, price, line total or document total is refused with its line named (`sales.amount_too_large` for amounts). A line and a document hold at most 9999999999999999.99, VAT included; a quantity and a price at most 99999999999999.9999. Also, an order saved earlier with such amounts no longer breaks the order list.
+- A sales document dated after 2100-12-31 is refused (`400` `sales.date_too_far`), and a control character in a comment or a price list name is refused (`400` `sales.comment_characters`, `catalog.price_list_name_characters`). Both could answer `500` before.
+- The container health check asks the port the app listens on (`ASPNETCORE_URLS`, else `ASPNETCORE_HTTP_PORTS`).
+- The zero-cost warning on a stock document names the right row and the product.
+- Posting a stock count lists every faulty line at once, with its row, product, series, what is wrong and what to do (API: `lineFaults`). `catalog.barcode_taken` names the product that holds the barcode (API) to a user who may read products, and says so when the product itself already has it.
+- The confirmation page shows the address being confirmed, and the audit log names changes of company settings in the reader's language.
+- A price document posted just after midnight takes its number's year and its past-date check from the company's time zone, not UTC.
+- A sold-out sale line stays marked and named when the same press finds an empty field.
+- A refused VAT rate in an import says what the file holds and which rates the company offers.
+- Loading your own old-debts file no longer answers that another file is being read. When the books changed during the load and no row is wrong, the screen says that no debt was written and to press **Load** again (`409 payments.opening_file_books_changed`, before `500`).
+- An opening figure of a till or the bank is shown back before it is saved, and its **Reverse** button appears by itself once the journal has the figure.
+- A refused change of a product's unit (`catalog.unit_in_use`) names up to 5 documents of each kind that hold the product and says what to do (API: `uses`). They are named only with `inventory.read` or `sales.read`, within the caller's warehouses.
+- The checklist bar above a screen keeps its count on one line, and a new warehouse form starts in the name box.
+- On a phone the search box no longer says "(Ctrl+F)", and a sale of a company without VAT has no VAT note above the lines.
+
+### Security
+
+- The start-up check of the database login is stricter (see above).
+- A web address inside a company name is not a link in the invitation mail.
+- A web address in the seller's or the customer's name is not a link in the mail that carries an invoice.
+
 ## [0.1.16] - 2026-12-31
 
 **Advances: the account that holds money taken in advance, 543, still waits for the accountant. Do not take real money in advance until the accountant says it is right.**

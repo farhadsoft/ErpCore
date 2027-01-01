@@ -41,7 +41,10 @@ using JasperFx;
 // Container healthcheck: the chiseled image has no curl, so compose runs `dotnet ErpCore.Api.dll --healthcheck`.
 if (args.Contains("--healthcheck"))
 {
-    return await HealthcheckAsync();
+    // The address with the default port; the probe changes only the port, to the one the app listens on.
+    return await HealthcheckProbe.RunAsync(
+        new Uri("http://localhost:8080/alive"),
+        Environment.GetEnvironmentVariable("ASPNETCORE_URLS"), Environment.GetEnvironmentVariable("ASPNETCORE_HTTP_PORTS"));
 }
 
 WebApplication app;
@@ -276,21 +279,3 @@ app.MapGroup("/api").MapFallback("/{**path}", () => Results.Problem(statusCode: 
 app.MapFallbackToFile("index.html");
 
 return await app.RunJasperFxCommands(args);
-
-static async Task<int> HealthcheckAsync()
-{
-    using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
-    try
-    {
-        using var response = await client.GetAsync(new Uri("http://localhost:8080/alive"));
-        return response.IsSuccessStatusCode ? 0 : 1;
-    }
-    catch (HttpRequestException)
-    {
-        return 1;
-    }
-    catch (TaskCanceledException)
-    {
-        return 1;
-    }
-}

@@ -38,10 +38,12 @@ internal static class TillMoves
     };
 }
 
-/// <summary>One dated row of cash.</summary>
+/// <summary>One dated row of money, in a till or in the bank.</summary>
 internal sealed class CashRow
 {
     public Guid? WarehouseId { get; init; }
+
+    public string Method { get; init; } = string.Empty;
 
     public DateOnly Date { get; init; }
 
@@ -82,30 +84,34 @@ internal static class MoneyRows
 
     /// <summary>All cash rows, undone ones and their undos included, with the amount as its table stores it.</summary>
     public static IQueryable<CashRow> CashRows(this PaymentsDbContext db) =>
-        db.Payments.Where(row => row.Method == PaymentMethods.Cash)
-            .Select(row => new CashRow { WarehouseId = row.WarehouseId, Date = row.PaymentDate, Kind = TillMoves.Payment, Amount = row.Amount })
-            .Concat(db.Refunds.Where(row => row.Method == PaymentMethods.Cash)
-                .Select(row => new CashRow { WarehouseId = row.WarehouseId, Date = row.RefundDate, Kind = TillMoves.Refund, Amount = row.Amount }))
-            .Concat(db.MoneyOut.Where(row => row.Method == PaymentMethods.Cash && row.Kind == MoneyOutKinds.Expense)
-                .Select(row => new CashRow { WarehouseId = row.WarehouseId, Date = row.Date, Kind = TillMoves.Expense, Amount = row.Amount }))
+        db.AllMoneyRows().Where(row => row.Method == PaymentMethods.Cash);
+
+    /// <summary>The same for every way of paying. A transfer is two rows, one where the money left and one where it came.</summary>
+    public static IQueryable<CashRow> AllMoneyRows(this PaymentsDbContext db) =>
+        db.Payments
+            .Select(row => new CashRow { WarehouseId = row.WarehouseId, Method = row.Method, Date = row.PaymentDate, Kind = TillMoves.Payment, Amount = row.Amount })
+            .Concat(db.Refunds
+                .Select(row => new CashRow { WarehouseId = row.WarehouseId, Method = row.Method, Date = row.RefundDate, Kind = TillMoves.Refund, Amount = row.Amount }))
+            .Concat(db.MoneyOut.Where(row => row.Kind == MoneyOutKinds.Expense)
+                .Select(row => new CashRow { WarehouseId = row.WarehouseId, Method = row.Method, Date = row.Date, Kind = TillMoves.Expense, Amount = row.Amount }))
 
             // A transfer between two tills is two rows here, one per till, and they add up to nothing.
-            .Concat(db.MoneyOut.Where(row => row.Method == PaymentMethods.Cash && row.Kind == MoneyOutKinds.Transfer)
-                .Select(row => new CashRow { WarehouseId = row.WarehouseId, Date = row.Date, Kind = TillMoves.TransferOut, Amount = row.Amount }))
-            .Concat(db.MoneyOut.Where(row => row.TargetMethod == PaymentMethods.Cash && row.Kind == MoneyOutKinds.Transfer)
-                .Select(row => new CashRow { WarehouseId = row.TargetWarehouseId, Date = row.Date, Kind = TillMoves.TransferIn, Amount = row.Amount }))
-            .Concat(db.MoneyOut.Where(row => row.Method == PaymentMethods.Cash && row.Kind == MoneyOutKinds.OwnerIn)
-                .Select(row => new CashRow { WarehouseId = row.WarehouseId, Date = row.Date, Kind = TillMoves.OwnerIn, Amount = row.Amount }))
-            .Concat(db.MoneyOut.Where(row => row.Method == PaymentMethods.Cash && row.Kind == MoneyOutKinds.OwnerOut)
-                .Select(row => new CashRow { WarehouseId = row.WarehouseId, Date = row.Date, Kind = TillMoves.OwnerOut, Amount = row.Amount }))
-            .Concat(db.MoneyOut.Where(row => row.Method == PaymentMethods.Cash && row.Kind == MoneyOutKinds.Supplier)
-                .Select(row => new CashRow { WarehouseId = row.WarehouseId, Date = row.Date, Kind = TillMoves.Supplier, Amount = row.Amount }))
-            .Concat(db.OrderAdvances.Where(row => row.Method == PaymentMethods.Cash && row.Kind == AdvanceKinds.Received)
-                .Select(row => new CashRow { WarehouseId = row.WarehouseId, Date = row.Date, Kind = TillMoves.AdvanceIn, Amount = row.Amount }))
-            .Concat(db.OrderAdvances.Where(row => row.Method == PaymentMethods.Cash && row.Kind == AdvanceKinds.Refund)
-                .Select(row => new CashRow { WarehouseId = row.WarehouseId, Date = row.Date, Kind = TillMoves.AdvanceBack, Amount = row.Amount }))
-            .Concat(db.MoneyOpenings.Where(row => row.Method == PaymentMethods.Cash)
-                .Select(row => new CashRow { WarehouseId = row.WarehouseId, Date = row.Date, Kind = TillMoves.Opening, Amount = row.Amount }));
+            .Concat(db.MoneyOut.Where(row => row.Kind == MoneyOutKinds.Transfer)
+                .Select(row => new CashRow { WarehouseId = row.WarehouseId, Method = row.Method, Date = row.Date, Kind = TillMoves.TransferOut, Amount = row.Amount }))
+            .Concat(db.MoneyOut.Where(row => row.Kind == MoneyOutKinds.Transfer)
+                .Select(row => new CashRow { WarehouseId = row.TargetWarehouseId, Method = row.TargetMethod!, Date = row.Date, Kind = TillMoves.TransferIn, Amount = row.Amount }))
+            .Concat(db.MoneyOut.Where(row => row.Kind == MoneyOutKinds.OwnerIn)
+                .Select(row => new CashRow { WarehouseId = row.WarehouseId, Method = row.Method, Date = row.Date, Kind = TillMoves.OwnerIn, Amount = row.Amount }))
+            .Concat(db.MoneyOut.Where(row => row.Kind == MoneyOutKinds.OwnerOut)
+                .Select(row => new CashRow { WarehouseId = row.WarehouseId, Method = row.Method, Date = row.Date, Kind = TillMoves.OwnerOut, Amount = row.Amount }))
+            .Concat(db.MoneyOut.Where(row => row.Kind == MoneyOutKinds.Supplier)
+                .Select(row => new CashRow { WarehouseId = row.WarehouseId, Method = row.Method, Date = row.Date, Kind = TillMoves.Supplier, Amount = row.Amount }))
+            .Concat(db.OrderAdvances.Where(row => row.Kind == AdvanceKinds.Received)
+                .Select(row => new CashRow { WarehouseId = row.WarehouseId, Method = row.Method, Date = row.Date, Kind = TillMoves.AdvanceIn, Amount = row.Amount }))
+            .Concat(db.OrderAdvances.Where(row => row.Kind == AdvanceKinds.Refund)
+                .Select(row => new CashRow { WarehouseId = row.WarehouseId, Method = row.Method, Date = row.Date, Kind = TillMoves.AdvanceBack, Amount = row.Amount }))
+            .Concat(db.MoneyOpenings
+                .Select(row => new CashRow { WarehouseId = row.WarehouseId, Method = row.Method, Date = row.Date, Kind = TillMoves.Opening, Amount = row.Amount }));
 
     /// <summary>What the program says is in one till now; null is the cash of no shop.</summary>
     public static async Task<decimal> TillBalanceAsync(this PaymentsDbContext db, Guid? till, CancellationToken cancellationToken)

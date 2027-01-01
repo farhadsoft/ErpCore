@@ -128,4 +128,14 @@ public sealed class TaxIdsTests
     [InlineData(" ")]
     [InlineData("-")]
     public void A_cell_without_a_tax_id_has_no_form(string? typed) => Assert.Empty(TaxIds.StoredForms(typed));
+
+    [Theory]
+    [InlineData("AZ", "Legal", 10)]
+    [InlineData("PL", "Individual", 10)]
+    [InlineData("UA", "Legal", 8)]
+    [InlineData("UA", "Individual", 10)]
+    [InlineData("DE", "Legal", 9)]
+    [InlineData("FR", "Legal", null)]
+    public void A_country_says_how_many_digits_its_tax_id_has(string country, string kind, int? digits) =>
+        Assert.Equal(digits, TaxIds.Digits(country, Enum.Parse<PartyKind>(kind)));
 }

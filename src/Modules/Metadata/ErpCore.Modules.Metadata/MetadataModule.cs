@@ -38,6 +38,7 @@ public sealed class MetadataModule : IModule
         // Shared with every module that loads files: one slot for the whole process.
         services.TryAddSingleton<ImportLock>();
         services.TryAddSingleton<ImportSlot>();
+        services.AddScoped<IImportMemory, ImportMemoryStore>();
         services.AddScoped<RecordImportService>();
         services.AddScoped<ImportTemplateService>();
     }

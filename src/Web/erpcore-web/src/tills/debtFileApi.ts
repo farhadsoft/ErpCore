@@ -1,5 +1,7 @@
 import { apiFetch } from '../auth/apiFetch'
 import { saveBlob, serverFileName } from '../download'
+import type { LeftOutRows } from '../import/LeftOut'
+import { choiceQuery, lookAtFile, type FileChoice, type ImportLook } from '../import/match'
 import { withTimeout } from '../inventory/api'
 import { readAnswer, type OpeningUpload } from '../inventory/openingFileApi'
 import { readProblem } from '../metadata/api'
@@ -55,7 +57,7 @@ export type DebtCounts = {
   amount: string
 }
 
-export type DebtPreview = {
+export type DebtPreview = LeftOutRows & {
   entryDate: string
   currency: string
   /** The number and the date a customer's total gets. */
@@ -82,20 +84,46 @@ export async function downloadDebtTemplate(side: DebtSide, language: string): Pr
   saveBlob(await response.blob(), serverFileName(response.headers.get('Content-Disposition')) ?? 'old-debts.xlsx')
 }
 
-export async function previewDebtFile(side: DebtSide, upload: OpeningUpload, abort: AbortSignal): Promise<DebtPreview> {
+/** What the columns of the file would be. It saves nothing. */
+export function lookDebtFile(
+  side: DebtSide,
+  upload: OpeningUpload,
+  language: string,
+  choice?: FileChoice,
+  abort?: AbortSignal,
+): Promise<ImportLook> {
+  return lookAtFile(`${PATHS[side]}/columns`, upload, choiceQuery(choice, new URLSearchParams({ language })), abort)
+}
+
+export async function previewDebtFile(
+  side: DebtSide,
+  upload: OpeningUpload,
+  abort: AbortSignal,
+  choice?: FileChoice,
+): Promise<DebtPreview> {
   return withTimeout(
     async (signal) =>
       readAnswer<DebtPreview>(
-        await apiFetch(PATHS[side], { method: 'POST', headers: { 'Content-Type': upload.type }, body: upload.bytes, signal }),
+        await apiFetch(`${PATHS[side]}?${choiceQuery(choice)}`, {
+          method: 'POST',
+          headers: { 'Content-Type': upload.type },
+          body: upload.bytes,
+          signal,
+        }),
       ),
     abort,
   )
 }
 
-export async function loadDebtFile(side: DebtSide, upload: OpeningUpload, idempotencyKey: string): Promise<DebtLoad> {
+export async function loadDebtFile(
+  side: DebtSide,
+  upload: OpeningUpload,
+  idempotencyKey: string,
+  choice?: FileChoice,
+): Promise<DebtLoad> {
   return withTimeout(async (signal) =>
     readAnswer<DebtLoad>(
-      await apiFetch(`${PATHS[side]}/apply`, {
+      await apiFetch(`${PATHS[side]}/apply?${choiceQuery(choice)}`, {
         method: 'POST',
         headers: { 'Content-Type': upload.type, 'Idempotency-Key': idempotencyKey },
         body: upload.bytes,

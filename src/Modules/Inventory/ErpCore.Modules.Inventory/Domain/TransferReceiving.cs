@@ -1,3 +1,4 @@
+using System.Globalization;
 using ErpCore.SharedKernel;
 
 namespace ErpCore.Modules.Inventory.Domain;
@@ -60,7 +61,8 @@ internal sealed record SentLine(
     decimal Cost,
     SentLineProgress Progress,
     Guid? StateId = null,
-    Guid? CharacteristicId = null)
+    Guid? CharacteristicId = null,
+    string? Product = null)
 {
     /// <summary>Not yet closed, going back included: what is on the way.</summary>
     public decimal Open => Quantity - Progress.Closed;
@@ -146,16 +148,14 @@ internal static class TransferReceiving
 
     private static Error? Check(IReadOnlyList<SentLine> sent, TransferReceiptInput input)
     {
-        if (input.WrongItems.Count > StockLimits.Lines)
+        if (input.Lines.Count > StockLimits.Lines || input.WrongItems.Count > StockLimits.Lines)
         {
             return StockLimits.TooManyLines();
         }
 
-        if (NoteRefusal(input.Note, "/note") is { } inputNote)
-        {
-            return inputNote;
-        }
-
+        // Every fault at once, each under the line it is on (decision 174).
+        var faults = new TransferFaults();
+        faults.Add(NoteRefusal(input.Note, "/note"));
         var named = new HashSet<int>();
         for (var index = 0; index < input.Lines.Count; index++)
         {
@@ -163,14 +163,19 @@ internal static class TransferReceiving
             var field = $"/lines/{index}";
             if (entry.LineNo < 1 || entry.LineNo > sent.Count)
             {
-                return Invalid("The transfer has no line with that number.", $"{field}/lineNo");
+                faults.Add(TransferFaults.NoSuchLine(entry.LineNo, sent.Count, $"{field}/lineNo"));
+                continue;
             }
 
+            var line = sent[entry.LineNo - 1];
+            var at = TransferFaults.At(entry.LineNo, line);
             if (!named.Add(entry.LineNo))
             {
-                return Invalid("A line is entered once.", $"{field}/lineNo");
+                faults.Add(Invalid($"{at}: the line is entered twice; a line is entered once.", $"{field}/lineNo"));
+                continue;
             }
 
+            var countable = true;
             foreach (var (name, quantity) in new[]
                 {
                     ("good", entry.Good), ("damagedIn", entry.DamagedIn), ("damagedBack", entry.DamagedBack), ("extra", entry.Extra),
@@ -178,61 +183,66 @@ internal static class TransferReceiving
             {
                 if (Quantity(quantity, $"{field}/{name}") is { } wrong)
                 {
-                    return wrong;
+                    faults.Add(wrong, at);
+                    countable = false;
                 }
             }
 
             if (entry.Reason is { } reason && reason is not (TransferReasons.Short or TransferReasons.WrongGoods))
             {
-                return Invalid("The reason of a missing quantity is short or wrong_goods.", $"{field}/reason");
+                faults.Add(Invalid($"{at}: the reason of a missing quantity is short or wrong_goods.", $"{field}/reason"));
             }
 
-            if (NoteRefusal(entry.Note, $"{field}/note") is { } entryNote)
+            faults.Add(NoteRefusal(entry.Note, $"{field}/note"), at);
+            if (!countable)
             {
-                return entryNote;
+                continue;
             }
 
-            var line = sent[entry.LineNo - 1];
             var arrived = entry.Good + entry.DamagedIn + entry.DamagedBack;
             if (arrived > line.Expected)
             {
-                return new Error(
-                    "inventory.transfer_more_than_open",
-                    "More is entered than is still on the way on this line; what came above it is entered as extra.",
-                    new Dictionary<string, IReadOnlyList<string>> { [$"{field}/good"] = ["More than is still on the way."] });
+                faults.Add(MoreThanOpen(
+                    string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"{at}: {arrived:0.####} is entered, only {line.Expected:0.####} is still on the way; enter what came above it as extra."),
+                    $"{field}/good"));
             }
-
-            if (entry.Extra > 0m && arrived != line.Expected)
+            else if (entry.Extra > 0m && arrived != line.Expected)
             {
-                return Invalid("Extra is what came above the quantity still on the way, so the line is received in full.", $"{field}/extra");
+                faults.Add(Invalid(
+                    string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"{at}: extra is what came above the quantity still on the way, so {line.Expected:0.####} is received first; {arrived:0.####} is entered."),
+                    $"{field}/extra"));
             }
         }
 
-        if (named.Count != sent.Count)
+        var missing = Enumerable.Range(1, sent.Count).Where(number => !named.Contains(number)).ToList();
+        if (missing.Count > 0)
         {
-            return Invalid("Every line of the transfer is entered; a line where nothing arrived is entered as 0.", "/lines");
+            var lines = string.Join("; ", missing.Select(number => TransferFaults.At(number, sent[number - 1])));
+            faults.Add(Invalid($"{lines}: not entered. Every line of the transfer is entered; where nothing arrived, enter 0.", "/lines"));
         }
 
         for (var index = 0; index < input.WrongItems.Count; index++)
         {
             var item = input.WrongItems[index];
-            if (Quantity(item.Quantity, $"/wrongItems/{index}/quantity") is { } wrong)
+            var at = $"Wrong item {index + 1}";
+            var field = $"/wrongItems/{index}/quantity";
+            if (Quantity(item.Quantity, field) is { } wrong)
             {
-                return wrong;
+                faults.Add(wrong, at);
+            }
+            else if (item.Quantity == 0m)
+            {
+                faults.Add(Invalid($"{at}: a quantity is greater than zero.", field));
             }
 
-            if (item.Quantity == 0m)
-            {
-                return Invalid("A quantity is greater than zero.", $"/wrongItems/{index}/quantity");
-            }
-
-            if (NoteRefusal(item.Note, $"/wrongItems/{index}/note") is { } itemNote)
-            {
-                return itemNote;
-            }
+            faults.Add(NoteRefusal(item.Note, $"/wrongItems/{index}/note"), at);
         }
 
-        return null;
+        return faults.Refusal();
     }
 
     internal static Error? Quantity(decimal quantity, string field)
@@ -262,4 +272,7 @@ internal static class TransferReceiving
 
     internal static Error Invalid(string message, string field) =>
         new("inventory.request_invalid", message, new Dictionary<string, IReadOnlyList<string>> { [field] = [message] });
+
+    internal static Error MoreThanOpen(string message, string field) =>
+        new("inventory.transfer_more_than_open", message, new Dictionary<string, IReadOnlyList<string>> { [field] = [message] });
 }

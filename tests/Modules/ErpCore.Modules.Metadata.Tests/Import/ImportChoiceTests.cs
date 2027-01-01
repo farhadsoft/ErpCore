@@ -17,6 +17,24 @@ public sealed class ImportChoiceTests
     [Fact]
     public void Nothing_said_is_no_choice() => Assert.Same(ImportChoice.None, ImportChoice.Parse(null, []).Value);
 
+    [Fact]
+    public void The_header_row_and_the_kept_totals_are_read()
+    {
+        var choice = ImportChoice.Parse(null, null, "10", "true").Value;
+
+        Assert.Equal((10, true), (choice.HeaderRow, choice.KeepsTotals));
+        Assert.Same(ImportChoice.None, ImportChoice.Parse(null, null, string.Empty, "false").Value);
+    }
+
+    [Theory]
+    [InlineData("0", null)]
+    [InlineData("11", null)]
+    [InlineData("-1", null)]
+    [InlineData("x", null)]
+    [InlineData(null, "yes")]
+    public void A_header_row_or_totals_that_cannot_be_read_are_refused(string? headerRow, string? keepTotals) =>
+        Assert.Equal("metadata.import_choice_invalid", ImportChoice.Parse(null, null, headerRow, keepTotals).Error!.Code);
+
     [Theory]
     [InlineData("code")]
     [InlineData("0:code")]
@@ -54,6 +72,7 @@ public sealed class ImportChoiceTests
     [InlineData("Qalıq", "openingStock")]
     [InlineData("Ilość", "openingStock")]
     [InlineData("Borc", "debts")]
+    [InlineData("Borcumuz", "debts")]
     [InlineData("Barkod")]
     public void A_column_no_goods_file_takes_is_named_by_the_loads_that_do(string header, params string[] loads) =>
         Assert.Equal(loads, ImportWords.Elsewhere(header));
@@ -65,5 +84,5 @@ public sealed class ImportChoiceTests
     [InlineData("Залишок", "openingStock", "debts")]
     [InlineData("Miqdar", "openingStock")]
     public void A_balance_in_a_file_of_customers_may_be_a_debt(string header, params string[] loads) =>
-        Assert.Equal(loads, ImportWords.Elsewhere(header, ofCustomers: true));
+        Assert.Equal(loads, ImportWords.Elsewhere(header, ofParties: true));
 }

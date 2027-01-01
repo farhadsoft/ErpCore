@@ -55,6 +55,7 @@ import { EntityPage } from './pages/EntityPage'
 import { PriceListsJournal, UnitsJournal, VatRatesJournal } from './journal/CatalogJournals'
 import { PriceSetting } from './catalog/priceSetting/PriceSetting'
 import { MovementsJournal, PaymentsJournal } from './journal/RegisterJournals'
+import { linkedPeriod, readListLink } from './journal/listLink'
 import { DocumentScreen } from './documents/DocumentScreen'
 import { SalesDocuments } from './documents/SalesDocuments'
 import { SalesOrders } from './documents/SalesOrders'
@@ -73,8 +74,10 @@ import { UnpostedDocuments } from './ledger/UnpostedDocuments'
 import { mayStartOnList, startsOnList } from './home/firstDay'
 import { recordOpen } from './home/mostUsed'
 import { StartListBar } from './home/StartListBar'
+import { sweepKept } from './kept/store'
 import { HomePage } from './pages/HomePage'
 import { TrialBalance } from './ledger/TrialBalance'
+import { MonthEnd } from './ledger/MonthEnd'
 import { Employees } from './employees/Employees'
 import { ExpenseArticles } from './expenses/ExpenseArticles'
 import { ExpensesJournal } from './expenses/ExpensesJournal'
@@ -92,8 +95,13 @@ import { CompanyFormatProvider } from './i18n/companyFormat'
 import { SettingsPage } from './settings/SettingsPage'
 import { notifyNavigation } from './pwa'
 import { hasUnsavedChanges, subscribeUnsavedChanges, useDirtyWindows } from './unsaved'
+import { discardKept, keptWindow } from './kept/keptForm'
 
 export default function App() {
+  // Before and without sign-in: the owner of an old entry may never come back to this device (ERPCO-1055).
+  useEffect(() => {
+    sweepKept()
+  }, [])
   return (
     <AuthProvider>
       <Shell />
@@ -103,6 +111,12 @@ export default function App() {
 
 type Place = { sectionId: string | null; itemId: string | null; recordId?: string; askAssistant?: boolean; documentKey?: string }
 
+/** Where a link a sentence offers leads: the section, the menu item and the record. */
+const SCREEN_LINKS: Record<FixScreen, [string, string, string]> = {
+  'settings.company': ['settings', 'settings.company', 'company'],
+  'cash.openingMoney': ['cash', 'cash.openingMoney', 'debts'],
+}
+
 /**
  * The menu items a document's window can belong to (decision 175): it shows while the member sees that item. A transfer is also
  * read from two reports, by members who may not make one, so it takes the report it was opened from, or the first item they see.
@@ -111,7 +125,10 @@ const DOCUMENT_ITEMS: Record<DocumentType, { sectionId: string; itemId: string }
   invoice: [{ sectionId: 'sales', itemId: 'sales.documents' }],
   credit_note: [{ sectionId: 'sales', itemId: 'sales.returns' }],
   order: [{ sectionId: 'sales', itemId: 'sales.orders' }],
-  receipt: [{ sectionId: 'warehouse', itemId: 'warehouse.receipt' }],
+  receipt: [
+    { sectionId: 'warehouse', itemId: 'warehouse.receipt' },
+    { sectionId: 'purchases', itemId: 'purchases.receipt' },
+  ],
   issue: [{ sectionId: 'warehouse', itemId: 'warehouse.issue' }],
   transfer: [
     { sectionId: 'warehouse', itemId: 'warehouse.transfer' },
@@ -140,6 +157,7 @@ const DOCUMENT_RECORDS: Partial<Record<string, DocumentType>> = {
   'sales.returns': 'credit_note',
   'sales.priceSetting': 'priceDocument',
   'warehouse.receipt': 'receipt',
+  'purchases.receipt': 'receipt',
   'warehouse.issue': 'issue',
   'warehouse.transfer': 'transfer',
   'warehouse.opening': 'opening',
@@ -263,7 +281,8 @@ function Shell() {
   function open(nextSection: string | null, nextItem: string | null, recordId?: string, askAssistant?: boolean) {
     const type = DOCUMENT_RECORDS[nextItem ?? '']
     // '' is the search's "all in the list": it opens the list, not a document.
-    if (type && recordId) {
+    // A link that asks a list to open filtered is no document, though the list's records are.
+    if (type && recordId && !readListLink(recordId)) {
       openDocument({ type, id: recordId })
       return
     }
@@ -275,8 +294,8 @@ function Shell() {
     } else go(place)
   }
 
-  /** The way to the settings screen that fixes a refusal, for a member who has that screen. */
-  const screenLink = (screen: FixScreen) => (menu.items.some((candidate) => candidate.id === screen) ? () => open('settings', screen, 'company') : null)
+  /** The way to the screen a sentence names, for a member who has that screen. */
+  const screenLink = (screen: FixScreen) => (menu.items.some((candidate) => candidate.id === screen) ? () => open(...SCREEN_LINKS[screen]) : null)
 
   // The Studio page is keyed by its entity, so another entity replaces it just as another screen would.
   function pickStudioEntity(next: string) {
@@ -317,6 +336,7 @@ function Shell() {
     setLeaving({
       window: closed.key,
       proceed: () => {
+        discardKept(closed.key)
         go(back)
         drop()
       },
@@ -341,7 +361,11 @@ function Shell() {
     const opener = current ?? null
     // What is opened from a line of the start list, or from a screen that was, has the way back to the list.
     const fromStart = isStartingStep() || from?.fromStart
-    const existing = opening.id === null ? undefined : documentWindow(windows, opening.type, opening.id)
+    // A form that holds what was kept is gone to; a window showing the same stored document without it gives way.
+    const holding = opening.kept ? windows.find((candidate) => candidate.key === keptWindow(opening.kept!)) : undefined
+    const stored = opening.id === null ? undefined : documentWindow(windows, opening.type, opening.id)
+    const replaced = opening.kept && !holding && stored && !hasUnsavedChanges(stored.key) ? stored : undefined
+    const existing = holding ?? (replaced ? undefined : stored)
     if (existing) {
       // Closing it goes back to where it was asked for this time.
       if (existing.key !== current)
@@ -357,7 +381,7 @@ function Shell() {
     }
     const key = newDocumentKey()
     setWindows((list) => [
-      ...list,
+      ...list.filter((candidate) => candidate.key !== replaced?.key),
       {
         key,
         sectionId: place.sectionId,
@@ -612,7 +636,10 @@ function Shell() {
                     ? () => drop(bulk.keys.filter((key) => !hasUnsavedChanges(key)), bulk.all)
                     : undefined
                 }
-                onCloseAll={() => drop(bulk.keys, bulk.all)}
+                onCloseAll={() => {
+                  bulk.keys.forEach((key) => discardKept(key))
+                  drop(bulk.keys, bulk.all)
+                }}
                 onCancel={() => setBulk(null)}
               />
             )}
@@ -675,17 +702,20 @@ function content(
   tenantId?: string,
 ) {
   const openedKey = record && `${id}:${record.n}`
+  const linked = readListLink(record?.id)
   switch (dest.view) {
     case 'dashboard':
       return <DashboardPage key={id} onOpen={onOpen} />
     case 'reports':
       return (
         <ReportsPage
-          key={id}
+          key={openedKey ?? id}
           initialTab={dest.tab}
+          initial={linked}
           userId={userId}
           tenantId={tenantId}
           onOpenCustomer={(customerId) => onOpen('sales', 'sales.customers', customerId)}
+          onOpenMonthEnd={() => onOpen('reports', 'reports.monthEnd')}
         />
       )
     case 'incomeByProduct':
@@ -694,6 +724,8 @@ function content(
       return <SalesByProductPage key={id} />
     case 'stockLookup':
       return <StockLookup key={id} />
+    case 'monthEnd':
+      return <MonthEnd key={openedKey ?? id} onOpen={onOpen} initialMonth={linked?.to?.slice(0, 7)} />
     case 'trialBalance':
       return (
         <TrialBalance
@@ -712,15 +744,23 @@ function content(
         </Fragment>
       )
     case 'sales':
-      return <SalesDocuments key={id} kind="invoice" userId={userId} />
+      return <SalesDocuments key={openedKey ?? id} kind="invoice" userId={userId} initial={linked} />
     case 'returns':
-      return <SalesDocuments key={id} kind="credit_note" userId={userId} />
+      return <SalesDocuments key={openedKey ?? id} kind="credit_note" userId={userId} initial={linked} />
     case 'orders':
       return <SalesOrders key={id} userId={userId} />
     case 'oldPriceSales':
       return <OldPriceSales key={id} />
     case 'payments':
-      return <PaymentsJournal key={openedKey ?? id} userId={userId} openItem={onOpen} initialShop={record?.id} />
+      return (
+        <PaymentsJournal
+          key={openedKey ?? id}
+          userId={userId}
+          openItem={onOpen}
+          initialShop={linked ? undefined : record?.id}
+          initial={linked}
+        />
+      )
     case 'dayTotal':
       return <PaymentsJournal key={id} userId={userId} openItem={onOpen} dayTotal />
     case 'movements':
@@ -728,11 +768,11 @@ function content(
     case 'warehouses':
       return <Warehouses key={openedKey ?? id} startNew={record?.id === 'new'} />
     case 'goodsReceipt':
-      return <StockDocuments key={id} kind="receipt" />
+      return <StockDocuments key={openedKey ?? id} kind="receipt" initial={linked} />
     case 'goodsIssue':
       return <StockDocuments key={id} kind="issue" />
     case 'goodsTransfer':
-      return <StockDocuments key={id} kind="transfer" />
+      return <StockDocuments key={openedKey ?? id} kind="transfer" initial={linked} />
     case 'orderShipments':
       return <OrderShipments key={id} />
     case 'goodsOnTheWay':
@@ -742,7 +782,7 @@ function content(
     case 'openingStock':
       return <StockDocuments key={id} kind="opening" />
     case 'stocktaking':
-      return <StockCounts key={id} />
+      return <StockCounts key={openedKey ?? id} initial={linked} />
     case 'units':
       return <UnitsJournal key={id} />
     case 'vatRates':
@@ -756,17 +796,31 @@ function content(
     case 'audit':
       return <AuditLog key={id} />
     case 'expenses':
-      return <ExpensesJournal key={openedKey ?? id} userId={userId} initialDate={record?.id} />
+      return (
+        <ExpensesJournal
+          key={openedKey ?? id}
+          userId={userId}
+          initialDate={linked ? undefined : record?.id}
+          initialPeriod={linkedPeriod(linked)}
+        />
+      )
     case 'shopExpenses':
       return <ShopExpenses key={id} />
     case 'tills':
-      return <Tills key={openedKey ?? id} initialDate={record?.id} />
+      return <Tills key={openedKey ?? id} initialDate={linked ? undefined : record?.id} lastMonth={linked?.lastMonth} />
     case 'openingMoney':
       return <OpeningMoney key={openedKey ?? id} atDebts={record?.id === 'debts'} />
     case 'payables':
       return <Payables key={id} />
     case 'supplierPayments':
-      return <SupplierPayments key={openedKey ?? id} initialDate={record?.id} />
+      return (
+        <SupplierPayments
+          key={openedKey ?? id}
+          initialDate={linked ? undefined : record?.id}
+          initialPeriod={linkedPeriod(linked)}
+          openItem={onOpen}
+        />
+      )
     case 'expenseArticles':
       return <ExpenseArticles key={id} />
     case 'employees':
@@ -777,7 +831,7 @@ function content(
       return <ChartOfAccounts key={id} />
     case 'settings':
       // A screen that refuses because of a setting opens Settings on that tab.
-      return <SettingsPage key={openedKey ?? id} initialTab={(record?.id as SettingsTab | undefined) ?? dest.settingsTab} />
+      return <SettingsPage key={openedKey ?? id} initialTab={(record?.id as SettingsTab | undefined) ?? dest.settingsTab} onOpen={onOpen} />
     default:
       return <EntityPage key={openedKey ?? dest.entity} entity={dest.entity ?? 'customer'} />
   }

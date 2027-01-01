@@ -30,7 +30,7 @@ Yeni mağaza sahibi üçün bir səhifə: qeydiyyatdan ilk təsdiqlənmiş qaim�
 
 5. Keçidi açın, sonra **Daxil ol** basın.
 
-> **Proqram hələ burada kömək etmir:** ilk girişdən sonra interfeys hesab səhifələrinin aşağısında indicə seçdiyiniz dildə açılır (eyni brauzerdə, bir gün ərzində); seçim etməmisinizsə, brauzerin dilində (azərbaycan və ya ingilis; başqa dildə ingiliscə). Azərbaycanca üçün yuxarıda sağda **AZ** basın.
+İlk girişdən sonra proqram qeydiyyatdan keçdiyiniz hesab səhifələrinin dilində açılır (eyni brauzerdə); başqa brauzerdə həmin brauzerin dilində açılır (azərbaycan və ya ingilis; başqa dildə ingiliscə). Dili dəyişmək üçün yuxarıda sağda **AZ** və ya **EN** basın.
 
 ErpCore-u özünüz quraşdırmısınızsa və məktub gəlmirsə, [self-hosting](../../self-hosting.md) səhifəsinə baxın: serverə poçt serveri lazımdır. Real məlumat daxil etməzdən əvvəl [bu səhifəni](before-real-data.md) oxuyun.
 

@@ -8,7 +8,7 @@ import { message } from '../i18n/locale'
 import { useInventoryFailure } from '../inventory/useInventoryFailure'
 import { useWarehouseCodeOff } from '../inventory/useWarehouseCodeOff'
 import { createWarehouse, listWarehouses, type WarehouseName } from '../sales/api'
-import { foldSearch } from './foldSearch'
+import { matchesSearch } from './foldSearch'
 import { LookupField, type LookupInputProps } from './LookupField'
 import { useFormValidation } from '../components/formValidation'
 import { ProblemError } from '../metadata/api'
@@ -46,11 +46,11 @@ export function WarehouseSelect({
   // Without the right, or for a member limited to some shops, the server refuses a new warehouse (GH #919, GH #620).
   const mayCreate = can(user, 'inventory.write') && !isLimited(user)
   const search = useCallback(async (query: string) => {
-    const wanted = foldSearch(query.trim())
+    const wanted = query.trim()
     const list = await listWarehouses()
     return (anyWarehouse ? list : ownWarehouses(user, list))
       .filter((warehouse) => !activeOnly || warehouse.isActive !== false)
-      .filter((warehouse) => foldSearch(`${warehouse.code ?? ''} ${warehouse.name}`).includes(wanted))
+      .filter((warehouse) => matchesSearch(`${warehouse.code ?? ''} ${warehouse.name}`, wanted))
       .map(rowOf)
   }, [activeOnly, anyWarehouse, user])
 

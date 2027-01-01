@@ -1,4 +1,5 @@
-﻿using ErpCore.Modules.Catalog.Contracts;
+﻿using ErpCore.Infrastructure.Tenancy;
+using ErpCore.Modules.Catalog.Contracts;
 using ErpCore.Modules.Identity.Contracts;
 using ErpCore.Modules.Inventory.Contracts;
 using ErpCore.Modules.Ledger.Contracts;
@@ -1136,19 +1137,23 @@ public sealed class ReportServiceTests
         IReadOnlyList<StockOnTheWayRow>? onTheWay = null,
         FakeStock? stockReads = null,
         IReadOnlyList<ShopMoney>? money = null,
-        IReadOnlyList<InvoiceDebtInfo>? documents = null) =>
-        new(
+        IReadOnlyList<InvoiceDebtInfo>? documents = null)
+    {
+        stockReads ??= new FakeStock(stock ?? [], counts ?? [], onTheWay ?? []);
+        ledger ??= new FakeLedger(posting, failures, ledgerCredit);
+        return new(
             new FakeSales(lines ?? [Line(Invoice, Customer, 100m)], posting) { Documents = documents },
-            stockReads ?? new FakeStock(stock ?? [], counts ?? [], onTheWay ?? []),
+            stockReads,
             new FakeWarehouses(),
             new FakeReceivables(payments ?? [], refunds ?? [], applications ?? [], debts ?? []),
             new FakeMoney(money ?? []),
-            ledger ?? new FakeLedger(posting, failures, ledgerCredit),
+            ledger,
             new FakeParties(),
             new FakeProducts(goldUnit),
             new FakeProfiles(),
             new FakeReservations(reserved ?? []),
-            new FixedClock());
+            new StockBooksComparison(stockReads, ledger, new FakeProfiles(), new TenantContext(), new StockBooksStatus(), new FixedClock()));
+    }
 
     private static SalesReportQuery Query(int limit = ReportingLimits.PageSize) =>
         new(From, To, SalesGrouping.Customer, null, null, limit, null);
@@ -1245,6 +1250,12 @@ public sealed class ReportServiceTests
         public Task<IReadOnlySet<Guid>> PostedSourceIdsAsync(string sourceType, DateOnly? from, DateOnly? until, CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlySet<Guid>>(Of(sourceType, posting, Booked));
 
+        public Task<IReadOnlySet<Guid>> PostedAmongAsync(
+            IReadOnlyCollection<string> sourceTypes, IReadOnlyCollection<Guid> sourceIds, DateOnly? until, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public DateTimeOffset? PostedBefore() => null;
+
         public Task<IReadOnlySet<Guid>> FailedSourceIdsAsync(string sourceType, CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlySet<Guid>>(Of(sourceType, failures, Refused));
 
@@ -1287,7 +1298,7 @@ public sealed class ReportServiceTests
 
         public int BooksReads { get; private set; }
 
-        public Task<StockBooks> BooksAsOfAsync(DateOnly asOf, CancellationToken cancellationToken)
+        public Task<StockBooks> BooksAsOfAsync(DateOnly asOf, DateTimeOffset? recordedSince, CancellationToken cancellationToken)
         {
             BooksReads++;
             return Task.FromResult(new StockBooks(

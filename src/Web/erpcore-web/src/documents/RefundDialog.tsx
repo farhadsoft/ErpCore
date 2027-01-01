@@ -5,7 +5,7 @@ import { MoneyText, useDisplayFormat } from '../i18n/displayFormat'
 import { formatDate, formatMoney } from '../i18n/format'
 import { message, type MessageKey } from '../i18n/locale'
 import { inSentence, type Said } from '../i18n/useProblemTitle'
-import { normalizeDecimal } from '../metadata/fields'
+import { amountWire } from '../components/amountMark'
 import { ProblemError } from '../metadata/api'
 import type { ActionKeys } from '../sales/actionKeys'
 import { createRefund, getReceivable, type PaymentMethod, type Receivable, type RefundInput } from '../sales/payments'
@@ -19,6 +19,7 @@ import { useLostAnswer } from './useLostAnswer'
 import { cashAboveTaken } from './cashAboveTaken'
 import { isAbove, isNotPositive } from './money'
 import { missingMoney } from './missingMoney'
+import { refundMethod } from './refundMethod'
 
 const NOTHING = /^-?0*(\.0*)?$/
 
@@ -49,6 +50,8 @@ type Props = {
   warehouseId?: string | null
   /** The invoice's number, for a refusal to name it. */
   number?: string | null
+  /** The order the invoice was made from: its advance is money the invoice was paid with. */
+  orderId?: string | null
   /** The document's keys: a refund repeated after a lost answer must reuse its key, also after the dialog was closed. */
   keys: ActionKeys
   onRefunded: () => void
@@ -56,7 +59,7 @@ type Props = {
 }
 
 /** Money given back to the buyer of a posted invoice; what may be given back is the server's figure. */
-export function RefundDialog({ invoiceId, warehouseId, number, keys, onRefunded, onClose }: Props) {
+export function RefundDialog({ invoiceId, warehouseId, number, orderId = null, keys, onRefunded, onClose }: Props) {
   const intl = useIntl()
   const format = useDisplayFormat()
   const reason = useFailureText()
@@ -66,6 +69,8 @@ export function RefundDialog({ invoiceId, warehouseId, number, keys, onRefunded,
   const form = useRef<HTMLFormElement>(null)
   const [receivable, setReceivable] = useState<Receivable | null>(null)
   const [method, setMethod] = useState<PaymentMethod>('cash')
+  // A way chosen by hand is not moved by what is read afterwards.
+  const chosen = useRef(false)
   const [typedDate, setDate] = useState<string | null>(null)
   const till = useTill(warehouseId, method)
   const [amount, setAmount] = useState('')
@@ -81,9 +86,15 @@ export function RefundDialog({ invoiceId, warehouseId, number, keys, onRefunded,
 
   useEffect(() => {
     const abort = new AbortController()
-    getReceivable(invoiceId, abort.signal).then(
-      (next) => {
+    // The window starts on the way the sale was paid (ERPCO-1022), set with the figures so Enter never meets the wrong one.
+    const read = getReceivable(invoiceId, abort.signal).then(async (next) => ({
+      next,
+      paidBy: await refundMethod(invoiceId, orderId, toGive(next), abort.signal),
+    }))
+    read.then(
+      ({ next, paidBy }) => {
         if (abort.signal.aborted) return
+        if (!chosen.current) setMethod(paidBy)
         setReceivable(next)
         // The sum to give back is there already (ERPCO-804); what was typed meanwhile stays.
         setAmount((typed) => typed || toGive(next))
@@ -95,7 +106,7 @@ export function RefundDialog({ invoiceId, warehouseId, number, keys, onRefunded,
     return () => abort.abort()
     // The failure text reads the locale; a language change must not ask again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [invoiceId])
+  }, [invoiceId, orderId])
 
   useEffect(() => {
     form.current?.querySelector<HTMLElement>('input[aria-invalid="true"]')?.focus()
@@ -112,6 +123,7 @@ export function RefundDialog({ invoiceId, warehouseId, number, keys, onRefunded,
   }, [receivable])
 
   function changeMethod(next: PaymentMethod) {
+    chosen.current = true
     setMethod(next)
     // That the money may already be recorded stays true whatever is changed.
     setRefused((current) => (current?.lost ? current : null))
@@ -130,7 +142,7 @@ export function RefundDialog({ invoiceId, warehouseId, number, keys, onRefunded,
     const input: RefundInput = {
       invoiceId,
       method,
-      amount: normalizeDecimal(amount.trim()),
+      amount: amountWire(amount),
       ...(!cash && { refundDate: date }),
       ...(till.warehouseId && { warehouseId: till.warehouseId }),
     }
@@ -272,6 +284,7 @@ export function RefundDialog({ invoiceId, warehouseId, number, keys, onRefunded,
           <label>
             {label('payment.amount')}
             <DecimalInput
+              money
               label={label('payment.amount')}
               value={amount}
               invalid={refused?.at === 'amount'}

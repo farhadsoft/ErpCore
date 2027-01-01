@@ -15,6 +15,9 @@ internal static class DebtFileWire
             totalNumber = file.TotalNumber,
             totalDate = Text(file.TotalDate),
             counts = Totals(file.Totals),
+            headerRow = file.Table.HeaderRow,
+            totals = file.Table.LeftOut,
+            remembered = file.Table.Remembered,
             rows = file.Rows.Select(row => new
             {
                 row = row.Number,
@@ -35,6 +38,9 @@ internal static class DebtFileWire
             entryDate = Text(file.EntryDate),
             currency = file.Currency,
             counts = Totals(file.Totals),
+            headerRow = file.Table.HeaderRow,
+            totals = file.Table.LeftOut,
+            remembered = file.Table.Remembered,
             documentsNotKept = file.Rows.Any(row => row.NamesDocument),
             suppliers = file.Rows
                 .Where(row => row.Outcome == DebtOutcomes.New)

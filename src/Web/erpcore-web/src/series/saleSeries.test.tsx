@@ -169,7 +169,7 @@ describe('the series of a sales invoice line', () => {
     expect(items[0].closest('.availability-warning')!.textContent).toContain(az['series.shortAdvice'])
   })
 
-  it('names the short series when the post is refused', async () => {
+  it('says a short series under its line when the post is refused, with no window', async () => {
     invoice([voile(series('s-2301')), voile({ id: 'l-2', lineNo: 2, ...series('s-2409') })], {}, {
       [`POST ${INVOICE}/post`]: () =>
         json(409, {
@@ -189,10 +189,14 @@ describe('the series of a sales invoice line', () => {
     fireEvent.click(screen.getByRole('button', { name: az['journal.action.post'] }))
     fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: az['journal.confirm.yes'] }))
 
-    await screen.findByRole('alertdialog', { name: az['dialog.error'] })
-    const said = screen.getByRole('alertdialog').textContent
-    expect(said).toContain('Voile VL-280, seriya L-2409')
-    expect(said).toContain(az['series.shortAdvice'])
+    // Under the line of that series, not under the other's (ERPCO-993).
+    await waitFor(() => expect(document.querySelectorAll('.line-short')).toHaveLength(1))
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    const short = document.querySelector('.line-short')!
+    expect(short.querySelector('p')!.textContent).toContain(az['series.shortAdvice'])
+    // The series has its own advice: only the draft is said after it.
+    expect(short.querySelector('p + p')!.textContent).toBe(az['form.keptAsDraft'])
+    expect(short.closest('tr')).toBe(document.querySelectorAll('.document-lines tbody tr')[1])
   })
 })
 

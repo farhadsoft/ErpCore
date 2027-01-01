@@ -1,4 +1,7 @@
-import { ProblemError } from '../metadata/api'
+import { addDecimals } from '../journal/decimal'
+import { ProblemError, type StockShortage } from '../metadata/api'
+import { normalizeDecimal } from '../metadata/fields'
+import { trimZeros } from '../i18n/format'
 import { isBlankLine, type Draft, type LineDraft } from './draft'
 
 export type RefusedField = 'productId' | 'quantity' | 'unitPrice' | 'discountPercent' | 'characteristicId'
@@ -9,7 +12,29 @@ const FIELD_ORDER: RefusedField[] = ['productId', 'characteristicId', 'quantity'
 export type RefusedCell = Extract<Refused, { key: string }>
 
 /** What a short line has and was asked for, as the wire's decimal strings; said under the line (ERPCO-966). */
-export type ShortFigures = { available: string; requested: string }
+export type ShortFigures = {
+  available: string
+  requested: string
+  /** The same goods in another condition that the warehouse does hold. */
+  otherStates?: StockShortage['otherStates']
+  /** The short goods are a series: another series of them may have enough. */
+  series?: boolean
+  /** Keys of other short lines changed or removed since the refusal: what they now take of the same goods is not left (GH #1776). */
+  taken?: string[]
+}
+
+const sameGoods = (a: LineDraft, b: LineDraft) => a.productId === b.productId && a.series?.id === b.series?.id
+
+/** What is still left for a short line. In table order, as the server takes them; a line that asks for more than is left takes nothing. */
+export function stillLeft(short: ShortFigures, lines: LineDraft[], line: LineDraft): string {
+  let left = short.available
+  for (const other of lines) {
+    if (!short.taken?.includes(other.key) || !sameGoods(other, line)) continue
+    const rest = addDecimals([left, `-${normalizeDecimal(other.quantity.trim())}`])
+    if (rest !== null && !rest.startsWith('-')) left = trimZeros(rest)
+  }
+  return left
+}
 
 /** A field above or beside the lines; `date` is the document's own. */
 export type HeaderField = 'date' | 'saleDate' | 'exemptionBasis' | 'priceList'
@@ -66,7 +91,7 @@ const marked = (line: LineDraft, field: RefusedField) =>
 
 /** The marks that still stand after an edit: one goes when the value it is on changes, or its row does. */
 export function stillRefused(refused: Refused[], before: Draft, after: Draft): Refused[] {
-  return refused.filter((one) => {
+  const kept = refused.filter((one) => {
     if (!('key' in one)) return before[HEADER_VALUES[one.field]] === after[HEADER_VALUES[one.field]]
     const was = before.lines.find((line) => line.key === one.key)
     const now = after.lines.find((line) => line.key === one.key)
@@ -74,6 +99,23 @@ export function stillRefused(refused: Refused[], before: Draft, after: Draft): R
     // The short words are about these goods in this warehouse: another of either makes them stale.
     return !one.short || (before.warehouseId === after.warehouseId && was.productId === now.productId && was.series?.id === now.series?.id)
   })
+  // A short line that was changed or removed: the other short lines count what it takes from now on.
+  const gone = refused.flatMap((one) => ('key' in one && one.short && !kept.includes(one) ? [one.key] : []))
+  if (gone.length === 0) return kept
+  return kept.map((one) =>
+    'key' in one && one.short ? { ...one, short: { ...one.short, taken: [...(one.short.taken ?? []), ...gone] } } : one,
+  )
+}
+
+/** The marks of short goods, which the live check sets. */
+export const shortMarks = (marks: Refused[]) => marks.filter((mark) => 'key' in mark && mark.short)
+
+/** The marks with these short lines in place of what was said short before, and of the bare mark on each one's quantity. */
+export function withShorts(marks: Refused[], shorts: RefusedCell[]): Refused[] {
+  const kept = marks.filter(
+    (mark) => !('key' in mark && (mark.short || shorts.some((short) => short.key === mark.key && short.field === mark.field))),
+  )
+  return kept.length === marks.length && shorts.length === 0 ? marks : [...kept, ...shorts]
 }
 
 /** The line number for the top message, when the refusal points at a line. */

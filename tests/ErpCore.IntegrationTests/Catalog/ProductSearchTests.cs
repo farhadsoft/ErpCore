@@ -69,6 +69,34 @@ public sealed class ProductSearchTests(PostgresFixture postgres) : IAsyncLifetim
     }
 
     [Fact]
+    public async Task A_product_is_found_by_every_typed_word_in_any_order_within_one_field()
+    {
+        var cement = await CreatedAsync("SM-1", "Sement M400 50 kq", "GR-7 ağ");
+        var paint = await CreatedAsync("BY-1", "Boya ağ 10 l", null);
+        var pipe = await CreatedAsync("PPR-20", "PPR ağ boru 20 mm", null);
+
+        foreach (var (typed, product) in new[]
+        {
+            ("sement 50", cement), ("50 SEMENT", cement), ("boya 10", paint), ("10  boya", paint), ("ppr boru", pipe),
+        })
+        {
+            Assert.Equal([product], await BoxAsync(typed));
+            Assert.Equal([product], await ListAsync(typed));
+            Assert.Equal([product], await NotSubjectAsync(typed));
+        }
+
+        // The words of the article, in the list that searches it.
+        Assert.Equal([cement], await ListAsync("ag gr-7"));
+        // Every word is needed, and all in one field: the code, the name or the article.
+        foreach (var typed in new[] { "sement 25", "SM-1 sement" })
+        {
+            Assert.Empty(await BoxAsync(typed));
+            Assert.Empty(await ListAsync(typed));
+            Assert.Empty(await NotSubjectAsync(typed));
+        }
+    }
+
+    [Fact]
     public async Task A_companys_own_article_value_is_searched_in_place_of_the_column()
     {
         var product = await CreatedAsync("A-1", "Lamp", "NEW-1");

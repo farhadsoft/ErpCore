@@ -17,6 +17,7 @@ const ROW_ERRORS: Record<string, MessageKey> = {
   'catalog.article_invalid': 'import.row.article',
   'catalog.vat_rate_no_default': 'import.row.noDefaultRate',
   'parties.exists_as_supplier': 'import.row.existsAsSupplier',
+  'parties.exists_as_customer': 'import.row.existsAsCustomer',
   'parties.match_ambiguous': 'import.row.matchAmbiguous',
   'metadata.import_option_ambiguous': 'import.row.optionAmbiguous',
   'metadata.import_cell_not_text': 'import.row.notText',
@@ -55,7 +56,10 @@ const HEADERS: Record<string, MessageKey> = {
 /** One reason of a row: the column it is about, where it is about one, and what is wrong. */
 export type Reason = { column: string | null; text: string; warning?: true }
 
-export function useImportText(entity: ImportEntity, definition: EntityDefinition) {
+/* A VAT rate is no list of the definition, so the server says what was written and the screen says which rates there are. */
+const RATE_ERRORS = new Set(['catalog.vat_rate_invalid', 'catalog.vat_rate_disabled'])
+
+export function useImportText(entity: ImportEntity, definition: EntityDefinition, rateCodes: string[] = []) {
   const intl = useIntl()
   const locale = intl.locale.split('-')[0]
   const format = useDisplayFormat()
@@ -70,24 +74,44 @@ export function useImportText(entity: ImportEntity, definition: EntityDefinition
 
   /** What the cell holds and what it may hold, for a value that is none of its field's choices. */
   function choices(error: ImportRowError): string[] {
-    if (!error.allowed?.length) return []
-    const options = definition.fields.find((field) => field.name === error.field)?.options ?? []
-    const names = error.allowed.map((value) => {
+    // A tax ID with too few digits stands in its own column of the row, and the sentence counts its digits.
+    const typed = error.typed && !error.needs ? [text('import.row.typed', { value: error.typed })] : []
+    // A rate is written by its code, never by its name on the screen.
+    const rate = RATE_ERRORS.has(error.code)
+    const allowed = rate ? rateCodes : (error.allowed ?? [])
+    if (allowed.length === 0) return typed
+    const options = rate ? [] : (definition.fields.find((field) => field.name === error.field)?.options ?? [])
+    const names = allowed.map((value) => {
       const option = options.find((candidate) => candidate.value === value)
       return option ? pick(option.label, locale) : value
     })
-    return [
-      ...(error.typed ? [text('import.row.typed', { value: error.typed })] : []),
-      text('import.row.allowed', { values: names.join(', ') }),
-    ]
+    return [...typed, text('import.row.allowed', { values: names.join(', ') })]
   }
 
   /** A code this bundle has no words for keeps the server's sentence and the code. */
-  function errorText(error: ImportRowError, own: number, warning: boolean): string {
+  function errorText(error: ImportRowError, own: number, warning: boolean, loaded: boolean): string {
     const unworded = `${error.message} (${error.code})`
     if (error.code === 'metadata.import_duplicate_row') {
       const others = (error.rows ?? []).filter((row) => row !== own)
       return text(`import.row.duplicate.${entity}`, { rows: (others.length > 0 ? others : (error.rows ?? [])).join(', ') })
+    }
+    if (error.code === 'metadata.import_amount_mark') {
+      // The words of a money box of a form, with the fraction in the company's decimal mark.
+      const [whole = '', fraction] = error.meant ?? []
+      const typed = error.typed ?? ''
+      return fraction
+        ? text('record.amountMark', { typed, whole, fraction: formatQuantity(fraction, format) })
+        : text('record.amountMarkWhole', { typed, whole })
+    }
+    if (error.code === 'metadata.import_cell_digits' && error.typed && error.needs) {
+      return text('import.row.digits', { has: error.typed.length, needs: error.needs })
+    }
+    if (error.code === 'parties.separate_card' && error.card && entity !== 'product') {
+      const { name, phone } = error.card
+      const found = phone
+        ? text(`import.row.otherCard.${entity}`, { name, phone })
+        : text(`import.row.otherCardNoPhone.${entity}`, { name })
+      return `${found} ${text(`import.row.${loaded ? 'separateMade' : 'separate'}.${entity}`)}`
     }
     if (error.code === 'metadata.record_invalid') {
       const worded = (error.rules ?? []).map(({ rule, max, precision }) => {
@@ -112,33 +136,36 @@ export function useImportText(entity: ImportEntity, definition: EntityDefinition
         ? text('import.row.articleInFile', { rows })
         : text('import.row.articleInFileRefused', { article: error.article ?? '', rows })
     }
+    if (error.code === 'parties.match_ambiguous' && entity === 'supplier') return text('import.row.matchAmbiguousSupplier')
     if (Object.hasOwn(ROW_ERRORS, error.code)) return text(ROW_ERRORS[error.code])
     const key = `record.refusal.${error.code}`
     return Object.hasOwn(en, key) ? text(key as MessageKey) : unworded
   }
 
-  const reason = (error: ImportRowError, own: number, warning = false): Reason => ({
+  const reason = (error: ImportRowError, own: number, warning = false, loaded = false): Reason => ({
     column: error.field
       ? columnName(error.field)
       : error.column
         ? text('import.columnNumber', { number: error.column })
         : null,
-    text: [errorText(error, own, warning), ...choices(error)].join(' '),
+    text: [errorText(error, own, warning, loaded), ...choices(error)].join(' '),
     ...(warning ? { warning: true as const } : {}),
   })
 
   /** Why a row is bad, or why it is left as it is, and what to look at in one that is loaded. */
   function reasons(row: ImportRow): Reason[] {
-    const warnings = (row.warnings ?? []).map((error) => reason(error, row.number, true))
+    const warnings = (row.warnings ?? []).map((error) => reason(error, row.number, true, row.outcome === 'created'))
     if (row.errors.length > 0) return [...row.errors.map((error) => reason(error, row.number)), ...warnings]
 
     if (!row.existing) return warnings
-    const known: MessageKey =
-      entity === 'product' ? 'import.existing.product' : row.key ? 'import.existing.customer' : 'import.existing.customerByName'
-    const said: MessageKey[] = [known]
-    if (row.existing.markedForDeletion) said.push('import.existing.marked')
-    if (!row.existing.isActive) said.push('import.existing.inactive')
-    return [...said.map((key): Reason => ({ column: null, text: text(key) })), ...warnings]
+    const joins = entity !== 'product' && (row.outcome === 'role' || row.outcome === 'roleAdded')
+    const known = joins
+      ? text(`import.${row.outcome === 'role' ? 'role' : 'roleAdded'}.${entity}`, { name: row.existingName ?? row.name ?? '' })
+      : text(entity === 'product' || row.key ? `import.existing.${entity}` : `import.existing.${entity}ByName`)
+    const said = [known]
+    if (row.existing.markedForDeletion) said.push(text('import.existing.marked'))
+    if (!row.existing.isActive) said.push(text('import.existing.inactive'))
+    return [...said.map((words): Reason => ({ column: null, text: words })), ...warnings]
   }
 
   function headerProblem({ column, header, field, problem }: HeaderProblem): string {
@@ -164,5 +191,11 @@ export function useImportText(entity: ImportEntity, definition: EntityDefinition
     return [refusal.text(cause)]
   }
 
-  return { columnName, reasons, refused }
+  /** The words of a field's choice, as the list and the form name it. */
+  const optionName = (field: string, value: string) => {
+    const option = definition.fields.find((candidate) => candidate.name === field)?.options?.find((candidate) => candidate.value === value)
+    return option ? pick(option.label, locale) : value
+  }
+
+  return { columnName, optionName, reasons, refused }
 }

@@ -41,6 +41,8 @@ function stub() {
       if (url.pathname === '/api/inventory/warehouses') return new Response('[]', { status: 200 })
       // The column names ask whether the company pays VAT (decision 195): not a read of the report.
       if (url.pathname === '/api/sales/vat-status') return new Response(JSON.stringify({ isVatPayer: true }), { status: 200 })
+      // The head of the printed page names the company (ERPCO-1048): not a read of the report either.
+      if (url.pathname === '/api/identity/company') return new Response('{}', { status: 200 })
       reads.push(url.pathname)
       return new Response(JSON.stringify(url.pathname === '/api/reporting/sales' ? sales : {}), { status: 200 })
     }),

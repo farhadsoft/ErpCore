@@ -364,3 +364,17 @@ describe('a refused cancellation', () => {
     expect(sent[2].key).not.toBe(sent[1].key)
   })
 })
+
+describe('a receipt cancel refused for a later count (decision 174)', () => {
+  it('names the count with its number and date', async () => {
+    const counts = [{ number: 'IV/2026/0004', date: '2026-12-03' }]
+    answer = () =>
+      json(409, { title: 'Refused', code: 'inventory.cancel_counted_after', products: [{ productName: 'Detal', counts }] })
+    const dialog = await send('az')
+
+    await waitFor(() => expect(dialog.querySelector('.cancel-receipt-refusal')).not.toBeNull())
+    expect(said(dialog.querySelector('.cancel-receipt-refusal') as HTMLElement)).toContain(
+      `Detal (IV/2026/0004, ${formatDate('2026-12-03', presetOf('az'))})`,
+    )
+  })
+})

@@ -542,7 +542,9 @@ internal static class InventoryEndpoints
             .WithSummary("Posts the count: one count_adjustment per non-zero difference")
             .WithDescription(
                 "Each difference is measured against the book quantity kept when the line was counted. When a balance is no longer that, the post "
-                + "is refused with inventory.count_moved and names the products. The count takes the next IV number, even when nothing differs. "
+                + "is refused with inventory.count_moved and names the products. A count with a line that cannot be posted is refused once for all "
+                + "such lines: lineFaults lists each with its line from 1, field and code, and the answer's code is that of the first fault other "
+                + "than moved stock. The count takes the next IV number, even when nothing differs. "
                 + "openTransfers lists the goods on the way to and from the warehouse for the counted products; it warns and blocks nothing.");
 
         return group;
@@ -628,6 +630,13 @@ internal static class InventoryEndpoints
             .ScopeFiltered()
             .WithSummary("Lists the receipts and transfers that are saved and not posted, newest first, in keyset pages")
             .WithDescription("Filters: `kind` (receipt or transfer) and `warehouseId` (either side of a transfer). A draft has no number, moves no stock and is in no other list or report. `savedOn` is the day of the last save, `ageDays` the days since the first one, and `old` is true after 30; nothing removes a draft by itself. Drafts marked for deletion are listed with deletionMarked. `totalCost`, of a receipt, is left out without inventory.cost.read. A member limited to locations sees the drafts of their own warehouses only.");
+
+        group.MapGet("/documents/drafts/count", async (IStockDocumentService documents, CancellationToken cancellationToken) =>
+                Results.Ok(new { count = await documents.CountDraftsAsync(cancellationToken) }))
+            .RequirePermission(InventoryPermissions.Read)
+            .ScopeFiltered()
+            .WithSummary("Counts the receipts and transfers that are saved and not posted")
+            .WithDescription("Drafts marked for deletion are not counted. A draft has no document date until it is posted, so the count is of all of them. A member limited to locations gets the count of their own warehouses.");
 
         group.MapPost("/documents/drafts", async (
                 StockDraftBody body,

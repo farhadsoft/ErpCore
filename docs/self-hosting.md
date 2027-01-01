@@ -159,8 +159,8 @@ So no role that bypasses row-level security is in the app container's settings, 
 **The app checks this when it starts.** Outside Development, whatever compose file or service you run it with, it prints one line and exits with code 1 when:
 
 - `ConnectionStrings__erpcore_migrations` is set on the app;
-- the role in `ConnectionStrings__erpcore` is a superuser or has `BYPASSRLS`;
-- that role owns a table in the `ledger` schema, or is a member of the role that does;
+- the role in `ConnectionStrings__erpcore` is a superuser or has `BYPASSRLS`, or is a member of a role that does;
+- that role owns a table under row-level security or a table in the `ledger` schema, or is a member of the role that does;
 - the role cannot be looked at, for example because the password is wrong. A database that is not up yet is waited for, up to a minute.
 
 A setup that runs one container with `Database__MigrateOnStartup: "true"` therefore no longer starts. Run it in two steps: first the image with `--migrate` and both connection strings, which applies the migrations and exits, then the app with `ConnectionStrings__erpcore` alone, signed in as `erpcore_app`.
@@ -534,6 +534,8 @@ then parked in `wolverine.wolverine_dead_letters`, a table with no company of it
       { "name": "ledger_totals", "status": "Healthy",
         "data": { "count": 0 } },
       { "name": "stock_balances", "status": "Healthy",
+        "data": { "count": 0 } },
+      { "name": "stock_books", "status": "Healthy",
         "data": { "count": 0 } }
     ]
   }
@@ -560,6 +562,12 @@ then parked in `wolverine.wolverine_dead_letters`, a table with no company of it
   start and every night at 01:00 UTC. The count is the number of companies whose balances differ. It is also `Degraded` when the
   comparison itself failed; the log says why, and a failed comparison runs again an hour later. The stock report reads the balances only for a company whose last comparison was clean, and
   adds up the movements for any other, so its figures stay right and it only takes longer. The log names the company: tell the developers.
+- `stock_books` looks for the journal entry of every stock movement each company ever had, three minutes after a start and every night at
+  01:00 UTC. The count is the number of companies with a movement that has no entry; what is less than a quarter of an hour old, refused
+  postings and stock counts are left out (`unposted_documents` watches the counts). It is also `Degraded` when a company could not be checked. In both cases it runs again an hour
+  later. The comparison with the books under the stock report asks only about what is new, and only for a company whose last full check
+  found nothing missing; for any other, and in the first minutes after a start, it asks about everything, which takes longer. The log
+  names the company and one line per run says how long it took. Look at `unposted_documents` and at **Reports > Posting failures** first.
 - Each parked message logs an `Error` with its message id and the exception's type and stack frames. A business refusal is not parked: it lands in
   `ledger.posting_failures`, the accountant sees it on **Reports > Posting failures**, fixes the chart and chooses **Retry all** there.
   It is one request for all rows, the oldest first. nginx cuts a request off after 60 seconds by default: with thousands of open rows,
@@ -596,7 +604,7 @@ The development compose file (`deploy/docker-compose.dev.yml`) starts PostgreSQL
 
 ## Large reports
 
-A report or a download builds its rows in memory (the downloads of the invoice list and of the customer payments are the exception: they are written row by row, through a temporary file), and several at once could use up the app's memory and stop the app for everybody. So the app makes **one of them at a time for the whole installation**: the reports, the trial balance while it cannot use the [day totals](#journal-day-totals), what the company owes its suppliers, the lists of money that are read whole (expenses, transfers and the owner's money for more than a month, advances still held, old debts, and customer or supplier payments asked for without pages) and every CSV or XLSX download of a list. What a cashier reads during a sale does not wait: the payments of one day, one invoice's payments, one customer's old debts and the shop's own expenses. Expenses, transfers and the owner's money do not wait when `from` and `to` are at most 31 days apart. A page of customer or supplier payments does not wait either; the journal screens ask for them in pages. The others wait for their turn in the order they came: at most 8 wait, at most 3 of them from one company, and no longer than 30 seconds. A request that finds no place, or whose turn does not come, is answered `503` `app.report_busy` with `Retry-After`; the page says that another large report is running and offers to try again. A report that needs more memory than the app has is answered `503` `app.report_too_large`: choose a shorter period or add a filter. The limit on waiting does not protect from one single report of that size: the app usually refuses it as said, but the .NET runtime can still end the process while its memory is full, and Docker then starts the app again. A large answer is kept in a temporary file inside the app container while it is sent. The home page figures do not wait for any of these. They have a line of their own: one calculation at a time, and people of one company with the same rights who open the page at the same moment share one. A company can have 8 different ones (other dates or rights) running or waiting; one more is answered `503` `app.report_busy` with `Retry-After`. Two comparisons take the same one turn, company by company and at most 5 minutes for each: the [day totals](#journal-day-totals) with the journal (`ledger_totals` in `/health`) and the stock balances with the stock movements (`stock_balances`). They run two minutes after the app starts, at 01:00 UTC and, while a company could not be compared, every hour. A report asked for at that moment waits for the company being compared, and is answered `app.report_busy` when that takes longer than the wait.
+A report or a download builds its rows in memory (the downloads of the invoice list and of the customer payments are the exception: they are written row by row, through a temporary file), and several at once could use up the app's memory and stop the app for everybody. So the app makes **one of them at a time for the whole installation**: the reports, the trial balance while it cannot use the [day totals](#journal-day-totals), what the company owes its suppliers, the lists of money that are read whole (expenses, transfers and the owner's money for more than a month, advances still held, old debts, and customer or supplier payments asked for without pages) and every CSV or XLSX download of a list. What a cashier reads during a sale does not wait: the payments of one day, one invoice's payments, one customer's old debts and the shop's own expenses. Expenses, transfers and the owner's money do not wait when `from` and `to` are at most 31 days apart. A page of customer or supplier payments does not wait either; the journal screens ask for them in pages. The others wait for their turn in the order they came: at most 8 wait, at most 3 of them from one company, and no longer than 30 seconds. A request that finds no place, or whose turn does not come, is answered `503` `app.report_busy` with `Retry-After`; the page says that another large report is running and offers to try again. A report that needs more memory than the app has is answered `503` `app.report_too_large`: choose a shorter period or add a filter. The limit on waiting does not protect from one single report of that size: the app usually refuses it as said, but the .NET runtime can still end the process while its memory is full, and Docker then starts the app again. A large answer is kept in a temporary file inside the app container while it is sent. The home page figures do not wait for any of these. They have a line of their own: one calculation at a time, and people of one company with the same rights who open the page at the same moment share one. A company can have 8 different ones (other dates or rights) running or waiting; one more is answered `503` `app.report_busy` with `Retry-After`. Three comparisons take the same one turn, company by company and at most 5 minutes for each: the [day totals](#journal-day-totals) with the journal (`ledger_totals` in `/health`), the stock balances with the stock movements (`stock_balances`) and the stock movements with the journal (`stock_books`). They run two minutes after the app starts (the last one three minutes), at 01:00 UTC and, while a company could not be compared, every hour; the last one every hour also while something is missing. A report asked for at that moment waits for the company being compared, and is answered `app.report_busy` when that takes longer than the wait.
 
 To change the limits, add to the `erpcore-app` service's `environment` in `deploy/docker-compose.yml`:
 
@@ -735,6 +743,20 @@ scripts/restore.sh <backup folder> --set-aside
 ```
 
 `--set-aside` renames what is there to `.env.before-restore-<time>`, `certs.before-restore-<time>` and so on; nothing is overwritten or deleted. These copies hold secrets: delete them when you no longer need them. `--force` does the same with the files and also replaces the database: use it only on a throwaway project, never on a real installation.
+
+**Behind a reverse proxy, check the network range after a restore.** `down -v` also removes the Docker network, and Docker can give the new one another range. A new server has its own range too. `FORWARDED_KNOWN_NETWORK` in the restored `.env` then still names the old one: the app ignores the proxy's `X-Forwarded-Proto`, **sign-in is refused, and `/health` stays green**. Before anyone works, read the range:
+
+```sh
+docker network inspect deploy_default -f '{{(index .IPAM.Config 0).Subnet}}'
+```
+
+Put it in `FORWARDED_KNOWN_NETWORK` in `.env`. Then run `up -d` again and sign in:
+
+```sh
+docker compose -f deploy/docker-compose.yml --env-file .env up -d
+```
+
+If you named the network's gateway in `FORWARDED_KNOWN_PROXY` instead, set that again too. How the range is used: [the nginx example](#example-nginx-on-the-same-server).
 
 Measured once, on a test server, after the volumes, `data/files`, `certs` and `.env` were deleted: 13 seconds for the demo company above (PostgreSQL 3 s, app start 6 s, `/health` 4 s). After the restore the five counts matched, `/health` was green, a sign-in worked (so the certificates came back), an issued invoice opened as a PDF, and `erpcore_app` saw each company's rows only (no company set: no rows). Everyone signs in again, because the sessions are emptied. Skipping the roles step made `pg_restore` stop at the first `OWNER TO erpcore_audit_maintainer`.
 
@@ -1066,7 +1088,7 @@ select 'ledger.journal_entries=' || count(*) from ledger.journal_entries
 SQL
 ```
 
-Either way, everyone signs in again.
+Either way, everyone signs in again. Behind a reverse proxy, set the network range again first, or sign-in can be refused: see [Restore](#restore).
 
 ### Server-side sessions (GH #6)
 

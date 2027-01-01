@@ -108,7 +108,7 @@ public sealed partial class OpeningStockTests(PostgresFixture postgres, SharedHo
 
         // "Nothing pending" means something only if the openings are on the list the report looks for in the journal.
         await using var scope = OpenScope();
-        var stock = await scope.ServiceProvider.GetRequiredService<IStockQuery>().BooksAsOfAsync(_today, Ct);
+        var stock = await scope.ServiceProvider.GetRequiredService<IStockQuery>().BooksAsOfAsync(_today, null, Ct);
         Assert.Equal([10.00m, 50.00m], stock.PostableMovements.Select(movement => movement.TotalCost).Order());
     }
 

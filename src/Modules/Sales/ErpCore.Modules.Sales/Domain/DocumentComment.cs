@@ -11,4 +11,11 @@ internal static class DocumentComment
     public static string? Normalize(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
 
     public static bool IsValid(string? text) => Normalize(text) is not { } trimmed || trimmed.Length <= MaxLength;
+
+    /// <summary>
+    /// A control character other than the line break and the tab of a comment box. PostgreSQL text cannot hold U+0000, and none
+    /// of the others belongs in what a person writes.
+    /// </summary>
+    public static bool HasControlCharacters(string? text) =>
+        Normalize(text) is { } trimmed && trimmed.Any(character => char.IsControl(character) && character is not ('\r' or '\n' or '\t'));
 }

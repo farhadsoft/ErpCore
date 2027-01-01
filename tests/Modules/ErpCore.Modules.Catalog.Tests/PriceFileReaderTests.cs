@@ -1,6 +1,8 @@
 using System.Globalization;
+using System.Text;
 using ErpCore.Infrastructure.Import;
 using ErpCore.Modules.Catalog.Application;
+using ErpCore.Modules.Catalog.Domain;
 using ErpCore.SharedKernel;
 
 namespace ErpCore.Modules.Catalog.Tests;
@@ -13,6 +15,20 @@ public sealed class PriceFileReaderTests
     private static readonly PriceFileList Wholesale = new(Guid.CreateVersion7(), "Wholesale");
 
     private static readonly PriceFileList[] Lists = [Sales, Wholesale];
+
+    /// <summary>Who may not see costs settles their own file, not what a purchase price is for everybody after them (ERPCO-996).</summary>
+    [Theory]
+    [InlineData("Alış qiyməti", false, 0)]
+    [InlineData("Alış qiyməti", true, 1)]
+    [InlineData("Etiket", false, 1)]
+    public void A_caller_without_the_cost_right_does_not_say_what_a_purchase_price_is(string header, bool seesCost, int kept)
+    {
+        var sheet = ImportFileReader.ReadCsv(Encoding.UTF8.GetBytes($"Kod,{header}\nP-1,5\n"), PriceFileReader.Limits).Value;
+
+        var choices = PriceFileReader.New(ImportMemory.Empty, sheet, ImportChoice.Parse("2:Ad", null).Value, [], seesCost);
+
+        Assert.Equal(kept, choices.Count);
+    }
 
     [Fact]
     public void A_cell_with_a_price_is_taken_and_an_empty_one_is_not()
@@ -32,6 +48,24 @@ public sealed class PriceFileReaderTests
         var file = Read(["Kod", "Ad", "Sales"], ["A", "name", ""], ["", "name only", ""], ["B", "", "1"]).Value;
 
         Assert.Equal([4], file.Rows.Select(row => row.Number));
+    }
+
+    /// <summary>The sum of a price column is no price of a product (ERPCO-995).</summary>
+    [Fact]
+    public void A_total_row_is_left_out_and_named()
+    {
+        var file = Read(["Kod", "Ad", "Sales"], ["A", "Cable", "1"], ["", "Cəmi", "1"]).Value;
+
+        Assert.Equal(["A"], file.Rows.Select(row => row.Code));
+        Assert.Equal([new ImportTotalRow(3, "Cəmi")], file.Totals);
+    }
+
+    [Fact]
+    public void A_price_type_and_a_column_of_another_load_are_column_names()
+    {
+        Assert.True(PriceFileReader.IsColumn(Text("Wholesale"), Lists));
+        Assert.True(PriceFileReader.IsColumn(Text("Qalıq"), Lists));
+        Assert.False(PriceFileReader.IsColumn(Text("Qiymət siyahısı 2026"), Lists));
     }
 
     [Theory]
@@ -117,15 +151,18 @@ public sealed class PriceFileReaderTests
     }
 
     [Theory]
-    [InlineData("1,200")]
-    [InlineData("12,345")]
-    [InlineData("999,000")]
-    public void A_text_price_with_one_comma_before_three_digits_is_refused_as_ambiguous(string cell)
+    [InlineData("1,200", "1200|1.2")]
+    [InlineData("1.200", "1200|1.2")]
+    [InlineData("12,345", "12345|12.3450")]
+    [InlineData("999.000", "999000|999")]
+    public void A_text_price_with_one_mark_before_three_digits_is_refused_as_ambiguous(string cell, string readings)
     {
         var row = Assert.Single(Read(["Kod", "Sales"], ["A", cell]).Value.Rows);
 
         Assert.Empty(row.Prices);
-        Assert.Equal("catalog.price_file.price_ambiguous", Assert.Single(row.Errors).Code);
+        var error = Assert.Single(row.Errors);
+        Assert.Equal(("catalog.price_file.price_ambiguous", cell), (error.Code, error.Typed));
+        Assert.Equal(readings.Split('|'), error.Meant);
     }
 
     [Theory]
@@ -133,7 +170,8 @@ public sealed class PriceFileReaderTests
     [InlineData("1,20", "1.20")]
     [InlineData("1,2000", "1.2000")]
     [InlineData("1000,200", "1000.200")]
-    [InlineData("1.200", "1.200")]
+    [InlineData("1.2000", "1.2000")]
+    [InlineData("0.125", "0.125")]
     public void A_text_price_that_reads_one_way_only_is_taken(string cell, string price)
     {
         var row = Assert.Single(Read(["Kod", "Sales"], ["A", cell]).Value.Rows);
@@ -220,6 +258,37 @@ public sealed class PriceFileReaderTests
 
         var column = Assert.Single((IReadOnlyList<ImportHeaderProblem>)refused.Error!.Extensions!["columns"]!);
         Assert.Equal((3, "X", null, "unknown"), (column.Column, column.Header, column.Field, column.Problem));
+    }
+
+    /// <summary>A price of another program may hold VAT, so it is proposed for the company's own type and not read as it (ERPCO-996).</summary>
+    [Fact]
+    public void A_price_of_another_program_is_suggested_for_the_standard_type_and_not_loaded_as_it()
+    {
+        PriceFileList[] lists =
+        [
+            new(Guid.CreateVersion7(), "Shop", StandardPriceKinds.Sale),
+            new(Guid.CreateVersion7(), "Trade", StandardPriceKinds.Wholesale),
+            new(Guid.CreateVersion7(), "Own", StandardKind: null),
+        ];
+        var sheet = Sheet(["Artikul", "Satış qiyməti", "Topdan qiymət", "Alış qiyməti"], new ImportRow(2, [Text("A"), Text("5"), Text("4"), Text("3")]));
+
+        var matches = PriceFileReader.Suggest(PriceFileReader.Match(sheet, lists, ImportChoice.None), lists, ImportChoice.None);
+
+        // The cost type is not among those this caller may name.
+        Assert.Equal(["Kod", lists[0].Id.ToString(), lists[1].Id.ToString(), null], matches.Select(match => match.Field));
+        Assert.Equal(["suggested", "suggested", "suggested", "unknown"], matches.Select(match => match.Problem));
+        Assert.Equal("metadata.import_header_invalid", PriceFileReader.Read(sheet, lists, ImportChoice.None).Error!.Code);
+    }
+
+    [Fact]
+    public void Two_columns_that_could_be_one_price_type_are_left_for_the_person()
+    {
+        PriceFileList[] lists = [new(Guid.CreateVersion7(), "Shop", StandardPriceKinds.Sale)];
+        var sheet = Sheet(["Kod", "Qiymət", "Satış qiyməti"]);
+
+        var matches = PriceFileReader.Suggest(PriceFileReader.Match(sheet, lists, ImportChoice.None), lists, ImportChoice.None);
+
+        Assert.Equal([null, "ambiguous", "ambiguous"], matches.Select(match => match.Problem));
     }
 
     private static ImportChoice Said(string columns) => ImportChoice.Parse(columns, null).Value;

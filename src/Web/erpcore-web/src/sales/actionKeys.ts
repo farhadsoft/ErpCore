@@ -16,11 +16,24 @@ export const answerLost = (cause: unknown): boolean =>
  * try takes a new key; only "still running" keeps it.
  */
 export class ActionKeys {
-  private readonly keys = new Map<string, string>()
+  private readonly keys: Map<string, string>
+  private readonly onKey?: () => void
+
+  /** `kept` are keys a form was given back after a reload; `onKey` hears of a key before its request is sent. */
+  constructor(kept: readonly [string, string][] = [], onKey?: () => void) {
+    this.keys = new Map(kept)
+    this.onKey = onKey
+  }
+
+  /** The keys of actions that were sent and not answered. */
+  entries(): [string, string][] {
+    return [...this.keys]
+  }
 
   async run<T>(action: string, call: (key: string) => Promise<T>): Promise<T> {
     const key = this.keys.get(action) ?? crypto.randomUUID()
     this.keys.set(action, key)
+    this.onKey?.()
     try {
       const result = await call(key)
       this.keys.delete(action)

@@ -58,6 +58,19 @@ describe('an invoice of a company that is not a VAT payer (ERPCO-700)', () => {
     expect(document.body.textContent).toContain('Sənədin tarixində şirkət ƏDV ödəyicisi deyil')
   })
 
+  it('has no note above the lines on a phone, where the total says it (ERPCO-1026)', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === 'screen and (max-width: 600px)',
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }))
+    stubApi({ 'GET /api/sales/invoices/i-1': () => json(200, stored({ ...nonPayer })) })
+    wrap(<InvoiceForm id="i-1" onClose={() => undefined} />)
+
+    await waitFor(() => expect(text(document.body)).toContain(notPayer))
+    expect(document.body.textContent).not.toContain(lead)
+  })
+
   it('keeps every VAT column of a payer’s draft and says nothing', async () => {
     await open({ isVatPayer: true, lines: [milk] })
 

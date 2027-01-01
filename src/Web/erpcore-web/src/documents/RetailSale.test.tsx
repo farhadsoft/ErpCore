@@ -247,21 +247,60 @@ describe('posting a retail invoice', () => {
     expect(closed).toHaveBeenCalledTimes(1)
   })
 
-  it('closes at once after a sale paid by card, which has no change to give', async () => {
+  it('starts the next sale from the notice, with nothing of the last one (ERPCO-993)', async () => {
+    let sold = false
+    const api = stubApi({
+      'GET /api/sales/invoices/i-1': () => json(200, sold ? retail({ status: 'posted', number: 'INV/2026/000001' }) : retail()),
+      'POST /api/sales/invoices/i-1/post': () => {
+        sold = true
+        return json(200, {})
+      },
+    })
+    await pressPost()
+    const { take } = await paymentWindow()
+    fireEvent.click(take)
+    const next = await screen.findByRole('button', { name: az['payment.newSale'] })
+    await screen.findByRole('heading', { name: /INV\/2026\/000001/ })
+
+    fireEvent.click(next)
+
+    await waitFor(() => expect(screen.queryByRole('heading', { name: /INV\/2026\/000001/ })).toBeNull())
+    expect(document.querySelector('.paid-notice')).toBeNull()
+    expect(screen.queryByDisplayValue('2')).toBeNull()
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: az['journal.action.post'] }).disabled).toBe(false)
+    expect(api.posts()).toHaveLength(1)
+    // The new sale is its own: the last one is not read again for it.
+    expect(api.calls.filter((call) => call.method === 'PUT')).toHaveLength(0)
+  })
+
+  // ERPCO-1018: with the screen gone and nothing said, the same sale was rung up twice.
+  it.each(['card', 'bank'])('after a sale paid by %s stays like a cash sale does, and closes when told to', async (method) => {
     const closed = vi.fn()
+    let sold = false
     stubApi({
-      'GET /api/sales/invoices/i-1': () => json(200, retail()),
-      'POST /api/sales/invoices/i-1/post': () => json(200, {}),
+      'GET /api/sales/invoices/i-1': () => json(200, sold ? retail({ status: 'posted', number: 'INV/2026/000001' }) : retail()),
+      'POST /api/sales/invoices/i-1/post': () => {
+        sold = true
+        return json(200, {})
+      },
     })
     open('i-1', closed)
     const postAndClose = await screen.findByRole('button', { name: az['form.action.postClose'] })
     await waitFor(() => expect(document.querySelector('.retail-wide')).not.toBeNull())
     fireEvent.click(postAndClose)
     const { window_, take } = await paymentWindow()
-    fireEvent.change(window_.querySelector('select')!, { target: { value: 'card' } })
+    fireEvent.change(window_.querySelector('select')!, { target: { value: method } })
     fireEvent.click(take)
 
-    await waitFor(() => expect(closed).toHaveBeenCalledTimes(1))
+    expect(await screen.findByRole('button', { name: az['print.receipt.action'] })).toBeTruthy()
+    expect(screen.getByText(az['payment.saved'])).toBeTruthy()
+    expect(screen.getByRole('button', { name: az['payment.newSale'] })).toBeTruthy()
+    expect(document.querySelector('.cash-change')).toBeNull()
+    expect(closed).not.toHaveBeenCalled()
+
+    fireEvent.click(within(document.querySelector<HTMLElement>('.paid-notice')!).getByRole('button', { name: az['print.receipt.close'] }))
+
+    expect(closed).toHaveBeenCalledTimes(1)
   })
 
   it('takes only the whole amount, and says what was typed and what is to pay', async () => {
@@ -290,6 +329,23 @@ describe('posting a retail invoice', () => {
 
     const said = az['retail.pay.amountFormat'].replace('{typed}', '1 000')
     expect(within(window_).getByRole('alert').textContent).toContain(said)
+    expect(posts()).toHaveLength(0)
+  })
+
+  // Decision 217. This window has no form: its button and Ctrl+Enter post by themselves.
+  it.each(['1.250', '23,600'])('posts nothing for %s, which could be a thousand or a fraction', async (typed) => {
+    const { posts } = stubApi({ 'GET /api/sales/invoices/i-1': () => json(200, retail()) })
+    await pressPost()
+    const { window_, take, amount } = await paymentWindow()
+
+    fireEvent.change(amount, { target: { value: typed } })
+    fireEvent.click(take)
+    fireEvent.keyDown(amount, { key: 'Enter', ctrlKey: true })
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    expect(within(window_).getByRole('alert').textContent).toContain(typed)
+    expect(amount.value).toBe(typed)
+    expect(document.activeElement).toBe(amount)
     expect(posts()).toHaveLength(0)
   })
 
@@ -508,6 +564,8 @@ describe('a retail invoice whose payment was taken back', () => {
     open('i-1')
 
     const banner = (await screen.findByText(az['retail.unpaid.banner'])).parentElement!
+    // The band's button is the only one: the bar draws no second yellow one (ERPCO-1023).
+    expect(screen.queryByRole('button', { name: az['form.action.takePayment'] })).toBeNull()
     fireEvent.click(within(banner).getByRole('button', { name: az['retail.unpaid.take'] }))
     expect(await screen.findByRole('dialog', { name: az['payment.title'] })).toBeTruthy()
   })
@@ -546,6 +604,7 @@ describe('a shop’s sale on credit', () => {
     warehouseId = 'w-1',
     patch: Parameters<typeof stored>[0] = {},
     more: Parameters<typeof stubApi>[0] = {},
+    { press = 'journal.action.post', onClose }: { press?: 'journal.action.post' | 'form.action.postClose'; onClose?: () => void } = {},
   ) {
     let done = false
     const api = stubApi({
@@ -558,8 +617,8 @@ describe('a shop’s sale on credit', () => {
       [DEBT]: oldDebt('0.00'),
       ...more,
     })
-    open('i-1')
-    const post = await screen.findByRole('button', { name: az['journal.action.post'] })
+    open('i-1', onClose)
+    const post = await screen.findByRole('button', { name: az[press] })
     await waitFor(() => expect(api.calls.some((call) => call.path === '/api/parties/retail-buyers')).toBe(true))
     await waitFor(() => expect(customer().textContent).toBe('Demo Müştəri MMC'))
     // The answer asked for is not yet the buyers on screen: the field takes its wide form once it holds them.
@@ -645,6 +704,46 @@ describe('a shop’s sale on credit', () => {
     expect(within(window_).queryByRole('button', { name: new RegExp(`^${az['journal.confirm.cancel']}`) })).toBeNull()
     fireEvent.click(within(window_).getByRole('button', { name: new RegExp(az['shopDebt.keep']) }))
     await waitFor(() => expect(screen.queryByRole('dialog', { name: az['payment.title'] })).toBeNull())
+    // ERPCO-1018: left owed, the sale still says it is done.
+    expect(screen.getByText(az['sale.confirmed'])).toBeTruthy()
+    expect(screen.getByRole('button', { name: az['payment.newSale'] })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: az['print.receipt.action'] })).toBeNull()
+  })
+
+  it('after a sale on credit says it is confirmed, offers the invoice and the next sale, and closes when told to (ERPCO-1018)', async () => {
+    const closed = vi.fn()
+    const { api, answer } = await ask('w-1', {}, {}, { press: 'form.action.postClose', onClose: closed })
+    await waitFor(() => expect(answer(az['shopDebt.onDebt'])!.hasAttribute('disabled')).toBe(false))
+    fireEvent.click(answer(az['shopDebt.onDebt'])!)
+
+    expect(await screen.findByText(az['sale.confirmed'])).toBeTruthy()
+    const notice = document.querySelector<HTMLElement>('.paid-notice')!
+    expect(within(notice).getByRole('button', { name: az['form.action.print'] })).toBeTruthy()
+    expect(within(notice).getByRole('button', { name: az['payment.newSale'] })).toBeTruthy()
+    // No money was taken, so there is no payment receipt to offer.
+    expect(within(notice).queryByRole('button', { name: az['print.receipt.action'] })).toBeNull()
+    expect(api.posts()).toHaveLength(1)
+    expect(closed).not.toHaveBeenCalled()
+
+    fireEvent.click(within(notice).getByRole('button', { name: az['print.receipt.close'] }))
+
+    expect(closed).toHaveBeenCalledTimes(1)
+  })
+
+  it('stays after money taken following "post and close" (ERPCO-1018)', async () => {
+    const closed = vi.fn()
+    const payment = { id: 'pay-1', invoiceId: 'i-1', paymentDate: today(), method: 'card', amount: '23.60', currency: 'AZN', kind: 'payment' }
+    const { answer } = await ask('w-1', {}, { 'POST /api/payments/payments': () => json(201, payment) }, { press: 'form.action.postClose', onClose: closed })
+    fireEvent.click(answer(az['shopDebt.takeNow'])!)
+    const window_ = await screen.findByRole('dialog', { name: az['payment.title'] })
+    await waitFor(() => expect(window_.textContent).toContain('INV/2026/000001 təsdiqləndi'))
+
+    fireEvent.submit(window_.querySelector('form')!)
+
+    expect(await screen.findByRole('button', { name: az['print.receipt.action'] })).toBeTruthy()
+    expect(closed).not.toHaveBeenCalled()
+    fireEvent.click(within(document.querySelector<HTMLElement>('.paid-notice')!).getByRole('button', { name: az['print.receipt.close'] }))
+    expect(closed).toHaveBeenCalledTimes(1)
   })
 
   it('offers the receipt of the money taken after a sale on credit', async () => {

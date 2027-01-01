@@ -38,6 +38,7 @@ const short = () =>
 const enough = () => new Response(null, { status: 204 })
 
 const saysDraft = az['form.keptAsDraft']
+const underLine = () => document.querySelector('.line-short p')?.textContent
 const payWindow = () => screen.queryByRole('dialog', { name: az['payment.title'] })
 
 async function pressPost(answers: Parameters<typeof stubApi>[0]) {
@@ -57,12 +58,14 @@ describe('the sale’s form', () => {
   it('opens no money window for goods that are not there, and says which', async () => {
     const api = await pressPost({ 'POST /api/sales/invoices/i-1/stock-check': short })
 
-    const refusal = await screen.findByRole('alertdialog')
-    expect(refusal.textContent).toContain('Süd 1 L (P-1)')
-    // Nothing was tried, so nothing says where the sale stayed.
-    expect(refusal.textContent).not.toContain(saysDraft)
+    await waitFor(() => expect(underLine()).toMatch(/^Anbarda 1( \S+)? qalıb, tələb olunan: 2( \S+)?\.$/))
+    // Said under the line, with no window over it (ERPCO-993).
+    expect(screen.queryByRole('alertdialog')).toBeNull()
     expect(payWindow()).toBeNull()
     expect(screen.getByLabelText('Miqdar 1').getAttribute('aria-invalid')).toBe('true')
+    // What to do is said with it; nothing was saved, so nothing is said of a draft.
+    expect(document.querySelector('.line-short')?.textContent).toContain(az['form.availability.next'])
+    expect(document.querySelector('.line-short')?.textContent).not.toContain(saysDraft)
     expect(api.sent('POST', '/api/sales/invoices/i-1/post')).toHaveLength(0)
   })
 
@@ -121,21 +124,35 @@ describe('the sale’s form', () => {
     fireEvent.change(screen.getByRole('textbox', { name: 'Miqdar 1' }), { target: { value: '7' } })
     fireEvent.click(post)
 
-    await screen.findByRole('alertdialog')
-    const sent = api.sent('POST', '/api/sales/invoices/stock-check')[0].body as { warehouseId: string; lines: { quantity: string }[] }
-    expect(sent.warehouseId).toBe('w-1')
-    expect(sent.lines[0].quantity).toBe('7')
+    // Sooner than the check made while typing, which waits 300 ms: this one is the press's own.
+    type Asked = { warehouseId: string; lines: { quantity: string }[] }
+    const asked = () => api.sent('POST', '/api/sales/invoices/stock-check').map((call) => call.body as Asked)
+    await waitFor(() => expect(asked().map((body) => body.lines[0].quantity)).toContain('7'), { timeout: 150 })
+    expect(asked().at(-1)?.warehouseId).toBe('w-1')
+    await waitFor(() => expect(underLine()).toBeTruthy())
   })
 
-  it('says the sale is a draft when the post is refused after the money was counted', async () => {
-    await pressPost({ 'POST /api/sales/invoices/i-1/stock-check': enough, 'POST /api/sales/invoices/i-1/post': short })
-
+  async function takeTheMoney(answer: () => Response) {
+    await pressPost({ 'POST /api/sales/invoices/i-1/stock-check': enough, 'POST /api/sales/invoices/i-1/post': answer })
     const window_ = await screen.findByRole('dialog', { name: az['payment.title'] })
     const take = within(window_).getByRole<HTMLButtonElement>('button', { name: new RegExp(az['retail.pay.post']) })
     await waitFor(() => expect(take.disabled).toBe(false))
     fireEvent.click(take)
+  }
+
+  it('says the sale is a draft when the post is refused after the money was counted', async () => {
+    await takeTheMoney(() => json(409, { title: 'Refused.', code: 'sales.invoice_empty' }))
 
     await waitFor(() => expect(screen.getByRole('alertdialog').textContent).toContain(saysDraft))
+  })
+
+  it('says goods taken meanwhile under the line, not in a window, and goes there (ERPCO-993)', async () => {
+    await takeTheMoney(short)
+
+    await waitFor(() => expect(document.querySelector('.line-short')?.textContent).toContain(saysDraft))
+    expect(payWindow()).toBeNull()
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Miqdar 1' })))
   })
 
   it('goes on to the money window when the question gets no answer', async () => {

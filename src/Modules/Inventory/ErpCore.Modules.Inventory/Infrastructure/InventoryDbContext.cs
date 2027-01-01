@@ -82,6 +82,13 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
             // A document's own movements: its page, the journal's line counts and what is left of a transfer.
             movement.HasIndex(entity => new { entity.TenantId, entity.DocumentId })
                 .HasDatabaseName("ix_stock_movements_tenant_document_id");
+
+            // The last cost of a product in a warehouse: its newest incoming movement. A receipt cancel asks it while it holds the
+            // supplier's lock, so without this every cancel of that supplier waits for a read of all the products' movements (ERPCO-982).
+            movement.HasIndex(entity => new { entity.TenantId, entity.WarehouseId, entity.ProductId, entity.OccurredAt, entity.LineNo })
+                .IsDescending(false, false, false, true, true)
+                .HasFilter("quantity > 0")
+                .HasDatabaseName("ix_stock_movements_tenant_warehouse_product_incoming");
         });
 
         modelBuilder.Entity<StockBalance>(balance =>

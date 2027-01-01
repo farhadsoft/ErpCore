@@ -5,7 +5,7 @@
 import { createContext, useContext } from 'react'
 
 /** The menu items a refusal can lead to. */
-export type FixScreen = 'settings.company'
+export type FixScreen = 'settings.company' | 'cash.openingMoney'
 
 export const ScreenLinkContext = createContext<(screen: FixScreen) => (() => void) | null>(() => null)
 

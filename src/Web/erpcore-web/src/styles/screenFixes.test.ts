@@ -8,10 +8,10 @@ import { describe, expect, it } from 'vitest'
 
 const read = (name: string) => readFileSync(`${process.cwd()}/src/styles/${name}`, 'utf8')
 
-/** Everything inside a stylesheet's `@media` blocks for a narrow screen: a rule outside them must not satisfy a phone test. */
-function narrow(css: string): string {
+/** Everything inside a stylesheet's `@media` blocks that the query names. */
+function within(css: string, query: RegExp): string {
   let inside = ''
-  for (const at of css.matchAll(/@media[^{]*(?:max-width: 600px|width <= 40rem)[^{]*\{/g)) {
+  for (const at of css.matchAll(query)) {
     const from = at.index + at[0].length
     let end = from
     for (let depth = 1; depth > 0; end++) {
@@ -22,6 +22,9 @@ function narrow(css: string): string {
   }
   return inside
 }
+
+/** The blocks for a narrow screen: a rule outside them must not satisfy a phone test. */
+const narrow = (css: string) => within(css, /@media[^{]*(?:max-width: 600px|width <= 40rem)[^{]*\{/g)
 
 describe('the screens after the look of 26 Dec', () => {
   const components = read('components.css')
@@ -227,4 +230,24 @@ describe('the product list under a field on a phone', () => {
     expect(narrow(read('phone.css'))).toMatch(/\[role='option'\] > :nth-child\(2\)\s*\{[^}]*grid-area: name;/)
     expect(narrow(read('phone.css'))).toMatch(/\.picker-pop\.with-price \.picker-head,[^{]*\{[^}]*display: none;/)
   })
+})
+
+/* ERPCO-1048: the company and print time of a report and of month end are for the paper, and the link to settings is not. */
+it('prints the heading only on paper, and month end without its link to settings', () => {
+  const components = read('components.css')
+  const paper = within(components, /@media print\s*\{/g)
+
+  expect(components).toMatch(/^\.page-print-head\s*\{\s*display: none;/m)
+  expect(paper).toMatch(/\.page-print-head\s*\{\s*display: block;/)
+  expect(paper).toMatch(/\.month-end-state \.link-button\s*\{\s*display: none;/)
+})
+
+/* ERPCO-1040: `.home-link` is full width and comes later in the file, so the way back in the checklist bar needs the stronger rule. */
+it('keeps the way back in the checklist bar to the width of its words', () => {
+  expect(read('components.css')).toMatch(/\.start-bar-row \.start-bar-back\s*\{[^}]*width: auto;/)
+})
+
+/* ERPCO-1068: the question about the balance column was inside a box that scrolled, out of sight at 1280x720. */
+it('gives the table of which column is which no scroll of its own', () => {
+  expect(read('components.css')).toMatch(/^\.import-rows\.column-match\s*\{\s*max-height: none;\s*\}/m)
 })

@@ -17,7 +17,8 @@ namespace ErpCore.IntegrationTests.Sales;
 
 /// <summary>
 /// Names are found when typed without the letters of Azerbaijani (decision 179): invoices and orders in their lists and in the
-/// search box, then the other lists that search by name. The invoice search reads its own index (ERPCO-733).
+/// search box, then the other lists that search by name. The invoice search reads its own index (ERPCO-733), and the invoice list
+/// is searched by goods and total too (decision 221).
 /// </summary>
 public sealed class InvoiceSearchTests(PostgresFixture postgres) : IClassFixture<PostgresFixture>
 {
@@ -51,6 +52,16 @@ public sealed class InvoiceSearchTests(PostgresFixture postgres) : IClassFixture
 
         Assert.Equal([posted], await ListedAsync(sales.Client, "invoices", number.ToLowerInvariant()));
 
+        // Words in any order, each anywhere in the name.
+        Assert.Equal(Sorted(posted, draft), Sorted(await ListedAsync(sales.Client, "invoices", "mmc sefeq")));
+        Assert.Equal([order], await ListedAsync(sales.Client, "orders", "mugan sefeq"));
+        var reordered = await BoxAsync(sales.Client, "mmc mugan");
+        Assert.Equal(Sorted(posted, draft), Sorted(Found(reordered, "invoice")));
+        Assert.Equal([order], Found(reordered, "order"));
+        Assert.Equal([customer], Hits(reordered, "customers"));
+        Assert.Equal([customer], Hits(reordered, "suppliers"));
+        Assert.Empty(await ListedAsync(sales.Client, "invoices", "sefeq other"));
+
         // Renamed, only the posted invoice keeps the old name: it is found by the printed name alone.
         await RenameAsync(sales, customer, "Other Trade");
         Assert.Equal([posted], await ListedAsync(sales.Client, "invoices", "sefeq"));
@@ -67,6 +78,9 @@ public sealed class InvoiceSearchTests(PostgresFixture postgres) : IClassFixture
         var signs = await sales.DraftAsync(await sales.CreateCustomerAsync(@"50%_\ Trade", "3333333333"), warehouse, product, 1m, 10m);
 
         Assert.Equal([accented], await ListedAsync(sales.Client, "invoices", "gulnar"));
+        // Signs stay literal when they are typed as words of their own, in any order.
+        Assert.Equal([signs], await ListedAsync(sales.Client, "invoices", @"trade 50% _\"));
+        Assert.Empty(await ListedAsync(sales.Client, "invoices", "trade 5_"));
         foreach (var typed in new[] { "%", "_", @"\", @"50%_\" })
         {
             Assert.Equal([signs], await ListedAsync(sales.Client, "invoices", typed));
@@ -164,6 +178,79 @@ public sealed class InvoiceSearchTests(PostgresFixture postgres) : IClassFixture
         var box = await BoxAsync(browser, "sefeq");
         Assert.Empty(Found(box, "invoice"));
         Assert.Empty(Found(box, "order"));
+    }
+
+    [Fact]
+    public async Task An_invoice_is_found_by_its_goods_and_by_its_total()
+    {
+        await using var sales = await OpenAsync("search-goods");
+        await using var other = await OpenBesideAsync(sales, "search-goods-other");
+        var warehouse = await sales.Sales.CreateWarehouseAsync();
+        var elsewhere = await sales.CreateWarehouseAsync("B");
+        var plaster = await ProductAsync(sales, "ZQ-88", "Gips Şəfəq 30 kq");
+        var paint = await ProductAsync(sales, "ZQ-99", "Boya");
+        await sales.Sales.ReceiveAsync(warehouse, plaster, 10m, 1m);
+        var customer = await sales.CreateCustomerAsync("Walk-in");
+        // 23 % VAT on top: 12.30 and 1230.00.
+        var small = await sales.DraftAsync(customer, warehouse, plaster, 1m, 10m);
+        await sales.PostAndReadAsync(small);
+        var large = await sales.DraftAsync(customer, warehouse, paint, 1m, 1000m);
+
+        foreach (var typed in new[] { "gips", "GIPS", "sefeq", "30 gips" })
+        {
+            Assert.Equal([small], await ListedAsync(sales.Client, "invoices", typed));
+        }
+
+        foreach (var typed in new[] { "12,30", "12.3" })
+        {
+            Assert.Equal([small], await ListedAsync(sales.Client, "invoices", typed));
+        }
+
+        foreach (var typed in new[] { "1230", "1 230,00", "1.230", "boya" })
+        {
+            Assert.Equal([large], await ListedAsync(sales.Client, "invoices", typed));
+        }
+
+        // Words of two products, a code no row shows, a part of a total, and a number that only the goods' name holds.
+        foreach (var typed in new[] { "gips boya", "zq-88", "12,3 gips", "123", "30" })
+        {
+            Assert.Empty(await ListedAsync(sales.Client, "invoices", typed));
+        }
+
+        // The other filters still hold, as in the window that chooses the invoice to return.
+        var drafts = await sales.Client.GetFromJsonAsync<JsonElement>("/api/sales/invoices?q=gips&status=draft", Ct);
+        Assert.Equal(0, drafts.GetArrayLength());
+        var posted = await sales.Client.GetFromJsonAsync<JsonElement>("/api/sales/invoices?q=gips&kind=invoice&status=posted", Ct);
+        Assert.Equal(1, posted.GetArrayLength());
+
+        // Another company and a member of another shop find neither.
+        var member = await MemberAsync(sales.Handler, sales.Client, "Sales");
+        await RestrictAsync(sales.Handler, member.Email, elsewhere);
+        using var browser = member.Browser;
+        foreach (var typed in new[] { "gips", "12,30" })
+        {
+            Assert.Empty(await ListedAsync(other.Client, "invoices", typed));
+            Assert.Empty(await ListedAsync(browser, "invoices", typed));
+        }
+    }
+
+    /// <summary>
+    /// The goods are asked of each invoice, not gathered first: in a company with 200,000 lines of a common word the gathered list
+    /// outgrows work_mem and is read again for every invoice, 20 seconds for one page. Test-sized data is quick either way.
+    /// </summary>
+    [Fact]
+    public async Task The_goods_of_a_search_are_asked_of_each_invoice()
+    {
+        var sent = new SearchCommands();
+        await using var sales = await OpenAsync(
+            "search-goods-form",
+            services => services.ConfigureDbContext<SalesDbContext>(options => options.AddInterceptors(sent)));
+        await ProductAsync(sales, "ZQ-88", "Gips 30 kq");
+
+        await ListedAsync(sales.Client, "invoices", "gips");
+
+        var (text, _) = Assert.Single(sent.All);
+        Assert.Matches(@"EXISTS \(\s+SELECT 1\s+FROM sales\.invoice_lines AS (\w+)\s+WHERE \1\.invoice_id = i\.id AND ", text);
     }
 
     [Fact]
@@ -280,6 +367,26 @@ public sealed class InvoiceSearchTests(PostgresFixture postgres) : IClassFixture
         var product = await sales.Sales.CreateProductAsync();
         await sales.Sales.ReceiveAsync(warehouse, product, 100m, 1m);
         return (warehouse, product);
+    }
+
+    private static async Task<Guid> ProductAsync(Company company, string code, string name)
+    {
+        var response = await company.Sales.PostJsonAsync(
+            "/api/metadata/records/product",
+            new
+            {
+                data = new Dictionary<string, object?>
+                {
+                    ["code"] = code,
+                    ["name"] = name,
+                    ["kind"] = "goods",
+                    ["unit"] = "C62",
+                    ["vatRate"] = "23",
+                    ["isActive"] = true,
+                },
+            });
+        Assert.True(response.StatusCode == HttpStatusCode.Created, await response.Content.ReadAsStringAsync(Ct));
+        return (await response.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetGuid();
     }
 
     private static async Task<Guid> OrderAsync(Company company, Guid customer, Guid product, Guid? warehouse = null)

@@ -178,7 +178,7 @@ describe('price file', () => {
       problem(422, 'metadata.import_rows_invalid', {
         counts: { total: 200, invalid: 150 },
         rows: [
-          { row: 2, errors: [{ column: 2, code: 'catalog.price_file.price_ambiguous', message: 'x', typed: '1,200' }] },
+          { row: 2, errors: [{ column: 2, code: 'catalog.price_file.price_ambiguous', message: 'x', typed: '1.200', meant: ['1200', '1.2'] }] },
           { row: 3, errors: [{ code: 'metadata.import_duplicate_row', message: 'x', rows: [3, 7] }] },
           { row: 4, errors: [{ code: 'catalog.price_file.product_unknown', message: 'x', typed: '1', meant: ['00001'] }] },
           { row: 6, errors: [{ code: 'metadata.import_code_two_ways', message: 'x', typed: '101', meant: ['00101'] }] },
@@ -193,9 +193,10 @@ describe('price file', () => {
     expect(alert.textContent).toContain(az['priceSetting.file.rowsRefused'].replace('{invalid}', '150'))
     expect(alert.textContent).toContain(az['priceSetting.file.rowsShown'].replace('{shown}', '5'))
     const [, first, second, zeros, twoWays, third] = within(dialog).getAllByRole('row')
-    expect(first.textContent).toContain(
-      `${az['priceSetting.file.row.priceAmbiguous']} ${az['import.row.typed'].replace('{value}', '1,200')}`,
-    )
+    // What to write is in the sentence, with the company's decimal mark, and is not offered as a code (decision 217).
+    const write = az['priceSetting.file.row.priceAmbiguous'].replace('{whole}', '1200').replace('{fraction}', '1,2')
+    expect(first.textContent).toContain(`${write} ${az['import.row.typed'].replace('{value}', '1.200')}`)
+    expect(first.textContent).not.toContain(az['import.row.lostZeros'].split('{codes}')[0])
     expect(first.textContent).toContain(az['import.columnNumber'].replace('{number}', '2'))
     expect(second.textContent).toContain(az['priceSetting.file.row.duplicate'].replace('{rows}', '7'))
     expect(zeros.textContent).toContain(
@@ -282,6 +283,9 @@ describe('matching the columns of a price file', () => {
   })
   const columns = json({
     rows: 1,
+    headerRow: 1,
+    firstRows: [{ row: 1, cells: ['Artikul', 'Qiymət'] }],
+    totals: [],
     columns: [column(1, 'Artikul', { field: 'Kod' }), column(2, 'Qiymət', { problem: 'unknown' })],
     fields: [
       { name: 'Kod', label: 'Kod', needed: false },
@@ -317,5 +321,46 @@ describe('matching the columns of a price file', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     const loads = sent.filter((s) => s.method === 'POST' && s.path === '/api/catalog/price-setting/import')
     expect(loads.map((s) => new URLSearchParams(s.query).get('columns'))).toEqual([null, '1:Kod,2:retail'])
+  })
+
+  /* ERPCO-995: prices are loaded without a check, so what was left out is said once the draft is made. */
+  it('says which rows were left out before it opens the draft', async () => {
+    const sent = stubServer(() => json({ id: 'd-9', headerRow: 3, totals: [{ row: 9, word: 'Cəmi' }] }))
+    show()
+    const dialog = await loadFile()
+
+    // While the file loads, the busy line is a status too.
+    await within(dialog).findByText(az['priceSetting.file.made'])
+    const said = within(dialog).getByRole('status')
+    expect(said.textContent).toContain('(1–2)')
+    expect(said.textContent).toContain('(9)')
+    expect(sent.some((s) => s.path.endsWith('/documents/d-9'))).toBe(false)
+    fireEvent.click(within(dialog).getByRole('button', { name: az['priceSetting.file.open'] }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await waitFor(() => expect(sent.some((s) => s.path.endsWith('/documents/d-9'))).toBe(true))
+  })
+
+  /* ERPCO-996: prices are loaded without a check, so columns read from memory are said, and can be changed before the load. */
+  it('says that the columns were read as before, before it opens the draft', async () => {
+    stubServer(() => json({ id: 'd-9', headerRow: 1, totals: [], remembered: true }))
+    show()
+    const dialog = await loadFile()
+
+    // While the file loads, the busy line is a status too.
+    await within(dialog).findByText(az['priceSetting.file.made'])
+    expect(within(dialog).getByRole('status').textContent).toContain(az['columnMatch.remembered'])
+  })
+
+  it('opens the columns before the load, so that a remembered choice can be changed', async () => {
+    const sent = stubServer(() => json({ id: 'd-9' }), undefined, true, () => columns.clone())
+    show()
+    const dialog = await openDialog()
+    const input = within(dialog).getByLabelText(az['import.choose'], { selector: 'input' })
+    expect(within(dialog).queryByRole('button', { name: az['columnMatch.change'] })).toBeNull()
+    fireEvent.change(input, { target: { files: [new File(['Kod,Satış\np-1,12\n'], 'prices.csv')] } })
+
+    fireEvent.click(await within(dialog).findByRole('button', { name: az['columnMatch.change'] }))
+    await within(dialog).findByRole('table', { name: az['columnMatch.columns'] })
+    expect(sent.some((s) => s.method === 'POST' && s.path === '/api/catalog/price-setting/import')).toBe(false)
   })
 })

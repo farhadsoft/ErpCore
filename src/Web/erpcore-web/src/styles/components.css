@@ -1709,7 +1709,9 @@ fieldset.form-body {
   background: var(--surface);
 }
 
-/* The sale's header: narrower columns, three to a row at 1280px, so the first line is on the first screen (ERPCO-888). */
+/* The header of a sale and of a price document: narrower columns, three to a row at 1280px, so the lines start on the first screen
+   (ERPCO-888, ERPCO-1038). */
+.document-fields.price-header,
 .document-fields.invoice-header {
   grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
 }
@@ -1769,6 +1771,30 @@ fieldset.form-body {
   .document-fields > .retail-customer.retail-wide {
     grid-column: span 2;
   }
+}
+
+/* The price types are several buttons: on a wide screen they take two columns and stay on one row. */
+@media (min-width: 1024px) {
+  .price-header > .price-types-field {
+    grid-column: span 2;
+  }
+}
+
+/* How many products, and what the columns under it mean, on one row where it fits. */
+.price-lines-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-3);
+}
+
+.price-lines-head > :is(h3, p) {
+  margin-block: 0;
+}
+
+/* Enter and the arrows go down a column of figures: the next box stops above the sticky key bar, not under it (ERPCO-1038). */
+.document-lines input[inputmode='decimal'] {
+  scroll-margin-block-end: 6rem;
 }
 
 /* The order an invoice was made from: its number, then the button that opens it (ERPCO-584). */
@@ -1932,6 +1958,11 @@ fieldset.form-body {
 .line-short p {
   margin: var(--space-2) 0 0;
   color: var(--error);
+}
+
+/* The next step and the kept draft, under the first short line, are advice and not a second fault. */
+.line-short p + p {
+  color: inherit;
 }
 
 .line-short-actions {
@@ -2540,6 +2571,12 @@ td .line-stock {
   background: var(--accent-tint);
 }
 
+/* "Not found", above the line that offers to create what was typed. */
+.picker-none {
+  padding: var(--space-1) var(--space-3);
+  color: var(--muted);
+}
+
 /* A product on a document line: code, name and unit in columns, with a heading above and the keys below (GH #821). */
 .picker-pop {
   position: absolute;
@@ -2652,6 +2689,7 @@ td .line-stock {
 }
 
 .picker-pop .stock-cell,
+.selection-rows .payee-choice :is(th, td):last-child,
 .selection-rows :is(th.amount, td.stock-cell, td.price-cell) {
   text-align: end;
 }
@@ -3025,7 +3063,10 @@ td .line-stock {
   color: var(--red);
 }
 
-:is(.import-counts li:is(.import-new, .import-created):not(.none) .ico, tr:is(.import-new, .import-created) .import-outcome) {
+:is(
+  .import-counts li:is(.import-new, .import-created, .import-role, .import-roleAdded):not(.none) .ico,
+  tr:is(.import-new, .import-created, .import-role, .import-roleAdded) .import-outcome
+) {
   color: var(--green);
 }
 
@@ -3092,7 +3133,65 @@ td .line-stock {
   font-size: var(--text-13);
 }
 
-/* Which column of a file is which field (ERPCO-960). */
+/* The row the column names are in, and the first rows of the file to pick another (ERPCO-995). */
+.header-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+  margin: var(--space-2) 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--rule);
+  background: var(--sunken);
+}
+
+.header-pick {
+  margin: 0 0 var(--space-2);
+  border: 1px solid var(--rule);
+  overflow-x: auto;
+  font-size: var(--text-13);
+}
+
+.header-pick p {
+  margin: var(--space-2);
+}
+
+.header-pick td {
+  max-width: 10rem;
+  text-align: start;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.header-pick label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.header-pick tr.above td {
+  color: var(--ink-3);
+}
+
+.header-pick tr.chosen td {
+  background: var(--current);
+  font-weight: 600;
+}
+
+.check.total-rows {
+  margin: var(--space-3) 0;
+}
+
+.left-out {
+  margin: var(--space-2) 0;
+}
+
+/* Which column of a file is which field (ERPCO-960). Every column is in sight: the page scrolls, not the table. */
+.import-rows.column-match {
+  max-height: none;
+}
+
 .column-match :is(th, td) {
   overflow-wrap: anywhere;
 }
@@ -4611,6 +4710,11 @@ tr.total .stock-states {
   font-weight: 600;
 }
 
+/* The way back takes only its own words: the home page's links are full width, and that squeezed the count onto two lines. */
+.start-bar-row .start-bar-back {
+  width: auto;
+}
+
 .start-bar-saved {
   display: flex;
   align-items: center;
@@ -5159,6 +5263,21 @@ tr.total .stock-states {
 
 .books-print-note {
   display: none;
+}
+
+/* Company and print time of a report or of month end: on paper only (ERPCO-1048). */
+.page-print-head {
+  display: none;
+}
+
+@media print {
+  .page-print-head {
+    display: block;
+  }
+
+  .page-print-head p {
+    margin: 0;
+  }
 }
 
 @media print {
@@ -6206,6 +6325,32 @@ li .problem-list > * {
     font-size: 13pt;
     font-weight: 700;
   }
+
+  /* A copy that lists the goods (ERPCO-1026) is set closer, so that both copies of an ordinary sale stay on one sheet. */
+  .print-goods .print-facts {
+    margin-block-start: 3mm;
+  }
+
+  .print-goods .print-facts :is(th, td) {
+    padding-block: 0.6mm;
+  }
+
+  .print-goods .print-lines {
+    margin-block: 2mm 0;
+  }
+
+  .print-goods .print-lines td {
+    padding-block: 0.4mm;
+  }
+
+  .print-goods .print-signatures {
+    margin-block-start: 5mm;
+  }
+
+  .print-copy + .print-goods {
+    margin-block-start: 4mm;
+    padding-block-start: 4mm;
+  }
 }
 
 /* What the company owes suppliers: the figure and, beside it, what can be done with it. */
@@ -6267,6 +6412,12 @@ li .problem-list > * {
 
 .supplier-pay-amount input {
   flex: 1 1 8rem;
+}
+
+/* What is wrong with the sum takes its own line, under the box and its button, and does not push the button down. */
+.supplier-pay-amount small {
+  flex-basis: 100%;
+  order: 1;
 }
 
 .supplier-pay-owed {
@@ -6495,6 +6646,26 @@ li .problem-list > * {
   font-weight: 600;
 }
 
+/* A till the program has below zero: the difference is money not recorded, neither short nor over (decision 222). */
+.till-count-result.unrecorded {
+  border-inline-start: 4px solid var(--amber);
+}
+
+/* The question before cash above what the till holds is paid. */
+.till-ask {
+  padding-bottom: 4px;
+}
+
+.till-ask-title {
+  margin: 0 0 8px;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.till-ask .dialog-summary-total dd {
+  color: var(--red);
+}
+
 .till-count-rows {
   list-style: none;
 }
@@ -6534,4 +6705,152 @@ li .problem-list > * {
 
 .day-shop > .day-count {
   margin: 0;
+}
+
+/* Month end (decision 210): one month, seven checks side by side, and what to look at before closing. */
+.month-end-month {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.month-end-month strong {
+  min-width: 130px;
+  text-align: center;
+}
+
+.month-end-state,
+.month-end-note {
+  font-size: var(--text-13);
+}
+
+.month-end-note {
+  color: var(--ink-2);
+}
+
+.month-end-title {
+  margin-block: var(--space-4) var(--space-2);
+  font-size: var(--text-15);
+}
+
+.month-end-ok {
+  color: var(--green);
+  font-weight: 600;
+}
+
+.month-end-bad {
+  color: var(--red);
+  font-weight: 700;
+}
+
+.month-end-bad .link-button {
+  color: inherit;
+  font-weight: inherit;
+}
+
+.month-end-result > span {
+  white-space: nowrap;
+}
+
+.journal .journal-table.month-end-checks tbody tr.month-end-differs td {
+  background: var(--red-tint);
+}
+
+.month-end-parts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+}
+
+.month-end-accounts {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+}
+
+.month-end-todo {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3) var(--space-5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-13);
+}
+
+/* Tills below zero and counts that differ take the whole line, one row each (decision 222). */
+.month-end-todo > .month-end-wide {
+  flex: 1 1 100%;
+}
+
+.month-end-rows {
+  inline-size: 100%;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.month-end-rows li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 16px;
+  padding: 4px 0;
+  border-block-start: 1px solid var(--rule);
+}
+
+.month-end-rows li > span:last-child {
+  font-variant-numeric: tabular-nums;
+}
+
+.month-end-rows small {
+  display: block;
+  color: var(--ink-2);
+}
+
+.month-end-look {
+  display: inline-block;
+  color: var(--amber);
+}
+
+@media print {
+  .month-end-controls,
+  .month-end-parts {
+    display: none;
+  }
+
+  .month-end .link-button {
+    color: inherit;
+    text-decoration: none;
+  }
+
+  /* The way to the settings screen is no part of the sheet (ERPCO-1048). */
+  .month-end-state .link-button {
+    display: none;
+  }
+}
+
+/* An account and what is read of it is one name: it does not break where there is room. */
+@media screen and (min-width: 601px) {
+  .month-end-journal {
+    white-space: nowrap;
+  }
+}
+
+/* What is still open before the books are closed (decision 224): a line each, its links under it. */
+.closing-open {
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.closing-open li {
+  padding: var(--space-2) 0;
+  border-block-start: 1px solid var(--rule);
+}
+
+.closing-open li > span:first-child {
+  display: block;
+  font-variant-numeric: tabular-nums;
 }

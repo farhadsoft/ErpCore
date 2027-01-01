@@ -61,7 +61,7 @@ export function PriceTable({
   }
 
   return (
-    <table className="document-lines" data-cards {...table.tableProps}>
+    <table className="document-lines price-lines" data-cards {...table.tableProps}>
       <thead>
         <tr>
           {head('form.line.no')}
@@ -110,7 +110,7 @@ export function PriceTable({
                 />
               )}
             </td>
-            <td data-label={t('form.line.unit')}>{row.unit ? unitName(intl, row.unit) : missing}</td>
+            <td data-price="unit" data-label={t('form.line.unit')}>{row.unit ? unitName(intl, row.unit) : missing}</td>
             {listIds.flatMap((listId) => {
               const value = row.cells[listId] ?? ''
               const skipped = value.trim() !== '' && skipsZero(value, zeroPricesOff)
@@ -119,7 +119,7 @@ export function PriceTable({
                 n: index + 1,
               })
               const cell = (
-                <td key={`${listId}:new`} data-list={listId} className="amount" data-label={settled ? listName(listId) : t('priceSetting.card.new', { list: listName(listId) })}>
+                <td key={`${listId}:new`} data-list={listId} data-price={settled ? undefined : 'new'} className="amount" data-label={settled ? listName(listId) : t('priceSetting.card.new', { list: listName(listId) })}>
                   {readOnly ? (
                     value === '' ? (
                       missing
@@ -145,6 +145,7 @@ export function PriceTable({
                 : [
                     <td
                       key={`${listId}:now`}
+                      data-price="now"
                       className="amount muted"
                       data-label={t('priceSetting.card.current', { list: listName(listId) })}
                     >

@@ -11,12 +11,14 @@ import { EmployeeDialogs } from '../employees/EmployeePicker'
 import { MoneyText, useDisplayFormat } from '../i18n/displayFormat'
 import { formatDate, formatQuantity } from '../i18n/format'
 import { message, type MessageKey } from '../i18n/locale'
+import { useCompanyDate } from '../today'
 import { totalsByCurrency } from '../journal/decimal'
 import { WarnIcon, ZeroCostNote } from '../journal/ZeroCostNote'
 import { quantityText } from '../reporting/quantityText'
 import { SeriesText } from '../series/SeriesText'
 import { getStockDocument, type DocumentKind, type StockDocument, type StockDocumentLine } from './api'
 import { CancelledReceiptNotice, CancelReceiptButton } from './CancelReceipt'
+import { SalePriceNote, useSalePrices } from './salePrice'
 import {
   CancelledNotice,
   CancelQuestion,
@@ -182,6 +184,10 @@ function Posted({
   const title = document.number ? `${text(TITLES[kind])} ${document.number}` : text(TITLES[kind])
   const date = formatDate(document.documentDate, format)
   const unitCosts = document.lines.some((line) => line.unitCost != null)
+  // A delivery that brought goods in dearer than they sell for today. A cancelled one brought none.
+  const comparing = kind === 'receipt' && !cancelled && unitCosts
+  const { today } = useCompanyDate(undefined, comparing)
+  const salePriceNote = useSalePrices(document.lines, today, comparing)
   // A receipt's unit cost is what was typed; an issue or a transfer shows the average the stock left at.
   const unitCostLabel: MessageKey = kind === 'receipt' || opening ? 'posting.unitCost' : 'journal.column.unitCost'
   const totals = document.lines.flatMap((line) => (line.totalCost ? [line.totalCost] : []))
@@ -309,32 +315,36 @@ function Posted({
             </tr>
           </thead>
           <tbody>
-            {document.lines.map((line, index) => (
-              <tr key={line.lineNo}>
-                <td data-card="index">{line.lineNo}</td>
-                <td data-card="title" data-label={text('form.line.product')}>
-                  <ProductName product={products[line.productId]} />
-                  {series.has(line.characteristicId ?? '') && <SeriesText name={series.get(line.characteristicId!)!} />}
-                  {cancelling.moved.includes(index) && (
-                    <small className="field-note">{text('openingStock.note.movedLater')}</small>
+            {document.lines.map((line, index) => {
+              const aboveSale = salePriceNote(line.productId, line.unitCost)
+              return (
+                <tr key={line.lineNo}>
+                  <td data-card="index">{line.lineNo}</td>
+                  <td data-card="title" data-label={text('form.line.product')}>
+                    <ProductName product={products[line.productId]} />
+                    {series.has(line.characteristicId ?? '') && <SeriesText name={series.get(line.characteristicId!)!} />}
+                    {cancelling.moved.includes(index) && (
+                      <small className="field-note">{text('openingStock.note.movedLater')}</small>
+                    )}
+                  </td>
+                  <td className="amount" data-label={text('posting.quantity')}>
+                    {quantityText(intl, format, line.quantity, products[line.productId]?.unit ?? null)}
+                  </td>
+                  {unitCosts && (
+                    <td className="amount" data-label={text(unitCostLabel)}>
+                      {line.unitCost != null ? formatQuantity(line.unitCost, format) : missing}
+                      {costsNothing(kind, line) && <ZeroCostNote />}
+                      {aboveSale && <SalePriceNote said={aboveSale} productId={line.productId} openItem={openItem} />}
+                    </td>
                   )}
-                </td>
-                <td className="amount" data-label={text('posting.quantity')}>
-                  {quantityText(intl, format, line.quantity, products[line.productId]?.unit ?? null)}
-                </td>
-                {unitCosts && (
-                  <td className="amount" data-label={text(unitCostLabel)}>
-                    {line.unitCost != null ? formatQuantity(line.unitCost, format) : missing}
-                    {costsNothing(kind, line) && <ZeroCostNote />}
-                  </td>
-                )}
-                {totalCosts && (
-                  <td className="amount" data-label={text('journal.column.totalCost')}>
-                    {line.totalCost ? <MoneyText amount={line.totalCost.amount} currency={line.totalCost.currency} /> : missing}
-                  </td>
-                )}
-              </tr>
-            ))}
+                  {totalCosts && (
+                    <td className="amount" data-label={text('journal.column.totalCost')}>
+                      {line.totalCost ? <MoneyText amount={line.totalCost.amount} currency={line.totalCost.currency} /> : missing}
+                    </td>
+                  )}
+                </tr>
+              )
+            })}
           </tbody>
         </table>
       </div>

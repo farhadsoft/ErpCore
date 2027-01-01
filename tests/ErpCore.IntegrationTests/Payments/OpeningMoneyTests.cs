@@ -102,6 +102,7 @@ public sealed class OpeningMoneyTests(PostgresFixture postgres, RefundHost host)
             sales.OpeningAsync("1.00", "bank", date: start.AddDays(1)), HttpStatusCode.BadRequest, "payments.opening_date_invalid");
         await RefusedAsync(sales.OpeningAsync("1.00", "card"), HttpStatusCode.BadRequest, "payments.method_invalid");
         await RefusedAsync(sales.OpeningAsync("-1.00", "bank"), HttpStatusCode.BadRequest, "payments.amount_invalid");
+        await RefusedAsync(sales.OpeningAsync("1.250", "bank"), HttpStatusCode.BadRequest, "payments.amount_mark");
 
         // With two shops the figure has to say whose till it is.
         await sales.CreateWarehouseAsync("SHOPB");

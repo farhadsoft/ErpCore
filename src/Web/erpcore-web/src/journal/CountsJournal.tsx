@@ -13,6 +13,7 @@ import { LIST_EXPORTS } from '../reporting/api'
 import { PeriodPopover, STATUS_OPTIONS, StatusSelect, WarehouseSelect } from './JournalFilters'
 import type { JournalActions } from './JournalToolbar'
 import { JournalView } from './JournalView'
+import { linkedPeriod, type ListLink } from './listLink'
 import { ALL_TIME, type PeriodChoice } from './period'
 import { pagerOf, seenCount, useJournal } from './useJournal'
 import { usePeriodRange } from '../today'
@@ -21,12 +22,21 @@ import { usePeriodRange } from '../today'
  * The stock count journal. A count is posted from its form, where its lines are on screen: posting adjusts stock and
  * cannot be undone.
  */
-export function CountsJournal({ onOpen, onCreate }: { onOpen: (id: string) => void; onCreate?: () => void }) {
+export function CountsJournal({
+  onOpen,
+  onCreate,
+  initial,
+}: {
+  onOpen: (id: string) => void
+  onCreate?: () => void
+  /** A link's own start: the unfinished counts up to a day. */
+  initial?: ListLink
+}) {
   const intl = useIntl()
   const format = useDisplayFormat()
   const warehouses = useWarehouses()
-  const [period, setPeriod] = useState<PeriodChoice>(ALL_TIME)
-  const [status, setStatus] = useState<'draft' | 'posted' | ''>('')
+  const [period, setPeriod] = useState<PeriodChoice>(() => linkedPeriod(initial) ?? ALL_TIME)
+  const [status, setStatus] = useState<'draft' | 'posted' | ''>(initial?.drafts ? 'draft' : '')
   const [warehouseId, setWarehouseId] = useState('')
   const [selected, setSelected] = useState<string | null>(null)
   const [sheet, setSheet] = useState(false)

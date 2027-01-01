@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { IntlProvider } from 'react-intl'
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
@@ -216,6 +218,23 @@ describe('the price setting screen (GH #775 PR D)', () => {
     })
   })
 
+  it('starts a draft without the cost list, which is added by hand (decision 222)', async () => {
+    const lists = [{ id: 'cost', name: 'Maya', isDefault: false, currency: 'AZN', standardKind: 'cost' }, ...LISTS]
+    const sent = stubServer((request) => (request.path === '/api/catalog/price-lists' ? json(lists) : undefined))
+    show()
+    await newDraft()
+
+    fireEvent.click(screen.getByRole('button', { name: az['priceSetting.product.row'].replace('{n}', '1') }))
+    expect(screen.queryByRole('button', { name: az['priceSetting.priceType.remove'].replace('{name}', 'Maya') })).toBeNull()
+    fireEvent.change(cell('Topdan', 1), { target: { value: '9,5' } })
+    fireEvent.click(button(az['record.save']))
+
+    await waitFor(() => expect(sent.some((request) => request.method === 'POST')).toBe(true))
+    expect(sent.find((request) => request.method === 'POST')?.body).toMatchObject({ priceListIds: ['retail', 'trade'] })
+    fireEvent.click(screen.getByRole('button', { name: `${az['priceSetting.priceType.add']} ▾` }))
+    expect(await screen.findByRole('menuitem', { name: 'Maya' })).toBeTruthy()
+  })
+
   it('fills all products, and locks the form while the request runs', async () => {
     let release = () => {}
     const held = new Promise<void>((resolve) => (release = resolve))
@@ -237,6 +256,79 @@ describe('the price setting screen (GH #775 PR D)', () => {
     expect(fills(sent)[0].search.get('mode')).toBe('all')
     expect(fills(sent)[0].search.getAll('priceListId')).toEqual(['retail', 'trade'])
     expect(button(az['record.save']).disabled).toBe(false)
+  })
+
+  it('goes with Enter and the arrows to the same price type of the next line (decision 222)', async () => {
+    stubServer()
+    show()
+    await newDraft()
+    await fillFrom(az['priceSetting.fill.all'])
+    await screen.findByText(az['priceSetting.products'].replace('{n}', '2'))
+    const press = (key: string) => fireEvent.keyDown(window.document.activeElement!, { key })
+
+    cell('Topdan', 1).focus()
+    press('Enter')
+    expect(window.document.activeElement).toBe(cell('Topdan', 2))
+    // The last line has none under it: the cursor stays in its box.
+    press('ArrowDown')
+    expect(window.document.activeElement).toBe(cell('Topdan', 2))
+    press('ArrowUp')
+    expect(window.document.activeElement).toBe(cell('Topdan', 1))
+    press('ArrowDown')
+    expect(window.document.activeElement).toBe(cell('Topdan', 2))
+  })
+
+  it('stops the box it goes to above the key bar at the foot', () => {
+    // jsdom has no layout: without this rule the sixth line of a 720px screen took the cursor under the bar.
+    const css = readFileSync(resolve(process.cwd(), 'src/styles/components.css'), 'utf8')
+    expect(css).toContain(".document-lines input[inputmode='decimal'] {\n  scroll-margin-block-end: 6rem;\n}")
+  })
+
+  it('leaves Enter in the product box to the product, and Ctrl+Enter in a price to posting', async () => {
+    stubServer()
+    show()
+    await newDraft()
+    await fillFrom(az['priceSetting.fill.all'])
+    await screen.findByText(az['priceSetting.products'].replace('{n}', '2'))
+
+    const product = screen.getByRole('button', { name: az['priceSetting.product.row'].replace('{n}', '1') })
+    product.focus()
+    fireEvent.keyDown(product, { key: 'Enter' })
+    expect(window.document.activeElement).toBe(product)
+
+    fireEvent.change(cell('Satış', 1), { target: { value: '12' } })
+    cell('Satış', 1).focus()
+    fireEvent.keyDown(cell('Satış', 1), { key: 'Enter', ctrlKey: true })
+    expect(await screen.findByRole('alertdialog')).toBeTruthy()
+  })
+
+  it('gives every price type of a line a row of its own on a phone: the current price, then the new one', async () => {
+    stubServer()
+    show()
+    await newDraft()
+
+    const cells = [...window.document.querySelectorAll<HTMLElement>('.price-lines tbody tr:first-child td[data-price]')]
+    const label = (key: 'priceSetting.card.current' | 'priceSetting.card.new', list: string) => az[key].replace('{list}', list)
+    expect(cells.map((found) => [found.dataset.price, found.dataset.label])).toEqual([
+      ['unit', az['form.line.unit']],
+      ['now', label('priceSetting.card.current', 'Satış')],
+      ['new', label('priceSetting.card.new', 'Satış')],
+      ['now', label('priceSetting.card.current', 'Topdan')],
+      ['new', label('priceSetting.card.new', 'Topdan')],
+    ])
+    // jsdom has no layout, so the columns are read from the stylesheet; the pictures are in the pull request.
+    const phone = readFileSync(resolve(process.cwd(), 'src/styles/phone.css'), 'utf8')
+    for (const [part, column] of [['unit', '1 / -1'], ['now', '1'], ['new', '2']]) {
+      expect(phone).toContain(`.price-lines[data-cards] tbody td[data-price='${part}'] {\n    grid-column: ${column};\n  }`)
+    }
+  })
+
+  it('shows no empty number on a draft: the room goes to the lines', async () => {
+    stubServer()
+    show()
+    await newDraft()
+
+    expect(screen.queryByRole('textbox', { name: az['journal.column.number'] })).toBeNull()
   })
 
   it('fills by product group and by missing price with the chosen request', async () => {
@@ -435,6 +527,16 @@ describe('the price setting screen (GH #775 PR D)', () => {
     expect(screen.queryByRole('button', { name: az['priceSetting.date.today'] })).toBeNull()
   })
 
+  it('refuses the day before today at once: the server counts the same day, the company\'s', async () => {
+    const sent = stubServer(undefined, document('draft', { documentDate: '2026-12-23' }))
+    showInWindow()
+
+    expect(await screen.findByRole('button', { name: az['priceSetting.date.today'] })).toBeTruthy()
+    expect(postButton().getAttribute('aria-disabled')).toBe('true')
+    fireEvent.click(postButton())
+    expect(sent.some((request) => request.path.endsWith('/post') || request.path.endsWith('/check'))).toBe(false)
+  })
+
   it('posts again after past dates are switched on for a date the server refused', async () => {
     let allowPastDates = false
     stubServer(
@@ -443,8 +545,8 @@ describe('the price setting screen (GH #775 PR D)', () => {
         if (request.path.endsWith('/post')) return json({ code: 'catalog.price_date_past' }, 422)
         return undefined
       },
-      // Yesterday: the server counts in UTC, so only it can refuse this day.
-      document('draft', { documentDate: '2026-12-23' }),
+      // Today on this screen: midnight has passed since it was opened, so only the server can refuse this day.
+      document('draft', { documentDate: '2026-12-24' }),
     )
     const comeBack = showInWindow()
     await waitFor(() => expect(postButton().getAttribute('aria-disabled')).not.toBe('true'))

@@ -55,16 +55,20 @@ type Props = {
   onReverse: (move: Move) => void
   /** The one day shown at first (a search hit); the months stay a choice away. */
   initialDate?: string
+  /** Shows last month at first. */
+  lastMonth?: boolean
 }
 
 /** The money moved and the owner's money of this month or the last, with what each sum did to the tills and the bank. */
-export function MoneyMoves({ till, today, whole, currency, version, onReverse, initialDate }: Props) {
+export function MoneyMoves({ till, today, whole, currency, version, onReverse, initialDate, lastMonth }: Props) {
   const intl = useIntl()
   const format = useDisplayFormat()
   const { user } = useAuth()
   const reason = useReason('journal.forbidden')
   const label = (key: MessageKey) => intl.formatMessage(message(key))
-  const [period, setPeriod] = useState<(typeof PERIODS)[number] | 'day'>(initialDate ? 'day' : 'thisMonth')
+  const [period, setPeriod] = useState<(typeof PERIODS)[number] | 'day'>(
+    initialDate ? 'day' : lastMonth ? 'lastMonth' : 'thisMonth',
+  )
   const range =
     period === 'day'
       ? { from: initialDate ?? null, to: initialDate ?? null }

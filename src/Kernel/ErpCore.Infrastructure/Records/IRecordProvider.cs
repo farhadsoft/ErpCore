@@ -88,11 +88,25 @@ public interface IRecordProvider
         throw new NotSupportedException($"'{Entity}' cannot be imported from a file.");
 
     /// <summary>
+    /// How many digits the value of a code field has when it is written with digits only, where the row's country, or without one the
+    /// company's <paramref name="country"/>, fixes that. Null, the default, means nothing says it, so a number cell of a spreadsheet may
+    /// have lost the zeros its value starts with and nobody would see it.
+    /// </summary>
+    int? DigitsOf(string field, JsonObject data, string country) => null;
+
+    /// <summary>
     /// For each of <paramref name="rows"/>, in their order, whether the company already has the record it describes, and which other
     /// rows describe the same one. Only an entity that can be imported from a file implements this.
     /// </summary>
     Task<IReadOnlyList<RecordMatch>> FindExistingAsync(IReadOnlyList<JsonObject> rows, CancellationToken ct) =>
         throw new NotSupportedException($"'{Entity}' cannot be imported from a file.");
+
+    /// <summary>
+    /// Makes the record of a <see cref="RecordMatch.Joins"/> one of this entity too, and changes nothing else in it; false when it is
+    /// one already. Only an entity that shares its rows with another one implements this.
+    /// </summary>
+    Task<Result<bool>> JoinAsync(Guid id, CancellationToken ct) =>
+        throw new NotSupportedException($"'{Entity}' shares its records with no other entity.");
 
     /// <summary>
     /// The folders that <paramref name="paths"/> name, such as product groups; a path is the folder names from the top down, as a file
@@ -133,7 +147,16 @@ public sealed record RecordMatch(ExistingRecord? Existing, Error? Problem, IRead
 
     /// <summary>What else the module says of the row: a warning it may be saved with, or a reason it may not.</summary>
     public IReadOnlyList<RecordNote> Notes { get; init; } = [];
+
+    /// <summary>The record of another entity the row describes, which can be made one of this entity as well; null for most rows.</summary>
+    public RecordJoin? Joins { get; init; }
 }
+
+/// <summary>
+/// A record of another entity that can be made one of this entity too: a supplier that becomes a customer as well. <c>Otherwise</c> is
+/// what a row says when nobody was shown that this would happen.
+/// </summary>
+public sealed record RecordJoin(ExistingRecord Record, string Name, Error Otherwise);
 
 /// <summary>
 /// One thing a module says of a row of a file: whether it keeps the file from being loaded, and the indexes of the other rows it speaks of.

@@ -106,11 +106,23 @@ export async function listPaymentPage(
   range: PeriodRange,
   cursor: string | null,
   signal: AbortSignal,
+  method: Payment['method'] | '' = '',
 ): Promise<JournalPage<Payment>> {
-  const query = { from: range.from, to: range.to, limit: PAGE_SIZE, cursor }
+  const query = { from: range.from, to: range.to, method, limit: PAGE_SIZE, cursor }
   const response = await apiFetch(withQuery('/api/payments/payments', query), { signal })
   if (!response.ok) throw await readProblem(response)
   return { rows: (await response.json()) as Payment[], next: response.headers.get('Next-Cursor') }
+}
+
+/**
+ * A money list added up by method over every row its filters ask for, not one page: one line for each method the list can
+ * hold, also without rows. Money given back and undone is taken off.
+ */
+export type MethodTotals = {
+  currency: string
+  count: number
+  total: string
+  methods: { method: Payment['method']; count: number; amount: string }[]
 }
 
 /** Without a limit one answer carries every payment of the period: the day total reads its own day this way. */

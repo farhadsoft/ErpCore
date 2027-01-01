@@ -279,4 +279,40 @@ public sealed class VatCalculatorTests
 
         Assert.Equal("sales.lines_invalid", totals.Error?.Code);
     }
+
+    [Fact]
+    public void Every_line_above_what_the_books_hold_is_refused_at_once()
+    {
+        var totals = VatCalculator.Calculate(
+            [new LineInput(1m, 10m, 0m, "23"), new LineInput(99_999_999m, 100_000_001m, 0m, "23"), new LineInput(100_000_000m, 100_000_000m, 0m, "23")],
+            VatGenerators.Pl(),
+            VatGenerators.Currency());
+
+        Assert.Equal("sales.amount_too_large", totals.Error?.Code);
+        Assert.Equal(["/lines/1/quantity", "/lines/2/quantity"], totals.Error!.Fields!.Keys);
+    }
+
+    [Fact]
+    public void A_line_that_fits_only_before_its_VAT_is_refused_with_its_row()
+    {
+        var totals = VatCalculator.Calculate(
+            [new LineInput(1m, 10m, 0m, "23"), new LineInput(90_000_000m, 100_000_000m, 0m, "23")],
+            VatGenerators.Pl(),
+            VatGenerators.Currency());
+
+        Assert.Equal("sales.amount_too_large", totals.Error?.Code);
+        Assert.Equal(["/lines/1/quantity"], totals.Error!.Fields!.Keys);
+    }
+
+    [Fact]
+    public void A_total_above_what_the_books_hold_is_refused_though_every_line_fits()
+    {
+        var totals = VatCalculator.Calculate(
+            [new LineInput(50_000_000m, 100_000_000m, 0m, "23"), new LineInput(50_000_000m, 100_000_000m, 0m, "23")],
+            VatGenerators.Pl(),
+            VatGenerators.Currency());
+
+        Assert.Equal("sales.amount_too_large", totals.Error?.Code);
+        Assert.Equal(["/lines"], totals.Error!.Fields!.Keys);
+    }
 }

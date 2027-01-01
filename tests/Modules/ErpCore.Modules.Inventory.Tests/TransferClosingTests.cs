@@ -102,4 +102,27 @@ public sealed class TransferClosingTests
             [(sent[0].MovementId, 2m, 10m), (sent[1].MovementId, 1m, 15m)],
             rows.Select(row => (row.Line!.MovementId, row.Quantity, row.Cost)));
     }
+
+    [Fact]
+    public void More_lines_than_a_document_holds_are_refused_in_one_sentence()
+    {
+        SentLine[] sent = [Line(5m, 50m)];
+
+        var refused = TransferClosing.ReturnUnarrived(sent, Back([.. Enumerable.Range(1, 501).Select(line => (line, 1m))])).Error!;
+
+        Assert.Equal("A document has at most 500 lines.", refused.Message);
+    }
+
+    [Fact]
+    public void Every_fault_is_said_at_once_under_its_line_and_product()
+    {
+        SentLine[] sent = [Line(5m, 50m) with { Product = "F-1 Flour" }, Line(2m, 2m) with { Product = "S-1 Sugar" }];
+
+        var refused = TransferClosing.ReturnUnarrived(sent, Back((1, 6m), (2, 3m))).Error!;
+
+        Assert.Equal(MoreThanOpen, refused.Code);
+        Assert.Contains("Line 1, F-1 Flour: 6 is entered as never arrived, only 5 can be.", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("Line 2, S-1 Sugar: 3 is entered as never arrived, only 2 can be.", refused.Message, StringComparison.Ordinal);
+        Assert.Equal(["/lines/0/quantity", "/lines/1/quantity"], refused.Fields!.Keys.Order(StringComparer.Ordinal));
+    }
 }

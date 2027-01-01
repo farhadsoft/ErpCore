@@ -68,10 +68,11 @@ public sealed class PaymentsModule : IModule
         services.TryAddSingleton<ImportSlot>();
         services.AddScoped<ITillService, TillService>();
         services.AddScoped<ITillCountService, TillCountService>();
+        services.AddScoped<IMonthEndMoneyQuery, MonthEndMoneyQuery>();
         // What a till held and how much was missing: as the tills themselves (decision 208).
         services.AddSingleton(new AuditFieldMask(nameof(TillCount), [nameof(TillCount.Counted), nameof(TillCount.Expected)], PaymentsPermissions.Out));
         services.AddScoped<IJournalDueQuery, PaymentsJournalDue>();
     }
 
-    public void MapEndpoints(IEndpointRouteBuilder app) => app.MapGroup("/api/payments").MapPayments().MapPaymentsExports().MapExpenses().MapExpenseArticles().MapAdvances().MapTills().MapTillCounts().MapShopDay().MapMoneyMoves().MapSupplierPayments().MapOpeningDebts().MapOpeningDebtImport().MapCustomerDebts();
+    public void MapEndpoints(IEndpointRouteBuilder app) => app.MapGroup("/api/payments").MapPayments().MapPaymentsExports().MapExpenses().MapExpenseArticles().MapAdvances().MapTills().MapTillCounts().MapShopDay().MapMoneyMoves().MapSupplierPayments().MapOpeningDebts().MapOpeningDebtImport().MapCustomerDebts().MapMonthEnd();
 }

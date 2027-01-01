@@ -167,6 +167,54 @@ namespace ErpCore.Modules.Metadata.Infrastructure.Migrations
 
                     b.ToTable("records", "metadata");
                 });
+
+            modelBuilder.Entity("ErpCore.Modules.Metadata.Domain.RememberedImportChoice", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Field")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("field");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("kind");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("text");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<string>("Value")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("value");
+
+                    b.HasKey("Id")
+                        .HasName("pk_import_choices");
+
+                    b.HasIndex("TenantId", "Kind", "Field", "Text")
+                        .IsUnique()
+                        .HasDatabaseName("ix_import_choices_tenant_id_kind_field_text");
+
+                    b.ToTable("import_choices", "metadata");
+                });
 #pragma warning restore 612, 618
         }
     }

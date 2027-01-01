@@ -596,6 +596,36 @@ describe.each(['receipt', 'issue', 'transfer'] as const)('what a posted %s says 
     ])
   })
 
+  it('names the row as on screen and its product when a blank line stands above the line that cost 0 (GH #1769)', async () => {
+    let narrow = false
+    const turned = new Set<() => void>()
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      get matches() {
+        return narrow && query === 'screen and (max-width: 600px)'
+      },
+      addEventListener: (_: string, changed: () => void) => turned.add(changed),
+      removeEventListener: (_: string, changed: () => void) => turned.delete(changed),
+    }))
+    stubApi(() => json(201, { documentId: 'd-1', warnings: [answer.warning], movements: answer.movements }))
+    show(kind)
+    fill(kind)
+    fireEvent.click(screen.getByRole('button', { name: az['form.line.add'] }))
+    fireEvent.click(screen.getByRole('button', { name: az['form.line.add'] }))
+    fireEvent.click(field('Məhsul (sətir 3)'))
+    type(`${az['posting.quantity']} (sətir 3)`, '2,5')
+    if (kind === 'receipt') type(`${az['posting.unitCost']} (sətir 3)`, '0')
+    // Narrowed to a phone, where the blank row stays on screen and is not sent.
+    narrow = true
+    act(() => turned.forEach((changed) => changed()))
+    fireEvent.click(post())
+    confirm()
+    await screen.findByRole('status')
+
+    expect(screen.getAllByRole('alert').map((alert) => alert.textContent)).toEqual([
+      answer.sentence.replace('{line}', '3').replace('{product}', 'Süd 1 L'),
+    ])
+  })
+
   it('shows no number or date box and no warning for a stored answer from before numbering', async () => {
     postTwoLines({ movements: answer.movements })
     await screen.findByRole('status')

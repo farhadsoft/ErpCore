@@ -77,7 +77,8 @@ public sealed class RecordSqlTests
 
         var (sql, _) = RecordSql.Build("SELECT 1 AS id", [], spec, types, 26, columns);
 
-        Assert.Contains("s_name LIKE @", sql, StringComparison.Ordinal);
+        // Every typed word, so the patterns are asked for all at once (ERPCO-1020).
+        Assert.Contains("s_name LIKE ALL (@", sql, StringComparison.Ordinal);
         Assert.DoesNotContain("normalize(f_name)", sql, StringComparison.Ordinal);
         Assert.Contains("lower(translate(normalize(f_code), ", sql, StringComparison.Ordinal);
     }

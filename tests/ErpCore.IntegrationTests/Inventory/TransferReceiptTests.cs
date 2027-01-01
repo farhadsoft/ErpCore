@@ -198,9 +198,10 @@ public sealed partial class TransferReceiptTests(PostgresFixture postgres, Share
         Assert.Equal(
             [HttpStatusCode.OK, HttpStatusCode.Conflict],
             answers.Select(answer => answer.StatusCode).OrderBy(status => (int)status));
-        Assert.Equal(
-            "inventory.transfer_more_than_open",
-            await SalesHarness.CodeOf(answers.Single(answer => answer.StatusCode == HttpStatusCode.Conflict)));
+        var late = await answers.Single(answer => answer.StatusCode == HttpStatusCode.Conflict).Content
+            .ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken);
+        Assert.Equal("inventory.transfer_more_than_open", late.GetProperty("code").GetString());
+        Assert.Matches("^Line 1, .+: 2 is entered, only 1 is still on the way", late.GetProperty("title").GetString()!);
         await AssertStockAsync(source: 0m, target: 2m);
     }
 

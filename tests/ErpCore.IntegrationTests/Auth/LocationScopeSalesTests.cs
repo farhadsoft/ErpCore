@@ -186,6 +186,13 @@ public sealed partial class LocationScopeTests
                 await ListsAsync("/api/sales/invoices?limit=1", own.Invoices[^1]);
                 await ListsAsync($"/api/sales/invoices?limit=1&cursor={own.Invoices[^1]}", own.Invoices[^2]);
             },
+            ["GET /sales/invoices/drafts/count"] = async () =>
+            {
+                var listed = await IdsAsync(member, "/api/sales/invoices?status=draft&limit=200");
+                Assert.NotEmpty(listed);
+                Assert.Empty(listed.Except(own.Invoices));
+                Assert.Equal(listed.Count, (await member.GetFromJsonAsync<JsonElement>("/api/sales/invoices/drafts/count", Ct)).GetProperty("count").GetInt32());
+            },
             ["GET /sales/invoices/export"] = () => FileHoldsAsync("/api/sales/invoices/export?format=csv", own.Invoices, other.Invoices),
             ["GET /sales/invoices/{id:guid}"] = async () =>
             {
@@ -242,6 +249,17 @@ public sealed partial class LocationScopeTests
                 "/api/payments/payments/export?format=csv",
                 [own.Payment, own.ReturnedPayment, own.Refund, ownUsed, ownAdvance],
                 [other.Payment, other.ReturnedPayment, other.Refund, otherUsed, otherAdvance]),
+            ["GET /payments/payments/totals"] = async () =>
+            {
+                foreach (var (query, rows) in new[]
+                {
+                    ("", 5), ($"?invoiceId={own.Posted}", 1), ($"?invoiceId={other.Posted}", 0), ($"?invoiceId={other.Returned}", 0),
+                })
+                {
+                    var totals = await member.GetFromJsonAsync<JsonElement>($"/api/payments/payments/totals{query}", Ct);
+                    Assert.Equal(rows, totals.GetProperty("count").GetInt32());
+                }
+            },
             ["GET /payments/advances/held"] = async () =>
             {
                 var held = await member.GetFromJsonAsync<JsonElement>("/api/payments/advances/held", Ct);

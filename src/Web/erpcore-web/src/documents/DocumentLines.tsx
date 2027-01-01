@@ -11,6 +11,7 @@ import { NO_SERIES } from '../series/series'
 import { SeriesField } from '../series/SeriesField'
 import { SeriesText } from '../series/SeriesText'
 import type { SeriesBook } from '../series/useSeries'
+import { usePhone } from '../components/usePhone'
 import { LockMark } from '../components/LockMark'
 import type { SelectionRow } from '../components/SelectionDialog'
 import { DecimalInput } from './DecimalInput'
@@ -19,7 +20,7 @@ import { LineToolbar, useLineTable } from './LineTable'
 import type { PriceAt } from './priceColumn'
 import type { PriceLock } from './usePriceList'
 import { ReferenceSelect } from './ReferenceSelect'
-import type { Refused, RefusedField, ShortFigures } from './refusedAt'
+import { stillLeft, type Refused, type RefusedField, type ShortFigures } from './refusedAt'
 
 /** The server's amounts for one line: saved on the document, or previewed. */
 export type LineAmounts = { net: string; vat: string; gross: string; vatPercent: string }
@@ -35,6 +36,8 @@ type Props = {
   readOnly: boolean
   /** What the last refusal pointed at: its row and field are marked. */
   refused?: Refused | Refused[] | null
+  /** What to do about short stock and what became of the document, said once under the first short line (ERPCO-993). */
+  shortNext?: string
   /** The company is not a VAT payer: no amount without VAT and no VAT column, one total per line. */
   vatFree?: boolean
   onChange: (lines: LineDraft[]) => void
@@ -63,10 +66,11 @@ type Props = {
 
 /** The product lines of a document, the same for an invoice and an order. */
 export function DocumentLines(props: Props) {
-  const { lines, amounts, totals, currency, readOnly, refused, vatFree, onChange, onProduct, priceHint, priceLock, progress, moved, series, stockWarehouseId, priceAt, fold } = props
+  const { lines, amounts, totals, currency, readOnly, refused, vatFree, onChange, onProduct, priceHint, priceLock, progress, moved, series, stockWarehouseId, priceAt, fold, shortNext } = props
   const intl = useIntl()
   const lockId = useId()
   const format = useDisplayFormat()
+  const phone = usePhone()
   const missing = intl.formatMessage(message('sales.missing'))
   // What the server keeps with four decimals is read without its idle zeros: "1" and "22,00", not "1,0000" (GH #813).
   const figure = (wire: string) => formatTrimmedQuantity(wire, format)
@@ -162,18 +166,32 @@ export function DocumentLines(props: Props) {
   }
 
   /** What is said under a short line, and what can be done about it there (ERPCO-966). */
+  const shortId = (line: LineDraft) => `${lockId}short-${line.key}`
+  const firstShort = lines.find((line) => [refused ?? []].flat().some((one) => 'key' in one && one.key === line.key && one.short))?.key
   function shortWords(line: LineDraft, short: ShortFigures, folded: boolean): ReactNode {
     const unit = unitOfLine(line)
-    const said = `${lockId}short-${line.key}`
+    const said = shortId(line)
     const some = Number(short.available) > 0
     const figures = {
       available: quantityText(intl, format, short.available, unit),
       requested: quantityText(intl, format, short.requested, unit),
     }
+    // No window says these any more (ERPCO-993): the goods in another condition, and another series.
+    const list = short.otherStates
+      ?.map((other) => `${other.id === null ? intl.formatMessage(message('settings.inventory.states.new')) : other.name} ${quantityText(intl, format, other.quantity, unit)}`)
+      .join('; ')
+    const words = [
+      intl.formatMessage(message(some ? 'form.line.short.some' : 'form.line.short.none'), figures),
+      list && intl.formatMessage(message('stock.elsewhere'), { list }),
+      short.series && intl.formatMessage(message('series.shortAdvice')),
+    ]
     return (
       // A folded line has no quantity field: a click on its listed fault comes here.
       <div className="line-short" data-field={folded ? 'quantity' : undefined}>
-        <p id={said}>{intl.formatMessage(message(some ? 'form.line.short.some' : 'form.line.short.none'), figures)}</p>
+        <div id={said}>
+          <p>{words.filter(Boolean).join(' ')}</p>
+          {line.key === firstShort && shortNext && <p>{shortNext}</p>}
+        </div>
         {!readOnly && (
           <div className="line-short-actions">
             {some && (
@@ -282,9 +300,12 @@ export function DocumentLines(props: Props) {
             const unit = unitOfLine(line)
             const marked = [refused ?? []].flat().flatMap((one) => ('key' in one && one.key === line.key ? [one.field] : []))
             const invalid = (field: RefusedField) => marked.includes(field) || undefined
-            const short = [refused ?? []].flat().flatMap((one) => ('key' in one && one.key === line.key && one.short ? [one.short] : []))[0]
+            const refusedShort = [refused ?? []].flat().flatMap((one) => ('key' in one && one.key === line.key && one.short ? [one.short] : []))[0]
+            const short = refusedShort && { ...refusedShort, available: stillLeft(refusedShort, lines, line) }
             const note = priceHint?.(line)
             const gross = withVat(line)
+            // A locked price on a phone is read with VAT first, large: that is what the buyer pays (ERPCO-993).
+            const large = phone && lock !== null && gross !== null
             const done = progress?.(index)
             const sent = moved?.(index)
             const kept = series?.book.get(line.productId)
@@ -387,6 +408,9 @@ export function DocumentLines(props: Props) {
                     value={line.quantity}
                     disabled={readOnly}
                     invalid={invalid('quantity')}
+                    describedBy={short ? shortId(line) : undefined}
+                    // The price cannot be typed, so the keyboard has nowhere to go on to.
+                    enterCloses={phone && lock !== null}
                     show={figure}
                     onChange={(quantity) => editLine(line.key, { quantity })}
                   />
@@ -414,6 +438,7 @@ export function DocumentLines(props: Props) {
                 <td data-label={intl.formatMessage(message('form.line.unit'))}>{unit ? unitName(intl, unit) : missing}</td>
                 <td className="amount" data-field="unitPrice" data-locked={lock ? '' : undefined} data-label={intl.formatMessage(message('form.line.price'))}>
                   {lock && <LockMark />}
+                  {large && <div className="with-vat large">{gross}</div>}
                   <DecimalInput
                     label={`${intl.formatMessage(message('form.line.price'))} ${index + 1}`}
                     value={line.unitPrice}
@@ -424,7 +449,7 @@ export function DocumentLines(props: Props) {
                     show={price}
                     onChange={(unitPrice) => editLine(line.key, { unitPrice, unlisted: undefined })}
                   />
-                  {gross && <div className="muted with-vat">{gross}</div>}
+                  {gross && !large && <div className="muted with-vat">{gross}</div>}
                   {note && <div className="muted">{note}</div>}
                   {newPrice}
                 </td>

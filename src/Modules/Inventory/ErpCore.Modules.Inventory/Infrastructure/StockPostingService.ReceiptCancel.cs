@@ -73,21 +73,33 @@ internal sealed partial class StockPostingService
 
         // R3: a count of this warehouse posted at or after the receipt, with a line for one of its products, a count that agreed too.
         var posted = document.PostedAt!.Value;
-        var counted = (await (
+        var counted = await (
                 from line in db.CountLines.AsNoTracking()
                 join count in db.Counts.AsNoTracking() on line.StockCountId equals count.Id
                 where count.WarehouseId == warehouse && count.PostedAt >= posted && asked.Contains(line.ProductId)
-                select line.ProductId)
+                select new { line.ProductId, count.Number, count.DocumentDate })
             .Distinct()
-            .ToListAsync(cancellationToken))
-            .ToHashSet();
+            .ToListAsync(cancellationToken);
         if (counted.Count > 0)
         {
+            // Each product with the counts that hold it, and all the counts in the message (decision 174).
+            var numbers = string.Join(", ", counted
+                .Select(count => new { count.Number, count.DocumentDate })
+                .Distinct()
+                .OrderBy(count => count.Number, StringComparer.Ordinal)
+                .Select(count => $"{count.Number} of {count.DocumentDate:yyyy-MM-dd}"));
             return Result.Failure<StockPostingResult>(await ProductsRefusalAsync(
                 "inventory.cancel_counted_after",
-                "Not cancelled: stock was counted after this receipt",
-                counted,
-                extra: null,
+                $"Not cancelled: stock was counted after this receipt ({numbers})",
+                [.. counted.Select(count => count.ProductId).Distinct()],
+                counted.GroupBy(count => count.ProductId).ToDictionary(
+                    product => product.Key,
+                    product => (IReadOnlyDictionary<string, object?>)new Dictionary<string, object?>
+                    {
+                        ["counts"] = product.OrderBy(count => count.Number, StringComparer.Ordinal)
+                            .Select(count => new { number = count.Number, date = $"{count.DocumentDate:yyyy-MM-dd}" })
+                            .ToList(),
+                    }),
                 cancellationToken));
         }
 

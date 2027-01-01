@@ -21,6 +21,7 @@ import { addDecimals } from '../journal/decimal'
 import { ReverseForm } from '../journal/ReverseForm'
 import { useReason } from '../i18n/useProblemTitle'
 import { useRead } from '../ledger/useRead'
+import { useAmountMark } from '../components/amountMark'
 import { normalizeDecimal } from '../metadata/fields'
 import { ActionKeys } from '../sales/actionKeys'
 import { useVatPayerToday } from '../sales/useVatPayerToday'
@@ -104,6 +105,14 @@ export function OpeningSupplierDebts({
         />
       )}
       {!shown && read.loading && <Skeleton />}
+      {/* Above the list and the lines typed by hand, as the customers' block has it. */}
+      {onFromFile && !vatPayer && shown && loads && (
+        <p>
+          <button type="button" className="journal-button" onClick={onFromFile}>
+            {label('debtFile.open.supplier')}
+          </button>
+        </p>
+      )}
       {shown && shown.length > 0 && (
         <ul className="opening-figures">
           {shown.map((debt) => (
@@ -139,13 +148,6 @@ export function OpeningSupplierDebts({
         </>
       ) : (
         shown && enters && <Entry currency={currency} keys={keys} onChanged={changed} />
-      )}
-      {onFromFile && !vatPayer && shown && loads && (
-        <p>
-          <button type="button" className="journal-button" onClick={onFromFile}>
-            {label('debtFile.open.supplier')}
-          </button>
-        </p>
       )}
       {reversing && (
         <ReverseForm
@@ -194,6 +196,7 @@ function Entry({ currency, keys, onChanged }: { currency: string; keys: ActionKe
   const id = useId()
   const label = (key: MessageKey) => intl.formatMessage(message(key))
   const [lines, setLines] = useState<Line[]>(() => [emptyLine(0)])
+  const amountMark = useAmountMark()
   const [error, setError] = useState<Said | null>(null)
   const [refused, setRefused] = useState<Fault[]>([])
   const [busy, setBusy] = useState(false)
@@ -224,7 +227,8 @@ function Entry({ currency, keys, onChanged }: { currency: string; keys: ActionKe
     }
     if (!SUM.test(amount) || isZero(amount)) {
       const typed = line.amount.trim().slice(0, 40)
-      const text = typed ? intl.formatMessage(message('opening.debt.amountWrong'), { typed }) : label('opening.debt.amountInvalid')
+      const wrong = typed ? intl.formatMessage(message('opening.debt.amountWrong'), { typed }) : label('opening.debt.amountInvalid')
+      const text = amountMark(line.amount) ?? wrong
       found.push({ key: line.key, field: 'amount', said: { text } })
     }
     return found
@@ -316,6 +320,7 @@ function Entry({ currency, keys, onChanged }: { currency: string; keys: ActionKe
             <label data-field="amount">
               {label('payment.amount')}
               <DecimalInput
+                money="listed"
                 label={`${label('payment.amount')}, ${nth}`}
                 value={line.amount}
                 invalid={amountFault !== undefined}

@@ -41,16 +41,49 @@ public sealed class RuntimeRoleCheckTests(PostgresFixture postgres) : IClassFixt
         Assert.Contains("superuser or a BYPASSRLS role", refusal, StringComparison.Ordinal);
     }
 
-    /// <summary>Ownership of one ledger table, directly or through a membership it need not inherit, is enough.</summary>
+    /// <summary>A role it could SET ROLE to counts, inherited or not (ERPCO-915).</summary>
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task A_role_that_owns_a_ledger_table_is_refused(bool throughMembership)
+    [InlineData("SUPERUSER")]
+    [InlineData("NOSUPERUSER BYPASSRLS")]
+    public async Task A_member_of_a_role_row_level_security_does_not_filter_is_refused(string attributes)
+    {
+        await using var role = await CreateRoleAsync("NOSUPERUSER NOBYPASSRLS NOINHERIT");
+        await using var group = await CreateRoleAsync(attributes);
+        await using var owner = await TestDatabase.OpenOwnerConnectionAsync(postgres.MigrationsConnectionString, Ct);
+        await TestDatabase.ExecuteAsync(owner, $"GRANT {group.Name} TO {role.Name}", Ct);
+
+        var refusal = await RefusalAsync(Settings(role.ConnectionString));
+
+        Assert.Contains("superuser or a BYPASSRLS role", refusal, StringComparison.Ordinal);
+    }
+
+    /// <summary>The login is what counts: a role= setting is undone with RESET ROLE.</summary>
+    [Fact]
+    public async Task A_superuser_login_that_sets_another_role_is_refused()
+    {
+        await using var role = await CreateRoleAsync("NOSUPERUSER NOBYPASSRLS");
+        var login = new NpgsqlConnectionStringBuilder(postgres.MigrationsConnectionString) { Options = $"-c role={role.Name}" };
+
+        var refusal = await RefusalAsync(Settings(login.ConnectionString));
+
+        Assert.Contains("superuser or a BYPASSRLS role", refusal, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Ownership of one ledger table or one table under row-level security (ERPCO-915), directly or through a membership it need not
+    /// inherit, is enough.
+    /// </summary>
+    [Theory]
+    [InlineData("ledger", false)]
+    [InlineData("ledger", true)]
+    [InlineData("sales", false)]
+    [InlineData("sales", true)]
+    public async Task A_role_that_owns_a_protected_table_is_refused(string schema, bool throughMembership)
     {
         await using var role = await CreateRoleAsync("NOSUPERUSER NOBYPASSRLS NOINHERIT");
         await using var owner = await TestDatabase.OpenOwnerConnectionAsync(postgres.MigrationsConnectionString, Ct);
         var table = (await TestDatabase.StringsAsync(
-            owner, "SELECT tablename FROM pg_tables WHERE schemaname = 'ledger' ORDER BY tablename LIMIT 1", Ct)).Single();
+            owner, $"SELECT tablename FROM pg_tables WHERE schemaname = '{schema}' AND rowsecurity ORDER BY tablename LIMIT 1", Ct)).Single();
         var holder = role.Name;
         await using var group = throughMembership ? await CreateRoleAsync("NOSUPERUSER NOBYPASSRLS") : null;
         if (group is not null)
@@ -60,17 +93,17 @@ public sealed class RuntimeRoleCheckTests(PostgresFixture postgres) : IClassFixt
         }
 
         var before = (await TestDatabase.StringsAsync(
-            owner, $"SELECT tableowner FROM pg_tables WHERE schemaname = 'ledger' AND tablename = '{table}'", Ct)).Single();
-        await TestDatabase.ExecuteAsync(owner, $"ALTER TABLE ledger.\"{table}\" OWNER TO {holder}", Ct);
+            owner, $"SELECT tableowner FROM pg_tables WHERE schemaname = '{schema}' AND tablename = '{table}'", Ct)).Single();
+        await TestDatabase.ExecuteAsync(owner, $"ALTER TABLE {schema}.\"{table}\" OWNER TO {holder}", Ct);
         try
         {
             var refusal = await RefusalAsync(Settings(role.ConnectionString));
 
-            Assert.Contains("owns ledger tables", refusal, StringComparison.Ordinal);
+            Assert.Contains("owns company tables or ledger tables", refusal, StringComparison.Ordinal);
         }
         finally
         {
-            await TestDatabase.ExecuteAsync(owner, $"ALTER TABLE ledger.\"{table}\" OWNER TO \"{before}\"", Ct);
+            await TestDatabase.ExecuteAsync(owner, $"ALTER TABLE {schema}.\"{table}\" OWNER TO \"{before}\"", Ct);
         }
     }
 

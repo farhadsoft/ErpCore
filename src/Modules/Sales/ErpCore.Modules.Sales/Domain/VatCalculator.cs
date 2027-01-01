@@ -1,3 +1,4 @@
+using System.Globalization;
 using ErpCore.Modules.Catalog.Contracts;
 using ErpCore.SharedKernel;
 
@@ -18,6 +19,12 @@ namespace ErpCore.Modules.Sales.Domain;
 internal static class VatCalculator
 {
     public const int MaxLines = 500;
+
+    /// <summary>The largest amount a line or a document holds: what the money columns, numeric(18,2), keep.</summary>
+    public const decimal MaxAmount = 9_999_999_999_999_999.99m;
+
+    /// <summary>The code of the refusal of a line or a total above <see cref="MaxAmount"/>.</summary>
+    public const string AmountTooLarge = "sales.amount_too_large";
 
     public static Result<InvoiceTotals> Calculate(
         IReadOnlyList<LineInput> lines,
@@ -51,6 +58,13 @@ internal static class VatCalculator
             nets[index] = LineNet(line.Quantity, line.UnitPrice, line.DiscountPercent, policy);
         }
 
+        // Before anything is summed: lines this large overflow their own sum. A net already too large is not multiplied by its rate.
+        if (TooLargeLines([.. rates.Select((rate, index) =>
+                nets[index] > MaxAmount ? nets[index] : nets[index] + Round(nets[index] * rate.Percent / 100m, policy))]) is { } tooLarge)
+        {
+            return Result.Failure<InvoiceTotals>(tooLarge);
+        }
+
         var vats = policy.Rounding == VatRoundingMode.PerRateTotals
             ? PerRateTotals(rates, nets, policy)
             : [.. rates.Select((rate, index) => Round(nets[index] * rate.Percent / 100m, policy))];
@@ -63,6 +77,11 @@ internal static class VatCalculator
                 vats[index],
                 nets[index] + vats[index],
                 rates[index].Category);
+        }
+
+        if (lineTotals.Sum(line => line.Gross) > MaxAmount)
+        {
+            return Result.Failure<InvoiceTotals>(TotalTooLarge);
         }
 
         return Result.Success(new InvoiceTotals(
@@ -140,6 +159,36 @@ internal static class VatCalculator
         }
 
         return null;
+    }
+
+    /// <summary>The refusal of every line whose amount is above <see cref="MaxAmount"/>, all at once; null when none is.</summary>
+    public static Error? TooLargeLines(IReadOnlyList<decimal> amounts)
+    {
+        var fields = new Dictionary<string, IReadOnlyList<string>>();
+        for (var index = 0; index < amounts.Count; index++)
+        {
+            if (Math.Round(amounts[index], 2, MidpointRounding.AwayFromZero) > MaxAmount)
+            {
+                fields[$"/lines/{index}/quantity"] =
+                    [string.Create(CultureInfo.InvariantCulture, $"Line {index + 1}: quantity times price, with VAT, is above {MaxAmount}. Reduce the quantity or the price.")];
+            }
+        }
+
+        return fields.Count == 0
+            ? null
+            : new Error(AmountTooLarge, string.Join(' ', fields.Values.Select(sentences => sentences[0])), fields);
+    }
+
+    /// <summary>The refusal of a document whose total is above <see cref="MaxAmount"/>.</summary>
+    public static Error TotalTooLarge
+    {
+        get
+        {
+            var message = string.Create(
+                CultureInfo.InvariantCulture,
+                $"The document's total is above {MaxAmount}. Reduce quantities or prices, or split it into two documents.");
+            return new(AmountTooLarge, message, new Dictionary<string, IReadOnlyList<string>> { ["/lines"] = [message] });
+        }
     }
 
     private static decimal Round(decimal value, VatPolicy policy) => Math.Round(value, policy.Decimals, policy.Midpoint);

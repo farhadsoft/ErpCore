@@ -307,7 +307,7 @@ public sealed class StockSplitReadTests(PostgresFixture postgres, SharedHost hos
 
         var notSellable = (full.Parts ?? []).Where(part => !part.Part.CanBeSold).ToLookup(part => part.ProductId, part => part.Part.Quantity);
         Assert.Equal(full.Value, summary.Value);
-        Assert.Equal(full.Value, (await stock.BooksAsOfAsync(asOf, Ct)).Value);
+        Assert.Equal(full.Value, (await stock.BooksAsOfAsync(asOf, null, Ct)).Value);
         Assert.Equal(
             full.Rows.GroupBy(row => row.ProductId).Count(product => product.Sum(row => row.Quantity) - notSellable[product.Key].Sum() <= 0m),
             summary.OutOfStockProducts);

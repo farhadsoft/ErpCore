@@ -50,6 +50,15 @@ describe('the warehouse card', () => {
     expect(screen.queryByRole('button', { name: az['form.back'] })).toBeNull()
   })
 
+  it('starts a new warehouse in its name box, and leaves an opened one unfocused (ERPCO-1040)', () => {
+    open(null)
+    expect(document.activeElement).toBe(name())
+    cleanup()
+
+    open()
+    expect(document.activeElement).toBe(document.body)
+  })
+
   it('closes on Esc, and asks first when something was typed', () => {
     const { onClose } = open()
     key({ key: 'Escape' })

@@ -4,16 +4,18 @@ using ErpCore.SharedKernel;
 namespace ErpCore.Infrastructure.Import;
 
 /// <summary>
-/// RFC 4180 with the two separators a spreadsheet writes, <c>,</c> and <c>;</c>, chosen by which one the header line has more of.
+/// RFC 4180 with the two separators a spreadsheet writes, <c>,</c> and <c>;</c>, chosen by the first line or, below a title, by the lines of the table.
 /// Only UTF-8: another encoding loses letters (the Azerbaijani ə first) without a trace, so it is refused rather than guessed.
 /// </summary>
 internal static class CsvReader
 {
-    public static ImportSheet Read(byte[] content, ImportLimits limits)
+    /// <summary>How many lines say which separator a table below a title has.</summary>
+    private const int TableLines = 30;
+
+    public static void Read(byte[] content, ImportLimits limits, ImportSheetBuilder sheet, bool byFirstLine)
     {
         var text = Decode(content);
-        var separator = Separator(text);
-        var sheet = new ImportSheetBuilder(limits);
+        var separator = byFirstLine ? OfFirstLine(Separators(text, 1)) : OfTable(Separators(text, TableLines));
         var cells = new List<ImportCell>();
         var cell = new StringBuilder();
         var number = 1;
@@ -82,8 +84,6 @@ internal static class CsvReader
             EndRow();
         }
 
-        return sheet.Build();
-
         void EndCell()
         {
             var value = sheet.Cell(ImportCellKind.Text, cell.ToString());
@@ -130,31 +130,70 @@ internal static class CsvReader
         }
     }
 
-    private static char Separator(string text)
+    /// <summary>The separator the first line has more of.</summary>
+    private static char OfFirstLine(List<(int Commas, int Semicolons)> lines) =>
+        lines.Count > 0 && lines[0].Semicolons > lines[0].Commas ? ';' : ',';
+
+    /// <summary>
+    /// The separator of a table that may start below a title. Every line of a table has the same number of them, while the commas of a
+    /// title, of a name or of a price come as they come. As many lines each way (a title and prices with a decimal comma): the one with
+    /// more on a line; where that says nothing too, the first line with either of them decides.
+    /// </summary>
+    private static char OfTable(IReadOnlyList<(int Commas, int Semicolons)> lines)
     {
+        static (int Lines, int OnEach) Alike(IEnumerable<int> counts) =>
+            counts.Where(count => count > 0).GroupBy(count => count).Select(same => (same.Count(), same.Key)).DefaultIfEmpty().Max();
+
+        var commas = Alike(lines.Select(line => line.Commas));
+        var semicolons = Alike(lines.Select(line => line.Semicolons));
+        return commas == semicolons
+            ? OfFirstLine([.. lines.SkipWhile(line => line.Commas == line.Semicolons)])
+            : semicolons.CompareTo(commas) > 0 ? ';' : ',';
+    }
+
+    /// <summary>How many commas and semicolons each of the first lines has outside quotes.</summary>
+    private static List<(int Commas, int Semicolons)> Separators(string text, int most)
+    {
+        var lines = new List<(int Commas, int Semicolons)>();
         var commas = 0;
         var semicolons = 0;
         var quoted = false;
-        foreach (var character in text)
+        for (var position = 0; position < text.Length && lines.Count < most; position++)
         {
+            var character = text[position];
             if (character == '"')
             {
                 quoted = !quoted;
             }
-            else if (!quoted && character is '\r' or '\n')
+            else if (quoted)
             {
-                break;
+                continue;
             }
-            else if (!quoted && character == ',')
+            else if (character is '\r' or '\n')
+            {
+                if (character == '\r' && position + 1 < text.Length && text[position + 1] == '\n')
+                {
+                    position++;
+                }
+
+                lines.Add((commas, semicolons));
+                (commas, semicolons) = (0, 0);
+            }
+            else if (character == ',')
             {
                 commas++;
             }
-            else if (!quoted && character == ';')
+            else if (character == ';')
             {
                 semicolons++;
             }
         }
 
-        return semicolons > commas ? ';' : ',';
+        if (lines.Count < most)
+        {
+            lines.Add((commas, semicolons));
+        }
+
+        return lines;
     }
 }

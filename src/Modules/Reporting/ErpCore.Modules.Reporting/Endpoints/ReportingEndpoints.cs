@@ -6,6 +6,7 @@ using ErpCore.Infrastructure.Tenancy;
 using ErpCore.Modules.Audit.Contracts;
 using ErpCore.Modules.Identity.Contracts;
 using ErpCore.Modules.Inventory.Contracts;
+using ErpCore.Modules.Ledger.Contracts;
 using ErpCore.Modules.Payments.Contracts;
 using ErpCore.Modules.Reporting.Application;
 using ErpCore.Modules.Reporting.Contracts;
@@ -252,6 +253,35 @@ internal static class ReportingEndpoints
             .RequirePermission(ReportingPermissions.ReceivablesReport)
             .RequirePermission(ReportingPermissions.Export)
             .WithSummary("Downloads the receivables report as CSV or XLSX");
+
+        group.MapGet("/month-end", async (
+                string? month,
+                HttpContext context,
+                IAuthorizationService authorization,
+                ICostAccess costs,
+                ITenantProfileQuery profiles,
+                IClock clock,
+                IReportService reports,
+                CancellationToken cancellationToken) =>
+            {
+                if (CalendarMonth.Read(month, await profiles.TodayAsync(clock, cancellationToken)) is not { } asked)
+                {
+                    return ReportingProblems.Failure(new Error("reporting.request_invalid", CalendarMonth.Expected));
+                }
+
+                var query = new MonthEndQuery(
+                    asked,
+                    IncludeStockValue: await authorization.HasPermissionAsync(context.User, ReportingPermissions.StockReport)
+                        && await costs.CanReadAsync(cancellationToken),
+                    IncludeReceivables: await authorization.HasPermissionAsync(context.User, ReportingPermissions.ReceivablesReport),
+                    IncludeSales: await authorization.HasPermissionAsync(context.User, ReportingPermissions.SalesReport));
+                var result = await reports.MonthEndAsync(query, cancellationToken);
+                return result.IsSuccess ? Results.Ok(ReportingWire.MonthEnd(result.Value)) : ReportingProblems.Failure(result.Error!);
+            })
+            .HeavyRead()
+            .RequirePermission(LedgerPermissions.Read)
+            .WithSummary("Compares the month's stock value, receivables, sales and VAT with the journal")
+            .WithDescription("`month` is yyyy-MM; without it the company's current month. `checks` holds numbers 1 (`stockValue`), 2 (`receivables`), both at the end of the last day, 3 (`salesNet`) and 4 (`salesVat`), both of the month; `GET /api/payments/month-end` has 5 to 7. `documents` counts every posted document, `journal` is the account, `difference` is `documents` - `journal`; a document that is not in the journal yet shows there. The four fields are null where the caller lacks the report's permission: `reporting.stock` with `inventory.cost.read` for 1, `reporting.receivables` for 2, `reporting.sales` for 3 and 4.");
 
         group.MapGet("/dashboard", async (
                 string? asOf,

@@ -39,22 +39,24 @@ Do the checks in this order. Account numbers are those of the Azerbaijani chart 
 | 2 | **Reports > Receivables**, **As of** = last day, no customer: **Total** row, **Total** column | Account 211 | Period with no start, end = last day |
 | 3 | **Reports > Sales analysis**, **From** and **To** = the month, no customer or product: **Total**, **Net** | Account 601, **Turnover**: **Credit** minus **Debit** | The month only |
 | 4 | The same report: **Total**, **VAT** | Account 521, credit minus debit | The month only |
-| 5 | **Sales > Payment receipts**, period = the month: all **Cash** rows added up with their signs, minus the month's cash expenses, minus the month's cash payments to suppliers, plus the cash of each till under **Cash and bank > Opening money and debts** that is dated in the month, plus **Change in the tills** (see the notes) | Account 221, debit minus credit | The month only |
-| 6 | The same list: all **Bank** and **Card** rows added up with their signs, minus the month's bank expenses, minus the month's bank payments to suppliers, plus the **Bank** figure under **Cash and bank > Opening money and debts**, if it is dated in the month, plus **Change in the bank** (see the notes) | Account 223, debit minus credit | The month only |
+| 5 | **Sales > Payment receipts**, period = the month: **Cash, whole period** under the list, minus the month's cash expenses, minus the month's cash payments to suppliers, plus the cash of each till under **Cash and bank > Opening money and debts** that is dated in the month, plus **Change in the tills** (see the notes) | Account 221, debit minus credit | The month only |
+| 6 | The same list: **Bank, whole period** plus **Card, whole period** (shown only when there is card money), minus the month's bank expenses, minus the month's bank payments to suppliers, plus the **Bank** figure under **Cash and bank > Opening money and debts**, if it is dated in the month, plus **Change in the bank** (see the notes) | Account 223, debit minus credit | The month only |
 | 7 | **Sales > Payment receipts**, tab **Money on orders**, date = last day: total (only if you take money on customer orders) | Account 543, credit balance | Period with no start, end = last day |
 
 Notes:
 
 - Checks 1, 2 and 7 read **Closing balance**. Checks 3 to 6 read **Turnover**.
 - **Cash and bank > Tills** has no figure for a past day. With **All shops** chosen, **In all tills** is today's figure and equals the closing balance of account 221 up to today, apart from money that is not in the journal yet (see [tills](tills.md)).
-- The payment list has no total per method. Download it (**CSV** or **XLSX**) and add it up in a spreadsheet. Add every row of the method, with the sign it has in the file: `payment` and `refund`, `advance` and `advance_refund` (money on customer orders), and their undos, whose kind ends in `_undo`. In the file the method reads `cash`, `card` or `bank`.
+- Under the payment list stand the totals of the whole period by method, not of the rows on screen. Refunds, money on customer orders and undos are counted with their signs. **Method** above the list shows the rows and the total of one method. With the right to read the journal, **account card** beside a total opens the account on the same period.
 - An undo is a row of its own with the opposite sign, and it stands on the other side of the account. So compare debit **minus** credit: **Debit** alone does not agree after any undo.
 - The month's expenses are the total in **Cash and bank > Expenses**, period = the month, **Paid from** = **Till (cash)** for check 5 and **Bank** for check 6. An expense not in the journal yet, or whose posting failed, is in that total but not in the account: the line under the totals says how much.
-- **Payments to suppliers** are a list of their own: they are not in **Payment receipts**, **Expenses** or the moves of money. Open **Cash and bank > Payments to suppliers** and set the period to the month (it opens on **This month**). If you are closing last month, choose **Last month**. The list has no total and no download: add up the **Amount** column by hand. It shows 50 rows at a time: with more (the count ends in **+**), add up every page, using the arrows under the list. Rows with **Till (cash)** in **Paid from** go into check 5, rows with **Bank** into check 6. A reversal is a row of its own with the opposite sign: add it with its sign. A payment marked **Not in the journal yet** or **Posting failed** is in the list but not in the account. You need the right to pay money out.
+- **Payments to suppliers** are a list of their own: they are not in **Payment receipts**, **Expenses** or the moves of money. Open **Cash and bank > Payments to suppliers** and set the period to the month (it opens on **This month**). If you are closing last month, choose **Last month**. Under the list stand the totals of the whole period: **Cash, whole period** goes into check 5, **Bank, whole period** into check 6. A reversal is already taken off. A payment marked **Not in the journal yet** or **Posting failed** is in the list but not in the account. You need the right to pay money out.
 - **Change in the tills** and **Change in the bank** are what moves of money and the owner's money did in the month. Open **Cash and bank > Tills**, choose **All shops** (a company with one till has no such choice and needs none), and under **Moves and owner's money** set **Month** to the month you close. They are added with their signs; with no records in the list they are zero. You need the right to pay money out. The list shows this month and last month only, so do these two checks before the month after next begins. A record to or from the bank, or of the owner's money, that is not in the journal yet is in the figure but not in the account.
 - Account 531 is what the company owes suppliers for goods. Every goods receipt and every opening debt to a supplier raise it. A payment to a supplier and a cancelled goods receipt lower it ([paying a supplier](supplier-payments.md), [posting reference](posting-reference.md#payment-to-a-supplier-and-the-opening-debt)); a VAT payer cannot pay a supplier here yet. If your company is not a VAT payer, **Purchases > Reports > Whom we owe** shows who you owe how much (**We owe**): that is **today's** figure, not the month end's. For a VAT payer this screen does not work yet. A receipt with no supplier is counted in **We owe** too, in the row **Goods from no named supplier**. It cannot be paid there.
 - Account 701 is the cost of what was sold or issued. A difference that a cancelled goods receipt cannot take out of stock also goes there. No report shows the whole of it. Goods written off on the way are in **Warehouse > Transfer differences and losses**, column **Loss (cost)**. Its period is the day the difference was first recorded, not the day of the write-off, so a loss noticed in an earlier month is not in this month's list. Clear **From** (or set it before the oldest difference), then take the rows whose **Written off on** date is in the month. The screen shows 100 rows at a time, so press **Show … more lines** until every row is there, or download the file, before you add up the month. In the file the columns are **Written off on** and **Written off cost**. The total under **Loss (cost)** is of every row the filters match, also rows not yet on screen, not of the month. A line written off on two days shows the last day, with the cost of both.
 - To see what makes up a balance, open **Reports > Account card**, choose the account and click a line. It shows 100 lines at a time: press **Show 100 more lines** for the rest.
+- The server works these seven checks out itself: `GET /api/reporting/month-end` has 1 to 4, `GET /api/payments/month-end` has 5 to 7 ([API appendix](api-appendix.md)). It counts every document of the month. A difference is a document that is not in the journal yet, an entry made by hand, or one of the older causes in [Where a difference comes from](#where-a-difference-comes-from). **Reports > Accounting > Month end** shows them on one screen: choose the month with the arrows, and each check reads **Matches** or shows the difference. Both sides of a row are links, to the list or report on one side and the account card on the other, already set to that month (checks 5 and 6 link to each list whose money they add up; the link to transfers and the owner's money is there for this month and the last one only). Below are the draft documents, the unfinished stock counts, what is not in the journal, and whether the month is closed. A dash is a figure your role may not read: that row is not compared. In the first 15 days of a month the page opens on the month before, until that month is closed.
+- Under **Before closing**, who reads the money also sees the tills that are below zero on the last day of the chosen month (today, for the current month), with their balances, and the till counts of the month that differ, with their reasons. **Look before closing** beside the headline jumps there. The seven checks can all agree while a till is below zero: put it right before you close the month.
 
 ## 4. Close the month
 
@@ -62,9 +64,9 @@ The **Admin** does this (permission `identity.company.manage`; the standard **Ac
 
 1. When every check agrees, open **Settings > Company**.
 2. In **Books closed until**, choose the last day of the month.
-3. Press **Save closing date**.
+3. Press **Save closing date**. If something is still open (a difference, a draft, an unfinished stock count, a document not in the journal), the screen lists it and asks: **No** closes nothing, and each line leads to its screen; **Yes** closes anyway.
 
-**Result:** none of these can be dated on that day or earlier. The program refuses it and says that the books are closed through that date.
+**Result:** none of these can be dated on that day or earlier. The program refuses it and says that the books are closed through that date. When the post of an invoice or a goods receipt is refused for this, the message names the document and says what to do.
 
 - a goods receipt, posting a stock document or a count, opening stock;
 - an invoice or a credit note (posting a draft too);
@@ -90,7 +92,7 @@ The Sales, Stock and Receivables reports compare one figure with the journal: sa
 | "Sub-ledger and ledger differ by X" | Sales, Receivables | The report minus the journal is X. See below. |
 | "Stock value matches the journal: X" | Stock | The figure agrees. |
 | "The difference of X comes from stock counts" | Stock | All of the difference is older counts that wrote no entry. Tell your accountant ([how to explain it](#explaining-the-stock-difference-from-older-counts)). |
-| "Stock and journal differ by X" | Stock | Read the text under it. Open the report again in a few minutes; if the difference stays, see below. |
+| "Stock and journal differ by X" | Stock | Read the text under it. Open the report again in a few minutes; if the difference stays, see below. If you may read the journal, a **Month end** link stands under the text instead. |
 | "The stock value could not be compared with the journal: …" | Stock | Try again. Until a result shows, do check 1 yourself against the trial balance. |
 
 While one of the first two shows, a difference is not shown.
@@ -122,7 +124,7 @@ While one of the first two shows, a difference is not shown.
 - Manual journal entries, and opening balances of accounts other than the opening cash, bank money, stock, and debts of customers and to suppliers.
 - A VAT report or return.
 - Supplier invoices and purchase documents, cash orders and bank statements. What exists: goods receipts, [payments to suppliers](supplier-payments.md) and [expenses](expenses.md).
-- A total or a download of the list of payments to suppliers.
+- A download of the list of payments to suppliers.
 - Editing a recorded payment. A wrong one is taken back with **Reverse** (Admin and Accountant): [Reverse a record entered by mistake](sales-documents.md#reverse-a-record-entered-by-mistake).
 - A download of the trial balance or the account card. Use **Print**.
 
@@ -132,6 +134,7 @@ While one of the first two shows, a difference is not shown.
 
 ## Related pages
 
+- [Month end: the seven checks](month-end-checks.md)
 - [Reports](reports.md)
 - [Posting reference](posting-reference.md)
 - [Stock documents](stock-documents.md)

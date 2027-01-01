@@ -35,7 +35,7 @@ function required(field: keyof Company, draft: Company): boolean {
   return ADDRESS_FIELDS.some((other) => draft[other].trim() !== '')
 }
 
-export function CompanyTab() {
+export function CompanyTab({ onOpen }: { onOpen: (sectionId: string, itemId: string, recordId?: string) => void }) {
   const intl = useIntl()
   const t = (id: MessageKey, values?: Record<string, string>) => intl.formatMessage(message(id), values)
   const [hasLogo, setHasLogo] = useState(false)
@@ -118,7 +118,7 @@ export function CompanyTab() {
       {form.draft !== undefined && <Logo hasLogo={hasLogo} onSaved={() => setHasLogo(true)} />}
       {form.draft !== undefined && <PaymentTermSetting saved={paymentTerm} onSaved={setPaymentTerm} />}
       {form.draft !== undefined && <TimeZoneSetting />}
-      {form.draft !== undefined && <ClosedUntilSetting />}
+      {form.draft !== undefined && <ClosedUntilSetting onOpen={onOpen} />}
     </>
   )
 }

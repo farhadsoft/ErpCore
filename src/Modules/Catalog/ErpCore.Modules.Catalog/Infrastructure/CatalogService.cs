@@ -1,6 +1,8 @@
 using System.Globalization;
+using ErpCore.Infrastructure.Authorization;
 using ErpCore.Infrastructure.Tenancy;
 using ErpCore.Modules.Catalog.Application;
+using ErpCore.Modules.Catalog.Contracts;
 using ErpCore.Modules.Catalog.Domain;
 using ErpCore.Modules.Identity.Contracts;
 using ErpCore.Modules.Inventory.Contracts;
@@ -16,7 +18,9 @@ internal sealed class CatalogService(
     ITenantContext tenant,
     IClock clock,
     ITenantProfileQuery profiles,
-    ICostAccess cost)
+    ICostAccess cost,
+    ITenantAccessResolver access,
+    TenantContext caller)
     : ICatalogService
 {
     private const string BarcodeUniqueIndex = "ux_product_barcodes_tenant_code";
@@ -89,13 +93,30 @@ internal sealed class CatalogService(
         catch (DbUpdateException exception) when (UniqueViolation(exception, BarcodeUniqueIndex))
         {
             db.ChangeTracker.Clear();
-            return Result.Failure<BarcodeView>(new Error(
-                "catalog.barcode_taken",
-                $"Another product already carries the barcode {code}.",
-                new Dictionary<string, IReadOnlyList<string>> { ["/code"] = [$"Another product already carries the barcode {code}."] }));
+            return Result.Failure<BarcodeView>(await BarcodeTakenAsync(product.Id, code, cancellationToken));
         }
 
         return Result.Success(new BarcodeView(barcode.Id.Value, barcode.ProductId.Value, barcode.Code, barcode.Kind));
+    }
+
+    /// <summary>The refusal of a barcode that is stored already; it names the product that holds it (decision 174) to who may read it.</summary>
+    private async Task<Error> BarcodeTakenAsync(ProductId asked, string code, CancellationToken cancellationToken)
+    {
+        var holder = await (
+                from barcode in db.Barcodes.AsNoTracking()
+                join product in db.Products.AsNoTracking() on barcode.ProductId equals product.Id
+                where barcode.Code == code
+                select new { product.Id, product.Code, product.Name })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        // The barcode may have been removed since the save was refused: then nobody is named.
+        var message = holder?.Id == asked
+            ? $"This product already has the barcode {code}. There is nothing to add."
+            : holder is not null
+                && await AuthorizationSetup.HasPermissionAsync(access, caller, CatalogPermissions.Read, cancellationToken)
+                ? $"The barcode {code} is already on {holder.Code} {holder.Name}. Remove it from that product, or use another barcode."
+                : $"Another product already carries the barcode {code}. Use another barcode.";
+        return new Error("catalog.barcode_taken", message, new Dictionary<string, IReadOnlyList<string>> { ["/code"] = [message] });
     }
 
     public async Task<Result> DeleteBarcodeAsync(Guid productId, Guid barcodeId, CancellationToken cancellationToken)
@@ -166,6 +187,15 @@ internal sealed class CatalogService(
             return Result.Failure<PriceListView>(Field("catalog.price_list_invalid", "A price list name is 1 to 100 characters.", "/name"));
         }
 
+        // PostgreSQL text cannot hold U+0000, and no control character belongs in a name.
+        if (name.Any(char.IsControl))
+        {
+            return Result.Failure<PriceListView>(Field(
+                "catalog.price_list_name_characters",
+                "The price list name holds a character that cannot be saved. Delete the name and type it again.",
+                "/name"));
+        }
+
         // A price file names its columns by the price list, so a name that could mean another column makes the file unreadable.
         if (PriceFileReader.IsOwnColumn(name))
         {
@@ -209,10 +239,10 @@ internal sealed class CatalogService(
             return Result.Failure<PriceItemView>(new Error("catalog.tenant_required", "A price is set inside a company."));
         }
 
-        // The cost right and the company's date are read before the transaction: they open other connections, and the price lock must not
-        // be held while they wait for one.
+        // The cost right and the company's time zone are read before the transaction: they open other connections, and the price lock must
+        // not be held while they wait for one.
         var visible = await VisibleListsAsync(cancellationToken);
-        var today = await profiles.TodayAsync(clock, cancellationToken);
+        var zone = (await profiles.GetCurrentAsync(cancellationToken))?.TimeZone ?? CompanyTime.Utc;
 
         // The company's price lock first: a post of a price document and a single price take it in turn, so the date rule below reads the
         // setting as it stands after any switch that was ahead of this request (GH #775).
@@ -237,9 +267,9 @@ internal sealed class CatalogService(
                 "/unitPrice"));
         }
 
-        // The plan fixes the rule at the UTC date (not the company's), so a back-dated price is the same on every device (plan 775 rev 6.1).
-        var utc = clock.UtcNow.UtcDateTime;
-        if (input.ValidFrom is { } requested && requested < new DateOnly(utc.Year, utc.Month, utc.Day))
+        // The company's day, read once after the wait for the lock, for the rule and for a price sent without a date (decision 223).
+        var today = CompanyTime.Today(clock.UtcNow, zone);
+        if (input.ValidFrom is { } requested && requested < today)
         {
             var allowed = (await db.PriceSettings.AsNoTracking().FirstOrDefaultAsync(cancellationToken))?.AllowPastDates ?? false;
             if (!allowed)

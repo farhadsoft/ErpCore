@@ -32,8 +32,20 @@ public sealed record ImportRow(int Number, IReadOnlyList<ImportCell> Cells)
     public ImportCell this[int column] => column < Cells.Count ? Cells[column] : ImportCell.Empty;
 }
 
-/// <summary>An uploaded table: row 1 is the header; rows with nothing in them are left out.</summary>
-public sealed record ImportSheet(IReadOnlyList<ImportCell> Header, IReadOnlyList<ImportRow> Rows);
+/// <summary>An uploaded table: its header and the rows below it; rows with nothing in them are left out.</summary>
+public sealed record ImportSheet(IReadOnlyList<ImportCell> Header, IReadOnlyList<ImportRow> Rows)
+{
+    /// <summary>The number of the row the header is in.</summary>
+    public int HeaderRow { get; init; } = 1;
+
+    /// <summary>The first rows of the file, empty ones included, for a person who picks the header; none where it cannot be picked.</summary>
+    public IReadOnlyList<ImportRow> FirstRows { get; init; } = [];
+
+    /// <summary>Every total row that was found, and in <see cref="LeftOut"/> those that are not in <see cref="Rows"/>.</summary>
+    public IReadOnlyList<ImportTotalRow> Totals { get; init; } = [];
+
+    public IReadOnlyList<ImportTotalRow> LeftOut { get; init; } = [];
+}
 
 /// <summary>The bounds of an uploaded table. A file over any of them is refused as a whole.</summary>
 public sealed record ImportLimits(int Rows, int Columns, int CellLength, int ZipEntries, long UnpackedBytes);

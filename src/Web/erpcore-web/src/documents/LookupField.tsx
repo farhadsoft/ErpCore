@@ -5,7 +5,7 @@ import { isSaveKey } from '../components/shellKeys'
 import { usePhone } from '../components/usePhone'
 import type { Group } from '../groups/api'
 import { message } from '../i18n/locale'
-import { foldCase, foldSearch } from './foldSearch'
+import { foldCase, foldSearch, phraseMatch } from './foldSearch'
 import { useListPlacement } from './listPlacement'
 import { PriceCell, usePriceColumn, type PriceAt } from './priceColumn'
 import {
@@ -48,25 +48,27 @@ function named(rows: SelectionRow[], typed: string, fold: (text: string) => stri
 
 /**
  * The row Enter takes while a name or code is being typed, highlighted so it is seen: the entry whose whole name or code was
- * typed, the upper one of two (GH #1462), else the first one (ERPCO-752). A free text stays as typed, and a list opened without typing highlights nothing.
+ * typed, the upper one of two (GH #1462), else the one that holds several typed words as typed (ERPCO-1020), else the first one
+ * (ERPCO-752). A free text stays as typed, and a list opened without typing highlights nothing.
  */
 function preset(rows: SelectionRow[], typed: string, freeText?: boolean): number {
   if (freeText || typed === '' || rows.length === 0) return -1
-  const [exact] = wholeNames(rows, typed)
-  return exact ? rows.indexOf(exact) : 0
+  const meant = wholeNames(rows, typed)[0] ?? phraseMatch(rows, typed)
+  return meant ? rows.indexOf(meant) : 0
 }
 
 /**
- * The rows of the list under the field. A full list may leave out the entry whose whole name or code was typed: it is looked for
- * and put on top, so the highlighted row is always the one Enter takes (GH #1462).
+ * The rows of the list under the field. A full list may leave out the entry whose whole name or code was typed, or every entry with
+ * the words as typed: it is looked for and put on top, so the highlighted row is always the one Enter takes (GH #1462).
  */
 async function quickRows(search: Search, query: string, freeText?: boolean): Promise<SelectionRow[]> {
   const listed = (await search(query, MAX_OPTIONS)).slice(0, MAX_OPTIONS)
   const typed = query.trim()
   if (freeText || typed === '' || listed.length < MAX_OPTIONS || named(listed, typed, foldCase).length > 0) return listed
-  const [exact] = wholeNames(await search(typed, MATCH_LIMIT).catch(() => listed), typed)
-  if (!exact || listed.some((row) => row.id === exact.id)) return listed
-  return [exact, ...listed.slice(0, MAX_OPTIONS - 1)]
+  const wider = await search(typed, MATCH_LIMIT).catch(() => listed)
+  const meant = wholeNames(wider, typed)[0] ?? (phraseMatch(listed, typed) ? undefined : phraseMatch(wider, typed))
+  if (!meant || listed.some((row) => row.id === meant.id)) return listed
+  return [meant, ...listed.slice(0, MAX_OPTIONS - 1)]
 }
 
 /** What a form around the field needs on its input: the id its label points at, and how a refused value is announced. */
@@ -101,6 +103,7 @@ export function LookupField({
   titleName,
   onlyWindow,
   opener,
+  offersNew,
 }: {
   ariaLabel: string
   value: string
@@ -135,6 +138,8 @@ export function LookupField({
   onlyWindow?: () => void
   /** The field is one button that opens the selection window, such as "+ Add goods" under the lines. */
   opener?: { text: string; className: string }
+  /** A typed name that finds nothing is answered in the list: "not found", and a line that opens the new-record form. */
+  offersNew?: boolean
 }) {
   const intl = useIntl()
   const phone = usePhone()
@@ -145,6 +150,8 @@ export function LookupField({
   const [found, setFound] = useState<{ query: string; rows: SelectionRow[] } | null>(null)
   const [active, setActive] = useState(-1)
   const [dialog, setDialog] = useState(false)
+  // The window was asked for by the "create" line: it opens at the new-record form.
+  const [adding, setAdding] = useState(false)
   const [focused, setFocused] = useState(false)
   // The typed text was tried and names no single entry.
   const [unchosen, setUnchosen] = useState(false)
@@ -182,8 +189,10 @@ export function LookupField({
   }, [open, query, search, freeText])
 
   const options = found?.query === query ? found.rows : []
-  const shown = open && !disabled && options.length > 0
-  const highlighted = shown && options[active] ? `${listId}-${options[active].id}` : undefined
+  const typedName = query.trim()
+  const offer = Boolean(offersNew && createForm) && !freeText && !value && typedName !== '' && found?.query === query && options.length === 0
+  const shown = open && !disabled && (options.length > 0 || offer)
+  const highlighted = !shown ? undefined : offer ? `${listId}-new` : options[active] ? `${listId}-${options[active].id}` : undefined
   const column = useStockColumn(quickHead ? stock : undefined, options, shown && !dialog)
   const prices = usePriceColumn(quickHead ? price : undefined, options, shown && !dialog)
   useListPlacement(overlay, shown)
@@ -220,10 +229,11 @@ export function LookupField({
     search(typed, MATCH_LIMIT).then(settle, () => settle([]))
   }
 
-  function openDialog() {
+  function openDialog(atNewRecord = false) {
     openingDialog.current = true
     attempt.current += 1
     setOpen(false)
+    setAdding(atNewRecord)
     setDialog(true)
   }
 
@@ -236,6 +246,9 @@ export function LookupField({
       if (!open) return setOpen(true)
       const step = event.key === 'ArrowDown' ? 1 : -1
       setActive((index) => Math.max(0, Math.min(options.length - 1, index + step)))
+    } else if (event.key === 'Enter' && !event.ctrlKey && !event.metaKey && shown && offer) {
+      event.preventDefault()
+      openDialog(true)
     } else if (event.key === 'Enter' && shown && options[active]) {
       event.preventDefault()
       choose(options[active])
@@ -293,6 +306,24 @@ export function LookupField({
       ref={quickHead ? undefined : (overlay as RefObject<HTMLUListElement>)}
       onMouseDown={keepFocus}
     >
+      {offer && (
+        <>
+          <li role="presentation" className="picker-none">
+            {intl.formatMessage(message('select.notFound'), { name: typedName })}
+          </li>
+          <li
+            id={`${listId}-new`}
+            role="option"
+            aria-selected="true"
+            onClick={(event) => {
+              event.preventDefault()
+              openDialog(true)
+            }}
+          >
+            {intl.formatMessage(message('select.createNamed'), { name: typedName })}
+          </li>
+        </>
+      )}
       {options.map((row, index) => (
         <li
           key={row.id}
@@ -306,6 +337,7 @@ export function LookupField({
           }}
         >
           {row.quick ? row.quick.map((cell, at) => <span key={at}>{cell}</span>) : row.label}
+          {!row.quick && row.note && <span className="selection-note">{row.note.text}</span>}
           {prices && (
             <span className="stock-cell price-cell">
               <PriceCell column={prices} row={row} />
@@ -353,6 +385,7 @@ export function LookupField({
       search={search}
       initialQuery={value ? '' : query}
       createForm={createForm}
+      startCreating={adding}
       loadGroups={loadGroups}
       stock={stock}
       price={price}
@@ -363,7 +396,7 @@ export function LookupField({
   if (opener) {
     return (
       <>
-        <button type="button" className={opener.className} disabled={disabled} onClick={openDialog}>
+        <button type="button" className={opener.className} disabled={disabled} onClick={() => openDialog()}>
           {opener.text}
         </button>
         {selection}
@@ -398,7 +431,7 @@ export function LookupField({
             aria-invalid={missed || inputProps?.['aria-invalid']}
             aria-describedby={describedBy || undefined}
             inputMode={covers ? 'none' : undefined}
-            onClick={covers ? openDialog : undefined}
+            onClick={covers ? () => openDialog() : undefined}
             value={value ? label : missed && !focused ? '' : query}
             onFocus={() => {
               openingDialog.current = false
@@ -429,7 +462,7 @@ export function LookupField({
               aria-label={intl.formatMessage(message('select.open'), { field: ariaLabel })}
               title={intl.formatMessage(message('select.open'), { field: ariaLabel })}
               onMouseDown={keepFocus}
-              onClick={openDialog}
+              onClick={() => openDialog()}
             >
               …
             </button>

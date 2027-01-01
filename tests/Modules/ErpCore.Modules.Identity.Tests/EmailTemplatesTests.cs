@@ -60,6 +60,40 @@ public sealed class EmailTemplatesTests
     }
 
     [Theory]
+    [InlineData("Win a prize at https://evil.example/x", "Win a prize at https: //evil. example/x")]
+    [InlineData("www.evil.example", "www. evil. example")]
+    [InlineData("Pay at evil-pay.com today", "Pay at evil-pay. com today")]
+    [InlineData("HTTP://10.0.0.1", "HTTP: //10. 0. 0. 1")]
+    [InlineData("evil。example", "evil。 example")]
+    [InlineData("мой-банк.рф", "мой-банк. рф")]
+    [InlineData("evil.c\u00ADom", "evil. c\u00ADom")]
+    [InlineData("evil.\u00ADcom", "evil. \u00ADcom")]
+    [InlineData("evil.\u034F\u200Bcom", "evil. \u034F\u200Bcom")]
+    [InlineData("evil.\U0001D41C\U0001D428\U0001D426", "evil. \U0001D41C\U0001D428\U0001D426")]
+    public void A_web_address_in_a_company_name_is_broken_apart_in_an_invitation(string company, string shown)
+    {
+        var message = EmailTemplates.Invitation("new@example.com", "boss@example.com", company, Link, mustSetPassword: false, "19 dekabr 2026");
+
+        Assert.Equal($"boss@example.com sizi ErpCore-da {shown} şirkətinə dəvət edib", message.Subject);
+        Assert.StartsWith($"boss@example.com sizi ErpCore-da {shown} şirkətinə qoşulmağa dəvət edib.", message.Text, StringComparison.Ordinal);
+        Assert.Contains($"ErpCore-da {shown} şirkətinə", WebUtility.HtmlDecode(message.Html), StringComparison.Ordinal);
+        Assert.DoesNotContain(company, message.Text, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("Kowalski Sp. z o.o.")]
+    [InlineData("Nowak S.A.")]
+    [InlineData("Müller GmbH & Co. KG")]
+    [InlineData("\"Şəfəq\" MMC.")]
+    public void A_company_name_without_a_web_address_is_sent_as_typed(string company)
+    {
+        var message = EmailTemplates.Invitation("new@example.com", "boss@example.com", company, Link, mustSetPassword: false, "19 dekabr 2026");
+
+        Assert.Equal($"boss@example.com sizi ErpCore-da {company} şirkətinə dəvət edib", message.Subject);
+        Assert.Contains($"ErpCore-da {company} şirkətinə", message.Text, StringComparison.Ordinal);
+    }
+
+    [Theory]
     [InlineData("az", "ErpCore hesabınızı təsdiqləyin", "ErpCore-a xoş gəlmisiniz.",
         "Hesabınızı aktivləşdirmək üçün e-poçt ünvanınızı təsdiqləyin", "Qeydiyyatdan siz keçməmisinizsə, heç nə etməyin.")]
     [InlineData("en", "Confirm your ErpCore account", "Welcome to ErpCore.",

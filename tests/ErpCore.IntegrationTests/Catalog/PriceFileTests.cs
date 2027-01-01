@@ -232,7 +232,7 @@ public sealed class PriceFileTests(PostgresFixture postgres, SharedHost host) : 
 
         var look = await LoadAsync(Admin, file, "csv", "/columns?language=en");
         Assert.True(look.Status == HttpStatusCode.OK, look.Body);
-        Assert.Equal(["Kod", "Ad", null, null], look.Json.GetProperty("columns").EnumerateArray().Select(column => column.GetProperty("field").GetString()));
+        Assert.Equal(["Kod", "Ad", seeded.Lists["Sales"].ToString(), null], look.Json.GetProperty("columns").EnumerateArray().Select(column => column.GetProperty("field").GetString()));
         Assert.Equal(
             [.. (string[])["Code Kod", "Name Ad"], .. seeded.Lists.Select(list => $"{list.Key} {list.Value}").Order(StringComparer.Ordinal)],
             look.Json.GetProperty("fields").EnumerateArray()
@@ -244,6 +244,53 @@ public sealed class PriceFileTests(PostgresFixture postgres, SharedHost host) : 
 
         var loaded = await LoadAsync(Admin, file, "csv", $"?columns=3:{seeded.Lists["Sales"]},4:-");
         Assert.True(loaded.Status == HttpStatusCode.Created, loaded.Body);
+        var document = Assert.Single((await ReadAsync(Admin, Documents)).EnumerateArray()).GetProperty("id").GetGuid();
+        Assert.Equal(["A Sales 5"], await CellsAsync(Admin, document, seeded));
+    }
+
+    /// <summary>The next price list has the same columns, so it loads without a question while its price types are there (ERPCO-996).</summary>
+    [Fact]
+    public async Task What_was_said_about_a_price_list_is_remembered_and_a_hidden_cost_is_not_forgotten()
+    {
+        var seeded = await SeedAsync(Admin, "A");
+        var file = Csv("Artikul,Satış qiyməti,Alış qiyməti\r\nA,5,3\r\n");
+        using var without = await MemberWithAsync(["catalog.read", "catalog.write"]);
+
+        Assert.Equal("metadata.import_header_invalid", (await LoadAsync(Admin, file, "csv")).Code);
+        var first = await LoadAsync(Admin, file, "csv", $"?columns=1:Kod,2:{seeded.Lists["Sales"]},3:{seeded.Lists["Cost"]}");
+        Assert.True(first.Status == HttpStatusCode.Created, first.Body);
+        Assert.False(first.Json.GetProperty("remembered").GetBoolean());
+
+        // Who may not see costs is asked about that column, learns nothing of it, and does not change what the others get.
+        var asked = await LoadAsync(without, file, "csv");
+        Assert.Equal("metadata.import_header_invalid", asked.Code);
+        Assert.DoesNotContain(seeded.Lists["Cost"].ToString(), (await LoadAsync(without, file, "csv", "/columns")).Body, StringComparison.Ordinal);
+        Assert.Equal(HttpStatusCode.Created, (await LoadAsync(without, file, "csv", "?columns=3:-")).Status);
+
+        var second = await LoadAsync(Admin, file, "csv");
+        Assert.True(second.Status == HttpStatusCode.Created, second.Body);
+        Assert.True(second.Json.GetProperty("remembered").GetBoolean());
+        Assert.Equal(["A Cost 3", "A Sales 5"], (await CellsAsync(Admin, second.Json.GetProperty("id").GetGuid(), seeded)).Order(StringComparer.Ordinal));
+    }
+
+    /// <summary>The price list of another program (ERPCO-995): a title above the column names and a total under the prices.</summary>
+    [Fact]
+    public async Task A_title_and_a_total_row_make_no_price()
+    {
+        var seeded = await SeedAsync(Admin, "A");
+        var file = Csv("Qiymət siyahısı,,\r\n,,\r\nKod,Adı,Sales\r\nA,Kabel,5\r\n,Cəmi,5\r\n");
+
+        var look = await LoadAsync(Admin, file, "csv", "/columns");
+        Assert.True(look.Status == HttpStatusCode.OK, look.Body);
+        Assert.Equal((3, 1), (look.Json.GetProperty("headerRow").GetInt32(), look.Json.GetProperty("rows").GetInt32()));
+        Assert.Equal("metadata.import_rows_invalid", (await LoadAsync(Admin, file, "csv", "?keepTotals=true")).Code);
+        Assert.Equal("metadata.import_choice_invalid", (await LoadAsync(Admin, file, "csv", "?headerRow=2")).Code);
+        Assert.Equal(0, await DocumentsAsync(Admin));
+
+        var loaded = await LoadAsync(Admin, file, "csv");
+        Assert.True(loaded.Status == HttpStatusCode.Created, loaded.Body);
+        Assert.Equal(3, loaded.Json.GetProperty("headerRow").GetInt32());
+        Assert.Equal(5, Assert.Single(loaded.Json.GetProperty("totals").EnumerateArray()).GetProperty("row").GetInt32());
         var document = Assert.Single((await ReadAsync(Admin, Documents)).EnumerateArray()).GetProperty("id").GetGuid();
         Assert.Equal(["A Sales 5"], await CellsAsync(Admin, document, seeded));
     }
@@ -260,6 +307,9 @@ public sealed class PriceFileTests(PostgresFixture postgres, SharedHost host) : 
         Assert.DoesNotContain(seeded.Lists["Cost"].ToString(), hidden, StringComparison.Ordinal);
         Assert.Contains("\"7\"", hidden, StringComparison.Ordinal);
         Assert.Contains("98765", (await LoadAsync(Admin, file, "csv", "/columns")).Body, StringComparison.Ordinal);
+
+        // Nor when the row of figures is picked for the column names.
+        Assert.DoesNotContain("98765", (await LoadAsync(without, file, "csv", "/columns?headerRow=2")).Body, StringComparison.Ordinal);
 
         var refused = await LoadAsync(without, file, "csv", $"?columns=2:{seeded.Lists["Cost"]}");
         Assert.Equal((HttpStatusCode.BadRequest, "metadata.import_header_invalid"), (refused.Status, refused.Code));

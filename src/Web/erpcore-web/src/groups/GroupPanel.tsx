@@ -6,7 +6,7 @@ import { OffLines, useOffLines } from '../components/OffToolbar'
 import { SoonButton } from '../components/Soon'
 import { SelectionDialog, type Search } from '../components/SelectionDialog'
 import { usePhone } from '../components/usePhone'
-import { foldSearch } from '../documents/foldSearch'
+import { matchesSearch } from '../documents/foldSearch'
 import { message, type MessageKey } from '../i18n/locale'
 import { useRecordRefusal } from '../metadata/useRecordRefusal'
 import { createGroup, deleteGroup, moveGroup, renameGroup, type Group } from './api'
@@ -238,7 +238,7 @@ function MoveDialog({
         .map((row) => ({ id: row.group.id, label: row.path, cells: [row.path] })),
     ]
     return (query: string) =>
-      Promise.resolve(choices.filter((choice) => foldSearch(choice.label).includes(foldSearch(query.trim()))))
+      Promise.resolve(choices.filter((choice) => matchesSearch(choice.label, query.trim())))
   })
 
   return (

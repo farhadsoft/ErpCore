@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics.Metrics;
 using ErpCore.SharedKernel;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
@@ -17,6 +18,9 @@ internal sealed class UnpostedStatus(IClock clock) : IHealthCheck
 
     private static long _gauge = -1;
 
+    /// <summary>Only what the last run proved: a company it could not read is not in here.</summary>
+    private readonly ConcurrentDictionary<TenantId, DateTimeOffset> _booked = new();
+
     private State _state = new(null, clock.UtcNow, Failed: false);
 
     /// <summary>Documents without a journal entry; -1 until the first run finished, which is not a fault.</summary>
@@ -25,6 +29,23 @@ internal sealed class UnpostedStatus(IClock clock) : IHealthCheck
         () => Volatile.Read(ref _gauge),
         unit: "{documents}",
         description: "Posted documents of this installation without a journal entry after 15 minutes, refused ones included.");
+
+    /// <summary>Everything the company recorded before this moment is in the journal; null while that is not known.</summary>
+    public DateTimeOffset? BookedBefore(TenantId company) => _booked.TryGetValue(company, out var before) ? before : null;
+
+    /// <param name="company">The company just read.</param>
+    /// <param name="before">Null when it could not be read.</param>
+    public void Booked(TenantId company, DateTimeOffset? before)
+    {
+        if (before is { } moment)
+        {
+            _booked[company] = moment;
+        }
+        else
+        {
+            _booked.TryRemove(company, out _);
+        }
+    }
 
     public void Finish(long total, DateTimeOffset at)
     {

@@ -1,3 +1,4 @@
+using System.Globalization;
 using ErpCore.SharedKernel;
 
 namespace ErpCore.Modules.Inventory.Domain;
@@ -55,11 +56,15 @@ internal static class TransferClosing
         IReadOnlyList<int> lineNumbers,
         Func<int, SentLine, IReadOnlyList<Part>> partsOf)
     {
-        if (TransferReceiving.NoteRefusal(note, "/note") is { } refusedNote)
+        // Before the faults are gathered: there is one for every line of the request.
+        if (lineNumbers.Count > StockLimits.Lines)
         {
-            return Refused(refusedNote);
+            return Result.Failure<IReadOnlyList<TransferOutcomeRow>>(StockLimits.TooManyLines());
         }
 
+        // Every fault at once, each under the line it is on (decision 174).
+        var faults = new TransferFaults();
+        faults.Add(TransferReceiving.NoteRefusal(note, "/note"));
         var named = new HashSet<int>();
         var rows = new List<(int LineNo, TransferOutcomeRow Row)>();
         for (var index = 0; index < lineNumbers.Count; index++)
@@ -68,29 +73,35 @@ internal static class TransferClosing
             var field = $"/lines/{index}/lineNo";
             if (lineNo < 1 || lineNo > sent.Count)
             {
-                return Refused(TransferReceiving.Invalid("The transfer has no line with that number.", field));
-            }
-
-            if (!named.Add(lineNo))
-            {
-                return Refused(TransferReceiving.Invalid("A line is entered once.", field));
+                faults.Add(TransferFaults.NoSuchLine(lineNo, sent.Count, field));
+                continue;
             }
 
             var line = sent[lineNo - 1];
+            var at = TransferFaults.At(lineNo, line);
+            if (!named.Add(lineNo))
+            {
+                faults.Add(TransferReceiving.Invalid($"{at}: the line is entered twice; a line is entered once.", field));
+                continue;
+            }
+
             var closed = line.Progress.Closed;
             foreach (var part in partsOf(index, line))
             {
                 if (TransferReceiving.Quantity(part.Quantity, part.Field) is { } wrong)
                 {
-                    return Refused(wrong);
+                    faults.Add(wrong, at);
+                    continue;
                 }
 
                 if (part.Quantity > part.Limit)
                 {
-                    return Refused(new Error(
-                        "inventory.transfer_more_than_open",
-                        "More is entered than this line has on the way for this action.",
-                        new Dictionary<string, IReadOnlyList<string>> { [part.Field] = ["More than is still on the way."] }));
+                    faults.Add(TransferReceiving.MoreThanOpen(
+                        string.Create(
+                            CultureInfo.InvariantCulture,
+                            $"{at}: {part.Quantity:0.####} is entered {Words(part.Outcome)}, only {part.Limit:0.####} can be."),
+                        part.Field));
+                    continue;
                 }
 
                 if (part.Quantity == 0m)
@@ -106,10 +117,23 @@ internal static class TransferClosing
             }
         }
 
+        if (faults.Refusal() is { } refused)
+        {
+            return Refused(refused);
+        }
+
         return rows.Count == 0
             ? Refused(TransferReceiving.Invalid("Nothing is entered.", "/lines"))
             : Result.Success<IReadOnlyList<TransferOutcomeRow>>([.. rows.OrderBy(row => row.LineNo).Select(row => row.Row)]);
     }
+
+    private static string Words(string outcome) => outcome switch
+    {
+        TransferOutcomes.BackMarked => "as returned",
+        TransferOutcomes.BackUnmarked => "as never arrived",
+        TransferOutcomes.LostOpen => "as lost before arriving",
+        _ => "as lost on the way back",
+    };
 
     private static Result<IReadOnlyList<TransferOutcomeRow>> Refused(Error error) =>
         Result.Failure<IReadOnlyList<TransferOutcomeRow>>(error);

@@ -407,6 +407,58 @@ public sealed partial class OpeningStockTests
         Assert.Equal(["MAIN|1|50.00"], load.GetProperty("documents").EnumerateArray().Select(Summary));
     }
 
+    /// <summary>The corrected stock file is checked at once, and the cost it was told about is still a cost (ERPCO-996).</summary>
+    [Fact]
+    public async Task What_was_said_about_a_stock_file_is_remembered_for_the_next_one()
+    {
+        await _company.CreateWarehouseAsync();
+        await ProductAsync(_company, "P-1");
+        const string Names = "Anbar,Artikul,Qalıq,Alış qiyməti\n";
+        var file = Encoding.UTF8.GetBytes(Names + "MAIN,NOPE,5,10\n");
+
+        var look = await LoadedAsync(await SendFileAsync("import/columns", file, "text/csv"));
+        Assert.Equal(["warehouse", "code", "quantity", "unitCost"], Texts(look, "columns", "field"));
+        Assert.Equal([null, "suggested", null, "suggested"], Texts(look, "columns", "problem"));
+        Assert.Contains("metadata.import_header_invalid", await (await SendFileAsync("import", file, "text/csv")).Content.ReadAsStringAsync(Ct), StringComparison.Ordinal);
+
+        var bad = await LoadedAsync(await SendFileAsync("import", file, "text/csv", more: "&columns=2:code,4:unitCost"));
+        Assert.Equal((1, false), (bad.GetProperty("counts").GetProperty("invalid").GetInt32(), bad.GetProperty("remembered").GetBoolean()));
+
+        // Who may not see costs takes another column for the cost in their own check, and the next person still gets the first one.
+        var corrected = Encoding.UTF8.GetBytes(Names + "MAIN,P-1,5,10\n");
+        using var without = await MemberAsync("inventory.read", "inventory.opening");
+        var twoPrices = Encoding.UTF8.GetBytes("Anbar,Artikul,Qalıq,Alış qiyməti,Satış qiyməti\nMAIN,P-1,5,10,20\n");
+        await LoadedAsync(await SendFileAsync("import", twoPrices, "text/csv", browser: without, more: "&columns=4:-,5:unitCost"));
+
+        var preview = await LoadedAsync(await SendFileAsync("import", corrected, "text/csv"));
+        Assert.True(preview.GetProperty("remembered").GetBoolean());
+        Assert.Equal(["MAIN|1|50.00"], preview.GetProperty("warehouses").EnumerateArray().Select(Summary));
+        var load = await LoadedAsync(await SendFileAsync("import/apply", corrected, "text/csv"));
+        Assert.Equal(["MAIN|1|50.00"], load.GetProperty("documents").EnumerateArray().Select(Summary));
+    }
+
+    /// <summary>The stock report of another program (ERPCO-995): the total is not stock, and the rows keep the file's own numbers.</summary>
+    [Fact]
+    public async Task A_title_and_a_total_row_are_not_loaded_as_stock()
+    {
+        await _company.CreateWarehouseAsync();
+        await ProductAsync(_company, "P-1");
+        var file = Encoding.UTF8.GetBytes("Anbar qalığı,,,\n,,,\nAnbar,Kod,Qalıq,Alış qiyməti\nMAIN,P-1,5,10\n,Cəmi,5,\n");
+        const string Columns = "&columns=4:unitCost";
+
+        var preview = await LoadedAsync(await SendFileAsync("import", file, "text/csv", more: Columns));
+        Assert.Equal(["MAIN|1|50.00"], preview.GetProperty("warehouses").EnumerateArray().Select(Summary));
+        Assert.Equal((3, 4), (preview.GetProperty("headerRow").GetInt32(), Assert.Single(preview.GetProperty("rows").EnumerateArray()).GetProperty("row").GetInt32()));
+        Assert.Equal(5, Assert.Single(preview.GetProperty("totals").EnumerateArray()).GetProperty("row").GetInt32());
+
+        var kept = await SendFileAsync("import/apply", file, "text/csv", more: Columns + "&keepTotals=true");
+        Assert.Contains("metadata.import_rows_invalid", await kept.Content.ReadAsStringAsync(Ct), StringComparison.Ordinal);
+        await AssertNothingPostedAsync(_company);
+
+        var load = await LoadedAsync(await SendFileAsync("import/apply", file, "text/csv", more: Columns + "&headerRow=3"));
+        Assert.Equal(["MAIN|1|50.00"], load.GetProperty("documents").EnumerateArray().Select(Summary));
+    }
+
     [Fact]
     public async Task A_look_names_the_columns_and_shows_a_cost_only_to_who_may_read_it()
     {
@@ -421,8 +473,8 @@ public sealed partial class OpeningStockTests
         Assert.Contains(shown.GetProperty("fields").EnumerateArray(), field =>
             field.GetProperty("name").GetString() == "warehouse" && field.GetProperty("needed").GetBoolean());
 
-        // Neither under the cost column nor under one that nothing names yet.
-        foreach (var columns in (string[])["&columns=3:unitCost", string.Empty])
+        // Neither under the cost column nor under one that nothing names yet, nor when the row of figures is picked for the column names.
+        foreach (var columns in (string[])["&columns=3:unitCost", string.Empty, "&headerRow=2"])
         {
             var hidden = (await LoadedAsync(await SendFileAsync("import/columns", file, "text/csv", opener, more: columns))).GetRawText();
             Assert.DoesNotContain("98765", hidden, StringComparison.Ordinal);
@@ -511,6 +563,26 @@ public sealed partial class OpeningStockTests
             await ApplyFileAsync(Header + "THEIRS,P-1,1,1\nMAIN,P-THEIRS,1,1\n"),
             "2|inventory.opening_row_warehouse",
             "3|inventory.opening_row_product");
+    }
+
+    [Fact]
+    public async Task A_file_names_its_warehouse_by_the_name_and_a_refusal_names_the_company_s_own()
+    {
+        var warehouse = await _company.CreateWarehouseAsync();
+        var product = await ProductAsync(_company, "P-1");
+        await using var other = await OpenCompanyAsync("AZ", "AZN");
+        await other.CreateWarehouseAsync("THEIRS");
+
+        var refused = await RowsRefusedAsync(
+            await ApplyFileAsync(Header + "Warehouse THEIRS,P-1,1,1\n"), "2|inventory.opening_row_warehouse");
+
+        Assert.Equal(
+            ["MAIN (Warehouse MAIN)"],
+            refused.GetProperty("rows")[0].GetProperty("errors")[0].GetProperty("warehouses").EnumerateArray().Select(named => named.GetString()));
+
+        await LoadedAsync(await ApplyFileAsync(Header + "warehouse main,P-1,5,10\n"));
+
+        Assert.Equal(5m, await _company.StockAsync(warehouse, product));
     }
 
     [Fact]

@@ -149,6 +149,37 @@ describe('a refused order line', () => {
     expect(invalid(field('Endirim (%) 2'))).toBe(true)
   })
 
+  it('says a quantity is too fine or too large, not that it has to be above 0 (ERPCO-971, 992)', async () => {
+    await newOrder(() =>
+      json(400, {
+        title: 'Refused',
+        code: 'sales.lines_invalid',
+        errors: { '/lines/0/quantity': ['Refused'], '/lines/1/quantity': ['Refused'], '/lines/1/unitPrice': ['Refused'] },
+      }),
+    )
+    type('Miqdar 2', '1,00005')
+    type('Miqdar 3', '100000000000000')
+    type('Qiymət 3', '100000000000000')
+    save()
+    const alert = await screen.findByRole('alert')
+
+    expect(within(alert).getAllByRole('button').map((item) => item.textContent)).toEqual([
+      'Miqdar (sətir 2): Süd 1 L: «1,00005». Vergüldən sonra ən çoxu 4 rəqəm yazın.',
+      'Miqdar (sətir 3): Süd 1 L: «100000000000000». 99999999999999,9999-dan böyük olmayan ədəd yazın.',
+      'Qiymət (sətir 3): Süd 1 L: «100000000000000». 99999999999999,9999-dan böyük olmayan ədəd yazın.',
+    ])
+  })
+
+  it('says an amount is too large and what to do about it (ERPCO-992)', async () => {
+    await newOrder(refusal(400, '/lines/1/quantity', 'sales.amount_too_large'))
+    save()
+
+    expect((await screen.findByRole('alert')).textContent).toContain(
+      'Miqdarı və ya qiyməti azaldın, yaxud sənədi bölün.',
+    )
+    expect(invalid(field('Miqdar 3'))).toBe(true)
+  })
+
   it('lists every line refused for its price, each with its own reason, and goes to the one clicked', async () => {
     await newOrder(twoPrices)
     save()
@@ -187,7 +218,7 @@ async function refusedSave(answer: () => Response, edit: () => void) {
   return (await screen.findByRole('alert')).textContent
 }
 
-/** Posts the stored invoice of `lines` into a shortage of its goods that points at no line, and answers the error box. */
+/** Posts the stored invoice of `lines` into a shortage of its goods that points at no line. */
 async function shortPost(lines = [line]) {
   const shortage = () =>
     json(409, {
@@ -212,7 +243,6 @@ async function shortPost(lines = [line]) {
   await screen.findByRole('heading', { name: 'Qaimə (qaralama)' })
   fireEvent.click(screen.getByRole('button', { name: 'Təsdiqlə' }))
   fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Bəli' }))
-  return screen.findByRole('alertdialog', { name: 'Xəta' })
 }
 
 describe('what a refused line says (decision 174)', () => {
@@ -242,18 +272,19 @@ describe('what a refused line says (decision 174)', () => {
     expect(said).toContain('(sətir 1): Süd 1 L: Bu məhsul aktiv deyil')
   })
 
-  it('marks the only row of the short goods and says their state and the stock in other states', async () => {
-    const box = await shortPost()
+  it('marks the only row of the short goods and says under it the stock in other states, with no window', async () => {
+    await shortPost()
 
-    expect(box.textContent).toContain('Sənəd təsdiqlənmədi (sətir 1): Süd 1 L (P-1), vəziyyət «Yeni»: ')
-    expect(box.textContent).toMatch(/Başqa vəziyyətlərdə anbarda var: İşlənmiş 4( L)?\./)
-    fireEvent.click(within(box).getByRole('button'))
+    await waitFor(() => expect(document.querySelector('.line-short p')).not.toBeNull())
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(document.querySelector('.line-short p')!.textContent).toMatch(/Başqa vəziyyətlərdə anbarda var: İşlənmiş 4( L)?\.$/)
     expect(invalid(field('Miqdar 1'))).toBe(true)
   })
 
   it('names no row when two rows hold the short goods', async () => {
-    const box = await shortPost([line, { ...line, id: 'l-2', lineNo: 2 }])
+    await shortPost([line, { ...line, id: 'l-2', lineNo: 2 }])
 
+    const box = await screen.findByRole('alertdialog', { name: 'Xəta' })
     expect(box.textContent).toContain('Sənəd təsdiqlənmədi: Süd 1 L (P-1)')
   })
 })

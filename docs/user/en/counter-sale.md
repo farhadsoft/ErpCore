@@ -47,10 +47,12 @@ The buyer's name follows the company's country: "Pərakəndə alıcı, <shop>" f
 
 ## Sell at the counter
 
+The stock warning that appears under the line at once, and **New sale**, are in the version after 0.1.16. On 0.1.16 short goods are reported in a window after you press **Post**, and there is no **New sale**.
+
 1. Open **Sales > Sales documents** and press **Create** (Ins).
 2. Choose the **Warehouse**, your shop. Its retail buyer fills in **Customer** by itself. If the company has only one active warehouse, or you are limited to one, both may already be filled in.
-3. Add the goods on the **Goods** tab. Where you choose a product, the list shows its price and what is in the shop (the stock needs `inventory.read`).
-4. Press **Post** or **Post and close** (Ctrl+Enter). Instead of the usual question, the **Payment receipt** window opens.
+3. Add the goods on the **Goods** tab. Where you choose a product, the list shows its price and what is in the shop (the stock needs `inventory.read`). When goods are short, the line says so at once, for example **8 Piece left, 20 Piece asked.**, with **Make it …** and **Delete line** (`useLiveShortage.ts`, `shortLines.test.tsx`).
+4. Press **Post** or **Post and close** (Ctrl+Enter). Instead of the usual question, the **Payment receipt** window opens. When goods are short, no window opens: the cursor goes to the first short line.
 5. Check the window:
    - **Customer**, **Till** (the shop; not shown for **Bank**) and **Invoice total**;
    - **Date**: today. You can choose a day from the invoice's date to today. A member limited to some warehouses can use today only.
@@ -62,7 +64,9 @@ The buyer's name follows the company's country: "Pərakəndə alıcı, <shop>" f
 
 Result: the invoice is posted and paid in full, the goods leave the shop's stock, and the money is in the shop's till (cash and card) or in the bank. **Cancel** (Esc) posts nothing and records no money.
 
-**The receipt.** After a cash sale **Print receipt** is offered right away: after **Post**, after **Post and close** (the invoice stays open until you press **Close**) and from the invoice list. After a card or bank sale it is offered only after **Post** on the invoice; otherwise print it from **Sales > Payment receipts** ([print a payment receipt](sales-documents.md#print-a-payment-receipt)).
+**After the sale.** After a sale paid in cash, by card or by bank the **Payment recorded.** strip stays and **Print receipt** is offered right away: after **Post** and after **Post and close**. After **Post and close** the invoice stays open until you press **Close**. After a shop's sale that took no money (on credit, **Post on credit**) the strip reads **The sale is confirmed.** and has **Print: Invoice** (on a phone **Show: Invoice**) in the receipt's place. After a post from the invoice list the receipt is offered for a cash sale only; otherwise print it from **Sales > Payment receipts** ([print a payment receipt](sales-documents.md#print-a-payment-receipt)).
+
+**The next shopper.** In that strip on the invoice, press **New sale**: a new empty sale opens (`PaidNotice.tsx`).
 
 **How the customer box follows the warehouse on an invoice**
 
@@ -111,7 +115,7 @@ Nothing is posted and no money is recorded when a sale is refused.
 | You may post invoices but not record payments | Ask someone who may, or choose a named customer |
 | The retail buyer belongs to another shop | Press **Use “…”** if it is offered, to take this shop's buyer. Otherwise choose the buyer's warehouse, or another customer on an invoice not made from an order |
 | The retail buyer or its warehouse is switched off | An administrator turns it on again, or choose another customer |
-| Not enough stock | Lower the quantity, then post again. If the goods are in the shop but not in stock, ask the warehouse keeper or an administrator to receive them into the shop: a Cashier cannot receive goods |
+| Not enough stock | In the version after 0.1.16, no window opens on the invoice (on 0.1.16 the message is in a window): each short line says what is left. Press **Make it …** or **Delete line**, then post again. If the goods are in the shop but not in stock, ask the warehouse keeper or an administrator to receive them into the shop: a Cashier cannot receive goods |
 | No answer came from the server | Check the invoice list before you try again. Pressing the button again with nothing changed does not record it twice |
 
 Elsewhere in the program:
@@ -128,15 +132,17 @@ Elsewhere in the program:
 1. Open **Sales > Sales documents** and open the shopper's invoice. Find it by its number, date and warehouse.
 2. Press **Create based on** and choose **Return (credit note)**.
 3. Type the quantity returned on each line. The **Type** choice shows only with `sales.credit_price` (Admin and Accountant); if you have it, choose **Goods return**.
-4. Press **Save**, then **Post**. There is no payment window here.
+4. Press **Post** and confirm. The return is saved and posted. If money is owed to the shopper and you may read payments and give money back, the **Give money back** window opens by itself. Without `sales.post` the form has only **Save**; somebody with that right posts the draft.
 
 **2. Give the money back**
 
-1. Close the return to go back to the invoice, or open the invoice again. It shows **To give back to the buyer:** and the amount.
-2. Press **Give money back**.
-3. Choose the **Method** the shopper paid with. It starts at **Cash**, also when the shopper paid by card.
+1. The **Give money back** window is already open: go to step 3.
+2. If the window was closed, press **Give money back** on the return. Or open the invoice: it shows **To give back to the buyer:** and the amount, and has the same button.
+3. **Method** starts on the way the shopper paid; change it if needed. When the invoice has both cash and card or bank money, it starts on **Cash** if the cash covers what is given back, otherwise on **Card** or **Bank**, whichever took the most (`refundMethod.ts`).
 4. Choose the **Till** if the screen asks, and check the **Amount**. The box already holds what can be given back.
 5. Press **Give money back** (here Enter works too). You see "The money returned is recorded."
+
+**Post** on the return form and the window that opens by itself are in the version after 0.1.16. On 0.1.16 press **Save**, then **Post**, and then **Give money back** on the return or on the invoice. On 0.1.16 **Method** starts at **Cash**, also when the shopper paid by card: choose the way the shopper paid.
 
 Money paid by card or bank goes back the same way. Giving back more in cash than was taken in cash needs `payments.reverse` (Admin and Accountant). The other rules are under [Give money back](sales-documents.md#give-money-back).
 

@@ -23,6 +23,8 @@ afterEach(() => {
 })
 
 const PREVIEW = '/api/sales/invoices/preview'
+// Asks whether the goods are in stock (ERPCO-993): a question, nothing is saved.
+const STOCK_CHECK = '/api/sales/invoices/stock-check'
 const PAYMENTS = '/api/payments/payments'
 const totals = () => document.querySelector('.document-totals')!.textContent!
 const button = (name: string | RegExp) => screen.getByRole('button', { name })
@@ -57,7 +59,7 @@ describe('live totals', () => {
       warehouseId: 'w-1',
       lines: [{ productId: 'p-1', quantity: '1', unitPrice: '10.5', discountPercent: '0' }],
     })
-    expect(api.calls.filter((call) => call.method !== 'GET' && call.path !== PREVIEW)).toHaveLength(0)
+    expect(api.calls.filter((call) => call.method !== 'GET' && ![PREVIEW, STOCK_CHECK].includes(call.path))).toHaveLength(0)
   })
 
   it('never leaves the saved amounts beside an edited line, and says why they could not be priced', async () => {
@@ -241,7 +243,7 @@ describe('create from the invoice', () => {
 
   it('never rounds a typed amount on screen, so what is read is what is sent', async () => {
     stubApi(answers(() => json(201, { id: 'pay-1' })))
-    // A company that fixes money to two decimals: the typed 10,005 is still what goes to the server.
+    // A company that fixes money to two decimals: the typed 10,005 is still what the box says.
     const az2 = presetOf('az')
     form({ ...az2, money: { ...az2.money, decimals: 2 } })
     const dialog = await openPayment(false)

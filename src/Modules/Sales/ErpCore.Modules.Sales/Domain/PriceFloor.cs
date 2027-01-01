@@ -11,8 +11,8 @@ internal sealed record PricedLine(Guid ProductId, decimal Quantity, decimal Unit
 /// </summary>
 internal static class PriceFloor
 {
-    /// <summary>Beyond what the price column holds: such a price is never too low, and multiplying it could overflow.</summary>
-    private const decimal BeyondStorage = 100_000_000_000_000m;
+    /// <summary>Beyond what a price or quantity column holds: such a price is never too low, and multiplying it could overflow.</summary>
+    public const decimal BeyondStorage = 100_000_000_000_000m;
 
     /// <summary>
     /// The price or quantity as the column keeps it: 4 decimals, half away from zero. A negative one stays as it came, so that rounding

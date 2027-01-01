@@ -3,7 +3,7 @@ import { useIntl } from 'react-intl'
 import { useAuth } from '../auth/AuthProvider'
 import { can } from '../auth/session'
 import { useDocuments } from '../components/documentWindows'
-import { foldSearch } from '../documents/foldSearch'
+import { matchesSearch } from '../documents/foldSearch'
 import { MoneyText, useDisplayFormat } from '../i18n/displayFormat'
 import { formatDate } from '../i18n/format'
 import { message, type MessageKey } from '../i18n/locale'
@@ -52,8 +52,8 @@ export function Payables() {
   }
 
   const nameOf = (row: PayableRow) => row.supplierName ?? label('payables.unnamed')
-  const wanted = foldSearch(search.trim())
-  const rows = (shown?.rows ?? []).filter((row) => !wanted || foldSearch(nameOf(row)).includes(wanted))
+  const wanted = search.trim()
+  const rows = (shown?.rows ?? []).filter((row) => !wanted || matchesSearch(nameOf(row), wanted))
   // Only a row on screen can be acted on.
   const selected = rows.find((row) => keyOf(row) === selectedId)
   const offReason: MessageKey | null = !selected

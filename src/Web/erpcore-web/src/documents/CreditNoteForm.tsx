@@ -7,9 +7,9 @@ import { ConfirmDialog } from '../components/ConfirmDialog'
 import { LeaveDialog } from '../components/LeaveDialog'
 import { usePhone } from '../components/usePhone'
 import { MoneyText, useDisplayFormat } from '../i18n/displayFormat'
-import { formatQuantity, formatTrimmedQuantity, trimZeros } from '../i18n/format'
+import { formatAmount, formatPercent, formatQuantity, formatTrimmedQuantity, trimZeros } from '../i18n/format'
 import { message, type MessageKey } from '../i18n/locale'
-import { addDecimals } from '../journal/decimal'
+import { addDecimals, priceWithVat } from '../journal/decimal'
 import { onePrice, priceLines, ProblemError } from '../metadata/api'
 import { normalizeDecimal } from '../metadata/fields'
 import type { ActionKeys } from '../sales/actionKeys'
@@ -30,6 +30,7 @@ import { DecimalInput } from './DecimalInput'
 import { DocumentHeading, FormButton, useDocumentKeys } from './DocumentChrome'
 import { DocumentTotals, sharedPercent } from './DocumentLines'
 import { showTyped } from './draft'
+import { unstorable } from './storable'
 import { useAsked } from './useAsked'
 import { useCompanyToday, useOwnDayOnly } from '../today'
 import { useFailureText } from './useFailureText'
@@ -94,7 +95,8 @@ export function CreditNoteForm({
   invoice: InvoiceDetail
   keys: ActionKeys
   onBack: () => void
-  onCreated: (id: string) => void
+  /** `post`: the press asked for posting too, so the saved note opens on the question. */
+  onCreated: (id: string, post?: boolean) => void
 }) {
   const intl = useIntl()
   const kindName = useId()
@@ -102,8 +104,11 @@ export function CreditNoteForm({
   const reason = useFailureText()
   const form = useRef<HTMLElement>(null)
   const phone = usePhone()
+  const user = useAuth().user
+  // One press for who may post: it saves and asks the one question (ERPCO-1009).
+  const mayPost = can(user, 'sales.post')
   // A lower price with no goods back is a right of its own; without it there is one kind, and no choice to make.
-  const kinds: CreditKind[] = can(useAuth().user, 'sales.credit_price') ? KINDS : ['return']
+  const kinds: CreditKind[] = can(user, 'sales.credit_price') ? KINDS : ['return']
   // Who takes the return (ERPCO-548). The draft stores no name: the choice stays on the device until it is posted.
   const employee = useEmployeeChoice()
 
@@ -148,6 +153,7 @@ export function CreditNoteForm({
     const typedText = entered.slice(0, 40)
     if (kind === 'return') {
       if (wire === null || !isPositive(wire)) return t('lineRefusal.quantity', { typed: typedText })
+      if (unstorable(wire) === 'fine') return t('credit.fault.quantityDecimals', { typed: typedText })
       if (nothingLeft) return t('credit.fault.nothingLeft')
       if (left !== null && more(wire, left))
         return t('credit.fault.above', { typed: typedText, left: formatTrimmedQuantity(left, format) })
@@ -214,7 +220,7 @@ export function CreditNoteForm({
   const noVat = invoice.isVatPayer === false ? t('form.noVat.total.closed') : undefined
   const totalLabel: MessageKey = noVat ? 'form.line.total' : 'credit.total'
 
-  async function onSave() {
+  async function onSave(post = false) {
     setError(null)
     const sound = check(source)
     if (!issueDate) {
@@ -230,7 +236,7 @@ export function CreditNoteForm({
     setBusy(true)
     try {
       const note = await keys.run(`credit:${invoice.id}:${JSON.stringify(input)}`, (key) => createCreditNote(invoice.id, input, key))
-      onCreated(note.id)
+      onCreated(note.id, post)
     } catch (cause) {
       const now =
         cause instanceof ProblemError && FIGURES.includes(cause.code ?? '')
@@ -263,10 +269,26 @@ export function CreditNoteForm({
 
   const title = intl.formatMessage(message('credit.title'), { number: invoice.number })
   const column = intl.formatMessage(message(kind === 'return' ? 'credit.line.returnQuantity' : 'credit.line.newPrice'))
+  // A phone's card of a return: the name, what was sold, its price with VAT and the one field (ERPCO-1009).
+  const short = phone && kind === 'return'
+  const vatPayer = invoice.isVatPayer !== false
+  const priceColumn = intl.formatMessage(message(vatPayer ? 'pickPrice.withVat' : 'credit.line.invoicePrice'))
+  /** What one costs the buyer before the line's discount, which is said after it as on a folded line of the sale. */
+  const buyerPrice = (line: InvoiceLine) => {
+    const net = line.currentUnitPrice ?? line.unitPrice
+    const gross = vatPayer ? priceWithVat(net, line.vatPercent) : null
+    const off = trimZeros(line.discountPercent)
+    return `${gross === null ? priceText(net) : formatAmount(gross, format)}${/[1-9]/.test(off) ? `, −${formatPercent(off, format)}` : ''}`
+  }
 
   const close = () => (changed ? setLeaving(true) : onBack())
 
   useDocumentKeys(form, {
+    postClose: mayPost
+      ? () => {
+          if (!busy) void onSave(true)
+        }
+      : undefined,
     save: () => {
       if (!busy) void onSave()
     },
@@ -286,7 +308,22 @@ export function CreditNoteForm({
               <span>{preview ? <MoneyText amount={preview.gross} currency={preview.currency} /> : t('sales.missing')}</span>
             </span>
           )}
-          <FormButton text={intl.formatMessage(message('form.action.save'))} shortcut="save" primary busy={busy} onClick={() => void onSave()} />
+          {mayPost && (
+            <FormButton
+              text={intl.formatMessage(message('journal.action.post'))}
+              shortcut="postClose"
+              primary
+              busy={busy}
+              onClick={() => void onSave(true)}
+            />
+          )}
+          <FormButton
+            text={intl.formatMessage(message('form.action.save'))}
+            shortcut="save"
+            primary={!mayPost}
+            busy={busy}
+            onClick={() => void onSave()}
+          />
         </span>
         <span className="journal-toolbar-end">
           <FormButton text={intl.formatMessage(message('form.close'))} shortcut="close" onClick={close} />
@@ -356,11 +393,17 @@ export function CreditNoteForm({
               <tr>
                 <th>{intl.formatMessage(message('form.line.no'))}</th>
                 <th>{intl.formatMessage(message('form.line.product'))}</th>
-                <th>{intl.formatMessage(message('form.line.unit'))}</th>
+                {!short && <th>{intl.formatMessage(message('form.line.unit'))}</th>}
                 <th className="amount">{intl.formatMessage(message('credit.line.invoiced'))}</th>
-                <th className="amount">{intl.formatMessage(message('credit.line.invoicePrice'))}</th>
-                <th className="amount">{intl.formatMessage(message('credit.line.creditable'))}</th>
-                <th className="amount">{intl.formatMessage(message('credit.line.currentPrice'))}</th>
+                {short ? (
+                  <th className="amount">{priceColumn}</th>
+                ) : (
+                  <>
+                    <th className="amount">{intl.formatMessage(message('credit.line.invoicePrice'))}</th>
+                    <th className="amount">{intl.formatMessage(message('credit.line.creditable'))}</th>
+                    <th className="amount">{intl.formatMessage(message('credit.line.currentPrice'))}</th>
+                  </>
+                )}
                 <th className="amount">{column}</th>
               </tr>
             </thead>
@@ -372,22 +415,35 @@ export function CreditNoteForm({
                     {line.productName}
                     {line.characteristic && <SeriesText name={line.characteristic} />}
                   </td>
-                  <td data-label={intl.formatMessage(message('form.line.unit'))}>
-                    {line.unitCode ? unitName(intl, line.unitCode) : ''}
-                  </td>
-                  <td className="amount" data-label={intl.formatMessage(message('credit.line.invoiced'))}>
-                    {formatTrimmedQuantity(line.quantity, format)}
-                  </td>
-                  <td className="amount" data-label={intl.formatMessage(message('credit.line.invoicePrice'))}>
-                    {priceText(line.unitPrice)}
-                  </td>
-                  {/* Both are the server's, from posted credit notes only: what a save can still take, at which price. */}
-                  <td className="amount" data-label={intl.formatMessage(message('credit.line.creditable'))}>
-                    {line.creditableQuantity ? formatTrimmedQuantity(line.creditableQuantity, format) : ''}
-                  </td>
-                  <td className="amount" data-label={intl.formatMessage(message('credit.line.currentPrice'))}>
-                    {line.currentUnitPrice ? priceText(line.currentUnitPrice) : ''}
-                  </td>
+                  {short ? (
+                    <>
+                      <td className="amount" data-label={intl.formatMessage(message('credit.line.invoiced'))}>
+                        {formatTrimmedQuantity(line.quantity, format)} {line.unitCode ? unitName(intl, line.unitCode) : ''}
+                      </td>
+                      <td className="amount" data-label={priceColumn}>
+                        {buyerPrice(line)}
+                      </td>
+                    </>
+                  ) : (
+                    <>
+                      <td data-label={intl.formatMessage(message('form.line.unit'))}>
+                        {line.unitCode ? unitName(intl, line.unitCode) : ''}
+                      </td>
+                      <td className="amount" data-label={intl.formatMessage(message('credit.line.invoiced'))}>
+                        {formatTrimmedQuantity(line.quantity, format)}
+                      </td>
+                      <td className="amount" data-label={intl.formatMessage(message('credit.line.invoicePrice'))}>
+                        {priceText(line.unitPrice)}
+                      </td>
+                      {/* Both are the server's, from posted credit notes only: what a save can still take, at which price. */}
+                      <td className="amount" data-label={intl.formatMessage(message('credit.line.creditable'))}>
+                        {line.creditableQuantity ? formatTrimmedQuantity(line.creditableQuantity, format) : ''}
+                      </td>
+                      <td className="amount" data-label={intl.formatMessage(message('credit.line.currentPrice'))}>
+                        {line.currentUnitPrice ? priceText(line.currentUnitPrice) : ''}
+                      </td>
+                    </>
+                  )}
                   <td className="amount" data-card="entry" data-label={column}>
                     <DecimalInput
                       key={kind}

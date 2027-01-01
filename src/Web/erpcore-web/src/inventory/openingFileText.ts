@@ -20,10 +20,12 @@ const COLUMNS: Record<string, MessageKey> = {
 
 const ROW_ERRORS: Record<string, MessageKey> = {
   'inventory.opening_row_warehouse': 'openingFile.error.warehouse',
+  'inventory.opening_row_warehouse_name': 'openingFile.error.warehouseName',
   'inventory.opening_row_product': 'openingFile.error.product',
   'inventory.opening_row_service': 'openingFile.error.service',
   'inventory.opening_row_required': 'openingFile.error.required',
   'inventory.opening_row_number': 'openingFile.error.number',
+  'inventory.opening_row_amount_mark': 'openingFile.error.amountMark',
   'inventory.opening_row_negative': 'openingFile.error.negative',
   'inventory.opening_row_range': 'openingFile.error.range',
   'inventory.opening_row_cost': 'openingFile.error.cost',
@@ -74,15 +76,29 @@ export function useOpeningFileText() {
   /** One fault of one row. A code this bundle has no words for keeps the server's sentence and the code. */
   function rowError(error: OpeningRowError, series?: string | null): string {
     if (!Object.hasOwn(ROW_ERRORS, error.code)) return `${error.message} (${error.code})`
+    const mark = error.code === 'inventory.opening_row_amount_mark'
+    const [whole = '', fraction = ''] = mark ? (error.meant ?? []) : []
     // Two rows of one series repeat one another, not two rows of the product.
-    const key = series && error.code === 'metadata.import_duplicate_row' ? 'openingFile.error.duplicateSeries' : ROW_ERRORS[error.code]
+    const key =
+      series && error.code === 'metadata.import_duplicate_row'
+        ? 'openingFile.error.duplicateSeries'
+        : // With no warehouse to name, the row says to add one.
+          error.code === 'inventory.opening_row_warehouse' && !error.warehouses?.length
+          ? 'openingFile.error.noWarehouse'
+          : // Who may not see the cost is not told what to write in its place.
+            mark && !whole
+            ? 'openingFile.error.amountMarkHidden'
+            : ROW_ERRORS[error.code]
     const said = text(key, {
+      whole,
+      fraction: fraction && formatQuantity(fraction, format),
+      warehouses: (error.warehouses ?? []).join(', '),
       series: series ?? '',
       column: error.field ? columnName(error.field) : text('openingFile.columnNumber', { number: error.column ?? '' }),
       rows: (error.rows ?? []).join(', '),
     })
     // A number that is a code as it stands may be that one too.
-    const codes = [...(error.code === 'metadata.import_code_two_ways' && error.typed ? [error.typed] : []), ...(error.meant ?? [])]
+    const codes = mark ? [] : [...(error.code === 'metadata.import_code_two_ways' && error.typed ? [error.typed] : []), ...(error.meant ?? [])]
     return [
       said,
       ...(error.typed ? [text('import.row.typed', { value: error.typed })] : []),

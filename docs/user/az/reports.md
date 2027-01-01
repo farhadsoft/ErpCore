@@ -16,6 +16,8 @@
 
 Üç hesabat, **Dövriyyə-qalıq cədvəli** və **Hesab kartı** eyni quruluşdadır: parametrlər, sonra **Yarat** (Ctrl+Enter), **Çap** (brauzerin çap pəncərəsi) və hesabatda varsa **CSV** və **XLSX**. Cədvəlin üstündəki sətir rəqəmlərin nə vaxt yaradıldığını və neçə sətir olduğunu göstərir. Üç hesabatda rəqəmlərin nəyə aid olduğu da yazılır; Hesab kartında dövr və hesab, Dövriyyə-qalıq cədvəlində dövr göstərilir.
 
+Kağızda bu hesabatların hər biri və **Ay sonu** şirkətin adı, VÖEN-i və çap vaxtı ilə başlayır; **Ay sonu** ayı da yazır.
+
 Çap olunan səhifədə başlıq, həmin sətir və cədvəl olur. Yuxarı panel, pəncərələr zolağı, yan menyu, hesabat tabları, parametrlər və düymələri, aşağıdakı sətir və yeniləmə bildirişi çap olunmur. Ekran tünd mövzuda olsa da, çap açıq mövzuda çıxır. Yekun cəm hər səhifənin ayağında deyil, bir dəfə, axırıncı sətirdən sonra çap olunur (`components.css`, `screenFixes.test.ts`).
 
 ## Böyük hesabatlar növbə ilə hazırlanır
@@ -81,7 +83,7 @@ Mənbə: `HeavyReadGate.cs`, `HeavyReadMiddleware.cs`, `HeavyRead()` ilə işar�
 3. Daha uzun siyahı üçün **…** düyməsini və ya **F4** basın. **Axtar** xanası olan seçim pəncərəsi açılır və ən çoxu 50 qeyd göstərir. Pəncərədə **{count} tapıldı**, səhifə dolu olanda isə **İlk 50 nəticə** yazılır: onda siyahını daraltmaq üçün daha çox yazın. Şirkətinizdə qruplar varsa, qruplar üzrə də baxa bilərsiniz. Sətri seçib **Enter** basın, iki dəfə klikləyin, ya da **Seç** basın. Bu pəncərədən yeni qeyd yaratmaq olmur.
 4. Filtri götürmək üçün xanadakı mətni silin.
 
-**Axtarış nəyə baxır.** Məhsullarda: kod, artikul və ad. Müştərilərdə: ad və VÖEN. Şirkətinizin öz mətn sahələri filtrlənən kimi işarələnibsə, onlarda da axtarılır. Yazdığınız mətn sahənin istənilən yerində ola bilər. Böyük və kiçik hərf fərqlənmir; `i`, `ı`, `I` və `İ` eyni hərf sayılır; `e` və `ə`, `s` və `ş`, `c` və `ç`, `o` və `ö`, `u` və `ü`, `g` və `ğ` də eyni sayılır: "sefeq" yazanda "Şəfəq" tapılır. Siyahı əlifba sırası ilə deyil. Aktiv olmayan qeydlər və silinmək üçün işarələnmiş məhsullar da siyahıda olur.
+**Axtarış nəyə baxır.** Məhsullarda: kod, artikul və ad. Müştərilərdə: ad və VÖEN. Şirkətinizin öz mətn sahələri filtrlənən kimi işarələnibsə, onlarda da axtarılır. Bir neçə söz istənilən sıra ilə yazıla bilər: hər biri eyni sahənin istənilən yerində tapılır, məsələn, "boya 10" yazanda "Boya ağ 10 l" tapılır. Böyük və kiçik hərf fərqlənmir; `i`, `ı`, `I` və `İ` eyni hərf sayılır; `e` və `ə`, `s` və `ş`, `c` və `ç`, `o` və `ö`, `u` və `ü`, `g` və `ğ` də eyni sayılır: "sefeq" yazanda "Şəfəq" tapılır. Siyahı əlifba sırası ilə deyil. Aktiv olmayan qeydlər və silinmək üçün işarələnmiş məhsullar da siyahıda olur.
 
 **Yazılmış mətn.** Siyahı açıq olanda **Enter** seçilmiş sətri götürür (2-ci addım). Xanadan çıxsanız və ya siyahı olmayanda **Enter** bassanız, mətn yalnız bir qeydin tam adı və ya tam kodu olduqda götürülür (VÖEN kifayət deyil). Əks halda xana boş göstərilir, altında **Seçilməyib: “…”. Siyahıdan seçin.** yazılır və hesabat süzülmür. Cədvəlin üstündəki sətrə baxın: filtr yalnız orada müştərinin və ya məhsulun adı yazılanda tətbiq olunub. Seçimdən sonra yenidən yazsanız, seçim götürülür və hesabat onsuz yüklənir.
 
@@ -163,7 +165,7 @@ Serverin göndərdiyi vəziyyətə görə cədvəlin üstündə banner çıxa bi
 Filtrsiz hesabat anbarın dəyərini jurnalla belə müqayisə edir:
 - "Anbarın dəyəri jurnalla üst-üstə düşür: X AZN" — fərq yoxdur.
 - "X AZN fərq inventarizasiyadan yaranıb" — fərqin hamısı inventarizasiyadandır. İnventarizasiyanın nəticəsi artıq anbar qalığında var; bu fərq jurnalda yoxdur, bu imkan əlavə edilməzdən əvvəl təsdiqlənmiş inventarizasiyalar isə jurnala heç vaxt yazılmır: mühasibinizə bildirin.
-- "Anbar ilə jurnal arasında fərq: X AZN" — fərqin hamısının və ya bir hissəsinin səbəbi burada görünmür. Hesabatı bir neçə dəqiqədən sonra yenidən açın; fərq qalarsa, mühasibinizə bildirin.
+- "Anbar ilə jurnal arasında fərq: X AZN" — fərqin hamısının və ya bir hissəsinin səbəbi burada görünmür. Hesabatı bir neçə dəqiqədən sonra yenidən açın; fərq qalarsa, mühasibinizə bildirin. Jurnalı oxumaq icazəsi olana bu mesajda və yuxarıdakında «yenidən açın» və «mühasibinizə bildirin» əvəzinə **Ay sonu** keçidi göstərilir.
 
 Anbar və ya məhsul filtri tətbiq olunubsa, bu müqayisə göstərilmir.
 - Qeyd: "Üzləşdirmə yalnız filtrsiz hesabat üçün göstərilir."

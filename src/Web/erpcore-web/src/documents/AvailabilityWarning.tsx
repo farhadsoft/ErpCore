@@ -20,10 +20,13 @@ export function AvailabilityWarning({
   invoiceId,
   unitOf,
   refused = false,
+  underLines = false,
 }: {
   invoiceId: string
   unitOf: (productId: string) => string | null
   refused?: boolean
+  /** The short lines already say it under themselves (ERPCO-993): only what is reserved elsewhere is left to say. */
+  underLines?: boolean
 }) {
   const intl = useIntl()
   const format = useDisplayFormat()
@@ -41,8 +44,10 @@ export function AvailabilityWarning({
 
   if (lines.length === 0) return null
   const text = (key: MessageKey) => intl.formatMessage(message(key))
-  const short = lines.filter((line) => Number(line.onHand) < Number(line.requested))
-  const reserved = lines.filter((line) => !short.includes(line))
+  const lacking = lines.filter((line) => Number(line.onHand) < Number(line.requested))
+  const reserved = lines.filter((line) => !lacking.includes(line))
+  const short = underLines ? [] : lacking
+  if (short.length === 0 && reserved.length === 0) return null
   const items = (key: MessageKey, found: AvailabilityLine[]) => (
     <ul>
       {found.map((line) => {

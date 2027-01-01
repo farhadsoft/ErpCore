@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.RegularExpressions;
 using ErpCore.Modules.Identity.Contracts;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -149,6 +150,45 @@ public sealed class ConfirmLinkTests(PostgresFixture postgres) : IAsyncLifetime,
         await PostAsync(browser, "/Account/ForgotPassword", new() { ["Email"] = address });
         Assert.Equal(sent + 1, harness.Emails.Messages.Count(m => m.To == address));
     }
+
+    [Fact]
+    public async Task The_confirmation_page_shows_the_address_and_the_reset_it_offers_has_it_filled_in()
+    {
+        var address = NewAddress("shown");
+        await _harness.SignUpAsync(address);
+        var link = _harness.ConfirmationLinkFor(address);
+        using var browser = _harness.NewBrowser();
+        var filled = $"value=\"{address}\"";
+
+        var opened = await PageAsync(await browser.GetAsync(link.PathAndQuery, Ct));
+        Assert.Contains(filled, opened, StringComparison.Ordinal);
+
+        // A wrong password leaves the address on the page.
+        var refused = await PageAsync(await BffHarness.PostConfirmationLinkAsync(browser, link, OwnersPassword));
+        Assert.Contains(filled, refused, StringComparison.Ordinal);
+
+        var reset = await PageAsync(await browser.GetAsync(ForgotPasswordLink(opened), Ct));
+        Assert.Contains(filled, reset, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_link_that_does_not_verify_names_no_address()
+    {
+        var address = NewAddress("hidden");
+        await _harness.SignUpAsync(address);
+        var link = _harness.ConfirmationLinkFor(address);
+        using var browser = _harness.NewBrowser();
+        var query = $"?userId={BffHarness.QueryValue(link, "userId")}&code={BffHarness.QueryValue(link, "code")}x";
+
+        foreach (var path in new[] { link.PathAndQuery + "x", "/Account/ForgotPassword" + query })
+        {
+            var page = await PageAsync(await browser.GetAsync(path, Ct));
+            Assert.DoesNotContain(address, page, StringComparison.Ordinal);
+        }
+    }
+
+    private static string ForgotPasswordLink(string page) =>
+        WebUtility.HtmlDecode(Regex.Match(page, "href=\"(/Account/ForgotPassword[^\"]*)\"").Groups[1].Value);
 
     private static string NewAddress(string name) => $"{name}-{Guid.NewGuid():N}@example.com";
 

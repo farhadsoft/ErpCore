@@ -3,15 +3,16 @@ import { useIntl } from 'react-intl'
 import { MoneyText, useDisplayFormat } from '../i18n/displayFormat'
 import { formatDate } from '../i18n/format'
 import { message, type MessageKey } from '../i18n/locale'
-import { keepsDrafts, listStockDocuments, listStockDrafts, type DocumentKind, type StockDocumentRow, type StockDraftRow } from '../inventory/api'
+import { draftsWithin, keepsDrafts, listStockDocuments, listStockDrafts, type DocumentKind, type StockDocumentRow, type StockDraftRow } from '../inventory/api'
 import { rowMarks } from '../inventory/transit'
 import { usePhone } from '../components/usePhone'
 import { TransitMarks } from '../inventory/TransitMark'
 import { useWarehouses } from '../inventory/useWarehouses'
 import { CommentText } from './CommentText'
-import { PeriodPopover, WarehouseSelect } from './JournalFilters'
+import { PeriodPopover, STATUS_OPTIONS, StatusSelect, WarehouseSelect } from './JournalFilters'
 import type { JournalActions } from './JournalToolbar'
 import { JournalView, type JournalColumn } from './JournalView'
+import { linkedPeriod, type ListLink } from './listLink'
 import { PageTotals } from './PageTotals'
 import { ALL_TIME, type PeriodChoice } from './period'
 import { pagerOf, seenCount, useJournal } from './useJournal'
@@ -56,6 +57,7 @@ export function StockDocumentsJournal({
   onOpen,
   onCreate,
   onImport,
+  initial,
 }: {
   kind: DocumentKind
   onOpen: (id: string, draft: boolean) => void
@@ -63,23 +65,31 @@ export function StockDocumentsJournal({
   onCreate?: () => void
   /** Opening stock only: the documents made from a file. */
   onImport?: () => void
+  /** The month end page's link: its drafts, up to the month's last day. */
+  initial?: ListLink
 }) {
   const intl = useIntl()
   const format = useDisplayFormat()
   const warehouses = useWarehouses()
-  const [period, setPeriod] = useState<PeriodChoice>(ALL_TIME)
+  const [period, setPeriod] = useState<PeriodChoice>(() => linkedPeriod(initial) ?? ALL_TIME)
+  const [status, setStatus] = useState<'' | 'draft' | 'posted' | 'marked'>(initial?.drafts ? 'draft' : '')
   const [warehouseId, setWarehouseId] = useState('')
   const [selected, setSelected] = useState<string | null>(null)
   const range = usePeriodRange(period)
   const paysVat = useVatPayerToday(kind === 'receipt') !== false
 
   const journal = useJournal<Row>(
-    JSON.stringify([kind, range, warehouseId]),
+    JSON.stringify([kind, range, warehouseId, status]),
     async (cursor, signal) => {
-      // The period is of posted documents: a draft has no date yet, and hiding one would let it be forgotten.
+      // Asked for drafts, the list is them alone, the period taken on the day of the last save, the only date a draft has.
+      if (keepsDrafts(kind) && (status === 'draft' || status === 'marked')) {
+        const drafts = draftsWithin(await listStockDrafts(kind, warehouseId, signal), status === 'marked', range.from, range.to)
+        return { rows: drafts.map(draftRow), next: null }
+      }
+      // Otherwise the period is of posted documents: hiding a draft by it would let the draft be forgotten.
       const [page, drafts] = await Promise.all([
         listStockDocuments(kind, range, warehouseId, cursor, signal),
-        cursor === null && keepsDrafts(kind) ? listStockDrafts(kind, warehouseId, signal) : [],
+        cursor === null && status === '' && keepsDrafts(kind) ? listStockDrafts(kind, warehouseId, signal) : [],
       ])
       return { ...page, rows: [...drafts.map(draftRow), ...page.rows] }
     },
@@ -202,6 +212,7 @@ export function StockDocumentsJournal({
       filters={
         <>
           <PeriodPopover value={period} onChange={setPeriod} />
+          {keepsDrafts(kind) && <StatusSelect value={status} options={STATUS_OPTIONS.documents} onChange={setStatus} />}
           <WarehouseSelect value={warehouseId} options={warehouses} onChange={setWarehouseId} />
         </>
       }
@@ -229,10 +240,11 @@ export function StockDocumentsJournal({
       cause={journal.cause}
       onRetry={journal.reload}
       pager={pagerOf(journal)}
-      filtered={period.kind !== 'all' || warehouseId !== ''}
+      filtered={period.kind !== 'all' || warehouseId !== '' || status !== ''}
       onClear={() => {
         setPeriod(ALL_TIME)
         setWarehouseId('')
+        setStatus('')
       }}
       hint="journal.hint.open"
     />

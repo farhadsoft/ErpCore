@@ -27,6 +27,7 @@ import { WarehouseSelect } from './WarehouseSelect'
 import { useAuth } from '../auth/AuthProvider'
 import { can, onlyWarehouse } from '../auth/session'
 import { NOBODY, SellSums } from './SellSums'
+import { unstorable } from './storable'
 import { above, useOrderMoney } from './useOrderMoney'
 
 type Props = {
@@ -293,6 +294,7 @@ export function InvoiceFromOrderDialog({ order, keys, onOpenInvoice, onReread, o
     for (const line of ticked) {
       const quantity = quantityOf(sell(line))
       if (quantity === null) mistakes[line.id] = t('order.sell.zero')
+      else if (unstorable(quantity) === 'fine') mistakes[line.id] = t('order.sell.decimals')
       else if (difference(line.open, quantity)?.startsWith('-')) mistakes[line.id] = t('order.sell.above', { quantity: figure(line.open) })
       else {
         const kept = book.get(line.productId)

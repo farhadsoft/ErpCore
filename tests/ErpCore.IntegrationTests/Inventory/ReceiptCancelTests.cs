@@ -299,7 +299,11 @@ public sealed class ReceiptCancelTests(PostgresFixture postgres, SharedHost host
 
         var body = await AssertRefusedAsync(await CancelAsync(receipt, "Mistake"), "inventory.cancel_counted_after");
 
-        Assert.Equal(product, Assert.Single(body.GetProperty("products").EnumerateArray()).GetProperty("productId").GetGuid());
+        var named = Assert.Single(body.GetProperty("products").EnumerateArray());
+        Assert.Equal(product, named.GetProperty("productId").GetGuid());
+        var by = Assert.Single(named.GetProperty("counts").EnumerateArray());
+        Assert.StartsWith("IV/", by.GetProperty("number").GetString(), StringComparison.Ordinal);
+        Assert.Contains($"{by.GetProperty("number").GetString()} of {by.GetProperty("date").GetString()}", body.GetProperty("title").GetString(), StringComparison.Ordinal);
         Assert.Equal(before, await MovementCountAsync());
         Assert.Equal(["0"], await RowsAsync($"SELECT count(*)::text FROM inventory.stock_documents WHERE cancelled_at IS NOT NULL AND tenant_id = '{_company.Tenant.Value}'"));
     }

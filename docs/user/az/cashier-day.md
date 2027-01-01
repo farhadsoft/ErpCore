@@ -12,13 +12,18 @@ Daxil olandan sonra **Kassir** üçün **Əsas** ekranı açılır: **Sat**, **�
 
 ## 2. Pulla satış
 
+Sətrin altında dərhal görünən qalıq xəbərdarlığı, **Yeni satış** və telefonda bir toxunuş 0.1.16-dan sonrakı versiyadandır. 0.1.16-da çatmayan mal **Təsdiqlə** basandan sonra pəncərədə yazılır və **Yeni satış** yoxdur.
+
 1. **Əsas** ekranında **Sat** basın (və ya **Satış > Satış sənədləri**, sonra **Yarat**).
 2. **Anbar** xanasında öz mağazanızı seçin. **Müştəri** xanasına mağazanın **pərakəndə alıcısı** özü yazılır. Yazılmırsa, administratora deyin.
-3. **Mallar** bölməsində malı və sayını yazın.
-4. **Təsdiqlə** basın. **Ödəniş qəbzi** pəncərəsi açılır.
+3. **Mallar** bölməsində malı və sayını yazın. Mal çatmırsa, bunu sətrin altında dərhal görürsünüz, məsələn: **Anbarda 8 Ədəd qalıb, tələb olunan: 20 Ədəd.** **Miqdarı … et** qalan sayı yazır, **Sətri sil** sətri çıxarır. Mal mağazadadırsa, amma qalıqda yoxdursa, anbardardan və ya administratordan onu mədaxil etməyi xahiş edin.
+4. **Təsdiqlə** basın. **Ödəniş qəbzi** pəncərəsi açılır. Çatmayan sətir qalıbsa, pəncərə açılmır: kursor həmin sətrə keçir.
 5. **Üsul** seçin: **Nağd**, **Kart** və ya **Bank**. **Məbləğ** hazır yazılıb, onu dəyişməyin.
 6. **Nağd** alanda **Alınan pul** xanasına alıcının verdiyi pulu yaza bilərsiniz: altında **Qaytarılacaq** (pul azdırsa, **Çatışmır**) göstərilir. Bu xana boş qala bilər və ora yazılan saxlanılmır.
 7. **Təsdiqlə və ödənişi qeyd et** basın. Xurdanı alıcıya özünüz qaytarın. ErpCore fiskal çek vermir.
+8. **Ödəniş qeydə alındı.** sətri çıxır. Qəbz lazımdırsa, **Qəbzi çap et** basın. Növbəti alıcı üçün **Yeni satış** basın: boş yeni satış açılır.
+
+**Telefonda:** seçim pəncərəsində sətrə bir toxunuş onu seçir.
 
 ## 3. Borcla satış
 

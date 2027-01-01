@@ -99,7 +99,8 @@ const chooseList = (id: string) => fireEvent.change(listBox(), { target: { value
 const setPrice = (value: string) => fireEvent.change(price(), { target: { value } })
 const button = (name: string) => screen.getByRole('button', { name })
 const pause = () => new Promise((resolve) => setTimeout(resolve, 50))
-const unsaved = () => screen.queryByText('Dəyişikliklər yadda saxlanılmayıb')
+// What is typed and not recorded: the kept line, which takes the place of the unsaved one once the device holds it.
+const unsaved = () => screen.queryByText(/^(Dəyişikliklər yadda saxlanılmayıb|Bu cihazda saxlanılır, hələ qeydə alınmayıb\.)$/)
 
 describe('the list a document starts with', () => {
   it('is the default list on a new order, and the untouched order is not changed', async () => {

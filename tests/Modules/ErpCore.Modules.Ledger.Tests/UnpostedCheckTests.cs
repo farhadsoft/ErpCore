@@ -93,6 +93,34 @@ public sealed class UnpostedCheckTests
             Assert.Equal((first - TimeSpan.FromHours(1), first + TimeSpan.FromMinutes(1)), (asked.From, asked.Before)));
     }
 
+    /// <summary>
+    /// What a reader may take for booked ends an hour before the oldest document without an entry, or before the last 15 minutes. It is
+    /// not known before the first run, nor after one that failed.
+    /// </summary>
+    [Fact]
+    public async Task A_company_is_booked_up_to_an_hour_before_its_oldest_missing_document_and_unknown_after_a_failed_run()
+    {
+        var status = new UnpostedStatus(_clock);
+        var check = Check(status);
+        Assert.Null(status.BookedBefore(_companies.All[0]));
+        await check.RunAsync(Ct);
+        var booked = _clock.UtcNow - TimeSpan.FromMinutes(75);
+        Assert.All(_companies.All, company => Assert.Equal(booked, status.BookedBefore(company)));
+
+        _companies.Broken = _companies.All[1];
+        await check.RunAsync(Ct);
+        Assert.Equal([booked, null, booked], _companies.All.Select(status.BookedBefore));
+
+        _companies.Broken = null;
+        _companies.ListFails = true;
+        await check.RunAsync(Ct);
+        Assert.All(_companies.All, company => Assert.Null(status.BookedBefore(company)));
+
+        _companies.ListFails = false;
+        await check.RunAsync(Ct);
+        Assert.All(_companies.All, company => Assert.Equal(booked, status.BookedBefore(company)));
+    }
+
     [Fact]
     public async Task The_check_waits_for_the_heavy_read_that_is_running()
     {

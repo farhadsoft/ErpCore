@@ -24,6 +24,7 @@ import { useCompanyToday } from '../today'
 import { DecimalInput } from './DecimalInput'
 import { DocumentDialog } from './DocumentDialog'
 import { useFailureText } from './useFailureText'
+import { unstorable } from './storable'
 
 type Props = {
   order: { id: string; warehouseId?: string | null }
@@ -175,6 +176,7 @@ export function SendForOrderDialog({ order, rows: opened, keys, reread, onSent, 
       const key = rowKey(row)
       const quantity = quantityOf(send(row))
       if (quantity === null) mistakes[key] = t('order.sell.zero')
+      else if (unstorable(quantity) === 'fine') mistakes[key] = t('order.sell.decimals')
       else if (over(quantity, row.leftToSend)) mistakes[key] = t('order.send.above', { quantity: figure(row.leftToSend) })
       else {
         const kept = book.get(row.productId)

@@ -117,7 +117,8 @@ describe('account card (ERPCO-253)', () => {
       [az['trialBalance.turnover'], '118,00', '0,00', '', ''],
       [az['trialBalance.closing'], '', '', '118,00', '–'],
     ])
-    expect(asked.at(-1)!.url.search).toBe('?from=2026-12-01&to=2026-12-31&limit=100')
+    // Not the last request of all: the head of the printed page reads the company after the card (ERPCO-1048).
+    expect(asked.filter((request) => request.url.pathname === CARD).at(-1)!.url.search).toBe('?from=2026-12-01&to=2026-12-31&limit=100')
     expect(screen.queryByRole('alert')).toBeNull()
   })
 

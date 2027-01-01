@@ -11,11 +11,14 @@ public sealed class ProductUnitChangeTests(PostgresFixture postgres, SharedHost 
 {
     private SalesHarness _sales = null!;
 
+    private BffHarness _bff = null!;
+
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     public async ValueTask InitializeAsync()
     {
-        _sales = SalesHarness.OnHost(await host.EnsureStartedAsync(postgres), "unit-change");
+        _bff = await host.EnsureStartedAsync(postgres);
+        _sales = SalesHarness.OnHost(_bff, "unit-change");
         await _sales.InitializeAsync();
     }
 
@@ -211,6 +214,7 @@ public sealed class ProductUnitChangeTests(PostgresFixture postgres, SharedHost 
         var draft = (await created.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetGuid();
 
         await AssertRefusedAsync(product);
+        Assert.Contains("draft goods receipt of 20", await TitleAsync(await SaveAsync(product, "KGM")), StringComparison.Ordinal);
 
         var emptied = await _sales.PutJsonAsync(
             $"/api/inventory/documents/drafts/{draft}", new { warehouseId = warehouse, version = 1, lines = Array.Empty<object>() });
@@ -258,6 +262,149 @@ public sealed class ProductUnitChangeTests(PostgresFixture postgres, SharedHost 
         await AssertRefusedAsync(product);
     }
 
+    [Fact]
+    public async Task The_refusal_names_every_document_that_holds_the_product_to_who_may_read_it()
+    {
+        var warehouse = await _sales.CreateWarehouseAsync();
+        var customer = await _sales.CreateCustomerAsync();
+        var product = await _sales.CreateProductAsync();
+        var count = await _sales.PostJsonAsync(
+            "/api/inventory/counts",
+            new { warehouseId = warehouse, lines = new[] { new { productId = product, countedQuantity = "0" } } });
+        Assert.Equal(HttpStatusCode.Created, count.StatusCode);
+        var created = await _sales.PostJsonAsync(
+            "/api/sales/orders",
+            new
+            {
+                customerId = customer,
+                orderDate = "2026-11-28",
+                lines = new[] { new { productId = product, quantity = "2", unitPrice = "20.00", discountPercent = "0" } },
+            });
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var number = (await created.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("number").GetString();
+
+        var told = await TitleAsync(await SaveAsync(product, "KGM"));
+
+        Assert.Contains("draft stock count of 20", told, StringComparison.Ordinal);
+        Assert.Contains($"open sales order {number}", told, StringComparison.Ordinal);
+        Assert.EndsWith("Remove its line there, then change the unit.", told, StringComparison.Ordinal);
+
+        // The screen words the refusal from this list, not from the title.
+        var uses = (await (await SaveAsync(product, "KGM")).Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("uses");
+        Assert.Equal(["count_draft", "order"], uses.EnumerateArray().Select(use => use.GetProperty("kind").GetString()));
+        var counted = Assert.Single(uses[0].GetProperty("documents").EnumerateArray());
+        Assert.False(string.IsNullOrEmpty(counted.GetProperty("date").GetString()));
+        Assert.StartsWith("Warehouse ", counted.GetProperty("warehouse").GetString(), StringComparison.Ordinal);
+        Assert.Equal(number, Assert.Single(uses[1].GetProperty("documents").EnumerateArray()).GetProperty("number").GetString());
+
+        using var clerk = await MemberWithAsync(null, "catalog.read", "catalog.write");
+        var refused = await SaveAsync(product, "KGM", browser: clerk);
+        Assert.DoesNotContain(number!, await refused.Content.ReadAsStringAsync(Ct), StringComparison.Ordinal);
+        var untold = await TitleAsync(refused);
+
+        Assert.Contains("draft stock count", untold, StringComparison.Ordinal);
+        Assert.Contains("open sales order", untold, StringComparison.Ordinal);
+        Assert.DoesNotContain("draft stock count of", untold, StringComparison.Ordinal);
+        Assert.EndsWith("for those you cannot see, ask someone who can. Then change the unit.", untold, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_draft_transfer_is_named_only_to_who_may_open_it_from_its_source_warehouse()
+    {
+        var source = await _sales.CreateWarehouseAsync("SRC");
+        var target = await _sales.CreateWarehouseAsync("DST");
+        var product = await _sales.CreateProductAsync();
+        var created = await _sales.PostJsonAsync(
+            "/api/inventory/documents/drafts",
+            new { kind = "transfer", warehouseId = source, targetWarehouseId = target, lines = new[] { new { productId = product, quantity = "2" } } });
+        Assert.True(created.StatusCode == HttpStatusCode.Created, await created.Content.ReadAsStringAsync(Ct));
+
+        using var sender = await MemberWithAsync(source, "catalog.read", "catalog.write", "inventory.read");
+        Assert.Contains("draft transfer of 20", await TitleAsync(await SaveAsync(product, "KGM", browser: sender)), StringComparison.Ordinal);
+
+        using var receiver = await MemberWithAsync(target, "catalog.read", "catalog.write", "inventory.read");
+        var refused = await SaveAsync(product, "KGM", browser: receiver);
+        Assert.DoesNotContain("Warehouse SRC", await refused.Content.ReadAsStringAsync(Ct), StringComparison.Ordinal);
+        var told = await TitleAsync(refused);
+        Assert.Contains("draft transfer", told, StringComparison.Ordinal);
+        Assert.DoesNotContain("draft transfer of", told, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Movements_without_a_numbered_document_do_not_crowd_out_the_numbered_ones()
+    {
+        var warehouse = await _sales.CreateWarehouseAsync();
+        var product = await _sales.CreateProductAsync();
+        await _sales.TrackedAsync(() => _sales.ReceiveAsync(warehouse, product, 5m, 10.00m));
+        await using (var owner = await TestDatabase.OpenOwnerConnectionAsync(postgres.MigrationsConnectionString, Ct))
+        {
+            // Six older movements whose documents have no header, so no number, as a sale's or a count's have none.
+            Assert.Equal(6, await TestDatabase.ExecuteAsync(
+                owner,
+                "INSERT INTO inventory.stock_movements SELECT (jsonb_populate_record(m, jsonb_build_object("
+                + "'id', gen_random_uuid(), 'document_id', gen_random_uuid(), 'occurred_at', m.occurred_at - interval '1 day', 'source_key', NULL))).* "
+                + $"FROM inventory.stock_movements m CROSS JOIN generate_series(1, 6) WHERE m.product_id = '{product}'",
+                Ct));
+        }
+
+        var told = await TitleAsync(await SaveAsync(product, "KGM"));
+
+        Assert.Matches("stock document [^ ;]+[.]", told);
+    }
+
+    [Fact]
+    public async Task A_posted_document_is_named_and_a_new_product_asked_for()
+    {
+        var warehouse = await _sales.CreateWarehouseAsync();
+        var product = await _sales.CreateProductAsync();
+        await _sales.TrackedAsync(() => _sales.ReceiveAsync(warehouse, product, 5m, 10.00m));
+
+        var told = await TitleAsync(await SaveAsync(product, "KGM"));
+
+        Assert.Contains("stock document ", told, StringComparison.Ordinal);
+        Assert.EndsWith("create a new product for the new unit.", told, StringComparison.Ordinal);
+    }
+
+    private static async Task<string> TitleAsync(HttpResponseMessage refused)
+    {
+        Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+        var problem = await refused.Content.ReadFromJsonAsync<JsonElement>(Ct);
+        Assert.Equal("catalog.unit_in_use", problem.GetProperty("code").GetString());
+        return problem.GetProperty("title").GetString()!;
+    }
+
+    /// <summary>A member with these permissions, limited to <paramref name="only"/> when it is given.</summary>
+    private async Task<HttpClient> MemberWithAsync(Guid? only, params string[] permissions)
+    {
+        var role = $"r-{Guid.NewGuid():N}";
+        await using (var owner = await TestDatabase.OpenOwnerConnectionAsync(postgres.MigrationsConnectionString, Ct))
+        {
+            await TestDatabase.ExecuteAsync(
+                owner,
+                $"INSERT INTO identity.tenant_roles (id, tenant_id, name) VALUES (gen_random_uuid(), '{_sales.Tenant.Value}', '{role}')",
+                Ct);
+            foreach (var permission in permissions)
+            {
+                await TestDatabase.ExecuteAsync(
+                    owner,
+                    $"INSERT INTO identity.tenant_role_permissions (role_id, permission, tenant_id) SELECT id, '{permission}', tenant_id FROM identity.tenant_roles WHERE name = '{role}'",
+                    Ct);
+            }
+        }
+
+        var email = $"unit-change-{Guid.NewGuid():N}@example.com";
+        Assert.Equal(HttpStatusCode.Created, (await BffHarness.InviteAsync(_sales.Client, email, [role])).StatusCode);
+        await _bff.AcceptInvitationAsync(email);
+        if (only is { } warehouse)
+        {
+            await LocationScopeSetup.RestrictAsync(_bff, email, warehouse);
+        }
+
+        var browser = _bff.NewBrowser();
+        await BffHarness.LoginAsync(browser, email);
+        return browser;
+    }
+
     private async Task AssertRefusedAsync(Guid product)
     {
         var refused = await SaveAsync(product, "KGM");
@@ -266,12 +413,11 @@ public sealed class ProductUnitChangeTests(PostgresFixture postgres, SharedHost 
         Assert.Equal("catalog.unit_in_use", await SalesHarness.CodeOf(refused));
     }
 
-    private async Task<HttpResponseMessage> SaveAsync(Guid product, string unit, bool isActive = true)
+    private async Task<HttpResponseMessage> SaveAsync(Guid product, string unit, bool isActive = true, HttpClient? browser = null)
     {
         var record = await _sales.Client.GetFromJsonAsync<JsonElement>($"/api/metadata/records/product/{product}", Ct);
         var data = record.GetProperty("data");
-        return await _sales.PutJsonAsync(
-            $"/api/metadata/records/product/{product}",
+        var saved =
             new
             {
                 version = record.GetProperty("version").GetInt32(),
@@ -284,6 +430,8 @@ public sealed class ProductUnitChangeTests(PostgresFixture postgres, SharedHost 
                     ["vatRate"] = data.GetProperty("vatRate").GetString(),
                     ["isActive"] = isActive,
                 },
-            });
+            };
+        var path = $"/api/metadata/records/product/{product}";
+        return browser is null ? await _sales.PutJsonAsync(path, saved) : await BffHarness.PutJsonAsync(browser, path, saved);
     }
 }

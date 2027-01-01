@@ -27,7 +27,7 @@ internal sealed partial class ReportService(
     IProductQuery products,
     ITenantProfileQuery profiles,
     IReservationQuery reservations,
-    IClock clock) : IReportService
+    StockBooksComparison books) : IReportService
 {
     /// <summary>How many customers the home page names.</summary>
     private const int TopCustomerCount = 5;
@@ -118,8 +118,8 @@ internal sealed partial class ReportService(
         string? Unit(Guid id) => labels.GetValueOrDefault(id)?.UnitCode;
         if (!string.IsNullOrWhiteSpace(query.ProductContains))
         {
-            var needle = LikePattern.FoldSearch(query.ProductContains.Trim());
-            bool Matches(Guid product) => LikePattern.FoldSearch(ProductName(product)).Contains(needle, StringComparison.Ordinal);
+            var words = LikePattern.SearchWords(query.ProductContains);
+            bool Matches(Guid product) => LikePattern.HasWords(ProductName(product), words);
             source = [.. source.Where(row => Matches(row.ProductId))];
             onTheWay = [.. onTheWay.Where(row => Matches(row.Key.ProductId))];
         }
@@ -162,7 +162,7 @@ internal sealed partial class ReportService(
 
     private async Task<StockReconciliationView> BooksCheckAsync(DateOnly asOf, CancellationToken cancellationToken) => new(
         asOf,
-        await StockReconciliationAsync(await stock.BooksAsOfAsync(asOf, cancellationToken), asOf, cancellationToken),
+        await books.CompareAsync(asOf, cancellationToken),
         // Beside the ledger check: the parts by goods state against the balances, as they are now (plan 58).
         await stock.CheckPartsAsync(cancellationToken));
 
@@ -709,60 +709,6 @@ internal sealed partial class ReportService(
             currency.Code,
             filtered ? ReconciliationNotes.UnfilteredOnly : null);
     }
-
-    private async Task<ReconciliationView> StockReconciliationAsync(
-        StockBooks books,
-        DateOnly asOf,
-        CancellationToken cancellationToken)
-    {
-        // An opening's entry has a source type of its own; its movements are as much stock movements as a receipt's.
-        var posted = await PostedIdsAsync(LedgerSourceTypes.InventoryMovement, null, asOf, cancellationToken);
-        posted.UnionWith(await PostedIdsAsync(LedgerSourceTypes.InventoryOpening, null, asOf, cancellationToken));
-        var failed = (await ledger.FailedSourceIdsAsync(LedgerSourceTypes.InventoryMovement, cancellationToken))
-            .Concat(await ledger.FailedSourceIdsAsync(LedgerSourceTypes.InventoryOpening, cancellationToken))
-            .ToHashSet();
-        var pending = books.PostableMovements.Count(movement => !posted.Contains(movement.Id) && !failed.Contains(movement.Id));
-
-        // A sale's cost is in its document's entry. Booked at any date counts: an entry dated after the report is not on its way.
-        var booked = await PostedIdsAsync(LedgerSourceTypes.SalesInvoice, null, null, cancellationToken);
-        booked.UnionWith(await PostedIdsAsync(LedgerSourceTypes.SalesCreditNote, null, null, cancellationToken));
-        booked.UnionWith(await ledger.FailedSourceIdsAsync(LedgerSourceTypes.SalesInvoice, cancellationToken));
-        booked.UnionWith(await ledger.FailedSourceIdsAsync(LedgerSourceTypes.SalesCreditNote, cancellationToken));
-        pending += books.SalesDocuments.Count(document => !booked.Contains(document));
-
-        // Counts have their own rule, because one from before counts were posted must not read as in flight forever. A refused one
-        // is neither: the failures banner shows it.
-        var unbooked = books.CountMovements
-            .Where(movement => !posted.Contains(movement.Id) && !failed.Contains(movement.Id))
-            .ToList();
-        var since = clock.UtcNow - JournalDelay.Pending;
-        pending += unbooked.Count(movement => movement.OccurredAt > since);
-        var notPosted = books.NotPostedValue.Amount
-            + unbooked.Where(movement => movement.OccurredAt <= since).Sum(movement => movement.TotalCost);
-
-        // The report's own figure: every movement counts, because a sales-driven issue is booked by its invoice's entry and a transfer
-        // nets to zero. What the ledger has not booked yet is the pending count; what it never books is NotPostedToLedger.
-        var turnover = await ledger.TurnoverAsync("inventory", null, asOf, cancellationToken);
-        var ledgerBalance = turnover.Debit - turnover.Credit;
-        var subLedger = books.Value.Amount;
-        return new ReconciliationView(
-            subLedger == ledgerBalance,
-            subLedger,
-            ledgerBalance,
-            subLedger - ledgerBalance,
-            pending,
-            await ledger.UnresolvedFailureCountAsync(cancellationToken),
-            notPosted,
-            books.Value.Currency.Code,
-            null);
-    }
-
-    private async Task<HashSet<Guid>> PostedIdsAsync(
-        string sourceType,
-        DateOnly? from,
-        DateOnly? until,
-        CancellationToken cancellationToken) =>
-        [.. await ledger.PostedSourceIdsAsync(sourceType, from, until, cancellationToken)];
 
     private static int PageSize(int limit) => Math.Clamp(limit, 1, ReportingLimits.ExportRows);
 

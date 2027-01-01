@@ -22,6 +22,9 @@ internal sealed class ConfirmEmailModel(IAccountService accounts, AuthRateLimitC
     [BindProperty]
     public string Password { get; set; } = string.Empty;
 
+    /// <summary>The address being confirmed, when the link verifies.</summary>
+    public string? Address { get; private set; }
+
     public string? Message { get; private set; }
 
     public bool IsError { get; private set; }
@@ -31,7 +34,7 @@ internal sealed class ConfirmEmailModel(IAccountService accounts, AuthRateLimitC
     /// <summary>Whether the page shows the password form: the link is complete and may still confirm.</summary>
     public bool AsksPassword { get; private set; }
 
-    public void OnGet(Guid? userId, string? code)
+    public async Task OnGetAsync(Guid? userId, string? code)
     {
         UserId = userId;
         Code = code;
@@ -42,6 +45,7 @@ internal sealed class ConfirmEmailModel(IAccountService accounts, AuthRateLimitC
         }
 
         AsksPassword = true;
+        await FindAddressAsync(userId.Value, code);
     }
 
     public async Task<IActionResult> OnPostAsync()
@@ -59,6 +63,7 @@ internal sealed class ConfirmEmailModel(IAccountService accounts, AuthRateLimitC
             IsError = true;
             AsksPassword = true;
             Message = HttpContext.T(AuthRateLimitChecks.TooMany);
+            await FindAddressAsync(userId, Code);
             return Page();
         }
 
@@ -69,8 +74,16 @@ internal sealed class ConfirmEmailModel(IAccountService accounts, AuthRateLimitC
         Message = result.IsFailure
             ? HttpContext.T(result.Error!)
             : HttpContext.T("Your email address is confirmed. You can sign in now.");
+        if (AsksPassword)
+        {
+            await FindAddressAsync(userId, Code);
+        }
+
         return Page();
     }
+
+    private async Task FindAddressAsync(Guid userId, string code) =>
+        Address = await accounts.ConfirmationLinkAddressAsync(userId, code, HttpContext.RequestAborted);
 
     private void Incomplete()
     {

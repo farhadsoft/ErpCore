@@ -82,7 +82,7 @@ A one-week trial script for a small shop owner: goods receipt, sale, payment, re
 
 Post a second sale too, so the stock figures match: Sugar 5 × 8 (no picture). Leave it unpaid. (How to take a card payment: [Record a payment](sales-documents.md#record-a-payment).)
 
-3. **A deliberate mistake:** a new sale, Coffee 20 pieces, price 15, **Post**. There are only 8 in stock, so the program refuses at once.
+3. **A deliberate mistake:** a new sale, Coffee 20 pieces, price 15. There are only 8 in stock. As soon as you type the quantity, the line says **8 Piece left, 20 Piece asked.** Press **Post**: no window opens and the sale is not posted. This is the version after 0.1.16. The picture below shows the earlier screen, where the refusal appears in a window.
 
    ![step 3](../img/first-week/0209-04-anbarda-catmir.png)
 

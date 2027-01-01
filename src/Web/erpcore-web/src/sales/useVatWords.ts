@@ -5,6 +5,7 @@ import { useVatPayerToday } from './useVatPayerToday'
 const NO_VAT: Partial<Record<MessageKey, MessageKey>> = {
   'posting.unitCost': 'posting.unitCost.noVat',
   'posting.unitCost.hint': 'posting.unitCost.hint.noVat',
+  'posting.aboveSalePrice': 'posting.aboveSalePrice.noVat',
   'openingFile.intro': 'openingFile.intro.noVat',
   'openingFile.intro.series': 'openingFile.intro.series.noVat',
   'openingFile.column.unitCost': 'openingFile.column.unitCost.noVat',

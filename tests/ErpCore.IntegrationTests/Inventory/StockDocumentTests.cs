@@ -258,7 +258,7 @@ public sealed class StockDocumentTests(PostgresFixture postgres, SharedHost host
         var target = await _company.CreateWarehouseAsync("SECOND");
         var moved = await _company.CreateProductAsync("P-1");
         var received = await _company.CreateProductAsync("P-2");
-        await _company.ReceiveAsync(source, moved, 5m, 10.00m);
+        await _company.ReceiveAsync(source, moved, 5m, 10.00m, Today);
 
         var answers = await Task.WhenAll(
             ReceiveAsync(_company, source, received, 1m, 10.00m),

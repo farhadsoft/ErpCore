@@ -5,7 +5,8 @@ namespace ErpCore.Infrastructure.Import;
 
 /// <summary>
 /// What a person said about a file that is not in it (ERPCO-960): which field a column is, which columns are not loaded, and what a word
-/// of a choice means. It comes with the request, so the file is never changed. A column that is not named here is read by its header.
+/// of a choice means; and, for a file with a title (ERPCO-995), which row holds the column names and whether its total rows are loaded.
+/// It comes with the request, so the file is never changed. A column that is not named here is read by its header.
 /// </summary>
 public sealed class ImportChoice
 {
@@ -22,6 +23,15 @@ public sealed class ImportChoice
     private readonly IReadOnlyDictionary<int, string> _columns;
 
     private readonly IReadOnlyDictionary<(string Field, string Word), (string Value, string Word)> _words;
+
+    /// <summary>The row that holds the column names, counted from 1; null when nobody said.</summary>
+    public int? HeaderRow { get; private init; }
+
+    /// <summary>Whether the rows that look like totals are loaded all the same.</summary>
+    public bool KeepsTotals { get; private init; }
+
+    /// <summary>Whether something here was not said with this file but remembered from an earlier one (ERPCO-996).</summary>
+    public bool Remembers { get; private init; }
 
     private ImportChoice(
         IReadOnlyDictionary<int, string> columns, IReadOnlyDictionary<(string Field, string Word), (string Value, string Word)> words)
@@ -44,12 +54,43 @@ public sealed class ImportChoice
     public IEnumerable<(string Field, string Value, string Word)> Words =>
         _words.Select(word => (word.Key.Field, word.Value.Value, word.Value.Word));
 
+    /// <summary>This choice with what is remembered for columns, counted from 0, and words that nothing was said about.</summary>
+    internal ImportChoice With(IReadOnlyDictionary<int, string> columns, IReadOnlyList<(string Field, string Word, string Value)> words) =>
+        columns.Count == 0 && words.Count == 0
+            ? this
+            : new ImportChoice(
+                _columns.Concat(columns).ToDictionary(),
+                _words.Concat(words.Select(word => KeyValuePair.Create((word.Field, word.Word), (word.Value, word.Word)))).ToDictionary())
+            {
+                HeaderRow = HeaderRow,
+                KeepsTotals = KeepsTotals,
+                Remembers = true,
+            };
+
     /// <summary>
     /// Reads the query of a request: <paramref name="columns"/> is <c>1:code,2:name,5:-</c> with the columns counted from 1, and each of
     /// <paramref name="words"/> is <c>field:value:word</c>, where the word is all that is left and may hold a colon.
+    /// <paramref name="headerRow"/> and <paramref name="keepTotals"/> are <c>3</c> and <c>true</c>.
     /// </summary>
-    public static Result<ImportChoice> Parse(string? columns, IReadOnlyCollection<string>? words)
+    public static Result<ImportChoice> Parse(
+        string? columns, IReadOnlyCollection<string>? words, string? headerRow = null, string? keepTotals = null)
     {
+        int? header = null;
+        if (!string.IsNullOrEmpty(headerRow))
+        {
+            if (!int.TryParse(headerRow, NumberStyles.None, CultureInfo.InvariantCulture, out var row) || row is < 1 or > ImportTable.FirstRows)
+            {
+                return Invalid($"`headerRow` is the number of the row with the column names, from 1 to {ImportTable.FirstRows}.");
+            }
+
+            header = row;
+        }
+
+        if (keepTotals is not (null or "" or "true" or "false"))
+        {
+            return Invalid("`keepTotals` is true or false.");
+        }
+
         var chosen = new Dictionary<int, string>();
         foreach (var part in string.IsNullOrEmpty(columns) ? [] : columns.Split(','))
         {
@@ -82,7 +123,9 @@ public sealed class ImportChoice
             }
         }
 
-        return Result.Success(chosen.Count == 0 && said.Count == 0 ? None : new ImportChoice(chosen, said));
+        return Result.Success(chosen.Count == 0 && said.Count == 0 && header is null && keepTotals != "true"
+            ? None
+            : new ImportChoice(chosen, said) { HeaderRow = header, KeepsTotals = keepTotals == "true" });
     }
 
     public static Error Refusal(string message) => new("metadata.import_choice_invalid", message);

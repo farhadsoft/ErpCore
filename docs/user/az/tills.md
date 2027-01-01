@@ -26,7 +26,7 @@ Bunu qalıqlara güvənməzdən əvvəl bir dəfə edin. Yalnız Administrator e
 2. **Başlanğıc tarixi** seçin və **Yadda saxla** basın. Şirkət pulunu burada həmin günün əvvəlindən yazır. Gələcək tarix olmaz.
 3. Hər kassa üçün orada olan nağd pulu, **Hansı gündən** sahəsində isə kassanın başladığı günü yazın: başlanğıc tarixi və ya ondan sonrakı gün. Rəqəm həmin günün **əvvəlində**, ilk satışdan qabaq olan nağd puldur. Sıfır yazmaq olar.
 4. **Bank** üçün başlanğıc tarixinin əvvəlinə olan rəqəmi bank çıxarışından yazın.
-5. Hər rəqəmin yanında **Yadda saxla** basın.
+5. Hər rəqəmin yanında **Yadda saxla** basın. Proqram kassanı, günü və məbləği sizə göstərir: yoxlayın və yenə **Yadda saxla** basın.
 
 Bundan sonra:
 
@@ -57,10 +57,12 @@ Aşağıda bu ay həmin kassadan ödənilmiş nağd xərclər durur. **Xərc yaz
 
 Ödəniş qəbul edən hər kəs bir kassanın nağd pulunu sayıb nəticəni saxlaya bilər. Pul yerindən tərpənmir və jurnala heç nə yazılmır.
 
-1. **Kassanı say** basın: burada, mağazanı seçdikdən sonra, və ya **Günün yekunu** ekranında **Kassada olmalıdır (nağd)** hissəsinin altında, bu gün üçün.
+1. **Kassanı say** basın: burada, mağazanı seçdikdən sonra, və ya **Günün yekunu** ekranında, bu gün üçün (birdən çox kassa varsa, əvvəlcə **Kassa** siyahısında seçin). **Günün yekunu** ekranında düymə **Kassada olmalıdır (nağd)** hissəsini görməyəndə də görünür: o hissəni yalnız mağazalarla məhdudlaşdırılmış istifadəçi və ya `payments.out` hüququ olan görür.
 2. Pulu sayın, məbləği yazın və **Müqayisə et** basın. Ondan əvvəl proqramın rəqəmi göstərilmir. Yazdığınız məbləğ saxlanır və dəyişmir.
 3. Saydığınız pulu, proqrama görə olmalı olanı və **Əskik**, **Artıq** və ya **Düz gəldi** yazısını görürsünüz.
 4. Fərq varsa, səbəbi yazın və **Səbəbi yadda saxla** basın. Səbəb bir dəfə yazılır.
+
+Proqrama görə kassa **sıfırdan aşağıdırsa**, ondan artıq saydığınız pul artıq sayılmır: **Yazılmamış pul** yazılır. Kassaya gələn pulun bir hissəsi yazılmayıb, ya da xərc, ödəniş və ya başlanğıc pul səhvdir. Pul ödəmək hüququ olana **Sahibkarın pulunu yaz** düyməsi sahibkarın pulu pəncərəsini buradan açır; sayımın özü dəyişmir, ona görə səbəbi yazın, sonra yenidən sayın.
 
 **Sayımlar** kassanın sayımlarını göstərir, ən yenisi yuxarıda: məbləğ, fərq və səbəbi, kim sayıb və nə vaxt. Səhv etmisinizsə, **Yenidən say** basın: yeni sətir əlavə olunur. Mağazalarla məhdudlaşdırılmış istifadəçi öz kassalarının bütün sayımlarını, çıxan pulu görmək hüququ olan hamısını, qalanları isə yalnız özünkünü görür.
 

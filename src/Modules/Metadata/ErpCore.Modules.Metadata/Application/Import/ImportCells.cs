@@ -28,11 +28,30 @@ internal static class ImportCells
         return field.Type switch
         {
             "number" => (ImportCellRules.DecimalPoint(cell.Text), null),
-            "money" => (new JsonObject { ["amount"] = ImportCellRules.DecimalPoint(cell.Text), ["currency"] = currency.Code }, null),
+            "money" => Money(cell, currency),
             "boolean" => (Boolean(cell.Text), null),
             "enum" => Option(field, cell.Text, choice ?? ImportChoice.None),
             _ => (cell.Text, null),
         };
+    }
+
+    /// <summary>
+    /// "1.250" and "1,250" in a text cell are 1250 to one writer and 1.25 to another: refused with what to write in their place, never
+    /// guessed (decision 217). Text only: a number cell of a workbook says one value, whatever it looks like.
+    /// </summary>
+    private static (JsonNode? Value, Error? Problem) Money(ImportCell cell, Currency currency)
+    {
+        if (cell.Kind != ImportCellKind.Text || DecimalText.TwoReadings(cell.Text) is not { } meant)
+        {
+            return (new JsonObject { ["amount"] = ImportCellRules.DecimalPoint(cell.Text), ["currency"] = currency.Code }, null);
+        }
+
+        // Where the third digit is not 0, the fraction is no amount of money and is not offered.
+        var write = meant.Count == 2 ? $"{meant[0]} or {meant[1]}" : $"{meant[0]}, or an amount with at most two decimals";
+        return (null, new Error(
+            "metadata.import_amount_mark",
+            $"\"{cell.Text}\" has one point or comma and three digits after it: a thousand or a fraction, so it is not guessed. Write {write}.",
+            Extensions: new Dictionary<string, object?> { ["meant"] = meant }));
     }
 
     /// <summary>The choices a text means: what was said about the word, then what its name, labels and usual words say.</summary>

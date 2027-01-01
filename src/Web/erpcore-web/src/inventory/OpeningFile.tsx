@@ -15,7 +15,8 @@ import { useEmployeeChoice } from '../employees/useEmployeeChoice'
 import { useDisplayFormat } from '../i18n/displayFormat'
 import { formatDate, formatMoney, formatQuantity } from '../i18n/format'
 import { ColumnMatch, useColumnMatchText } from '../import/ColumnMatch'
-import { choiceOf, isBound, newMatch, type FileChoice, type Match } from '../import/match'
+import { LeftOut, leftOutCount } from '../import/LeftOut'
+import { choiceOf, isBound, newMatch, NOT_LOADED, rowsOf, type FileChoice, type Match } from '../import/match'
 import { message, type MessageKey } from '../i18n/locale'
 import { inSentence, type Said } from '../i18n/useProblemTitle'
 import { addDecimals } from '../journal/decimal'
@@ -271,6 +272,36 @@ function FileLoad({
     setAttempt((n) => n + 1)
   }
 
+  // The file writes one warehouse the program does not know, and the company has one: it is offered (ERPCO-994). With two
+  // written, taking one for both would put the stock of two places together, so nothing is offered.
+  const written = new Set(preview?.rows.flatMap((row) => row.warehouseCode ?? []))
+  const offered =
+    active.length === 1 &&
+    written.size === 1 &&
+    preview?.rows.some((row) => row.errors.some((error) => error.code === 'inventory.opening_row_warehouse'))
+      ? active[0]
+      : null
+
+  /** The one warehouse for every row: the file's warehouse column is not loaded. */
+  async function takeWarehouse(id: string) {
+    if (!file) return
+    setFailure(null)
+    try {
+      const match = matching?.match ?? newMatch(await lookOpeningFile(file, intl.locale.split('-')[0]))
+      if (picks.current !== file.id) return
+      const columns = Object.fromEntries(
+        Object.entries(match.matching.columns).map(([column, field]) => [column, field === 'warehouse' ? NOT_LOADED : field]),
+      )
+      const next = { ...match, matching: { ...match.matching, columns } }
+      changed()
+      setSaid({ fileId: file.id, choice: { ...choiceOf(next), warehouseId: id } })
+      setMatched({ fileId: file.id, match: next, warehouseId: id, open: false })
+      setAttempt((n) => n + 1)
+    } catch (cause) {
+      if (picks.current === file.id) setFailure(withTrace(reason(cause), cause))
+    }
+  }
+
   /** What was said about the last file or date is not true of the next one. */
   function changed() {
     setFailure(null)
@@ -437,6 +468,9 @@ function FileLoad({
           ]}
           totals={[
             [text('openingFile.confirm.rows'), count(preview.counts.new)],
+            ...(leftOutCount(preview) > 0
+              ? [[text('import.detail.leftOut'), count(leftOutCount(preview))] as [string, string]]
+              : []),
             ...(created.length > 0
               ? [
                   [
@@ -576,10 +610,11 @@ function FileLoad({
               {text('openingFile.checking')}
             </p>
           )}
-          {matchOpen && matching && (
+          {matchOpen && matching && file && (
             <ColumnMatch
               match={matching.match}
-              onChange={(change) => setMatched((latest) => latest && { ...latest, match: change(latest.match) })}
+              relook={(choice) => lookOpeningFile(file, intl.locale.split('-')[0], undefined, choice)}
+              onChange={(change) => setMatched((latest) => (latest?.fileId === matching.fileId ? { ...latest, match: change(latest.match) } : latest))}
               problems={unmatched}
               disabled={busy}
             >
@@ -606,7 +641,7 @@ function FileLoad({
           {matchOpen && (
             <p>
               <button type="button" className="journal-button primary" disabled={busy || unmatched.length > 0} onClick={checkColumns}>
-                {text('columnMatch.check', { count: matching!.match.look.rows })}
+                {text('columnMatch.check', { count: rowsOf(matching!.match) })}
               </button>
             </p>
           )}
@@ -648,9 +683,18 @@ function FileLoad({
                   invalid: count(preview.counts.invalid),
                 })}
               </p>
+              <LeftOut headerRow={preview.headerRow} totals={preview.totals} remembered={preview.remembered} />
               {preview.counts.rounded > 0 && <p className="muted">{text('openingFile.rounded', { count: count(preview.counts.rounded) })}</p>}
               {(preview.counts.invalid > 0 || preview.counts.new === 0) && (
                 <Banner role="alert">{text(preview.counts.invalid > 0 ? 'openingFile.blocked' : 'openingFile.nothing')}</Banner>
+              )}
+              {offered && (
+                <p>
+                  {text('openingFile.warehouse.offer', { warehouse: `${offered.code} ${offered.name}` })}{' '}
+                  <button type="button" className="journal-button" disabled={busy} onClick={() => void takeWarehouse(offered.id)}>
+                    {text('openingFile.warehouse.use', { warehouse: offered.code })}
+                  </button>
+                </p>
               )}
               {preview.warehouses.length > 0 && <WarehouseTotals warehouses={preview.warehouses} currency={preview.currency} />}
               {created.length > 0 && (

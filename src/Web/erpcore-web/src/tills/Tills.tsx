@@ -28,7 +28,11 @@ const NO_SHOP = 'none'
 const keyOf = (till: Till) => till.warehouseId ?? NO_SHOP
 
 /** The cash in each till now, what moved it today, what was paid out of it and the money moved. */
-export function Tills({ initialDate }: { initialDate?: string }) {
+export function Tills({ initialDate, lastMonth }: {
+  initialDate?: string
+  /** The money moved shows the month before this one at first (a link from the month end page). */
+  lastMonth?: boolean
+}) {
   const intl = useIntl()
   const label = (key: MessageKey) => intl.formatMessage(message(key))
   const reason = useReason('journal.forbidden')
@@ -79,6 +83,7 @@ export function Tills({ initialDate }: { initialDate?: string }) {
       {tills.data && (
         <Balances
           initialDate={initialDate}
+          lastMonth={lastMonth}
           list={tills.data}
           chosen={chosen}
           version={version}
@@ -171,6 +176,7 @@ export function Tills({ initialDate }: { initialDate?: string }) {
 type BalancesProps = {
   /** The day the money moved shows at first (a search hit). */
   initialDate?: string
+  lastMonth?: boolean
   list: TillList
   chosen: string | null
   version: number
@@ -182,7 +188,7 @@ type BalancesProps = {
   onUndo: (move: Move) => void
 }
 
-function Balances({ initialDate, list, chosen, version, onChoose, onCount, onExpense, onReverse, onMoving, onUndo }: BalancesProps) {
+function Balances({ initialDate, lastMonth, list, chosen, version, onChoose, onCount, onExpense, onReverse, onMoving, onUndo }: BalancesProps) {
   const intl = useIntl()
   const format = useDisplayFormat()
   const { user } = useAuth()
@@ -289,8 +295,9 @@ function Balances({ initialDate, list, chosen, version, onChoose, onCount, onExp
           // One till of one is the whole company: its list keeps the bank's rows too.
           <MoneyMoves
             initialDate={initialDate}
+            lastMonth={lastMonth}
             // A search hit names no till: until one is chosen, its day shows every move the member may see.
-            till={list.rows.length > 1 && !(initialDate && chosen === null) ? till : undefined}
+            till={list.rows.length > 1 && !((initialDate || lastMonth) && chosen === null) ? till : undefined}
             today={today}
             whole={list.total !== null}
             currency={list.currency}

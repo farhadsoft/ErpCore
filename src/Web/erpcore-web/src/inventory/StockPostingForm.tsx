@@ -29,7 +29,11 @@ import { message, type MessageKey } from '../i18n/locale'
 import { normalizeDecimal } from '../metadata/fields'
 import { useCompanyDate, useOwnDayOnly } from '../today'
 import { ProblemError, type MovedBy } from '../metadata/api'
-import { ActionKeys, answerLost } from '../sales/actionKeys'
+import { answerLost } from '../sales/actionKeys'
+import { KeptStrips } from '../kept/KeptStrips'
+import { readKeptOpening, type KeptOpening } from '../kept/opening'
+import { ownerOf, type KeptEntry } from '../kept/store'
+import { useKeeping, useKeptForm } from '../kept/useKeptForm'
 import { getCompany } from '../settings/api'
 import { useUnsavedChanges } from '../unsaved'
 import {
@@ -57,6 +61,7 @@ import { focusCell, refusedRows, type StockCell } from './stockRows'
 import { useStockDraft, type StoredDraft } from './useStockDraft'
 import { movedByText } from './movedByText'
 import { useAverageCosts } from './averageCost'
+import { SalePriceNote, useSalePrices } from './salePrice'
 import { ProblemText } from '../components/ProblemText'
 import { inSentence, type Said } from '../i18n/useProblemTitle'
 import { Banner, LoadError, LockedNotice, saveFailure, Skeleton } from '../components/states'
@@ -65,6 +70,7 @@ import { EmployeeBar, EmployeeDialogs, EmployeeSelect } from '../employees/Emplo
 import { pinnedBar } from '../components/pinnedBar'
 import { BarSum } from '../documents/BarSum'
 import { FillingNotes } from '../documents/FillingNotes'
+import { closedNamed } from '../documents/postRefusal'
 import { useEmployeeChoice } from '../employees/useEmployeeChoice'
 import { listWarehouses, type WarehouseName } from '../sales/api'
 import { named, NO_SERIES, seriesBody, seriesFault, seriesKey, type ProductSeries } from '../series/series'
@@ -144,8 +150,19 @@ type FormProps = { kind: DocumentKind; onClose: () => void; openItem?: OpenItem 
  * (ERPCO-832). An issue and opening stock are posted at once: the server keeps no draft of them. "New" starts the next one from
  * scratch; "Close" and "Post and close" go back to the journal.
  */
-export function StockPostingForm({ kind, onClose, openItem, draftId = null }: FormProps & { draftId?: string | null }) {
+export function StockPostingForm({
+  kind,
+  onClose,
+  openItem,
+  draftId = null,
+  kept = null,
+}: FormProps & {
+  draftId?: string | null
+  /** The entry kept on this device that the form goes on with: opening stock only. */
+  kept?: string | null
+}) {
   const [document, setDocument] = useState(0)
+  const [keptId, setKeptId] = useState(kept)
   const here = useDocumentWindow()
   const { visit } = useWindowState()
   // The draft to read; `n` tells one reading from the next.
@@ -157,6 +174,7 @@ export function StockPostingForm({ kind, onClose, openItem, draftId = null }: Fo
   // In a window, a new document has a window of its own, and the recorded one keeps this one (decision 175).
   const onNew = () => {
     if (here) return here.open({ type: kind, id: null })
+    setKeptId(null)
     setDraft(null)
     setGone(null)
     setDocument((n) => n + 1)
@@ -172,6 +190,11 @@ export function StockPostingForm({ kind, onClose, openItem, draftId = null }: Fo
     onRecorded: (id: string) => setStored({ id, visit }),
     onReread: (id: string) => setDraft((current) => ({ id, n: (current?.n ?? 0) + 1 })),
     onGone: setGone,
+    keptId,
+    onRestore: (entry: KeptEntry) => {
+      setKeptId(entry.id)
+      setDocument((n) => n + 1)
+    },
   }
   return draft ? <DraftEditor key={`draft${draft.n}`} id={draft.id} {...editor} /> : <PostingEditor key={document} {...editor} />
 }
@@ -183,6 +206,8 @@ type EditorProps = FormProps & {
   onReread: (id: string) => void
   /** The draft was posted by somebody else. */
   onGone: (id: string) => void
+  keptId: string | null
+  onRestore: (entry: KeptEntry) => void
 }
 
 /** Reads the draft, then hands it to the editor. */
@@ -213,7 +238,18 @@ function DraftEditor({ id, ...editor }: EditorProps & { id: string }) {
   )
 }
 
-function PostingEditor({ kind, onNew, onClose, openItem, onRecorded, onReread, onGone, initial }: EditorProps & { initial?: StoredDraft }) {
+function PostingEditor({
+  kind,
+  onNew,
+  onClose,
+  openItem,
+  onRecorded,
+  onReread,
+  onGone,
+  keptId,
+  onRestore,
+  initial,
+}: EditorProps & { initial?: StoredDraft }) {
   const intl = useIntl()
   const format = useDisplayFormat()
   const reason = useInventoryFailure()
@@ -222,7 +258,8 @@ function PostingEditor({ kind, onNew, onClose, openItem, onRecorded, onReread, o
   // The company's date, never the device's.
   const { today, retry: readToday } = useCompanyDate(undefined, opening || kind === 'receipt')
   // `null` until the user touches the date: a receipt then shows the company's today.
-  const [typedDate, setTypedDate] = useState<string | null>(null)
+  const [restored] = useState(() => (opening ? readKeptOpening(ownerOf(user), keptId) : null))
+  const [typedDate, setTypedDate] = useState<string | null>(restored?.typedDate ?? null)
   // Opening stock's date is typed, never offered: it means the start of that day.
   const asOf = typedDate ?? ''
   // Lines the server refused because their product has already moved in the warehouse, or has goods on the way to it.
@@ -232,7 +269,9 @@ function PostingEditor({ kind, onNew, onClose, openItem, onRecorded, onReread, o
 
   // A member limited to one shop starts with it (GH #620): a form they have not touched holds nothing to lose.
   const ownShop = onlyWarehouse(user)
-  const [warehouse, setWarehouse] = useState<Choice>(() => initial?.fields.warehouse ?? (ownShop ? { id: ownShop, label: '' } : NONE))
+  const [warehouse, setWarehouse] = useState<Choice>(
+    () => restored?.warehouse ?? initial?.fields.warehouse ?? (ownShop ? { id: ownShop, label: '' } : NONE),
+  )
   const [target, setTarget] = useState(initial?.fields.target ?? NONE)
   const [supplier, setSupplier] = useState(initial?.fields.supplier ?? NONE)
   const [supplierNumber, setSupplierNumber] = useState(initial?.fields.supplierNumber ?? '')
@@ -243,7 +282,7 @@ function PostingEditor({ kind, onNew, onClose, openItem, onRecorded, onReread, o
   // the table's toolbar, as the desk does.
   const tap = phone && !opening
   const [lines, setLines] = useState<LineDraft[]>(() => {
-    const first = initial?.fields.lines ?? [blankLine()]
+    const first = restored?.lines ?? initial?.fields.lines ?? [blankLine()]
     return tap ? first.filter((line) => !isBlank(line)) : first
   })
   // A new receipt or issue on a phone starts with the warehouse last chosen there; a transfer keeps both fields empty.
@@ -286,8 +325,10 @@ function PostingEditor({ kind, onNew, onClose, openItem, onRecorded, onReread, o
   const [paperId, setPaperId] = useState<string | null>(null)
   const [printNotices, setPrintNotices] = useState<HTMLElement | null>(null)
   // One source key for the life of the document: the server records it once, whatever is retried.
-  const [sourceKey] = useState(() => `web:${kind}:${crypto.randomUUID()}`)
-  const [keys] = useState(() => new ActionKeys())
+  const [sourceKey] = useState(() => restored?.sourceKey ?? `web:${kind}:${crypto.randomUUID()}`)
+  // Opening stock has no draft on the server, so the device keeps what is typed (decision 222).
+  const keeping = useKeptForm(keptId)
+  const { keys } = keeping.form
   // `busy` only shows on the next render; a second click on the confirm button can arrive before it.
   const sending = useRef(false)
   // "Post and close" was confirmed: the window goes once the post is recorded, and stays to show any other answer.
@@ -338,6 +379,18 @@ function PostingEditor({ kind, onNew, onClose, openItem, onRecorded, onReread, o
   const unsaved = changed && end === null && !viewOnly
   const marked = draft?.deletionMarked === true
   useUnsavedChanges(unsaved)
+  const onDevice = useKeeping(keeping, {
+    active: opening,
+    done: end === 'posted' || end === 'recorded',
+    dirty: changed,
+    stored: false,
+    make: () => ({
+      kind: 'opening',
+      who: warehouse.label,
+      count: lines.filter((line) => !isBlank(line)).length,
+      data: { sourceKey, typedDate, warehouse, lines } satisfies KeptOpening,
+    }),
+  })
   useEffect(() => {
     if (!notice) return
     const timer = setTimeout(() => setNotice(null), NOTICE_TIME)
@@ -428,6 +481,7 @@ function PostingEditor({ kind, onNew, onClose, openItem, onRecorded, onReread, o
     receipt && end === null && !viewOnly && can(user, 'inventory.read') && can(user, 'inventory.cost.read'),
     currency,
   )
+  const salePriceNote = useSalePrices(lines, today, receipt)
 
   /** The lines as the question before posting shows them. */
   const postedLines = () => ({
@@ -442,7 +496,7 @@ function PostingEditor({ kind, onNew, onClose, openItem, onRecorded, onReread, o
         unit: unit ?? null,
         quantity: line.quantity,
         unitCost: line.unitCost ?? undefined,
-        warning: note?.far ? note.said : undefined,
+        warning: [note?.far ? note.said : null, salePriceNote(productId, unitCost)].filter(Boolean).join(' · ') || undefined,
       }
     }),
     // With a cost this user may not see, the question names none: half of them would read as all.
@@ -824,6 +878,8 @@ function PostingEditor({ kind, onNew, onClose, openItem, onRecorded, onReread, o
         direct = true
         result = await keys.run(JSON.stringify(body), (idempotencyKey) => postStock(kind, body, idempotencyKey))
       }
+      // Recorded: nothing to go on with.
+      keeping.form.drop()
       setAnswer(result)
       setEnd('posted')
       if (result.documentId && !close) {
@@ -857,12 +913,16 @@ function PostingEditor({ kind, onNew, onClose, openItem, onRecorded, onReread, o
           (cause instanceof ProblemError && cause.status < 500 && cause.code !== 'idempotency.in_progress')
         // A shortage counts in the unit of the line that is short.
         const lacked = cause instanceof ProblemError ? cause.shortage?.productId : undefined
-        const failed = inSentence(reason(cause, lines.find((line) => line.productId === lacked)?.unit), (said) =>
+        const worded = inSentence(reason(cause, lines.find((line) => line.productId === lacked)?.unit), (said) =>
           intl.formatMessage(message(answered ? 'form.postError' : 'posting.unknownOutcome'), {
             reason: said,
             journal: text(TITLES[kind]),
           }),
         )
+        // Only a receipt's date is chosen, so only its refusal can say "change the date".
+        const failed = receipt
+          ? closedNamed(intl, format, worded, cause, { name: text(TITLES[kind]), date: chosenDate, party: supplier.label })
+          : worded
         const cells = refusedRows(cause, sent)
         setError({ ...withTrace(failed, cause), ...(cells.length > 0 ? { cells } : {}) })
       }
@@ -1020,7 +1080,11 @@ function PostingEditor({ kind, onNew, onClose, openItem, onRecorded, onReread, o
         }
         unsaved={unsaved}
         saved={draft && !recorded ? text('stockDraft.saved') : undefined}
+        kept={onDevice}
       />
+      {opening && restored === null && !filled && end === null && (
+        <KeptStrips kind="opening" except={keeping.form.id} onRestore={onRestore} onElsewhere={here?.close} />
+      )}
 
       <div className="journal-toolbar list-toolbar" role="toolbar" aria-label={title}>
         {/* A recorded document cannot be posted again: its posting buttons are gone and "New" is the main action. */}
@@ -1066,7 +1130,15 @@ function PostingEditor({ kind, onNew, onClose, openItem, onRecorded, onReread, o
       {!recorded && !viewOnly && (
         <EmployeeDialogs choice={employee} warehouseId={warehouse.id} place={warehouse.label || undefined} />
       )}
-      {leaving && <LeaveDialog onLeave={onClose} onStay={() => setLeaving(false)} />}
+      {leaving && (
+        <LeaveDialog
+          onLeave={() => {
+            keeping.form.drop()
+            onClose()
+          }}
+          onStay={() => setLeaving(false)}
+        />
+      )}
       {confirming && (
         <PostConfirm
           details={facts}
@@ -1171,18 +1243,19 @@ function PostingEditor({ kind, onNew, onClose, openItem, onRecorded, onReread, o
       )}
       {posted && receipt && supplier.id && <PayAfterReceipt supplierId={supplier.id} />}
       {answer &&
-        freeLines(kind, answer).map((line) => (
-          <Banner key={line} role="alert">
-            <WarnIcon />
-            {intl.formatMessage(message(receipt ? 'stockDoc.zeroCost.receipt' : 'stockDoc.zeroCost.issue'), {
-              line,
-              product: productText(
-                { name: lines[line - 1]?.productLabel ?? '', code: lines[line - 1]?.code ?? null, unit: null },
-                text('sales.missing'),
-              ),
-            })}
-          </Banner>
-        ))}
+        freeLines(kind, answer).map((place) => {
+          // The server counts what it was sent, which has no blank row; the row is named by its number on screen (decision 174).
+          const own = lines.filter((line) => !isBlank(line))[place - 1]
+          return (
+            <Banner key={place} role="alert">
+              <WarnIcon />
+              {intl.formatMessage(message(receipt ? 'stockDoc.zeroCost.receipt' : 'stockDoc.zeroCost.issue'), {
+                line: own ? lines.indexOf(own) + 1 : place,
+                product: productText({ name: own?.productLabel ?? '', code: own?.code ?? null, unit: null }, text('sales.missing')),
+              })}
+            </Banner>
+          )
+        })}
       <FillingNotes>
         {phone && startHint}
         {!costed && <p className="muted">{text('posting.averageCost')}</p>}
@@ -1372,10 +1445,18 @@ function PostingEditor({ kind, onNew, onClose, openItem, onRecorded, onReread, o
               const amount = amounts[index]
               const series = book.get(line.productId)
               const price = priceNote(line.productId, line.unitCost)
-              const priceSaid = price && (
-                <small id={`${ids}price${line.key}`} className={price.far ? 'line-stock price-far' : 'line-stock'}>
-                  {price.said}
-                </small>
+              const aboveSale = salePriceNote(line.productId, line.unitCost)
+              const priceSaid = (price || aboveSale) && (
+                <>
+                  {price && (
+                    <small id={`${ids}price${line.key}`} className={price.far ? 'line-stock price-far' : 'line-stock'}>
+                      {price.said}
+                    </small>
+                  )}
+                  {aboveSale && (
+                    <SalePriceNote id={`${ids}sale${line.key}`} said={aboveSale} productId={line.productId} openItem={openItem} />
+                  )}
+                </>
               )
               return (
                 <tr key={line.key} {...table.rowProps(line.key)} data-refused={error?.cells?.some((cell) => cell.key === line.key) || undefined}>
@@ -1449,10 +1530,10 @@ function PostingEditor({ kind, onNew, onClose, openItem, onRecorded, onReread, o
                     />
                   </td>
                   {costed && (
-                    <td className="amount" data-field="unitCost" data-label={text('posting.unitCost')} data-price-far={price?.far || undefined}>
+                    <td className="amount" data-field="unitCost" data-label={text('posting.unitCost')} data-price-far={price?.far || !!aboveSale || undefined}>
                       <DecimalInput
                         label={atLine('posting.unitCost', n)}
-                        describedBy={[line.costKept && `${ids}cost${line.key}`, price && `${ids}price${line.key}`].filter(Boolean).join(' ') || undefined}
+                        describedBy={[line.costKept && `${ids}cost${line.key}`, price && `${ids}price${line.key}`, aboveSale && `${ids}sale${line.key}`].filter(Boolean).join(' ') || undefined}
                         invalid={bad('unitCost', line.key)}
                         value={line.unitCost}
                         disabled={locked}

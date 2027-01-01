@@ -85,7 +85,7 @@ Where a sales order or an invoice asks for the customer, the selection window (o
 
 ## Search the list
 
-Type in the **Search** box above the list. The list filters as you type, on the server, so all pages are searched. **Search in** picks **All fields** or one text field. `i`, `ı`, `I` and `İ` count as the same letter, and so do `e` and `ə`, `s` and `ş`, `c` and `ç`, `o` and `ö`, `u` and `ü`, `g` and `ğ`: "sefeq" finds "Şəfəq". **CSV** and **XLSX** download the filtered list. If nothing matches, the list shows "Nothing found.".
+Type in the **Search** box above the list. The list filters as you type, on the server, so all pages are searched. **Search in** picks **All fields** or one text field. `i`, `ı`, `I` and `İ` count as the same letter, and so do `e` and `ə`, `s` and `ş`, `c` and `ç`, `o` and `ö`, `u` and `ü`, `g` and `ğ`: "sefeq" finds "Şəfəq". Several words may be typed in any order: each is found anywhere in the same field, so "boya 10" finds "Boya ağ 10 l". **CSV** and **XLSX** download the filtered list. If nothing matches, the list shows "Nothing found.".
 
 ## Download the list
 
@@ -93,11 +93,11 @@ Type in the **Search** box above the list. The list filters as you type, on the 
 
 ## Load customers from a file
 
-**Load from file** above the **customer** list creates many customers from one file. It needs `parties.write`; without it the button is not there. Suppliers are not loaded this way.
+**Load from file** above the **customer** list creates many customers from one file. It needs `parties.write`; without it the button is not there. Suppliers are loaded the same way: [Load suppliers from a file](#load-suppliers-from-a-file).
 
 1. Open **Sales > Customers** and press **Load from file**.
 2. Press **Template (XLSX)**. The column names and allowed values are inside; a column is added for each field your company added.
-3. Fill it in: one customer in each row. Format the **Tax ID** column as text, so that leading zeros stay. An `.xlsx` file (the first sheet) or a UTF-8 `.csv` file is accepted, at most 2 MB and 2,000 rows.
+3. Fill it in: one customer in each row. Format the **Tax ID** column as text, so that leading zeros stay; a number cell is read only when it has all the digits of the country (10 in Azerbaijan). A shorter tax ID makes the row **Bad**, and the row says how many digits it has and needs. An `.xlsx` file (the first sheet) or a UTF-8 `.csv` file is accepted, at most 2 MB and 2,000 rows.
 4. Press **Choose file**. The file is checked at once and **nothing is written**.
 5. Read the result. The counts and the table mark every row **Bad**, **New** or **Already exists**; bad rows stand first, with the reason.
 6. While one row is **Bad**, nothing can be loaded: correct the file and press **Choose another file**. **Load** is also greyed when the file has no new row.
@@ -105,9 +105,19 @@ Type in the **Search** box above the list. The list filters as you type, on the 
 
 - In a file from another program, usual column names such as "Alıcı", "Customer name", "VOEN", "Tel." or "E-mail" are read too. An address or a debt is not loaded from this file: choose **Not loaded** for such a column in [Which column is which](products.md#which-column-is-which). Debts are loaded on the [opening money and debts](old-debts.md) page.
 - An existing customer is never changed. It is recognised by country and tax ID, or without a tax ID by name and phone.
-- An empty country becomes the company's country. A row with a tax ID is a legal entity, a row without one an individual, unless the file says otherwise.
-- A tax ID that belongs to a supplier is refused: add the customer role on the supplier's card (**Add as customer**).
+- An empty country becomes the company's country. A row with a tax ID is a legal entity, a row without one an individual, unless the file says otherwise. The check shows the kind each new card will get in the **Kind** column.
+- A row without a tax ID whose name and phone are those of a supplier gets a customer card of its own; nothing is merged. The check names the supplier's card. If it is the same party, add the customer role on that card and check the file again.
+- Write money in a field your company added without a thousands mark: `1250` or `1250,40`. A text such as `1.250` or `1,250` can be a thousand or a fraction, so it is not guessed: the row is **Bad** and says what to write instead. The same holds in the product file. The credit limit is not loaded from a file.
+- A tax ID that belongs to a supplier makes that supplier a customer too. The check marks the row **Role will be added** and names the card; only the role is added, nothing else on the card changes. A shop's retail buyer is refused.
 - If the screen says that loading stopped half way, or gets no clear answer, press **Check the file again** and load the same file: written rows are skipped and the rest are added.
+
+## Load suppliers from a file
+
+**Load from file** above the **supplier** list (**Purchases > Suppliers**) works as for customers, with the same right `parties.write`, the same template steps and the same limits.
+
+- The columns are **Name**, **Kind**, **Tax ID**, **Country**, **Email** and **Phone**, and the fields your company added. Names from other programs such as "Təchizatçı", "Malsatan", "Malsatanın adı", "Təchizatçının adı", "Kontragent", "Supplier" or "Vendor" are read too.
+- What you owe is not loaded here: choose **Not loaded** for that column. Load it on the [opening debts to suppliers](supplier-payments.md#opening-debts-to-suppliers) page. The screen of the columns and the screen after the load say this too, with a link to **Cash and bank > Opening money and debts**, for the customer file as well.
+- A tax ID that belongs to a customer makes that customer a supplier too: the row says **Role will be added**. Without a tax ID the row is a new supplier, even when a customer has the same name and phone. The check then names that customer's card; to keep one card, add the supplier role on it and check the file again.
 
 ## A customer asks to be removed
 

@@ -7,6 +7,7 @@ import { useDisplayFormat } from '../i18n/displayFormat'
 import { formatDate } from '../i18n/format'
 import { message, type MessageKey } from '../i18n/locale'
 import { useWarehouses } from '../inventory/useWarehouses'
+import { KeptStrips } from '../kept/KeptStrips'
 import { ActionKeys } from '../sales/actionKeys'
 import type { CustomerPayment } from '../tills/customerDebt'
 import { DebtPaid } from '../tills/DebtPaid'
@@ -71,6 +72,8 @@ export function CashierHome({ onOpen }: { onOpen: (sectionId: string, itemId: st
           }}
         />
       )}
+      {/* What was left half-made stands above the buttons (decision 222). */}
+      <KeptStrips />
       <div className="home-cashier-actions">
         {can(user, 'sales.write') && can(user, 'sales.read') && (
           <button type="button" autoFocus className="home-cashier-action primary" onClick={() => documents?.open({ type: 'invoice', id: null })}>

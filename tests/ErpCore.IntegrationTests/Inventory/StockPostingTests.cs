@@ -669,6 +669,60 @@ public sealed class StockPostingTests(PostgresFixture postgres, SharedHost host)
         Assert.Equal(0, await CommittedMovementsAsync(product));
     }
 
+    [Theory]
+    [InlineData("receipts")]
+    [InlineData("issues")]
+    [InlineData("transfers")]
+    public async Task A_quantity_that_is_a_JSON_number_is_refused_and_nothing_moves(string route)
+    {
+        var warehouse = await CreateWarehouseAsync("MAIN");
+        var target = await CreateWarehouseAsync("SECOND");
+        var product = await CreateProductAsync("P-1");
+        Assert.Equal(HttpStatusCode.Created, (await ReceiveAsync(warehouse, product, 10m, 2.00m)).StatusCode);
+        var before = await CommittedMovementsAsync(product);
+
+        Task<HttpResponseMessage> SendAsync(object quantity) => PostAsync($"/api/inventory/{route}", new
+        {
+            warehouseId = warehouse,
+            targetWarehouseId = route == "transfers" ? target : (Guid?)null,
+            lines = new[] { new { productId = product, quantity, unitCost = route == "receipts" ? "2.00" : null } },
+        });
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await SendAsync(1)).StatusCode);
+        Assert.Equal(before, await CommittedMovementsAsync(product));
+
+        // The same body with the quantity as text posts, so the number is all that was refused.
+        Assert.Equal(HttpStatusCode.Created, (await SendAsync("1")).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_counted_quantity_that_is_a_JSON_number_is_refused_and_the_count_keeps_its_lines()
+    {
+        var warehouse = await CreateWarehouseAsync("MAIN");
+        var product = await CreateProductAsync("P-1");
+
+        object[] Lines(object countedQuantity) => [new { productId = product, countedQuantity }];
+        Task<HttpResponseMessage> CreateAsync(object countedQuantity) =>
+            PostAsync("/api/inventory/counts", new { warehouseId = warehouse, lines = Lines(countedQuantity) });
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await CreateAsync(7)).StatusCode);
+
+        await using var owner = await TestDatabase.OpenOwnerConnectionAsync(postgres.MigrationsConnectionString, Ct);
+        Assert.Equal(0, await TestDatabase.CountAsync(owner, $"SELECT count(*) FROM inventory.stock_counts WHERE warehouse_id = '{warehouse}'", Ct));
+
+        var created = await CreateAsync("7");
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        using var draft = JsonDocument.Parse(await created.Content.ReadAsStringAsync(Ct));
+        var count = draft.RootElement.GetProperty("id").GetGuid();
+
+        var replaced = await PutAsync($"/api/inventory/counts/{count}/lines", Lines(8));
+        Assert.Equal(HttpStatusCode.BadRequest, replaced.StatusCode);
+        Assert.Equal(
+            1,
+            await TestDatabase.CountAsync(
+                owner, $"SELECT count(*) FROM inventory.stock_count_lines WHERE stock_count_id = '{count}' AND counted_quantity = 7", Ct));
+    }
+
     [Fact]
     public async Task A_company_sees_its_own_balances_only()
     {

@@ -12,7 +12,7 @@ import { MoneyText, useDisplayFormat } from '../i18n/displayFormat'
 import { formatDate, formatMoney } from '../i18n/format'
 import { message, type MessageKey } from '../i18n/locale'
 import { inSentence, type Said } from '../i18n/useProblemTitle'
-import { normalizeDecimal } from '../metadata/fields'
+import { amountWire } from '../components/amountMark'
 import type { ActionKeys } from '../sales/actionKeys'
 import { listWarehouses, type WarehouseName } from '../sales/api'
 import { useCompanyToday, useOwnDayOnly } from '../today'
@@ -22,6 +22,17 @@ import { AMOUNT, TillAfter, opposite } from './TillAfter'
 import { missingMoney } from '../documents/missingMoney'
 
 const DIRECTIONS = ['in', 'out'] as const
+
+/** Money a till is short of (decision 222): the window opens to record the owner putting it in. */
+export type Lacking = {
+  amount: string
+  /** What the button that fills the amount calls it. */
+  words: 'ownerMoney.short' | 'ownerMoney.unrecorded'
+  /** The day the money has to be in the till; without it the company's today. */
+  date?: string
+  /** Called instead of showing the record, once money put in is saved. */
+  onRecorded: (record: OwnerMoney) => void
+}
 
 type Props = {
   /** The till on screen: the window starts there. `undefined` for all of them together. */
@@ -34,10 +45,11 @@ type Props = {
   /** The tills may have changed: after a save and after a lost answer. */
   onChanged: () => void
   onClose: () => void
+  lacking?: Lacking
 }
 
 /** Records money the owner put into the company or took out of it: neither a sale nor an expense. */
-export function OwnerMoneyDialog({ tillId, tills, currency, keys, onChanged, onClose }: Props) {
+export function OwnerMoneyDialog({ tillId, tills, currency, keys, onChanged, onClose, lacking }: Props) {
   const intl = useIntl()
   const format = useDisplayFormat()
   const reason = useFailureText()
@@ -48,11 +60,12 @@ export function OwnerMoneyDialog({ tillId, tills, currency, keys, onChanged, onC
   const ids = useId()
   const [warehouses, setWarehouses] = useState<readonly WarehouseName[] | null>(null)
   const [shopChosen, setShop] = useState<string | null>(null)
-  // No way is chosen beforehand: put in and took out must not be confused.
-  const [direction, setDirection] = useState<'in' | 'out' | null>(null)
+  // No way is chosen beforehand: put in and took out must not be confused. Money a till is short of is put in.
+  const [direction, setDirection] = useState<'in' | 'out' | null>(lacking ? 'in' : null)
   const [method, setMethod] = useState<MoveMethod>('cash')
   const [amount, setAmount] = useState('')
-  const [date, setDate] = useState('')
+  // A member limited to some shops records on the company's today only.
+  const [date, setDate] = useState((!limited && lacking?.date) || '')
   const ownDay = useOwnDayOnly(useCompanyToday((today) => setDate((typed) => typed || today)))
   const [comment, setComment] = useState('')
   const [error, setError] = useState<Said | null>(null)
@@ -82,7 +95,7 @@ export function OwnerMoneyDialog({ tillId, tills, currency, keys, onChanged, onC
   const atTill = method === 'cash'
   const ready = warehouses !== null && (!atTill || single || shop !== undefined)
 
-  const wire = normalizeDecimal(amount.trim())
+  const wire = amountWire(amount)
   const typed = AMOUNT.test(wire) ? wire : null
   const till = atTill && ready ? known.find((row) => row.warehouseId === (shop?.id ?? null)) : undefined
   // After a lost answer the balances are read again and may hold this very record: no "after" until the form says something else.
@@ -112,8 +125,11 @@ export function OwnerMoneyDialog({ tillId, tills, currency, keys, onChanged, onC
     setError(null)
     setBusy(true)
     try {
-      setRecorded(await keys.run(`owner-money:${JSON.stringify(input)}`, (key) => recordOwnerMoney(input, key)))
+      const record = await keys.run(`owner-money:${JSON.stringify(input)}`, (key) => recordOwnerMoney(input, key))
       onChanged()
+      // Money taken out is not what was missing: its record is shown as any other.
+      if (lacking && record.direction === 'in') lacking.onRecorded(record)
+      else setRecorded(record)
     } catch (cause) {
       const unknown = lostAnswer(cause, 'lost.checkList')
       if (unknown) {
@@ -211,10 +227,30 @@ export function OwnerMoneyDialog({ tillId, tills, currency, keys, onChanged, onC
               </select>
             </label>
           )}
-          <label>
-            {label('payment.amount')}
-            <DecimalInput label={label('payment.amount')} value={amount} show={(text) => showTyped(text, format)} onChange={setAmount} />
-          </label>
+          {lacking ? (
+            <div className="field">
+              {/* The input names itself; this is the word on screen. */}
+              <span aria-hidden="true">{label('payment.amount')}</span>
+              <div className="supplier-pay-amount">
+                <DecimalInput
+                  money
+                  autoFocus
+                  label={label('payment.amount')}
+                  value={amount}
+                  show={(text) => showTyped(text, format)}
+                  onChange={setAmount}
+                />
+                <button type="button" className="journal-button" onClick={() => setAmount(lacking.amount)}>
+                  {intl.formatMessage(message(lacking.words), { amount: formatMoney(lacking.amount, currency, format) })}
+                </button>
+              </div>
+            </div>
+          ) : (
+            <label>
+              {label('payment.amount')}
+              <DecimalInput money label={label('payment.amount')} value={amount} show={(text) => showTyped(text, format)} onChange={setAmount} />
+            </label>
+          )}
           <label>
             {label('payment.date')}
             <input type="date" {...ownDay} value={date} onChange={(event) => setDate(event.target.value)} />
