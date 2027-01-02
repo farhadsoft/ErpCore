@@ -76,7 +76,8 @@ internal sealed class CustomerDebtService(
             open.Sum(owed => owed.Remaining),
             here.Sum(owed => owed.Remaining),
             false,
-            [.. here.Select(owed => new CustomerDebtRow(owed.Kind, owed.Id, owed.Number, owed.Date, owed.Remaining))]));
+            [.. here.Select(owed => new CustomerDebtRow(owed.Kind, owed.Id, owed.Number, owed.Date, owed.Remaining))],
+            scope.IsRestricted ? null : (await OpeningAdvanceMoney.ListAsync(db, customerId, null, cancellationToken)).Sum(row => row.Left)));
     }
 
     public async Task<Result<CustomerPaymentView>> PayAsync(CustomerPaymentInput input, CancellationToken cancellationToken)

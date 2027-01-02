@@ -180,7 +180,14 @@ internal sealed record ReceivablesReportView(
     IReadOnlyList<ReceivablesRow> Rows,
     string? NextCursor,
     ReceivablesTotals Totals,
-    ReconciliationView Reconciliation);
+    ReconciliationView Reconciliation,
+    IReadOnlyList<OldAdvancesRow> OldAdvances);
+
+/// <summary>
+/// What one customer's advances from the old program still hold at the date. The company owes it to the customer; it stands beside the debts
+/// and is taken off none of them.
+/// </summary>
+internal sealed record OldAdvancesRow(Guid CustomerId, string CustomerName, decimal Amount);
 
 /// <summary>One customer's balance split by how late it is; <see cref="CreditBalance"/> is the negative part, shown separately.</summary>
 internal sealed record ReceivablesRow(

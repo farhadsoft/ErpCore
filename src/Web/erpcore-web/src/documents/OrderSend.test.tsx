@@ -272,6 +272,56 @@ describe('sending an order to its shop', () => {
     expect(document.activeElement).toBe(quantity(dialog, 'Mal 2'))
   })
 
+  it('names the other row that takes a series and dims what is then short (ERPCO-1133)', async () => {
+    // Line 1 was ordered with its series, line 2 of the same goods without one.
+    api(() => order({ toSend: [{ ...goods(1, '3', '0', '0', '3'), characteristicId: 's-1', characteristic: 'L-2409' }, goods(1, '2', '0', '0', '2')] }), {
+      'GET /api/catalog/products/p-1/characteristic-tracking': () => json(200, { isTracked: true, isSwitchedOn: true }),
+      'GET /api/catalog/products/p-2/characteristic-tracking': () => json(200, { isTracked: false, isSwitchedOn: true }),
+      'GET /api/catalog/products/p-1/characteristics': () =>
+        json(200, [{ id: 's-1', value: 'L-2409', isActive: true, version: 1 }]),
+      'GET /api/inventory/stock/characteristics': () =>
+        json(200, [
+          { productId: 'p-1', warehouseId: 'w-1', characteristicId: 's-1', characteristic: 'L-2409', isActive: true, quantity: '4' },
+        ]),
+    })
+    await openOrder()
+    const dialog = await sendWindow()
+    const series = await within(dialog).findByRole('combobox', { name: 'Seriya: Mal 1' })
+    await waitFor(() => expect(within(dialog).getByRole<HTMLSelectElement>('combobox', { name: 'Haradan (anbar)' }).value).toBe('w-1'))
+
+    fireEvent.focus(series)
+
+    const option = await within(dialog).findByRole('option', { name: /L-2409/ })
+    expect(option.textContent).toContain('Bu seriya artıq 1-ci sətirdə var.')
+    expect(option.hasAttribute('data-short')).toBe(true)
+  })
+
+  it('numbers its rows, which are not the order’s lines, and names those numbers (ERPCO-1133)', async () => {
+    // Line 1 of the order is a service, which has no row here: line 2, with the series, is the first row.
+    api(() => order({
+      toSend: [{ ...goods(1, '3', '0', '0', '3'), characteristicId: 's-1', characteristic: 'L-2409' }, goods(1, '2', '0', '0', '2')],
+      lines: [line(2, '1'), line(1, '3'), { ...line(1, '2'), id: 'ol-3', lineNo: 3 }] }), {
+      'GET /api/catalog/products/p-1/characteristic-tracking': () => json(200, { isTracked: true, isSwitchedOn: true }),
+      'GET /api/catalog/products/p-2/characteristic-tracking': () => json(200, { isTracked: false, isSwitchedOn: true }),
+      'GET /api/catalog/products/p-1/characteristics': () =>
+        json(200, [{ id: 's-1', value: 'L-2409', isActive: true, version: 1 }]),
+      'GET /api/inventory/stock/characteristics': () =>
+        json(200, [
+          { productId: 'p-1', warehouseId: 'w-1', characteristicId: 's-1', characteristic: 'L-2409', isActive: true, quantity: '4' },
+        ]),
+    })
+    await openOrder()
+    const dialog = await sendWindow()
+    const series = await within(dialog).findByRole('combobox', { name: 'Seriya: Mal 1' })
+
+    const numbers = [...dialog.querySelectorAll('.sell-number')].map((number) => number.textContent)
+    expect(numbers).toEqual(['1.', '2.'])
+
+    fireEvent.focus(series)
+    const option = await within(dialog).findByRole('option', { name: /L-2409/ })
+    expect(option.textContent).toContain('Bu seriya artıq 1-ci sətirdə var.')
+  })
+
   it('asks for a source when the company has several warehouses', async () => {
     const calls = api(() => order(), {
       'GET /api/inventory/warehouses': () =>

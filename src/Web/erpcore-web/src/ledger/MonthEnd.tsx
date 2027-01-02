@@ -104,7 +104,15 @@ export function MonthEnd({
   const unposted = useRead('unposted', listUnposted)
   const failures = useRead('failures', (signal) => listPostingFailures(true, signal))
   const openCounts = useRead((readsStock && last) || null, (signal) => countOpenStockCounts(last, signal))
-  const reads = [calendar, reports, money, roles, salesDrafts, stockDrafts, unposted, failures, openCounts]
+  // Drafts dated in the closed days, up to the end of the month shown: the month after a closed one still holds them. When the
+  // whole month shown is closed, its own counts above are these.
+  const closedUntil = calendar.data?.closedUntil ?? null
+  const closedTo = closedUntil && last ? (closedUntil < last ? closedUntil : last) : ''
+  const apart = closedTo !== '' && closedTo !== last
+  const earlierSales = useRead((readsSales && apart && closedTo) || null, (signal) => countSalesDrafts(closedTo, signal))
+  const earlierStock = useRead((readsStock && apart && closedTo) || null, (signal) => countStockDrafts(closedTo, signal))
+  const earlierCounts = useRead((readsStock && apart && closedTo) || null, (signal) => countOpenStockCounts(closedTo, signal))
+  const reads = [calendar, reports, money, roles, salesDrafts, stockDrafts, unposted, failures, openCounts, earlierSales, earlierStock, earlierCounts]
 
   const busy = calendar.loading || reports.loading || money.loading || roles.loading
   const figures = new Map<number, MonthEndCheck>(
@@ -198,8 +206,8 @@ export function MonthEnd({
   const journalSide = (line: CheckLine) => {
     const codes = accountsOf(line)
     if (codes.length === 0) return '—'
-    // A closing balance counts everything up to the last day.
-    const period: PeriodChoice = { kind: 'range', from: line.side === 'closing' ? '' : first, to: last }
+    // The month alone for a balance too: the card carries what came before it as its opening balance (ERPCO-1051).
+    const period: PeriodChoice = { kind: 'range', from: first, to: last }
     return (
       <span className="month-end-accounts">
         {codes.map((code) => (
@@ -217,7 +225,6 @@ export function MonthEnd({
     )
   }
 
-  const closedUntil = calendar.data?.closedUntil ?? null
   const state: MessageKey = !closedUntil
     ? 'monthEnd.period.open'
     : closedUntil >= last
@@ -231,6 +238,18 @@ export function MonthEnd({
     beforeClosing.current?.scrollIntoView?.({ block: 'start' })
     beforeClosing.current?.focus({ preventScroll: true })
   }
+
+  // What to do with each kind of draft that is there in the closed days.
+  const closedSales = apart ? earlierSales : salesDrafts
+  const closedStock = apart ? earlierStock : stockDrafts
+  const closedCounts = apart ? earlierCounts : openCounts
+  const warehouseDrafts = (closedStock.data?.count ?? 0) + (closedCounts.data?.count ?? 0)
+  const remedies: MessageKey[] = [
+    ...(closedSales.data?.invoices ? (['monthEnd.closedDrafts.invoice'] as const) : []),
+    ...(closedSales.data?.returns ? (['monthEnd.closedDrafts.creditNote'] as const) : []),
+    ...(warehouseDrafts > 0 ? (['monthEnd.closedDrafts.stock'] as const) : []),
+  ]
+  const closedDrafts: MessageKey[] = closedTo && remedies.length > 0 ? [...remedies, 'monthEnd.closedDrafts.reopen'] : []
 
   const count = (read: { data: { count: number } | null }) => read.data?.count ?? '—'
   /** A list's link says how many of the line's drafts are in it, once they are read. */
@@ -279,7 +298,11 @@ export function MonthEnd({
       {month && calendar.data && (
         <p className="month-end-state">
           <strong>{label(state)}</strong>{' '}
-          {closedUntil ? label('monthEnd.period.until', { date: formatDate(closedUntil, format) }) : label('monthEnd.period.never')}
+          {closedUntil
+            ? label(state === 'monthEnd.period.openAfter' ? 'monthEnd.period.earlier' : 'monthEnd.period.until', {
+                date: formatDate(closedUntil, format),
+              })
+            : label('monthEnd.period.never')}
           {state !== 'monthEnd.period.closed' && (
             <>
               {' '}
@@ -371,13 +394,33 @@ export function MonthEnd({
       <h3 className="month-end-title" ref={beforeClosing} tabIndex={-1}>
         {label('monthEnd.beforeClosing')}
       </h3>
-      <ReadFailure failure={openCounts.failure} failedKey="monthEnd.failed" onRetry={openCounts.retry} />
-      <ReadFailure failure={salesDrafts.failure} failedKey="monthEnd.failed" onRetry={salesDrafts.retry} />
-      <ReadFailure failure={stockDrafts.failure} failedKey="monthEnd.failed" onRetry={stockDrafts.retry} />
+      {(
+        [
+          [openCounts, earlierCounts],
+          [salesDrafts, earlierSales],
+          [stockDrafts, earlierStock],
+        ] as const
+      ).map(([shown, earlier], index) => (
+        <ReadFailure
+          key={index}
+          failure={shown.failure ?? earlier.failure}
+          failedKey="monthEnd.failed"
+          onRetry={() => {
+            shown.retry()
+            earlier.retry()
+          }}
+        />
+      ))}
       <ReadFailure failure={unposted.failure ?? failures.failure} failedKey="monthEnd.failed" onRetry={() => {
         unposted.retry()
         failures.retry()
       }} />
+      {/* A closed month's drafts look like any other in the lines below: said first what each can no longer do (ERPCO-1072). */}
+      {closedDrafts.length > 0 && (
+        <p className="state-banner month-end-closed">
+          {[label('monthEnd.closedDrafts', { date: formatDate(closedUntil!, format) }), ...closedDrafts.map((key) => label(key))].join(' ')}
+        </p>
+      )}
       <ul className="month-end-todo">
         <li>
           {label('monthEnd.salesDrafts', { n: count(salesDrafts) })}

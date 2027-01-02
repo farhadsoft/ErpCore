@@ -95,6 +95,8 @@ describe('the selection window (ERPCO-270)', () => {
 
   it('starts in the search box; the arrows and Enter choose a row', async () => {
     const { opener, onChoose } = await open()
+    // The server's searches refuse a longer text, so the box stops the typing there (ERPCO-1064).
+    expect(box().maxLength).toBe(200)
 
     press('ArrowDown')
     press('Enter')

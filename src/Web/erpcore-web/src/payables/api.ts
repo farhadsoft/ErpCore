@@ -79,6 +79,9 @@ export type SupplierDebt = {
   books: 'posted' | 'pending' | 'failed'
 }
 
+/** As the list sends it: `paid` is what the payments to the supplier have closed of this debt, `remaining` the rest of it. */
+export type ListedSupplierDebt = SupplierDebt & { paid: string; remaining: string }
+
 async function post<T>(url: string, body: unknown, idempotencyKey: string): Promise<T> {
   const response = await apiFetch(url, {
     method: 'POST',
@@ -117,7 +120,7 @@ export const reverseSupplierPayment = (id: string, input: { date: string; reason
   post<SupplierPayment>(`/api/payments/supplier-payments/${path(id)}/reverse`, input, idempotencyKey)
 
 export const listSupplierDebts = async (signal: AbortSignal) =>
-  (await getJson<{ rows: SupplierDebt[] }>('/api/payments/supplier-opening-debts', signal)).rows
+  (await getJson<{ rows: ListedSupplierDebt[] }>('/api/payments/supplier-opening-debts', signal)).rows
 
 /** All the lines are saved or none. */
 export const recordSupplierDebts = (lines: { supplierId: string; amount: string }[], idempotencyKey: string) =>

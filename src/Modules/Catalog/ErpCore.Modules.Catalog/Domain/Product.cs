@@ -59,8 +59,8 @@ internal sealed class Product : ITenantOwned, ICustomFields
     public bool IsActive { get; private set; }
 
     /// <summary>
-    /// Whether the product's stock is kept by a characteristic (series, shade, size; plan 58 part B). Goods only. Nothing sets it
-    /// yet: its route ships after every stock writer and line carries the value.
+    /// Whether the product's stock is kept by a characteristic (series, shade, size; plan 58 part B). Goods only. Set on
+    /// the card, or by the file that creates the product.
     /// </summary>
     public bool HasCharacteristics { get; private set; }
 

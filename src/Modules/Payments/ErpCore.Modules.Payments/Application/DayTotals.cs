@@ -39,8 +39,8 @@ internal sealed record PersonFigures(Guid? CreatedBy, Guid? WarehouseId, MoneyFi
 /// <summary>
 /// The money recorded for one date. The totals and the people are summed from <see cref="Rows"/>, so the three always agree.
 /// <see cref="OtherDate"/> holds what was entered during that day but dated another one; it is in neither.
-/// <see cref="PaidFromAdvances"/> is what invoices used of each order's money that day less what was taken back: no money moved, so no
-/// total counts it.
+/// <see cref="PaidFromAdvances"/> is what invoices used of each order's money that day less what was taken back, and
+/// <see cref="PaidFromOpeningAdvances"/> the same of each old advance: no money moved, so no total counts either.
 /// </summary>
 internal sealed record DayTotals(
     DateOnly Date,
@@ -49,14 +49,16 @@ internal sealed record DayTotals(
     IReadOnlyList<PersonFigures> People,
     IReadOnlyList<PaymentView> Rows,
     IReadOnlyList<PaymentView> OtherDate,
-    IReadOnlyList<OrderAmount> PaidFromAdvances)
+    IReadOnlyList<OrderAmount> PaidFromAdvances,
+    IReadOnlyList<OpeningAdvanceAmount> PaidFromOpeningAdvances)
 {
     public static DayTotals Of(
         DateOnly date,
         string currency,
         IReadOnlyList<PaymentView> rows,
         IReadOnlyList<PaymentView> otherDate,
-        IReadOnlyList<OrderAmount> paidFromAdvances) => new(
+        IReadOnlyList<OrderAmount> paidFromAdvances,
+        IReadOnlyList<OpeningAdvanceAmount> paidFromOpeningAdvances) => new(
         date,
         currency,
         MoneyFigures.Of(rows),
@@ -69,5 +71,6 @@ internal sealed record DayTotals(
         ],
         rows,
         otherDate,
-        paidFromAdvances);
+        paidFromAdvances,
+        paidFromOpeningAdvances);
 }

@@ -108,14 +108,14 @@ public sealed class InvoicePdfRendererTests
     }
 
     [Theory]
-    [InlineData("AZ", "ədəd|kq|q|l|m|m²|saat|gün|dəst|km")]
-    [InlineData("UA", "шт.|кг|г|л|м|м²|год|дн.|компл.|км")]
-    [InlineData("PL", "szt.|kg|g|l|m|m²|godz.|dn.|kpl.|km")]
-    [InlineData("DE", "Stk.|kg|g|l|m|m²|Std.|Tag|Satz|km")]
-    [InlineData("US", "pcs|kg|g|l|m|m²|h|day|set|km")]
+    [InlineData("AZ", "ədəd|kq|q|l|m|m²|saat|gün|dəst|km|qutu|paket|rulon")]
+    [InlineData("UA", "шт.|кг|г|л|м|м²|год|дн.|компл.|км|кор.|уп.|рул.")]
+    [InlineData("PL", "szt.|kg|g|l|m|m²|godz.|dn.|kpl.|km|pud.|opak.|rol.")]
+    [InlineData("DE", "Stk.|kg|g|l|m|m²|Std.|Tag|Satz|km|Box|Pck.|Rolle")]
+    [InlineData("US", "pcs|kg|g|l|m|m²|h|day|set|km|box|pack|roll")]
     public void Every_unit_prints_as_a_word_and_an_unknown_code_as_it_is(string country, string words)
     {
-        string[] codes = ["C62", "KGM", "GRM", "LTR", "MTR", "MTK", "HUR", "DAY", "SET", "KMT"];
+        string[] codes = ["C62", "KGM", "GRM", "LTR", "MTR", "MTK", "HUR", "DAY", "SET", "KMT", "XBX", "XPK", "XRO"];
         var labels = InvoiceLabels.For(country);
 
         Assert.Equal(words.Split('|'), codes.Select(labels.UnitName));

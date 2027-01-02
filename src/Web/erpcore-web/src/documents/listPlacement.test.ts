@@ -53,6 +53,60 @@ describe('a list inside a pop-up window that scrolls (GH #1405)', () => {
   })
 })
 
+describe('a list on a phone, where the page’s foot is covered (ERPCO-1133)', () => {
+  afterEach(() => {
+    cleanup()
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+    document.body.replaceChildren()
+  })
+
+  /** An open list in a field of the page, beside a document's pinned bar; the window is 768 high. */
+  function open(fieldEdges: { top: number; bottom: number }, inDialog = false) {
+    const bar = document.body.appendChild(document.createElement('span'))
+    bar.className = 'document-primary'
+    bar.style.position = 'fixed'
+    const holder = document.body.appendChild(document.createElement('div'))
+    if (inDialog) holder.setAttribute('role', 'dialog')
+    const field = holder.appendChild(document.createElement('div'))
+    const list = field.appendChild(document.createElement('ul'))
+    vi.spyOn(bar, 'getBoundingClientRect').mockReturnValue({ top: 600, bottom: 648, height: 48 } as DOMRect)
+    vi.spyOn(field, 'getBoundingClientRect').mockReturnValue(fieldEdges as DOMRect)
+    vi.spyOn(list, 'offsetHeight', 'get').mockReturnValue(256)
+    renderHook(() => useListPlacement({ current: list }, true))
+    return { up: list.hasAttribute('data-up'), room: list.style.getPropertyValue('--list-room') }
+  }
+
+  const keyboard = (height: number, scale = 1) =>
+    vi.stubGlobal('visualViewport', { height, scale, offsetTop: 0, addEventListener: vi.fn(), removeEventListener: vi.fn() })
+
+  it('does not cover the pinned Save bar: it opens upward', () => {
+    expect(open({ top: 400, bottom: 430 })).toEqual({ up: true, room: '392px' })
+  })
+
+  it('takes no notice of a bar that lies under the field’s own window', () => {
+    expect(open({ top: 400, bottom: 430 }, true)).toEqual({ up: false, room: '330px' })
+  })
+
+  it('stays over the keyboard', () => {
+    keyboard(400)
+    expect(open({ top: 250, bottom: 280 }, true)).toEqual({ up: true, room: '242px' })
+  })
+
+  it('does not open above what the keyboard has moved out of sight', () => {
+    const add = vi.fn()
+    vi.stubGlobal('visualViewport', { height: 400, scale: 1, offsetTop: 200, addEventListener: add, removeEventListener: vi.fn() })
+    expect(open({ top: 450, bottom: 480 }, true)).toEqual({ up: true, room: '242px' })
+    // The keyboard moving what is seen places the list again.
+    expect(add).toHaveBeenCalledWith('scroll', expect.any(Function))
+  })
+
+  it('takes a pinch zoom for no keyboard', () => {
+    keyboard(400, 2)
+    expect(open({ top: 250, bottom: 280 }, true)).toEqual({ up: false, room: '480px' })
+  })
+})
+
 /* jsdom lays nothing out, so the rule that keeps the room and the drawn list the same size is read from the sheet (GH #1574). */
 describe('the box of an open list', () => {
   const sheet = readFileSync(`${process.cwd()}/src/styles/components.css`, 'utf8')

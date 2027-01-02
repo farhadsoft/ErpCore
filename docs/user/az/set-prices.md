@@ -82,7 +82,7 @@ Bu sənəd bir dəfəyə çoxlu məhsul və qiymət növü üçün yeni qiymət 
 
 ### Sənədlərin siyahısı
 
-**Satış > Qiymətlərin təyin edilməsi** bəndini açın. Siyahıda **Nömrə**, **Tarix**, **Qiymət növləri** (sayı), **Məhsul sayı**, **Daxil edən** və **Şərh** görünür. Siyahı **Bu rüb** üçün açılır; başqa sənədləri görmək üçün dövrü və ya **Vəziyyət** seçimini dəyişin. Qaralamanın hələ nömrəsi yoxdur. Sənəd öz pəncərəsində açılır: siyahıdan, yeni, kopyalanmış və ya fayldan yüklənmiş olanda, başqa sənəddəki və ya məhsul kartındakı keçiddən (bax [naviqasiya](navigation.md); `PriceSetting.tsx`, `PriceSetting.test.tsx`).
+**Satış > Qiymətlərin təyin edilməsi** bəndini açın. Siyahıda **Nömrə**, **Tarix**, **Qiymət növləri** (sayı), **Məhsul sayı**, **Daxil edən** və **Şərh** görünür. Siyahı keçən rübün ilk günündən, son tarix olmadan açılır, ona görə qabaqcadan tarix qoyulmuş sənəd də görünür; başqa sənədləri görmək üçün dövrü və ya **Vəziyyət** seçimini dəyişin. Qaralamanın hələ nömrəsi yoxdur. Sənəd öz pəncərəsində açılır: siyahıdan, yeni, kopyalanmış və ya fayldan yüklənmiş olanda, başqa sənəddəki və ya məhsul kartındakı keçiddən (bax [naviqasiya](navigation.md); `PriceSetting.tsx`, `PriceSetting.test.tsx`).
 
 ### Sənəd yaratmaq
 
@@ -127,6 +127,14 @@ Sənədin təyin etmədiyi qiymət sənədin tarixinə qiymət növlərindən g�
 | **Başqa qiymət növündən köçür** | Başqa qiymət növünün seçdiyiniz tarixə olan qiymətlərini bir sütuna yazır. **Yazılmış qiymətləri saxla** əvvəldən işarəlidir |
 
 Silinməyə işarələnmiş məhsullar əlavə olunmur.
+
+### Uzun sənəd
+
+- Sətirlər 100-100 göstərilir, telefonda 50-50. "1–100 / 5 000" yanındakı **‹** və **›** səhifəni dəyişir: cədvəlin altında, kompüterdə üstündə də. Enter və ox düymələri növbəti və ya əvvəlki səhifəyə keçir; **Ins** sətir əlavə edib sonuncu səhifəni açır.
+- **Sənəddə axtar: ad və ya kod** uyğun gələn sətirləri saxlayır, Azərbaycan hərfləri olmadan yazılanda da. Məhsulu seçilməmiş sətir qalır. Escape qutunu boşaldır.
+- Sətrin sənəddəki nömrəsi hər səhifədə və axtarışda eyni qalır. **Yadda saxla**, təsdiq, **Doldur** və **% ilə dəyiş** həmişə bütün sənədi götürür, yalnız ekranda olanı yox. Brauzerin öz axtarışı yalnız göstərilən səhifəni görür.
+- Səhvə və ya xəbərdarlığa basanda axtarış boşalır, həmin sətrin səhifəsi açılır və kursor xanaya qoyulur.
+- Telefonda sətirlərin sayı, **Təsdiqlə və bağla** və **Yadda saxla** ekranın altında qalır.
 
 ### Qiymətləri % ilə dəyişmək
 
@@ -201,15 +209,17 @@ Bugünkü qiymətləri fayl kimi çıxarmaq, yeni qiymətləri doldurmaq və fay
 
 Eyni işi API ilə də görmək olar ([API əlavəsi](api-appendix.md#qiymət-faylı)).
 
-- **Kim:** faylı serverdən götürmək üçün `catalog.read` və `reporting.export` lazımdır (başlanğıc rollar: Administrator və Mühasib). Faylı yükləmək üçün `catalog.write` lazımdır (Administrator, Mühasib, Anbar).
+- **Kim:** faylı serverdən götürmək üçün `catalog.read` və `reporting.export` lazımdır (başlanğıc rollar: Administrator və Mühasib). Faylı yükləmək üçün `catalog.read` və `catalog.write` lazımdır (Administrator, Mühasib, Anbar).
 - **Sütunlar:** `Kod` (məhsulun kodu), oxunmayan opsional `Ad` və hər qiymət növü üçün bir sütun, sütunun adı qiymət növünün adıdır. İlk ikisi "Malın kodu" və "Adı" kimi işlək adlarla da oxunur, əgər heç bir qiymət növü belə adlanmırsa. Faylda başqa sütun adı varsa, pəncərə [hansı sütun nədir](products.md#hansı-sütun-nədir) deyə soruşur: hər sütun üçün kodu, qiymət növünü və ya **Yüklənmir** seçin (ən azı bir qiymət növü olmalıdır) və yenə **Yüklə** basın. Sütun adlarından yuxarıdakı başlıq və yekun sətri yüklənmir; bunu necə dəyişməyi həmin bölmə izah edir. Seçdikləriniz fayl yüklənəndə yadda saxlanır. Qiymət faylı yoxlanmadan yüklənir, ona görə yadda qalan seçim səhvdirsə, **Yüklə** düyməsindən əvvəl **Sütunları dəyiş** basın.
 - **Yüklənən faylda** silinməyə işarələnməmiş bütün məhsullar bu gün qüvvədə olan qiyməti ilə olur. Boş xana o deməkdir ki, məhsulun həmin növ üzrə qiyməti yoxdur. **Maya** sütunu yalnız `inventory.cost.read` icazəsi olan üzvlər üçün olur.
 - **Yeni qiymətlər** ƏDV-sizdir, 4-ə qədər onluq işarə ilə, nöqtə və ya vergüllə yazılır. Daha çox onluq işarə yuvarlaqlaşdırılmır, rədd edilir. `1,200` və ya `1.200` kimi dəyər də rədd edilir, çünki həm 1200, həm də 1.2 demək ola bilər: `1200` və ya `1,20` yazın. XLSX-də rəqəm xanası saxladığı rəqəm kimi oxunur. Boş xana heç nəyi dəyişmir, qiyməti olmayan sətir nəzərə alınmır.
-- **Ya hamısı, ya heç nə:** naməlum kod, silinməyə işarələnmiş məhsul, iki sətirdə eyni məhsul və ya səhv qiymət olduqda heç nə saxlanılmır. Ekranda səhv sətirlər hər birinin səbəbi ilə göstərilir (ilk 100-ü).
+- **Ya hamısı, ya heç nə:** naməlum kod, silinməyə işarələnmiş məhsul, iki sətirdə eyni məhsul və ya səhv qiymət olduqda heç nə saxlanılmır. Ekranda səhv sətirlər göstərilir (ilk 100-ü): sətrin nömrəsi, məhsulun kodu və adı, hər səhv üçün isə sütun (faylınızdakı başlığı ilə) və səbəb.
 - **Qaralamanın** tarixi bu gündür. `catalog.prices.post` icazəsi olan üzv onu təsdiqləyənə qədər heç bir qiymət dəyişmir. **Sıfır qiymətləri yazma** seçimi işarəli olduqda (əvvəldən işarəlidir) fayldakı 0 yazılmır.
+- **Böyük kataloqun nümunəsi hissələrlə verilir.** Məhsul bütün qiymətləri dolu bir sənədə sığmayacaq qədər çoxdursa (5 000 məhsul; qiymət növü 4-dən çox olanda daha az), **Fayldan yüklə** pəncərəsi bir nümunə əvəzinə **Nümunə, fayl 1/2** və sonrakıları göstərir. Hər hissə olduğu kimi geri yüklənir və ayrıca qaralama yaradır. **Bugünkü qiymətlər** yenə bütün məhsulları bir faylda verir.
 - **Eyni faylı iki dəfə yükləmək iki qaralama yaradır.** Artıq olanı silin. Yükləməyə serverdən cavab gəlməsə, yenidən yükləməzdən əvvəl siyahıya baxın: qaralama artıq orada ola bilər.
 - **Elektron cədvəldə XLSX faylı ilə işləyin.** Orada açılıb saxlanan CSV faylında kodun əvvəlindəki sıfırlar itə bilər. Belə sətir rədd edilir və səbəbdə hansı kod ola biləcəyi yazılır: "Bəlkə bu koddur: 00001."
 - **Limitlər:** bir faylda 2 MB, 5 000 məhsul, 20 000 qiymət və qiyməti olan 20 qiymət növü.
+- **Daha böyük fayl:** heç nə yüklənmir; mesaj faylda neçə qiymət, sətir və qiymət sütunu olduğunu və bir faylın nə qədər götürdüyünü yazır. Məsələn, 5 000 məhsul və 10 qiymət növü 50 000 qiymət edir: onu hər birində ən çox 2 000 sətir, yaxud `Kod` sütunundan əlavə ən çox 4 qiymət sütunu olan fayllara bölün. Onları bir-bir yükləyin; hər fayldan ayrıca qaralama yaranır.
 - Başqa şirkət də faylı yükləyə bilər, əgər onda eyni məhsul kodları və eyni adlı qiymət növləri varsa.
 - **Qiymət növlərinin adları:** eyni adlı iki qiymət növü fayldan yüklənə bilməz. Onların sütunlarını yüklədiyiniz fayldan silin və həmin qiymətləri ekranda təyin edin. Adı məhz `Kod` olan qiymət növü hər faylın rədd edilməsinə səbəb olur, adı məhz `Ad` olan isə faylda `Ad` sütunu olduqda.
 

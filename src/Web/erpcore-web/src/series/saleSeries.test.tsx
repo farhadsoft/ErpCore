@@ -102,6 +102,17 @@ describe('the series of a sales invoice line', () => {
     expect(sentLines(server, 'PUT', INVOICE)[0].characteristicId).toBe('s-2409')
   })
 
+  it('names the line that already takes a series and dims what is then short (ERPCO-1133)', async () => {
+    invoice([voile({ ...series('s-2409'), quantity: '5' }), voile({ id: 'l-2', lineNo: 2, quantity: '2' })])
+
+    fireEvent.focus(await picker(2))
+
+    const [, second] = options()
+    // Line 1 takes 5 of the 6, so 1 is left for a line that asks for 2.
+    expect(second.textContent).toContain(az['series.taken'].replace('{line}', '1'))
+    expect(second.hasAttribute('data-short')).toBe(true)
+  })
+
   it('names the line that lacks its series and sends nothing', async () => {
     const server = invoice([voile()])
     await picker()
@@ -262,6 +273,30 @@ describe('the series of an order line', () => {
     expect(sentLines(server, 'POST', `${ORDER}/invoice`)).toEqual([
       { orderLineId: 'ol-1', quantity: '2', characteristicId: 's-2301' },
     ])
+  })
+})
+
+describe('the series of an invoice made from an order (ERPCO-1133)', () => {
+  it('names the other line that takes a series and dims what is then short', async () => {
+    const lines = [
+      orderLine({ ...series('s-2409'), quantity: '5', openQuantity: '5' }),
+      orderLine({ id: 'ol-2', lineNo: 2, quantity: '2', openQuantity: '2' }),
+    ]
+    api({ [`GET ${ORDER}`]: () => json(200, order(lines)) })
+    wrap(<OrderForm id="o-1" onClose={() => {}} onOpenInvoice={() => {}} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Əsasında yarat ▾' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Satış qaiməsi' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Satış qaiməsi' })
+    const name = `${az['series.label']}: Voile VL-280`
+    await waitFor(() => expect(within(dialog).getAllByRole('combobox', { name })).toHaveLength(2))
+    // "Line 1" below is a number the window shows.
+    expect([...dialog.querySelectorAll('.sell-number')].map((number) => number.textContent)).toEqual(['1.', '2.'])
+
+    fireEvent.focus(within(dialog).getAllByRole('combobox', { name })[1])
+
+    const [, second] = within(within(dialog).getByRole('listbox')).getAllByRole('option')
+    expect(second.textContent).toContain(az['series.taken'].replace('{line}', '1'))
+    expect(second.hasAttribute('data-short')).toBe(true)
   })
 })
 

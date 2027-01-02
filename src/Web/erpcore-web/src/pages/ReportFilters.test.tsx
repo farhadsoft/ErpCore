@@ -55,6 +55,7 @@ const stockBody = {
 }
 const receivablesBody = {
   rows: [],
+  oldAdvances: { total: '0.00', rows: [] },
   totals: { current: '0', days1To30: '0', days31To60: '0', days61To90: '0', over90: '0', creditBalance: '0', total: '0' },
   reconciliation,
 }

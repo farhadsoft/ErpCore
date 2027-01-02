@@ -350,6 +350,35 @@ public sealed class StockDraftTests(PostgresFixture postgres, SharedHost host) :
     }
 
     [Fact]
+    public async Task A_receipt_draft_keeps_the_date_it_is_saved_with()
+    {
+        var warehouse = await _company.CreateWarehouseAsync();
+        var product = await _company.CreateProductAsync();
+        var earlier = Day(Today.AddDays(-2));
+        var id = await DraftAsync(new { kind = "receipt", warehouseId = warehouse, documentDate = earlier, lines = new[] { Line(product, "1", "2") } });
+
+        Assert.Equal(earlier, (await GetAsync($"{Drafts}/{id}")).GetProperty("savedOn").GetString());
+        var listed = (await GetAsync(Drafts)).GetProperty("items").EnumerateArray().Single();
+        Assert.Equal(earlier, listed.GetProperty("savedOn").GetString());
+
+        // A save that names no date is dated the day of the save, as before.
+        var saved = await OkAsync(SaveAsync(id, 1, warehouse, new { lines = new[] { Line(product, "1", "2") } }));
+        Assert.Equal(Day(Today), saved.GetProperty("savedOn").GetString());
+
+        foreach (var (date, kind, code) in new[]
+        {
+            (Today.AddDays(1), "receipt", "inventory.date_in_future"),
+            (new DateOnly(1999, 12, 31), "receipt", "inventory.date_before_floor"),
+            (Today, "transfer", "inventory.posting_invalid"),
+        })
+        {
+            var problem = await ProblemAsync(
+                await _company.PostJsonAsync(Drafts, new { kind, warehouseId = warehouse, documentDate = Day(date) }), HttpStatusCode.BadRequest, code);
+            Assert.Equal(["/documentDate"], problem.GetProperty("errors").EnumerateObject().Select(error => error.Name));
+        }
+    }
+
+    [Fact]
     public async Task A_marked_draft_is_not_posted_until_the_mark_is_off()
     {
         var warehouse = await _company.CreateWarehouseAsync();

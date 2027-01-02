@@ -86,8 +86,10 @@ internal static class InventoryWire
             : Result.Success(new CountInput(body.WarehouseId, lines.Value));
     }
 
+    /// <summary>The lines of a count; every quantity that is no decimal is named at once.</summary>
     public static Result<IReadOnlyList<CountLineInput>> ToCountLines(IReadOnlyList<CountLineBody>? body)
     {
+        var faults = new Dictionary<string, IReadOnlyList<string>>();
         var lines = new List<CountLineInput>();
         foreach (var (index, line) in (body ?? []).Index())
         {
@@ -96,15 +98,20 @@ internal static class InventoryWire
                 return Result.Failure<IReadOnlyList<CountLineInput>>(NoEntry($"/lines/{index}"));
             }
 
-            if (Parse(line.CountedQuantity, "counted quantity", $"/lines/{index}/countedQuantity", out var counted) is { } invalid)
+            if (!DecimalText.TryParse(line.CountedQuantity, out var counted))
             {
-                return Result.Failure<IReadOnlyList<CountLineInput>>(invalid);
+                faults[$"/lines/{index}/countedQuantity"] =
+                    [$"Line {index + 1}: a counted quantity is a decimal string. Write it with digits and a dot."];
+                continue;
             }
 
             lines.Add(new CountLineInput(line.ProductId, counted, line.Recounted, line.CharacteristicId, Text(line.Characteristic)));
         }
 
-        return Result.Success<IReadOnlyList<CountLineInput>>(lines);
+        return faults.Count > 0
+            ? Result.Failure<IReadOnlyList<CountLineInput>>(
+                new Error("inventory.posting_invalid", string.Join(" ", faults.Values.Select(said => said[0])), faults))
+            : Result.Success<IReadOnlyList<CountLineInput>>(lines);
     }
 
     public static PostingResponse Posting(StockDocumentView posted, bool seesCost) =>
@@ -167,7 +174,8 @@ internal static class InventoryWire
                 Text(body.SupplierDocumentNumber),
                 Text(body.Comment),
                 body.EmployeeId,
-                lines));
+                lines,
+                body.DocumentDate));
     }
 
     public static StockDraftRowResponse DraftRow(StockDraftSummary draft, bool seesCost) =>
@@ -518,6 +526,19 @@ internal static class InventoryWire
             stock.Parts is null ? null : [.. stock.Parts.Select(StockPart)],
             stock.SellableQuantity is { } sellable ? DecimalText.Format(sellable) : null);
 
+    public static WarehouseGoodsResponse WarehouseGoods(WarehouseGoodsView goods)
+    {
+        var stock = StockQuantity(goods.Stock);
+        return new(
+            stock.ProductId,
+            goods.Product.Code,
+            goods.Product.Name,
+            goods.Product.UnitCode,
+            stock.Quantity,
+            stock.Parts,
+            stock.SellableQuantity);
+    }
+
     private static StockPartResponse StockPart(StockPart part) =>
         new(part.CharacteristicId, part.Characteristic, part.StateId, part.State, part.CanBeSold, DecimalText.Format(part.Quantity));
 
@@ -638,7 +659,8 @@ internal sealed record StockDraftBody(
     string? Comment = null,
     Guid? EmployeeId = null,
     IReadOnlyList<StockDraftLineBody>? Lines = null,
-    int? Version = null);
+    int? Version = null,
+    DateOnly? DocumentDate = null);
 
 /// <summary>One typed line; <c>id</c> is the line's own as it was read, so that a cost its sender may not see stays.</summary>
 internal sealed record StockDraftLineBody(
@@ -877,6 +899,16 @@ internal sealed record BalanceResponse(
 internal sealed record StockQuantityResponse(
     Guid ProductId,
     Guid WarehouseId,
+    string Quantity,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<StockPartResponse>? Parts,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SellableQuantity);
+
+/// <summary>One product that lies in the asked warehouse; no cost, as <see cref="StockQuantityResponse"/>.</summary>
+internal sealed record WarehouseGoodsResponse(
+    Guid ProductId,
+    string Code,
+    string Name,
+    string Unit,
     string Quantity,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<StockPartResponse>? Parts,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SellableQuantity);

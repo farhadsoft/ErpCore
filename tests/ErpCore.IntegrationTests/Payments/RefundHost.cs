@@ -26,6 +26,9 @@ public sealed class RefundHost : IAsyncDisposable
 
     internal InvoiceReads Reads { get; } = new();
 
+    /// <summary>What a Fact with a host of its own adds to the services, set before the start.</summary>
+    internal Action<IServiceCollection>? Added { get; init; }
+
     internal DebtSaves Saves { get; } = new();
 
     /// <summary>The day in UTC and in Warsaw. It is tomorrow by the real clock, because the browser drops cookies by the real clock.</summary>
@@ -43,6 +46,7 @@ public sealed class RefundHost : IAsyncDisposable
             configureServices: services =>
             {
                 Reads.Decorate(services);
+                Added?.Invoke(services);
                 Saves.Decorate(services);
             },
             now: new DateTimeOffset(Today.ToDateTime(new TimeOnly(20, 30)), TimeSpan.Zero));

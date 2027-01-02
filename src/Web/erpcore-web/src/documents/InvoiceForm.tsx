@@ -6,7 +6,7 @@ import { formatDate } from '../i18n/format'
 import { moveFocus } from '../components/arrowKeys'
 import { useAuth } from '../auth/AuthProvider'
 import { usePhone } from '../components/usePhone'
-import { can, onlyWarehouse, ownWarehouses } from '../auth/session'
+import { can, isLimited, onlyWarehouse, ownWarehouses } from '../auth/session'
 import { saveBlob } from '../download'
 import { message, type MessageKey } from '../i18n/locale'
 import { useReason } from '../i18n/useProblemTitle'
@@ -35,6 +35,7 @@ import { answerLost } from '../sales/actionKeys'
 import { buyerOfShop, retailBuyer, sellsOnCredit, type PostPayment, type RetailBuyer, offerRetailBuyer } from '../sales/retail'
 import { useVatPayerToday } from '../sales/useVatPayerToday'
 import { getReceivable } from '../sales/payments'
+import type { OpeningAdvanceUse } from '../tills/api'
 import { useUnsavedChanges } from '../unsaved'
 import { useWindowState } from '../components/windowContext'
 import { useDocumentName, useDocumentWindow } from '../components/documentWindows'
@@ -49,6 +50,9 @@ import { DocumentLines, DocumentTotals, sharedPercent } from './DocumentLines'
 import { DocumentStructureDialog } from './DocumentStructureDialog'
 import { InvoiceToolbar } from './InvoiceToolbar'
 import { MovementsDialog } from './MovementsDialog'
+import { OldAdvanceDialog } from './OldAdvanceDialog'
+import { OldAdvanceMoney } from './OldAdvanceMoney'
+import { OrderMoneyTakeBack } from './OrderMoneyReverse'
 import { PaidNotice } from './PaidNotice'
 import { PaymentDialog } from './PaymentDialog'
 import type { ReceiptOf } from './readReceipt'
@@ -65,7 +69,7 @@ import { useRetailAdmin } from './useRetailAdmin'
 import { useRetailBuyers, useShopChoice } from './useRetailBuyers'
 import { above } from './useOrderMoney'
 import { fieldFaults } from './lineSaid'
-import { refusedCells, shortMarks, stillRefused, withShorts, type Refused, type RefusedCell } from './refusedAt'
+import { leftNow, refusedCells, shortMarks, stillRefused, withShorts, type Refused, type RefusedCell } from './refusedAt'
 import {
   blankDraft,
   draftOf,
@@ -79,6 +83,7 @@ import {
   type LineDraft,
 } from './draft'
 import { useCompanyToday, useOwnDayOnly } from '../today'
+import { ClosedDateNotice } from './ClosedDateNotice'
 import { ChevronDown, ChevronRight } from '../components/icons'
 import { EmployeeBar, EmployeeDialogs, EmployeeSelect } from '../employees/EmployeePicker'
 import { BarSum } from './BarSum'
@@ -301,13 +306,15 @@ function InvoiceEditor({
   const [lackedStock, setLackedStock] = useState(false)
   // What a post refused for stock says of the sale itself, under its first short line (ERPCO-993).
   const [keptNote, setKeptNote] = useState<string>()
-  const [refused, setRefused] = useState<Refused[]>([])
+  const [marks, setRefused] = useState<Refused[]>([])
+  // What a short line may still take follows the other lines as they are typed (GH #1795).
+  const refused = leftNow(marks, draft.lines)
   const [notice, setNotice] = useState<string | null>(null)
   const [warehouses, setWarehouses] = useState<WarehouseName[]>([])
   // What is typed here is kept on the device, so a reload does not lose it (decision 222).
   const keeping = useKeptForm(keptId)
   const { keys } = keeping.form
-  const [panel, setPanel] = useState<null | 'payment' | 'refund' | 'movements' | 'creditNote' | 'structure'>(
+  const [panel, setPanel] = useState<null | 'payment' | 'refund' | 'oldAdvance' | 'movements' | 'creditNote' | 'structure'>(
     startPanel ?? null,
   )
   /** The PDF a phone has open over the form (GH #895): the posted document's, or the draft's preview. */
@@ -418,6 +425,7 @@ function InvoiceEditor({
     detail?.id,
     payments,
   )
+  const [takingBack, setTakingBack] = useState<{ use: OpeningAdvanceUse; currency: string } | null>(null)
   // The balance that owes the buyer, and only for a member who may give the money back (GH #95).
   const owedBack =
     paymentState && 'receivable' in paymentState && can(user, 'payments.refund') && isNegative(paymentState.receivable.outstanding)
@@ -720,7 +728,7 @@ function InvoiceEditor({
    * when the save was the first step of a post: then a closed period is said as a refused post says it.
    */
   function saveRefused(cause: unknown, posting?: Draft) {
-    const words = posting ? postReason(detail?.kind ?? 'invoice', posting) : reason
+    const words = posting ? postReason(posting) : reason
     const said = words(cause)
     const faults = fieldFaults(intl, words, cause, draft, said)
     if (faults.length > 0 && detail?.kind !== 'credit_note') boxed(faults, said)
@@ -802,7 +810,7 @@ function InvoiceEditor({
       const kept = sent || (named && answerLost(cause)) ? payRefusal(cause, target.currency) : null
       if (kept) {
         setBusy(false)
-        return { ...kept, said: keptAsDraft(intl, closedSale(kept.said, cause, target.kind, shown), cause, target.kind) }
+        return { ...kept, said: keptAsDraft(intl, closedSale(kept.said, cause, shown), cause, target.kind) }
       }
       setPay(null)
       if (employee.refused(cause)) {
@@ -890,16 +898,15 @@ function InvoiceEditor({
     setBusy(false)
   }
 
-  /** A refused sale dated in the closed period is named by its date and buyer; a return has its own words from the server. */
-  function closedSale(said: Said, cause: unknown, kind: InvoiceDetail['kind'], sent: Draft): Said {
-    if (kind !== 'invoice') return said
+  /** A refused sale or return dated in the closed period is named by its date and buyer. */
+  function closedSale(said: Said, cause: unknown, sent: Draft): Said {
     const party = sent.customerLabel || names[sent.customerId] || detail?.buyerName || detail?.customerName
     return closedNamed(intl, format, said, cause, { date: sent.issueDate, party })
   }
 
   /** The words of a failure of what was to be posted, for its message and for the field it points at. */
-  function postReason(kind: InvoiceDetail['kind'], sent: Draft) {
-    return (failed: unknown, unit?: string | null) => closedSale(reason(failed, unit), failed, kind, sent)
+  function postReason(sent: Draft) {
+    return (failed: unknown, unit?: string | null) => closedSale(reason(failed, unit), failed, sent)
   }
 
   /** Marks every line a refusal names (decision 174) and says it; `posting` is the kind of the draft a post was refused for. */
@@ -909,7 +916,7 @@ function InvoiceEditor({
       posting === 'credit_note' && cause instanceof ProblemError && cause.code === 'sales.date_not_today'
         ? (failed: unknown) => ({ ...reason(failed), text: intl.formatMessage(message('credit.dateNotToday')) })
         : posting
-          ? postReason(posting, sent)
+          ? postReason(sent)
           : reason
     const { said, refused, itemCells, faults, lead } = postRefusal(intl, inForm, cause, sent, can(user, 'inventory.write'))
     setLackedStock(cause instanceof ProblemError && cause.code === 'inventory.insufficient_stock')
@@ -925,7 +932,7 @@ function InvoiceEditor({
       goToField(shorts[0].key, 'quantity')
       return
     }
-    const words = posting ? keptAsDraft(intl, closedSale(said, cause, posting, sent), cause, posting) : said
+    const words = posting ? keptAsDraft(intl, closedSale(said, cause, sent), cause, posting) : said
     // A credit note's refusals keep the window (the drawing of GH #822).
     if (faults.length > 0 && posting !== 'credit_note') boxed(faults, lead ? { ...words, next: [lead, words.next].filter(Boolean).join(' ') } : words)
     else setError({ ...words, cells: itemCells })
@@ -1286,7 +1293,12 @@ function InvoiceEditor({
         <PostConfirm
           details={postFacts}
           lines={postLines()}
-          notice={noVat && <p className="muted">{noVat}</p>}
+          notice={
+            <>
+              <ClosedDateNotice date={draft.issueDate} creditNote={detail?.kind === 'credit_note'} />
+              {noVat && <p className="muted">{noVat}</p>}
+            </>
+          }
           // Nothing is made from a credit note, so its question promises no correction.
           consequence={detail?.kind === 'credit_note' ? 'journal.post.confirm.creditNote' : 'journal.post.confirm'}
           debt={
@@ -1382,6 +1394,17 @@ function InvoiceEditor({
           </button>
         </div>
       )}
+      {/* Advances from the old program are the whole company's: a member limited to some shops is not told of them. */}
+      {detail && posted && detail.kind === 'invoice' && can(user, 'payments.read') && !isLimited(user) && (
+        <OldAdvanceMoney
+          customerId={detail.customerId}
+          invoiceId={detail.id}
+          owes={paymentState !== null && 'receivable' in paymentState && isPositive(paymentState.receivable.outstanding)}
+          version={payments}
+          onUse={can(user, 'payments.reverse') ? () => setPanel('oldAdvance') : undefined}
+          onTakeBack={can(user, 'payments.reverse') ? (use, of) => setTakingBack({ use, currency: of }) : undefined}
+        />
+      )}
       {/* The server compares the stored draft, so the warning waits while what is on screen differs from it. */}
       {detail && detail.kind === 'invoice' && detail.status === 'draft' && !changed && !(lackedStock && error) && (
         <AvailabilityWarning
@@ -1417,6 +1440,42 @@ function InvoiceEditor({
             setPayments((previous) => previous + 1)
             setPaid({ of: { payment }, sale: afterPost ? { close: afterPost.close } : undefined })
             setAfterPost(null)
+          }}
+        />
+      )}
+      {panel === 'oldAdvance' && detail && (
+        <OldAdvanceDialog
+          customerId={detail.customerId}
+          invoiceId={detail.id}
+          number={detail.number ?? missing}
+          keys={keys}
+          // As with a payment: a lost or refused answer can leave the balance old.
+          onClose={() => {
+            setPanel(null)
+            setPayments((previous) => previous + 1)
+          }}
+          onPaid={() => {
+            setPanel(null)
+            setPayments((previous) => previous + 1)
+            setNotice(intl.formatMessage(message('oldAdvance.saved')))
+          }}
+        />
+      )}
+      {takingBack && detail && (
+        <OrderMoneyTakeBack
+          use={takingBack.use}
+          currency={takingBack.currency}
+          invoiceNumber={detail.number}
+          keys={keys}
+          hint="oldAdvance.takeBack.note"
+          onClose={() => {
+            setTakingBack(null)
+            setPayments((previous) => previous + 1)
+          }}
+          onTakenBack={() => {
+            setTakingBack(null)
+            setPayments((previous) => previous + 1)
+            setNotice(intl.formatMessage(message('order.money.takeBack.done')))
           }}
         />
       )}

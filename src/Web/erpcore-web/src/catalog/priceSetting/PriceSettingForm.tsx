@@ -7,21 +7,26 @@ import { ConfirmDialog } from '../../components/ConfirmDialog'
 import { useDocumentName } from '../../components/documentWindows'
 import { LeaveDialog } from '../../components/LeaveDialog'
 import { ProblemText } from '../../components/ProblemText'
+import { pinnedBar } from '../../components/pinnedBar'
 import { LoadError, Skeleton } from '../../components/states'
+import { usePhone } from '../../components/usePhone'
 import { useWindowState } from '../../components/windowContext'
+import { BarSum } from '../../documents/BarSum'
 import { DocumentHeading, FormButton, useDocumentKeys } from '../../documents/DocumentChrome'
+import { matchesSearch } from '../../documents/foldSearch'
 import { LineToolbar, useLineTable } from '../../documents/LineTable'
 import { useAsked } from '../../documents/useAsked'
 import { useFailureText } from '../../documents/useFailureText'
 import { useDisplayFormat } from '../../i18n/displayFormat'
-import { formatDate } from '../../i18n/format'
+import { formatDate, formatTrimmedQuantity } from '../../i18n/format'
 import { message, type MessageKey } from '../../i18n/locale'
 import type { Said } from '../../i18n/useProblemTitle'
 import { getJson, type PriceList } from '../../journal/api'
+import { Pager } from '../../journal/Pager'
 import { PostConfirm } from '../../journal/PostConfirm'
 import { useMemberNames } from '../../journal/useMemberNames'
 import { ProblemError, type PriceFault } from '../../metadata/api'
-import { useCompanyToday } from '../../today'
+import { useCompanyDate } from '../../today'
 import { useUnsavedChanges } from '../../unsaved'
 import { PriceListDialog } from '../PriceListDialog'
 import { PriceFaultList } from './PriceFaults'
@@ -72,6 +77,10 @@ import { useVatPayerToday } from '../../sales/useVatPayerToday'
 
 /** The most price types one document has. */
 const MAX_LISTS = 20
+
+/** The lines drawn at once, on a computer and on a phone (ERPCO-1119): thousands drawn together are slow to type in. */
+const PAGE = 100
+const PHONE_PAGE = 50
 
 const STATUS_TEXT: Record<PriceDocumentStatus, MessageKey> = {
   draft: 'sales.status.draft',
@@ -140,7 +149,7 @@ export function PriceSettingForm({
   const { visit } = useWindowState()
   const failureText = useFailureText()
   const members = useMemberNames(true)
-  const companyToday = useCompanyToday()
+  const { today: companyToday, retry: readTodayAgain } = useCompanyDate()
   const mayWrite = can(user, 'catalog.write')
   const mayPost = can(user, 'catalog.prices.post')
 
@@ -149,6 +158,16 @@ export function PriceSettingForm({
   const removedAt = useRef<Record<string, number>>({})
   const pressed = useRef(false)
   const form = useRef<HTMLElement>(null)
+  const panel = useRef<HTMLDivElement>(null)
+  const phone = usePhone()
+
+  // What is typed to find goods in the document, and the page drawn of what it finds. Both only change what is seen.
+  const [find, setFind] = useState('')
+  const [page, setPage] = useState(0)
+  // The lines given their product while the document was searched: they stay, whatever they are called.
+  const [kept, setKept] = useState<ReadonlySet<string>>(new Set())
+  // A row to turn the pages to: a fault or a warning was pressed.
+  const [turnTo, setTurnTo] = useState<string | null>(null)
 
   const [lists, setLists] = useState<PriceList[]>([])
   const [draft, setDraft] = useState<Draft | null>(null)
@@ -364,13 +383,44 @@ export function PriceSettingForm({
   const editRow = (key: string, change: (row: PriceRow) => PriceRow) =>
     edit((now) => ({ rows: now.rows.map((row) => (row.key === key ? change(row) : row)) }))
 
+  const wanted = find.trim()
+  // A line with no product yet has no name to be found by, so it stays.
+  const found = wanted
+    ? rows.filter((row) => row.productId === '' || kept.has(row.productId) || matchesSearch(`${row.name} ${row.code ?? ''}`, wanted))
+    : rows
+  const pageSize = phone ? PHONE_PAGE : PAGE
+  const pageAt = Math.min(page, Math.max(0, Math.ceil(found.length / pageSize) - 1))
+  const drawn = found.slice(pageAt * pageSize, (pageAt + 1) * pageSize)
+  const numbers = new Map(rows.map((row, index) => [row.key, index + 1]))
+
+  function search(typed: string) {
+    setFind(typed)
+    setKept(new Set())
+    setPage(0)
+  }
+
+  // Found here, from the rows as they are now: what was pressed may have been worded before a line was deleted.
+  if (turnTo !== null) {
+    setTurnTo(null)
+    const index = rows.findIndex((row) => row.key === turnTo)
+    if (index >= 0) setPage(Math.floor(index / pageSize))
+  }
+
   const table = useLineTable({
     keys: rows.map((row) => row.key),
     readOnly,
     byColumn: true,
+    paged: {
+      found: found.map((row) => row.key),
+      shown: drawn.map((row) => row.key),
+      open: (key) => setPage(Math.floor(found.findIndex((row) => row.key === key) / pageSize)),
+    },
     onAdd: () => {
       const key = newKey()
       edit((now) => ({ rows: [...now.rows, emptyRow(key)] }))
+      // The new line is the last one: its page, with nothing hidden.
+      search('')
+      setPage(Math.floor(rows.length / pageSize))
     },
     onRemove: (key) => edit((now) => ({ rows: now.rows.filter((row) => row.key !== key) })),
   })
@@ -383,16 +433,22 @@ export function PriceSettingForm({
   const listName = (listId: string) =>
     lists.find((list) => list.id === listId)?.name ?? draft?.listNames[listId] ?? t('sales.missing')
 
+  /** The server refused the date as past: its day may have turned since it was read here, so it is read again. */
+  function refuseDate() {
+    setRefusedDate(date)
+    readTodayAgain()
+  }
+
   /** The date has its own message and button beside it, so a refusal for nothing else needs no list. */
   function showFaults(found: PriceFault[], stored: PriceRow[]) {
-    if (found.some((fault) => fault.kind === 'date_past')) setRefusedDate(date)
+    if (found.some((fault) => fault.kind === 'date_past')) refuseDate()
     if (found.some((fault) => fault.kind !== 'date_past')) setPostFaults(pinFaults(found, stored))
   }
 
   function explain(cause: unknown) {
     if (cause instanceof ProblemError) {
       if (cause.priceFaults) return showFaults(cause.priceFaults, rows)
-      if (cause.code === 'catalog.price_date_past') return setRefusedDate(date)
+      if (cause.code === 'catalog.price_date_past') return refuseDate()
       if (cause.code === 'catalog.price_setting.price_changed_later') return setRefused(changedSince(cause))
       if (cause.code === 'catalog.price_setting.in_use') return setRefused(stoodOn(cause))
       // The server counts the rows it was sent, which leave out the empty ones.
@@ -612,7 +668,11 @@ export function PriceSettingForm({
   function goTo(key: string | undefined, listId?: string) {
     setQuestion(null)
     setRefused(null)
-    if (key !== undefined) setTarget({ key, listId })
+    if (key === undefined) return
+    // The row may be on another page, or hidden by the search.
+    search('')
+    setTurnTo(key)
+    setTarget({ key, listId })
   }
 
   // After the render that takes the question away: an open dialog would take the focus back.
@@ -673,6 +733,24 @@ export function PriceSettingForm({
   ])
   const dateOff = dateRefused ? t('priceSetting.date.off') : null
   const count = sentRows(draft.rows).length
+  const figure = (n: number) => formatTrimmedQuantity(String(n), format)
+  const findText = t('priceSetting.find')
+  const pager = (afterTurn?: () => void) => {
+    if (found.length <= pageSize) return null
+    const turn = (to: number) => {
+      setPage(to)
+      afterTurn?.()
+    }
+    return (
+      <Pager
+        range={`${figure(pageAt * pageSize + 1)}–${figure(pageAt * pageSize + drawn.length)} / ${figure(found.length)}`}
+        hasPrev={pageAt > 0}
+        hasNext={(pageAt + 1) * pageSize < found.length}
+        onPrev={() => turn(pageAt - 1)}
+        onNext={() => turn(pageAt + 1)}
+      />
+    )
+  }
   const goneNow = gone.flatMap(({ key, productId }) => {
     const index = draft.rows.findIndex((row) => row.key === key)
     return draft.rows[index]?.productId === productId ? [{ key, row: index + 1, name: draft.rows[index].name }] : []
@@ -700,24 +778,28 @@ export function PriceSettingForm({
         unsaved={changed && !readOnly}
       />
       <div className="journal-toolbar list-toolbar" role="toolbar" aria-label={t('journal.toolbar')}>
-        {!readOnly && mayPost && (
-          <FormButton
-            text={t('priceSetting.postClose')}
-            shortcut="postClose"
-            primary={!dateRefused}
-            offReason={dateOff}
-            busy={busy}
-            onClick={() => askPost(true)}
-          />
-        )}
         {!readOnly && (
-          <FormButton
-            text={t('record.save')}
-            shortcut="save"
-            primary={!mayPost || dateRefused}
-            busy={busy}
-            onClick={saveDraft}
-          />
+          // Pinned at the foot of a phone (ERPCO-1119), as on a receipt.
+          <span className="document-primary" ref={pinnedBar}>
+            {phone && <BarSum lines={count} />}
+            {mayPost && (
+              <FormButton
+                text={t('priceSetting.postClose')}
+                shortcut="postClose"
+                primary={!dateRefused}
+                offReason={dateOff}
+                busy={busy}
+                onClick={() => askPost(true)}
+              />
+            )}
+            <FormButton
+              text={t('record.save')}
+              shortcut="save"
+              primary={!mayPost || dateRefused}
+              busy={busy}
+              onClick={saveDraft}
+            />
+          </span>
         )}
         {!readOnly && mayPost && (
           <FormButton text={t('priceSetting.post')} offReason={dateOff} busy={busy} onClick={() => askPost(false)} />
@@ -939,7 +1021,7 @@ export function PriceSettingForm({
             )}
           </p>
         </div>
-        <div className="line-panel">
+        <div className="line-panel" ref={panel}>
           <LineToolbar
             // The table's header has two rows, so the column of the current cell is not named.
             table={{ ...table, position: table.position && { ...table.position, column: null } }}
@@ -981,9 +1063,35 @@ export function PriceSettingForm({
               {t('priceSetting.percent.open')}
             </button>
           </LineToolbar>
+          {(count > 1 || find !== '') && (
+            <div className="count-find">
+              <input
+                type="search"
+                aria-label={findText}
+                placeholder={findText}
+                autoComplete="off"
+                enterKeyHint="search"
+                value={find}
+                onChange={(event) => search(event.target.value)}
+                onKeyDown={(event) => {
+                  // Escape empties the box; only an empty one lets it close the document.
+                  if (event.key !== 'Escape' || !find) return
+                  event.preventDefault()
+                  search('')
+                }}
+              />
+              {wanted && (
+                <p className="muted" role="status">
+                  {t('count.find.shown', { shown: figure(sentRows(found).length), total: figure(count) })}
+                </p>
+              )}
+            </div>
+          )}
+          {!phone && pager()}
           <PriceTable
             table={table}
-            rows={draft.rows}
+            rows={drawn}
+            numbers={numbers}
             listIds={draft.listIds}
             listName={listName}
             current={values}
@@ -992,9 +1100,14 @@ export function PriceSettingForm({
             zeroPricesOff={draft.zeroPricesOff}
             invalid={invalid}
             refused={new Set(wrong.flatMap((fault) => fault.key ?? []))}
-            onProduct={(key, productId, name, unit) => editRow(key, (row) => ({ ...row, productId, name, unit }))}
+            onProduct={(key, productId, name, unit, code) => {
+              if (wanted) setKept((now) => new Set(now).add(productId))
+              editRow(key, (row) => ({ ...row, productId, name, unit, code }))
+            }}
             onPrice={(key, listId, value) => editRow(key, (row) => ({ ...row, cells: { ...row.cells, [listId]: value } }))}
           />
+          {/* Pressed at the foot of a page, the next one is read from its top. */}
+          {pager(() => panel.current?.scrollIntoView?.({ block: 'start' }))}
         </div>
       </fieldset>
 

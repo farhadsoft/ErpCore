@@ -7,7 +7,7 @@ import { message, type MessageKey } from '../i18n/locale'
 import { priceWithVat } from '../journal/decimal'
 import { quantityText } from '../reporting/quantityText'
 import { normalizeDecimal } from '../metadata/fields'
-import { NO_SERIES } from '../series/series'
+import { NO_SERIES, takenElsewhere } from '../series/series'
 import { SeriesField } from '../series/SeriesField'
 import { SeriesText } from '../series/SeriesText'
 import type { SeriesBook } from '../series/useSeries'
@@ -20,7 +20,7 @@ import { LineToolbar, useLineTable } from './LineTable'
 import type { PriceAt } from './priceColumn'
 import type { PriceLock } from './usePriceList'
 import { ReferenceSelect } from './ReferenceSelect'
-import { stillLeft, type Refused, type RefusedField, type ShortFigures } from './refusedAt'
+import { type Refused, type RefusedField, type ShortFigures } from './refusedAt'
 
 /** The server's amounts for one line: saved on the document, or previewed. */
 export type LineAmounts = { net: string; vat: string; gross: string; vatPercent: string }
@@ -300,8 +300,7 @@ export function DocumentLines(props: Props) {
             const unit = unitOfLine(line)
             const marked = [refused ?? []].flat().flatMap((one) => ('key' in one && one.key === line.key ? [one.field] : []))
             const invalid = (field: RefusedField) => marked.includes(field) || undefined
-            const refusedShort = [refused ?? []].flat().flatMap((one) => ('key' in one && one.key === line.key && one.short ? [one.short] : []))[0]
-            const short = refusedShort && { ...refusedShort, available: stillLeft(refusedShort, lines, line) }
+            const short = [refused ?? []].flat().flatMap((one) => ('key' in one && one.key === line.key && one.short ? [one.short] : []))[0]
             const note = priceHint?.(line)
             const gross = withVat(line)
             // A locked price on a phone is read with VAT first, large: that is what the buyer pays (ERPCO-993).
@@ -392,6 +391,11 @@ export function DocumentLines(props: Props) {
                           warehouseId={series.warehouseId}
                           unit={unit ?? undefined}
                           value={line.series ?? NO_SERIES}
+                          needed={line.quantity}
+                          taken={takenElsewhere(
+                            lines.map((one) => ({ productId: one.productId, seriesId: one.series?.id, quantity: one.quantity })),
+                            index,
+                          )}
                           ariaLabel={intl.formatMessage(message('form.required.line'), {
                             field: intl.formatMessage(message('series.label')),
                             line: index + 1,

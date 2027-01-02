@@ -36,20 +36,24 @@ const AMOUNT = /^\d+(\.\d{1,2})?$/
 const EARLIEST = '2000-01-01'
 
 type Field = 'customerId' | 'number' | 'documentDate' | 'dueDate' | 'amount'
-type Line = { key: number; customerId: string; customerLabel: string; number: string; documentDate: string; dueDate: string; amount: string }
+type Line = { key: number; customerId: string; customerLabel: string; number: string; documentDate: string; halfDate: boolean; dueDate: string; amount: string }
 type LineError = { key: number; field: Field; said: Said }
 /** A refusal of the server names lines; a field it names may be one this form has no box for. */
 type Refused = { key: number; field: string; said: Said }
 
-const emptyLine = (key: number): Line => ({ key, customerId: '', customerLabel: '', number: '', documentDate: '', dueDate: '', amount: '' })
+const emptyLine = (key: number): Line => ({ key, customerId: '', customerLabel: '', number: '', documentDate: '', halfDate: false, dueDate: '', amount: '' })
 
 /** A line nothing was typed in: it is not sent. */
-const isBlank = (line: Line) => !line.customerId && !line.number.trim() && !line.documentDate && !line.dueDate && !line.amount.trim()
+const isBlank = (line: Line) => !line.customerId && !line.number.trim() && !line.documentDate && !line.halfDate && !line.dueDate && !line.amount.trim()
 
 export const nonZero = (amount: string) => /[1-9]/.test(amount)
 
 /** The server's order, oldest document first, with the debts paid in full moved to the end. */
-export const unpaidFirst = (rows: readonly OpeningDebt[]) => [...rows].sort((a, b) => Number(!nonZero(a.remaining)) - Number(!nonZero(b.remaining)))
+export const unpaidFirst = <T extends { remaining: string }>(rows: readonly T[]) =>
+  [...rows].sort((a, b) => Number(!nonZero(a.remaining)) - Number(!nonZero(b.remaining)))
+/** Something is left and its day is past, counted as the dashboard counts it: without a due date, from the document date. */
+export const isOverdue = (debt: Pick<OpeningDebt, 'dueDate' | 'documentDate' | 'remaining'>, today: string) =>
+  nonZero(debt.remaining) && today !== '' && (debt.dueDate ?? debt.documentDate) < today
 
 function dayBefore(date: string): string {
   const day = new Date(`${date}T00:00:00Z`)
@@ -146,7 +150,7 @@ export function OpeningDebts({ rows, country, startDate, currency, enters, pays,
             <tbody>
               {listed.map((row) => {
                 const paid = nonZero(row.paid)
-                const overdue = row.dueDate !== null && today !== '' && row.dueDate < today && nonZero(row.remaining)
+                const overdue = isOverdue(row, today)
                 return (
                   <tr key={row.id}>
                     <td data-card="title" data-label={label('form.field.customer')}>
@@ -217,7 +221,8 @@ export function OpeningDebts({ rows, country, startDate, currency, enters, pays,
         (payer === true ? (
           <p className="muted">{label('refusal.payments.old_debts_vat_payer')}</p>
         ) : opened || rows.length === 0 ? (
-          <EnterDebts
+          <EnterLines
+            kind={DEBTS}
             startDate={startDate}
             currency={currency}
             keys={keys}
@@ -299,7 +304,39 @@ export function OpeningDebts({ rows, country, startDate, currency, enters, pays,
   )
 }
 
+/** What the lines are: old debts, or old advances. */
+export type EntryKind = {
+  /** Starts the key an unsure save is repeated with. */
+  name: string
+  /** Starts the ids of the fields' errors: both kinds can stand open on one screen. */
+  id: string
+  words: { group: MessageKey; amount: MessageKey; add: MessageKey; atMost: MessageKey; closed: MessageKey }
+  /** A debt may say when it was due. */
+  hasDueDate: boolean
+  /** The old books may have no number or date for it. */
+  documentOptional: boolean
+  send: (lines: EntryInput[], key: string) => Promise<unknown>
+}
+type EntryInput = { customerId: string; amount: string; number?: string; documentDate?: string; dueDate?: string }
+
+const DEBTS: EntryKind = {
+  name: 'openingDebts',
+  id: 'debt',
+  words: {
+    group: 'opening.debt.new',
+    amount: 'opening.debt.amount',
+    add: 'opening.debt.add',
+    atMost: 'opening.debt.atMost',
+    closed: 'opening.debt.closed',
+  },
+  hasDueDate: true,
+  documentOptional: false,
+  // The form sends no line of a debt without its number and date.
+  send: (lines, key) => recordOpeningDebts(lines as OpeningDebtInput[], key),
+}
+
 type EnterProps = {
+  kind: EntryKind
   startDate: string
   currency: string
   keys: ActionKeys
@@ -308,8 +345,8 @@ type EnterProps = {
   onChanged: (said: MessageKey | null) => void
 }
 
-/** Up to 100 old debts, saved all or none. */
-function EnterDebts({ startDate, currency, keys, focused, onChanged }: EnterProps) {
+/** Up to 100 old debts or advances, saved all or none. */
+export function EnterLines({ kind, startDate, currency, keys, focused, onChanged }: EnterProps) {
   const intl = useIntl()
   const format = useDisplayFormat()
   const failure = useFailureText()
@@ -338,6 +375,11 @@ function EnterDebts({ startDate, currency, keys, focused, onChanged }: EnterProp
     setLines((current) => [...current, emptyLine(next.current++)])
   }
 
+  /** The browser says nothing about a date typed by half but this. */
+  const noteHalfDate = (line: Line, input: HTMLInputElement) => {
+    if (input.validity.badInput !== line.halfDate) edit(line.key, { halfDate: input.validity.badInput })
+  }
+
   const lineNumber = (key: number) => lines.findIndex((line) => line.key === key) + 1
   const say = (key: MessageKey, values: Record<string, string | number>) => intl.formatMessage(message(key), values)
   const amountMark = useAmountMark()
@@ -357,8 +399,10 @@ function EnterDebts({ startDate, currency, keys, focused, onChanged }: EnterProp
     const wrong = (field: Field, text: string) => found.push({ key: line.key, field, said: { text } })
     const amount = normalizeDecimal(line.amount.trim())
     if (!line.customerId) wrong('customerId', label('opening.debt.customerMissing'))
-    if (!line.number.trim()) wrong('number', label('refusal.payments.opening_debt_number_invalid'))
-    if (!line.documentDate || line.documentDate >= startDate || line.documentDate < EARLIEST) {
+    if (!line.number.trim() && !kind.documentOptional) wrong('number', label('refusal.payments.opening_debt_number_invalid'))
+    // A date typed by half has no value: it must not pass for one left out on purpose.
+    const undated = !line.documentDate && (line.halfDate || !kind.documentOptional)
+    if (undated || (line.documentDate && (line.documentDate >= startDate || line.documentDate < EARLIEST))) {
       const range = { from: formatDate(EARLIEST, format), to: formatDate(dayBefore(startDate), format) }
       wrong(
         'documentDate',
@@ -404,23 +448,23 @@ function EnterDebts({ startDate, currency, keys, focused, onChanged }: EnterProp
       goTo(first.key, first.field)
       return
     }
-    const input: OpeningDebtInput[] = sending.map((line) => ({
+    const input: EntryInput[] = sending.map((line) => ({
       customerId: line.customerId,
-      number: line.number.trim(),
-      documentDate: line.documentDate,
+      ...(line.number.trim() && { number: line.number.trim() }),
+      ...(line.documentDate && { documentDate: line.documentDate }),
       amount: normalizeDecimal(line.amount.trim()),
       ...(line.dueDate && { dueDate: line.dueDate }),
     }))
     setBusy(true)
     try {
-      await keys.run(`openingDebts:${JSON.stringify(input)}`, (key) => recordOpeningDebts(input, key))
+      await keys.run(`${kind.name}:${JSON.stringify(input)}`, (key) => kind.send(input, key))
       setLines([emptyLine(next.current++)])
       onChanged('form.saved')
     } catch (cause) {
       const lost = lostAnswer(cause, 'lost.checkList')
-      // No other date can be chosen for an old debt, so the closed period has its own words here.
+      // No other date can be chosen for these lines, so the closed period has its own words here.
       const closed = cause instanceof ProblemError && cause.code === 'identity.period_closed'
-      const said = lost ?? (closed ? { text: label('opening.debt.closed') } : failure(cause))
+      const said = lost ?? (closed ? { text: label(kind.words.closed) } : failure(cause))
       // The server names a refused line by its place among the ones sent.
       const named = lost ? [] : refusedLines(cause, said)
       const wrong = named.flatMap(({ index, ...fault }) => (sending[index] ? [{ ...fault, key: sending[index].key }] : []))
@@ -449,7 +493,7 @@ function EnterDebts({ startDate, currency, keys, focused, onChanged }: EnterProp
   }
 
   return (
-    <div ref={entry} className="document opening-debt-entry" role="group" aria-label={label('opening.debt.new')} onKeyDown={keyDown}>
+    <div ref={entry} className="document opening-debt-entry" role="group" aria-label={label(kind.words.group)} onKeyDown={keyDown}>
       <RowFaults
         heading={label('opening.debt.notSaved')}
         faults={faults.map((fault) => ({ ...fault, where: where(fault.key), reason: <ProblemText said={fault.said} /> }))}
@@ -461,15 +505,15 @@ function EnterDebts({ startDate, currency, keys, focused, onChanged }: EnterProp
         </p>
       )}
       <fieldset className="form-body" disabled={busy}>
-        <table className="document-lines" data-cards aria-label={label('opening.debt.new')}>
+        <table className="document-lines" data-cards aria-label={label(kind.words.group)}>
           <thead>
             <tr>
               <th>{label('form.line.no')}</th>
               <th>{label('form.field.customer')}</th>
               <th>{label('opening.debt.number')}</th>
               <th>{label('opening.debt.documentDate')}</th>
-              <th>{label('opening.debt.dueDate')}</th>
-              <th className="amount">{label('opening.debt.amount')}</th>
+              {kind.hasDueDate && <th>{label('opening.debt.dueDate')}</th>}
+              <th className="amount">{label(kind.words.amount)}</th>
               <th>
                 <span className="visually-hidden">{label('opening.debt.actions')}</span>
               </th>
@@ -478,7 +522,7 @@ function EnterDebts({ startDate, currency, keys, focused, onChanged }: EnterProp
           <tbody>
             {lines.map((line, index) => {
               const errorOf = (field: Field) => faults.find((fault) => fault.key === line.key && fault.field === field)
-              const errorId = (field: Field) => `debt-${line.key}-${field}`
+              const errorId = (field: Field) => `${kind.id}-${line.key}-${field}`
               const attributes = (field: Field) =>
                 errorOf(field) ? { 'aria-invalid': true, 'aria-describedby': errorId(field) } : {}
               const under = (field: Field) => {
@@ -527,25 +571,29 @@ function EnterDebts({ startDate, currency, keys, focused, onChanged }: EnterProp
                       aria-label={named('opening.debt.documentDate')}
                       value={line.documentDate}
                       {...attributes('documentDate')}
-                      onChange={(event) => edit(line.key, { documentDate: event.target.value })}
+                      onChange={(event) => edit(line.key, { documentDate: event.target.value, halfDate: event.target.validity.badInput })}
+                      onKeyUp={(event) => noteHalfDate(line, event.currentTarget)}
+                      onBlur={(event) => noteHalfDate(line, event.currentTarget)}
                     />
                     {under('documentDate')}
                   </td>
-                  <td data-label={label('opening.debt.dueDate')} data-field="dueDate">
-                    <input
-                      type="date"
-                      min={line.documentDate || EARLIEST}
-                      aria-label={named('opening.debt.dueDate')}
-                      value={line.dueDate}
-                      {...attributes('dueDate')}
-                      onChange={(event) => edit(line.key, { dueDate: event.target.value })}
-                    />
-                    {under('dueDate')}
-                  </td>
-                  <td className="amount" data-label={label('opening.debt.amount')} data-field="amount">
+                  {kind.hasDueDate && (
+                    <td data-label={label('opening.debt.dueDate')} data-field="dueDate">
+                      <input
+                        type="date"
+                        min={line.documentDate || EARLIEST}
+                        aria-label={named('opening.debt.dueDate')}
+                        value={line.dueDate}
+                        {...attributes('dueDate')}
+                        onChange={(event) => edit(line.key, { dueDate: event.target.value })}
+                      />
+                      {under('dueDate')}
+                    </td>
+                  )}
+                  <td className="amount" data-label={label(kind.words.amount)} data-field="amount">
                     <DecimalInput
                       money="listed"
-                      label={named('opening.debt.amount')}
+                      label={named(kind.words.amount)}
                       value={line.amount}
                       invalid={errorOf('amount') !== undefined}
                       describedBy={errorOf('amount') && errorId('amount')}
@@ -581,13 +629,13 @@ function EnterDebts({ startDate, currency, keys, focused, onChanged }: EnterProp
             disabled={lines.length >= MOST_LINES}
             onClick={add}
           >
-            {label('opening.debt.add')}
+            {label(kind.words.add)}
           </button>
           <span className="muted">
             {intl.formatMessage(message('opening.debt.count'), { count: String(lines.length), most: String(MOST_LINES) })}
           </span>
           {lines.length >= MOST_LINES && (
-            <span className="muted">{intl.formatMessage(message('opening.debt.atMost'), { most: String(MOST_LINES) })}</span>
+            <span className="muted">{intl.formatMessage(message(kind.words.atMost), { most: String(MOST_LINES) })}</span>
           )}
           <span className="muted opening-debt-all">{label('opening.debt.allOrNone')}</span>
           {/* On a phone the button is pinned to the foot of the screen once it shows a sum. */}

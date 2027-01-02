@@ -2,7 +2,7 @@ import { vi } from 'vitest'
 import { json, TODAY, type Sent } from '../expenses/testing'
 import { till, TILLS } from '../tills/testing'
 import type { Till } from '../tills/api'
-import type { Payable, Payables, SupplierDebt, SupplierPayment } from './api'
+import type { ListedSupplierDebt, Payable, Payables, SupplierPayment } from './api'
 
 export const account = (extra: Partial<Payable> = {}): Payable => ({
   supplierId: 's-1',
@@ -48,12 +48,14 @@ export const supplierPayment = (id: string, extra: Partial<SupplierPayment> = {}
   ...extra,
 })
 
-export const supplierDebt = (id: string, extra: Partial<SupplierDebt> = {}): SupplierDebt => ({
+export const supplierDebt = (id: string, extra: Partial<ListedSupplierDebt> = {}): ListedSupplierDebt => ({
   id,
   supplierId: 's-1',
   supplierName: 'Alfa MMC',
   entryDate: '2026-12-01',
   amount: '500.00',
+  paid: '0.00',
+  remaining: '500.00',
   currency: 'AZN',
   books: 'posted',
   ...extra,
@@ -63,7 +65,7 @@ type Server = {
   list?: () => Payables | Response
   payable?: () => Payable | Response
   payments?: SupplierPayment[]
-  debts?: () => SupplierDebt[]
+  debts?: () => ListedSupplierDebt[]
   vatPayer?: boolean
   answer?: (sent: Sent, attempt: number) => Response
   tills?: Till[]

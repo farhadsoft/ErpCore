@@ -102,6 +102,13 @@ it('gives each unpaid retail invoice number a 40px target on a phone', () => {
   expect(narrow(read('states.css'))).toMatch(/\.unpaid-retail-links \.link-button \{[^}]*min-block-size: 40px;/)
 })
 
+/* Review of #1893: the advances' button lay over the one that saves the debts. */
+it('holds only the buttons of the old debts at the foot of a phone, not those of the old advances', () => {
+  const phone = narrow(read('phone.css'))
+  expect(phone).toMatch(/\.journal \.opening-debts:not\(\.opening-advances\) :is\([^)]*\)\s*\{[^}]*position: fixed;/)
+  expect(phone).not.toMatch(/\.opening-debts :is\(\.opening-debt-add/)
+})
+
 describe("the screens after UI Designer's look through 0.1.12", () => {
   const phone = narrow(read('phone.css'))
 

@@ -175,8 +175,11 @@ internal static class ReportTables
             total);
     }
 
-    public static ExportTable Receivables(ReceivablesReportView view) =>
-        new(
+    public static ExportTable Receivables(ReceivablesReportView view)
+    {
+        var advances = view.OldAdvances.ToDictionary(row => row.CustomerId, row => row.Amount);
+        var debtors = view.Rows.Select(row => row.CustomerId).ToHashSet();
+        return new(
             $"Receivables {view.AsOf:yyyy-MM-dd}",
             $"receivables-{view.AsOf:yyyy-MM-dd}",
             [
@@ -188,6 +191,7 @@ internal static class ReportTables
                 new ExportColumn("90+", ExportCellKind.Money),
                 new ExportColumn("Credit balance", ExportCellKind.Money),
                 new ExportColumn("Total", ExportCellKind.Money),
+                new ExportColumn("Old advance", ExportCellKind.Money),
             ],
             [
                 .. view.Rows.Select(row => (IReadOnlyList<ExportCell>)
@@ -200,6 +204,13 @@ internal static class ReportTables
                     ExportCell.Money(row.Over90),
                     ExportCell.Money(row.CreditBalance),
                     ExportCell.Money(row.Total),
+                    ExportCell.Money(advances.GetValueOrDefault(row.CustomerId)),
+                ]),
+                .. view.OldAdvances.Where(row => !debtors.Contains(row.CustomerId)).Select(row => (IReadOnlyList<ExportCell>)
+                [
+                    ExportCell.Of(row.CustomerName),
+                    .. Enumerable.Repeat(ExportCell.Money(0m), 7),
+                    ExportCell.Money(row.Amount),
                 ]),
             ],
             [
@@ -211,7 +222,9 @@ internal static class ReportTables
                 ExportCell.Money(view.Totals.Over90),
                 ExportCell.Money(view.Totals.CreditBalance),
                 ExportCell.Money(view.Totals.Total),
+                ExportCell.Money(view.OldAdvances.Sum(row => row.Amount)),
             ]);
+    }
 
     /// <summary>Sales by product. A company without VAT has one amount column and no word about VAT.</summary>
     public static ExportTable ProductSales(ProductSalesView view)
@@ -326,6 +339,9 @@ internal static class ReportTables
         "DAY" => "Day",
         "SET" => "Set",
         "KMT" => "Kilometre",
+        "XBX" => "Box",
+        "XPK" => "Pack",
+        "XRO" => "Roll",
         _ => code ?? string.Empty,
     });
 

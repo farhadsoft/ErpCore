@@ -156,7 +156,8 @@ describe('a journal on a phone (ERPCO-927)', () => {
     )
 
     const row = screen.getByRole('group', { name: az['journal.filter.dialog'] })
-    expect(within(row).getByRole('searchbox', { name: 'Axtarış' })).toBeTruthy()
+    // The server refuses a longer text, so the box stops the typing there (ERPCO-1064).
+    expect(within(row).getByRole<HTMLInputElement>('searchbox', { name: 'Axtarış' }).maxLength).toBe(200)
     expect(within(row).getByRole('button', { name: 'CSV' })).toBeTruthy()
     expect(within(row).queryByRole('button', { name: 'Süzgəc' })).toBeNull()
   })

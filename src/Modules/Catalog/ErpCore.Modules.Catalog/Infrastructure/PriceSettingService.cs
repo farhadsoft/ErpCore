@@ -32,7 +32,7 @@ internal sealed class PriceSettingService(
 
     internal const int MaxLines = 5_000;
 
-    private const int MaxCells = 20_000;
+    internal const int MaxCells = 20_000;
 
     /// <summary>The most posted documents a refused unposting names; the total and the held rows are complete whatever their number.</summary>
     private const int MaxNamedDependants = 200;

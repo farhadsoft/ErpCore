@@ -63,6 +63,9 @@ internal sealed class OpeningFileRow(int number)
 
     public bool IsNewValue { get; set; }
 
+    /// <summary>The product tracks a value and the row names none that can be read, so which pieces it is about is not known.</summary>
+    public bool IsValueUnknown { get; set; }
+
     public decimal Quantity { get; set; }
 
     public decimal UnitCost { get; set; }
@@ -79,12 +82,15 @@ internal sealed class OpeningFileRow(int number)
 
     public List<OpeningRowError> Errors { get; } = [];
 
-    /// <summary>The warehouse and product; asked only of a row without errors, which has both.</summary>
+    /// <summary>The warehouse and the product are both known, which they are on every row without errors.</summary>
+    public bool IsPlaced => Warehouse is not null && Product is not null;
+
+    /// <summary>The warehouse and product; asked only of a row that has both (<see cref="IsPlaced"/>).</summary>
     public (Guid Warehouse, Guid Product) Pair => (Warehouse!.Id, Product!.Id);
 
     /// <summary>What a row's book is kept by: the warehouse, the product and the value, if it names one.</summary>
     public (Guid Warehouse, Guid Product, Guid? Characteristic) Key => (Warehouse!.Id, Product!.Id, CharacteristicId);
 
-    /// <summary>The cost the ledger gets; asked only of a row without errors, whose figures are in range.</summary>
+    /// <summary>The cost the ledger gets; and the range check asks it of every row: a figure that was refused is 0.</summary>
     public decimal TotalCost => StockCosting.Round(Quantity * UnitCost, StockCosting.TotalDecimals);
 }

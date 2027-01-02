@@ -1,4 +1,5 @@
 ﻿using ErpCore.Infrastructure.Tenancy;
+using ErpCore.Infrastructure.Export;
 using ErpCore.Modules.Catalog.Contracts;
 using ErpCore.Modules.Identity.Contracts;
 using ErpCore.Modules.Inventory.Contracts;
@@ -143,6 +144,35 @@ public sealed class ReportServiceTests
         static Guid Id(int number) => new($"0195f000-0000-7000-8000-{number:d12}");
         static InvoiceDebtInfo Owes(Guid invoice, Guid customer, int daysLate, decimal amount) =>
             new(invoice, invoice, customer, To.AddDays(-daysLate), "PLN", amount);
+    }
+
+    /// <summary>The company owes an old advance to the customer: it stands beside the debts, and the file adds a line for one who owes nothing.</summary>
+    [Fact]
+    public async Task Old_advances_stand_beside_the_debts_and_are_taken_off_none()
+    {
+        var other = Guid.Parse("0195f000-0000-7000-8000-0000000000c9");
+        var service = Service(
+            posting: [Invoice],
+            failures: [],
+            documents: [new(Invoice, Invoice, Customer, To, "PLN", 100m)],
+            ledger: new FakeLedger([Invoice], [], 0m) { Receivables = 100m },
+            advances: [new(Customer, 30m), new(other, 12.5m)]);
+
+        var all = (await service.ReceivablesAsync(
+            new ReceivablesReportQuery(To, null, ReportingLimits.PageSize, null), TestContext.Current.CancellationToken)).Value;
+        var one = (await service.ReceivablesAsync(
+            new ReceivablesReportQuery(To, other, ReportingLimits.PageSize, null), TestContext.Current.CancellationToken)).Value;
+
+        Assert.Equal((100m, 100m, true), (all.Totals.Total, Assert.Single(all.Rows).Total, all.Reconciliation.Matches));
+        Assert.Equal([new OldAdvancesRow(Customer, "Acme", 30m), new OldAdvancesRow(other, "Acme", 12.5m)], all.OldAdvances);
+        Assert.Equal([new OldAdvancesRow(other, "Acme", 12.5m)], one.OldAdvances);
+
+        var file = ReportTables.Receivables(all);
+        Assert.Equal("Old advance", file.Columns[^1].Header);
+        Assert.All(file.Rows, row => Assert.Equal(file.Columns.Count, row.Count));
+        Assert.Equal([ExportCell.Money(30m), ExportCell.Money(12.5m)], file.Rows.Select(row => row[^1]));
+        Assert.Equal([ExportCell.Money(100m), ExportCell.Money(0m)], file.Rows.Select(row => row[^2]));
+        Assert.Equal(ExportCell.Money(42.5m), file.Totals![^1]);
     }
 
     /// <summary>The ledger marks a credit note by its own id: its booked invoice does not make it booked.</summary>
@@ -910,6 +940,23 @@ public sealed class ReportServiceTests
         Assert.Equal(["Product", "Quantity", "Unit", "Value", "Reserved", "Free"], table.Columns.Select(column => column.Header));
     }
 
+    /// <summary>A file says the unit's name, not its UN/ECE code (ERPCO-1080).</summary>
+    [Theory]
+    [InlineData("XBX", "Box")]
+    [InlineData("XPK", "Pack")]
+    [InlineData("XRO", "Roll")]
+    public async Task A_box_a_pack_and_a_roll_are_named_in_the_file(string code, string name)
+    {
+        var service = Service(posting: [], failures: [], stock: TwoWarehouses, reserved: Reservations, goldUnit: code);
+        var query = new StockReportQuery(To, ReportingLimits.PageSize, null, null, WithReserved: true, WithCost: true);
+
+        var table = ReportTables.Stock((await service.StockAsync(query, TestContext.Current.CancellationToken)).Value);
+
+        var units = table.Rows.Select(row => row[2].Text).ToList();
+        Assert.Contains(name, units);
+        Assert.DoesNotContain(code, units);
+    }
+
     [Theory]
     [InlineData("Customer")]
     [InlineData("Period")]
@@ -1137,7 +1184,8 @@ public sealed class ReportServiceTests
         IReadOnlyList<StockOnTheWayRow>? onTheWay = null,
         FakeStock? stockReads = null,
         IReadOnlyList<ShopMoney>? money = null,
-        IReadOnlyList<InvoiceDebtInfo>? documents = null)
+        IReadOnlyList<InvoiceDebtInfo>? documents = null,
+        IReadOnlyList<OpeningAdvancesHeld>? advances = null)
     {
         stockReads ??= new FakeStock(stock ?? [], counts ?? [], onTheWay ?? []);
         ledger ??= new FakeLedger(posting, failures, ledgerCredit);
@@ -1145,7 +1193,7 @@ public sealed class ReportServiceTests
             new FakeSales(lines ?? [Line(Invoice, Customer, 100m)], posting) { Documents = documents },
             stockReads,
             new FakeWarehouses(),
-            new FakeReceivables(payments ?? [], refunds ?? [], applications ?? [], debts ?? []),
+            new FakeReceivables(payments ?? [], refunds ?? [], applications ?? [], debts ?? [], advances ?? []),
             new FakeMoney(money ?? []),
             ledger,
             new FakeParties(),
@@ -1337,7 +1385,8 @@ public sealed class ReportServiceTests
         IReadOnlyList<ReceivableMoney> payments,
         IReadOnlyList<ReceivableMoney> refunds,
         IReadOnlyList<ReceivableMoney> applications,
-        IReadOnlyList<OpeningDebtInfo> debts) : IReceivableQuery
+        IReadOnlyList<OpeningDebtInfo> debts,
+        IReadOnlyList<OpeningAdvancesHeld> advances) : IReceivableQuery
     {
         public Task<ReceivableInfo?> GetAsync(Guid invoiceId, CancellationToken cancellationToken) => Task.FromResult<ReceivableInfo?>(null);
 
@@ -1351,6 +1400,9 @@ public sealed class ReportServiceTests
 
         public Task<IReadOnlyList<OpeningDebtInfo>> OpeningDebtsAsync(DateOnly asOf, CancellationToken cancellationToken) =>
             Task.FromResult(debts);
+
+        public Task<IReadOnlyList<OpeningAdvancesHeld>> OpeningAdvancesAsync(DateOnly asOf, CancellationToken cancellationToken) =>
+            Task.FromResult(advances);
 
         public Task<ReceivableTotals> TotalsAsOfAsync(DateOnly asOf, CancellationToken cancellationToken) => throw new NotSupportedException();
     }

@@ -26,6 +26,7 @@ public sealed class HeavyReadEndpointTests(PostgresFixture postgres) : IAsyncLif
         "/api/ledger/trial-balance", "/api/catalog/price-setting/file", "/api/payments/payments", "/api/payments/payables",
         "/api/payments/supplier-payments", "/api/payments/supplier-opening-debts", "/api/payments/expenses",
         "/api/payments/transfers", "/api/payments/owner-money", "/api/payments/advances/held", "/api/payments/opening-debts",
+        "/api/payments/opening-advances",
         "/api/payments/payments/totals", "/api/payments/supplier-payments/totals",
         "/api/payments/month-end",
     ];

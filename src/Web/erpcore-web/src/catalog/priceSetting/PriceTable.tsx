@@ -15,6 +15,7 @@ import { cellKey, skipsZero, type Current, type PriceRow } from './grid'
 export function PriceTable({
   table,
   rows,
+  numbers,
   listIds,
   listName,
   current,
@@ -27,7 +28,10 @@ export function PriceTable({
   onPrice,
 }: {
   table: ReturnType<typeof useLineTable>
+  /** The rows drawn: one page of the document, or of what a search found. */
   rows: PriceRow[]
+  /** Each row's number in the document, which no page or search changes. */
+  numbers: ReadonlyMap<string, number>
   listIds: string[]
   listName: (id: string) => string
   current: Current
@@ -39,7 +43,7 @@ export function PriceTable({
   invalid: ReadonlySet<string>
   /** The keys of the rows a refusal names. */
   refused: ReadonlySet<string>
-  onProduct: (key: string, productId: string, name: string, unit: string) => void
+  onProduct: (key: string, productId: string, name: string, unit: string, code?: string) => void
   onPrice: (key: string, listId: string, value: string) => void
 }) {
   const intl = useIntl()
@@ -87,75 +91,78 @@ export function PriceTable({
         )}
       </thead>
       <tbody>
-        {rows.map((row, index) => (
-          <tr
-            key={row.key}
-            // A posted document's rows are not walked with the keys, but a refusal still goes to one.
-            {...(readOnly ? { 'data-line': row.key, tabIndex: -1 } : table.rowProps(row.key))}
-            data-refused={refused.has(row.key) || undefined}
-          >
-            <td data-card="index">{index + 1}</td>
-            <td data-card="title" data-label={t('form.line.product')}>
-              {readOnly ? (
-                row.name
-              ) : (
-                <ReferenceSelect
-                  entity="product"
-                  forLine
-                  stockAt={{ warehouseId: null }}
-                  ariaLabel={t('priceSetting.product.row', { n: index + 1 })}
-                  value={row.productId}
-                  label={row.name}
-                  onChange={(productId, name, chosen) => onProduct(row.key, productId, name, chosen?.unitCode ?? '')}
-                />
-              )}
-            </td>
-            <td data-price="unit" data-label={t('form.line.unit')}>{row.unit ? unitName(intl, row.unit) : missing}</td>
-            {listIds.flatMap((listId) => {
-              const value = row.cells[listId] ?? ''
-              const skipped = value.trim() !== '' && skipsZero(value, zeroPricesOff)
-              const label = t(settled ? 'priceSetting.cell.set' : 'priceSetting.cell.new', {
-                list: listName(listId),
-                n: index + 1,
-              })
-              const cell = (
-                <td key={`${listId}:new`} data-list={listId} data-price={settled ? undefined : 'new'} className="amount" data-label={settled ? listName(listId) : t('priceSetting.card.new', { list: listName(listId) })}>
-                  {readOnly ? (
-                    value === '' ? (
-                      missing
+        {rows.map((row) => {
+          const n = numbers.get(row.key) ?? 0
+          return (
+            <tr
+              key={row.key}
+              // A posted document's rows are not walked with the keys, but a refusal still goes to one.
+              {...(readOnly ? { 'data-line': row.key, tabIndex: -1 } : table.rowProps(row.key))}
+              data-refused={refused.has(row.key) || undefined}
+            >
+              <td data-card="index">{n}</td>
+              <td data-card="title" data-label={t('form.line.product')}>
+                {readOnly ? (
+                  row.name
+                ) : (
+                  <ReferenceSelect
+                    entity="product"
+                    forLine
+                    stockAt={{ warehouseId: null }}
+                    ariaLabel={t('priceSetting.product.row', { n })}
+                    value={row.productId}
+                    label={row.name}
+                    onChange={(productId, name, chosen) => onProduct(row.key, productId, name, chosen?.unitCode ?? '', chosen?.code)}
+                  />
+                )}
+              </td>
+              <td data-price="unit" data-label={t('form.line.unit')}>{row.unit ? unitName(intl, row.unit) : missing}</td>
+              {listIds.flatMap((listId) => {
+                const value = row.cells[listId] ?? ''
+                const skipped = value.trim() !== '' && skipsZero(value, zeroPricesOff)
+                const label = t(settled ? 'priceSetting.cell.set' : 'priceSetting.cell.new', {
+                  list: listName(listId),
+                  n,
+                })
+                const cell = (
+                  <td key={`${listId}:new`} data-list={listId} data-price={settled ? undefined : 'new'} className="amount" data-label={settled ? listName(listId) : t('priceSetting.card.new', { list: listName(listId) })}>
+                    {readOnly ? (
+                      value === '' ? (
+                        missing
+                      ) : (
+                        show(value)
+                      )
                     ) : (
-                      show(value)
-                    )
-                  ) : (
-                    <DecimalInput
-                      label={label}
-                      value={value}
-                      invalid={invalid.has(cellKey(row.key, listId))}
-                      show={show}
-                      onChange={(typed) => onPrice(row.key, listId, typed)}
-                    />
-                  )}
-                  {skipped && (
-                    <small className="field-note">{t(settled ? 'priceSetting.zero.skipped' : 'priceSetting.zero.skips')}</small>
-                  )}
-                </td>
-              )
-              return settled
-                ? [cell]
-                : [
-                    <td
-                      key={`${listId}:now`}
-                      data-price="now"
-                      className="amount muted"
-                      data-label={t('priceSetting.card.current', { list: listName(listId) })}
-                    >
-                      {nowOf(row, listId)}
-                    </td>,
-                    cell,
-                  ]
-            })}
-          </tr>
-        ))}
+                      <DecimalInput
+                        label={label}
+                        value={value}
+                        invalid={invalid.has(cellKey(row.key, listId))}
+                        show={show}
+                        onChange={(typed) => onPrice(row.key, listId, typed)}
+                      />
+                    )}
+                    {skipped && (
+                      <small className="field-note">{t(settled ? 'priceSetting.zero.skipped' : 'priceSetting.zero.skips')}</small>
+                    )}
+                  </td>
+                )
+                return settled
+                  ? [cell]
+                  : [
+                      <td
+                        key={`${listId}:now`}
+                        data-price="now"
+                        className="amount muted"
+                        data-label={t('priceSetting.card.current', { list: listName(listId) })}
+                      >
+                        {nowOf(row, listId)}
+                      </td>,
+                      cell,
+                    ]
+              })}
+            </tr>
+          )
+        })}
       </tbody>
     </table>
   )

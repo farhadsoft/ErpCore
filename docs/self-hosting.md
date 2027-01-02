@@ -323,6 +323,7 @@ server {
     ssl_certificate     /etc/ssl/erp/fullchain.pem;
     ssl_certificate_key /etc/ssl/erp/privkey.pem;
     client_max_body_size 30m;          # nginx refuses request bodies over 1 MB by default
+    proxy_read_timeout 300s;           # nginx stops waiting for an answer after 60 s by default (see below)
     proxy_buffer_size 16k;             # headroom for long sign-in response headers; kept from when the session cookie was large
     proxy_buffers 4 16k;
     access_log /var/log/nginx/erpcore.access.log erpcore_path;   # replaces the default log for this site
@@ -335,6 +336,8 @@ server {
     }
 }
 ```
+
+**Long loads.** The screen waits up to five minutes for the load of an opening stock file or of a debt file (customers' or suppliers'). nginx waits 60 seconds for an answer unless told otherwise, then answers `504`, so a longer load ends in an error. The example sets `proxy_read_timeout 300s` for this. If your nginx was set up without that line, add it to the site's `server` block and reload nginx. With another proxy, give it the same wait.
 
 **Keep the query out of the proxy's log.** What people type into search (names, phone numbers, tax ids) and the one-time tokens of e-mail links travel in the query, the part of an address after `?`. nginx's default `combined` format writes it to the access log, and in the `Referer` of the next request. The format above writes `$uri`, the path alone, and no `Referer`. nginx's **error log** has no such setting: a request that fails (the app is down, a timeout) is written there with its whole address, so keep that log as private as your backups and let it rotate out. With another proxy, set the same in its log format.
 
@@ -597,6 +600,8 @@ Other settings in `.env` (`.env.example`, `deploy/docker-compose.yml`):
 | `METADATA_MAX_OVERLAY_BYTES` | `262144` | size of one overlay in bytes |
 
 Paths in the compose file are relative to `deploy/`, so they point to the repo-root `plugins/` and `data/files/`. `mem_limit`: app 768m, PostgreSQL 512m (`shared_buffers=128MB`).
+
+`random_page_cost=1.1` tells PostgreSQL that the database lies on a solid-state disk; with its own default of 4 the search is slower in a company with much data. If your disk turns, take the setting out. If you keep your own compose file, add `-c random_page_cost=1.1` to the `command` of its `postgres` service.
 
 PostgreSQL gets 256 MB of shared memory (`shm_size`) in place of Docker's 64 MB, which is too little for the large reports of a company with much data: they answered an error, and the database log said `could not resize shared memory segment`. **If your installation already runs,** [back up](#backup), follow [Upgrading](#upgrading): it takes the new `deploy/docker-compose.yml` (`git pull`), builds the new version, starts it and checks its health. The database container is created anew; its data stays in the `pgdata` volume. If you keep your own compose file, add `shm_size: 256mb` to its `postgres` service.
 

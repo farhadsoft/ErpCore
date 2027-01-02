@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from 'react'
 import { useAuth } from '../auth/AuthProvider'
 import { useWindowState } from '../components/windowContext'
-import { KeptForm, type Holding, type Make } from './keptForm'
+import { KeptForm, type Holding, type Make, type NotKept } from './keptForm'
 import { ownerOf } from './store'
 
 /** `id` is the entry the form goes on with; null for a form that was not offered one. */
@@ -21,13 +21,13 @@ export function useKeptForm(id: string | null) {
 export function useKeeping(
   { form, failed }: ReturnType<typeof useKeptForm>,
   { active, done, make, ...holding }: Holding & { active: boolean; done: boolean; make: Make },
-): 'kept' | 'failed' | null {
+): 'kept' | NotKept | null {
   useLayoutEffect(() => {
     if (done) form.set(null, holding)
     else if (active) form.set(make, holding)
   })
-  const status = !active || done || !holding.dirty ? null : failed ? 'failed' : 'kept'
-  const warns = status === 'failed'
+  const status = !active || done || !holding.dirty ? null : (failed ?? 'kept')
+  const warns = status !== null && status !== 'kept'
   // The only case a reload would still lose something, so the browser is asked to say so. iPhones do not.
   useEffect(() => {
     if (!warns) return

@@ -120,6 +120,27 @@ public sealed class PriceFileTests(PostgresFixture postgres, SharedHost host) : 
         Assert.Equal(0, await DocumentsAsync(Admin));
     }
 
+    /// <summary>ERPCO-1120, decision 174: a bad row says the product's name and the column's header, not a column number.</summary>
+    [Fact]
+    public async Task A_bad_row_names_its_product_and_its_column()
+    {
+        await SeedAsync(Admin, "B");
+
+        var refused = await LoadAsync(Admin, Csv("Kod,Ad,Sales\r\nB,Old name,1.00001\r\nNOPE,Shop name,2\r\nB,,3,stray\r\n"), "csv");
+
+        Assert.Equal((HttpStatusCode.UnprocessableEntity, "metadata.import_rows_invalid"), (refused.Status, refused.Code));
+        string? Text(JsonElement element, string name) => element.TryGetProperty(name, out var value) ? value.GetString() : null;
+        Assert.Equal(
+            [
+                "B|Product B|Sales|catalog.price_file.price_invalid",
+                "NOPE|Shop name||catalog.price_file.product_unknown",
+                "B|Product B||metadata.import_cell_without_header",
+            ],
+            refused.Json.GetProperty("rows").EnumerateArray().SelectMany(row => row.GetProperty("errors").EnumerateArray()
+                .Where(error => error.GetProperty("code").GetString() != "metadata.import_duplicate_row")
+                .Select(error => $"{Text(row, "productCode")}|{Text(row, "productName")}|{Text(error, "header")}|{error.GetProperty("code").GetString()}")));
+    }
+
     /// <summary>A spreadsheet opened the CSV and dropped the zeros of its codes (ERPCO-957): the refusal says which codes they may be.</summary>
     [Fact]
     public async Task A_code_without_its_zeros_is_refused_with_the_code_it_may_be()
@@ -178,6 +199,99 @@ public sealed class PriceFileTests(PostgresFixture postgres, SharedHost host) : 
         using var file = new MemoryStream();
         workbook.SaveAs(file);
         return file.ToArray();
+    }
+
+    /// <summary>
+    /// A large shop's file (ERPCO-1102): more prices than one document holds. The refusal says how large the file is and how to split
+    /// it, by rows or by price columns, and a part of either size loads.
+    /// </summary>
+    [Fact]
+    public async Task A_file_with_more_prices_than_a_document_holds_says_how_to_split_it()
+    {
+        var seeded = await SeedAsync(Admin, "L0");
+        await CopyAsync("catalog.products", "'code', 'L' || n", $"t.id = '{seeded.Products["L0"]}'", 2000);
+        var lists = await ListsAsync(10);
+        string[] codes = [.. Enumerable.Range(0, 2001).Select(n => $"L{n}")];
+
+        var refused = await LoadAsync(Admin, Prices(lists, codes), "csv");
+
+        Assert.Equal((HttpStatusCode.UnprocessableEntity, "catalog.price_file.too_large"), (refused.Status, refused.Code));
+        Assert.Equal((2001, 10, 20_010, 2000, 9), Size(refused.Json.GetProperty("size")));
+        Assert.Equal(0, await DocumentsAsync(Admin));
+
+        // A bad row and the size are said at once, not one after the other.
+        var both = await LoadAsync(Admin, Prices(lists, [.. codes, "NOPE"]), "csv");
+        Assert.Equal((HttpStatusCode.UnprocessableEntity, "metadata.import_rows_invalid"), (both.Status, both.Code));
+        Assert.Equal((2002, 10, 20_020, 2000, 9), Size(both.Json.GetProperty("size")));
+
+        // A price cell that cannot be read counts too, so the size is not held back until it is corrected.
+        var unread = await LoadAsync(Admin, [.. Prices(lists, codes[..2000]), .. Csv($"L2000{string.Concat(lists.Select(_ => ",1.200"))}\r\n")], "csv");
+        Assert.Equal((HttpStatusCode.UnprocessableEntity, "metadata.import_rows_invalid"), (unread.Status, unread.Code));
+        Assert.Equal((2001, 10, 20_010, 2000, 9), Size(unread.Json.GetProperty("size")));
+
+        // Either advice gets the file in.
+        var byRows = await LoadAsync(Admin, Prices(lists, codes[..2000]), "csv");
+        Assert.True(byRows.Status == HttpStatusCode.Created, byRows.Body);
+        var byColumns = await LoadAsync(Admin, Prices(lists[..9], codes), "csv");
+        Assert.True(byColumns.Status == HttpStatusCode.Created, byColumns.Body);
+        Assert.Equal(2, await DocumentsAsync(Admin));
+    }
+
+    /// <summary>ERPCO-1118: the template of a large catalogue comes in parts, and each part loads back with every price filled.</summary>
+    [Fact]
+    public async Task Every_part_of_the_template_loads_back_as_it_is()
+    {
+        var seeded = await SeedAsync(Admin, "L0");
+        await CopyAsync("catalog.products", "'code', 'L' || n", $"t.id = '{seeded.Products["L0"]}'", 2000);
+        // Ten price types and the cost one: 2001 products with every price are 22011 prices, over one document.
+        await ListsAsync(10);
+        await SqlAsync(
+            "INSERT INTO catalog.price_list_items (id, tenant_id, price_list_id, product_id, unit_price, valid_from) "
+            + "SELECT gen_random_uuid(), l.tenant_id, l.id, p.id, 1, '2026-01-01' FROM catalog.price_lists l "
+            + $"JOIN catalog.products p ON p.tenant_id = l.tenant_id WHERE l.tenant_id = '{_company.Tenant.Value}'");
+
+        var whole = await LoadAsync(Admin, await DownloadAsync(Admin, "format=csv"), "csv");
+        Assert.Equal((HttpStatusCode.UnprocessableEntity, "catalog.price_file.too_large"), (whole.Status, whole.Code));
+
+        var parts = await ReadAsync(Admin, $"{Download}/parts");
+        Assert.Equal(
+            (2001, 1818, 2),
+            (parts.GetProperty("products").GetInt32(), parts.GetProperty("rowsPerFile").GetInt32(), parts.GetProperty("files").GetInt32()));
+
+        var loaded = 0;
+        foreach (var part in new[] { 1, 2 })
+        {
+            var load = await LoadAsync(Admin, await DownloadAsync(Admin, $"format=xlsx&part={part}"), "xlsx");
+            Assert.True(load.Status == HttpStatusCode.Created, load.Body);
+            loaded += load.Json.GetProperty("products").GetInt32();
+        }
+
+        Assert.Equal(2001, loaded);
+
+        foreach (var missing in new[] { 0, 3 })
+        {
+            var refused = await Admin.GetAsync($"{Download}?format=csv&part={missing}", Ct);
+            var body = await refused.Content.ReadAsStringAsync(Ct);
+            Assert.True(refused.StatusCode == HttpStatusCode.BadRequest, body);
+            Assert.Equal("catalog.price_file.part", BffHarness.Json(body).GetProperty("code").GetString());
+            Assert.Equal(2, BffHarness.Json(body).GetProperty("files").GetInt32());
+        }
+    }
+
+    /// <summary>Fewer rows do not help here: only columns can be taken out.</summary>
+    [Fact]
+    public async Task A_file_with_more_price_columns_than_a_document_holds_says_how_many_to_keep()
+    {
+        await SeedAsync(Admin, "A");
+        var lists = await ListsAsync(21);
+
+        var refused = await LoadAsync(Admin, Prices(lists, ["A"]), "csv");
+
+        Assert.Equal((HttpStatusCode.UnprocessableEntity, "catalog.price_file.too_large"), (refused.Status, refused.Code));
+        var size = refused.Json.GetProperty("size");
+        Assert.Equal((1, 21, 20), (size.GetProperty("rows").GetInt32(), size.GetProperty("lists").GetInt32(), size.GetProperty("listsPerFile").GetInt32()));
+        Assert.False(size.TryGetProperty("rowsPerFile", out _));
+        Assert.Equal(0, await DocumentsAsync(Admin));
     }
 
     [Theory]
@@ -271,6 +385,24 @@ public sealed class PriceFileTests(PostgresFixture postgres, SharedHost host) : 
         Assert.True(second.Status == HttpStatusCode.Created, second.Body);
         Assert.True(second.Json.GetProperty("remembered").GetBoolean());
         Assert.Equal(["A Cost 3", "A Sales 5"], (await CellsAsync(Admin, second.Json.GetProperty("id").GetGuid(), seeded)).Order(StringComparer.Ordinal));
+    }
+
+    /// <summary>The company may call its cost price type anything; its column is still not for others to say (ERPCO-1053).</summary>
+    [Fact]
+    public async Task A_renamed_cost_price_type_is_not_remembered_as_another_column()
+    {
+        var seeded = await SeedAsync(Admin, "A");
+        await SqlAsync($"UPDATE catalog.price_lists SET name = 'Supply' WHERE id = '{seeded.Lists["Cost"]}'");
+        var file = Csv("Kod,Sales,Supply\r\nA,5,3\r\n");
+        using var without = await MemberWithAsync(["catalog.read", "catalog.write"]);
+
+        var theirs = await LoadAsync(without, file, "csv", "?columns=3:Ad");
+        Assert.True(theirs.Status == HttpStatusCode.Created, theirs.Body);
+
+        var next = await LoadAsync(Admin, file, "csv");
+        Assert.True(next.Status == HttpStatusCode.Created, next.Body);
+        Assert.False(next.Json.GetProperty("remembered").GetBoolean());
+        Assert.Equal(["A Cost 3", "A Sales 5"], (await CellsAsync(Admin, next.Json.GetProperty("id").GetGuid(), seeded)).Order(StringComparer.Ordinal));
     }
 
     /// <summary>The price list of another program (ERPCO-995): a title above the column names and a total under the prices.</summary>
@@ -389,6 +521,53 @@ public sealed class PriceFileTests(PostgresFixture postgres, SharedHost host) : 
     }
 
     private static async Task<int> DocumentsAsync(HttpClient browser) => (await ReadAsync(browser, Documents)).GetArrayLength();
+
+    /// <summary>Names of that many price types, made where the company has fewer.</summary>
+    private async Task<string[]> ListsAsync(int count)
+    {
+        var names = (await ReadAsync(Admin, "/api/catalog/price-lists")).EnumerateArray()
+            .Select(list => list.GetProperty("name").GetString()!)
+            .Where(name => name is "Sales" or "Wholesale")
+            .ToList();
+        for (var n = names.Count; n < count; n++)
+        {
+            await CopyAsync(
+                "catalog.price_lists",
+                $"'name', 'Extra {n}', 'is_default', false, 'standard_kind', null",
+                $"t.tenant_id = '{_company.Tenant.Value}' AND t.name = 'Sales'",
+                1);
+            names.Add($"Extra {n}");
+        }
+
+        return [.. names];
+    }
+
+    /// <summary>Copies one row of a table as often as asked, with new ids and these values; computed columns are left to the server.</summary>
+    private async Task CopyAsync(string table, string values, string where, int times)
+    {
+        await using var owner = await TestDatabase.OpenOwnerConnectionAsync(postgres.MigrationsConnectionString, Ct);
+        var parts = table.Split('.');
+        var columns = Assert.Single(await TestDatabase.StringsAsync(
+            owner,
+            $"SELECT string_agg(quote_ident(column_name), ', ') FROM information_schema.columns WHERE table_schema = '{parts[0]}' AND table_name = '{parts[1]}' AND is_generated = 'NEVER'",
+            Ct));
+        await TestDatabase.ExecuteAsync(
+            owner,
+            $"INSERT INTO {table} ({columns}) SELECT {columns} FROM (SELECT (jsonb_populate_record(t, jsonb_build_object('id', gen_random_uuid(), {values}))).* "
+            + $"FROM {table} t, generate_series(1, {times}) n WHERE {where}) copies",
+            Ct);
+    }
+
+    /// <summary>A file with a price in every cell.</summary>
+    private static byte[] Prices(string[] lists, string[] codes) =>
+        Csv($"Kod,{string.Join(",", lists)}\r\n{string.Concat(codes.Select(code => $"{code}{string.Concat(lists.Select(_ => ",1"))}\r\n"))}");
+
+    private static (int Rows, int Lists, int Prices, int RowsPerFile, int ListsPerFile) Size(JsonElement size) => (
+        size.GetProperty("rows").GetInt32(),
+        size.GetProperty("lists").GetInt32(),
+        size.GetProperty("prices").GetInt32(),
+        size.GetProperty("rowsPerFile").GetInt32(),
+        size.GetProperty("listsPerFile").GetInt32());
 
     private static byte[] Csv(string text) => Encoding.UTF8.GetBytes(text);
 

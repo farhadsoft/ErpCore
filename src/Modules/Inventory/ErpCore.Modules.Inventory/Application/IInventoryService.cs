@@ -1,3 +1,4 @@
+using ErpCore.Modules.Catalog.Contracts;
 using ErpCore.Modules.Inventory.Contracts;
 using ErpCore.Modules.Sales.Contracts;
 using ErpCore.SharedKernel;
@@ -63,6 +64,12 @@ internal interface IInventoryService
         CancellationToken cancellationToken);
 
     /// <summary>
+    /// Everything that lies in one warehouse, with the name, code and unit of each product: the goods of a stock count, in one read.
+    /// Only quantities that are not zero; a switched-off product still in stock is listed. A warehouse outside the member's is refused.
+    /// </summary>
+    Task<Result<IReadOnlyList<WarehouseGoodsView>>> WarehouseGoodsAsync(Guid warehouseId, CancellationToken cancellationToken);
+
+    /// <summary>
     /// The quantity on hand of each value of the characteristic (plan 58 part B: a series, say) of 1 to
     /// <see cref="StockQuantityView.MaxProducts"/> products, in the New state, the one a line that names no state takes; reserved goods
     /// included. Only quantities that are not zero, only of the member's own warehouses; a warehouse outside them is refused.
@@ -72,6 +79,9 @@ internal interface IInventoryService
         Guid? warehouseId,
         CancellationToken cancellationToken);
 }
+
+/// <summary>A product that lies in a warehouse: how much of it, and what it is called; no cost.</summary>
+internal sealed record WarehouseGoodsView(StockQuantityView Stock, ProductLabel Product);
 
 /// <summary>How much of one value of a product one warehouse holds; no cost.</summary>
 internal sealed record CharacteristicStockView(

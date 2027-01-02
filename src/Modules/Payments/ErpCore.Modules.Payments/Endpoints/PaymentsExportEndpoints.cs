@@ -56,7 +56,7 @@ internal static class PaymentsExportEndpoints
             .RequirePermission(ReportingPermissions.Export)
             .ScopeFiltered()
             .WithSummary("Downloads the payments, refunds and order money, newest first, as CSV or XLSX")
-            .WithDescription("The payment list's filters: invoiceId, openingDebtId, from/to (yyyy-MM-dd, inclusive) on the date, and method (cash, card or bank). The amount of money given back is negative. Money of a customer order has no invoice id and names its order. A payment of an old debt has no invoice id either and names the debt, the old document number and the customer. An undo is of kind `payment_undo`, `refund_undo`, `advance_undo` or `advance_refund_undo`, has the opposite amount of the row it takes back, and names that row and the reason.");
+            .WithDescription("The payment list's filters: invoiceId, openingDebtId, from/to (yyyy-MM-dd, inclusive) on the date, and method (cash, card or bank). The amount of money given back is negative. Money of a customer order has no invoice id and names its order. A payment of an old debt has no invoice id either and names the debt, the old document number and the customer. Money given back from an advance of the old program names no order: it carries the opening advance id, the old document number and the customer. An undo is of kind `payment_undo`, `refund_undo`, `advance_undo` or `advance_refund_undo`, has the opposite amount of the row it takes back, and names that row and the reason.");
 
         return group;
     }
@@ -81,6 +81,7 @@ internal static class PaymentsExportEndpoints
         new("Opening debt id", ExportCellKind.Text),
         new("Old document number", ExportCellKind.Text),
         new("Customer", ExportCellKind.Text),
+        new("Opening advance id", ExportCellKind.Text),
     ];
 
     /// <summary>The pages of the payment list one behind the other: the same rows in the same order as the list, a page at a time.</summary>
@@ -120,5 +121,6 @@ internal static class PaymentsExportEndpoints
         ExportCell.Of(payment.OpeningDebtId),
         ExportCell.Of(payment.OldNumber ?? string.Empty),
         ExportCell.Of(payment.CustomerName ?? string.Empty),
+        ExportCell.Of(payment.OpeningAdvanceId),
     ];
 }

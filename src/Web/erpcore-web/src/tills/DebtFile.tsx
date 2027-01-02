@@ -49,16 +49,23 @@ const HEADER_REFUSED = 'metadata.import_header_invalid'
 /** `id` is new for every choice, so the same file chosen again is checked again and loaded under its own key. */
 type Chosen = OpeningUpload & { id: number; name: string }
 
-/** Whether the same file may be taken the next time: the server did not answer, or was busy. A fault of the file stays one. */
+/**
+ * Whether the same file may be taken the next time: the server did not answer or was busy, or the period can be opened. A fault of
+ * the file stays one.
+ */
 const mayPass = (cause: unknown) =>
-  !(cause instanceof ProblemError) || cause.status >= 500 || cause.status === 409 || cause.status === 429
+  !(cause instanceof ProblemError) ||
+  cause.status >= 500 ||
+  cause.status === 409 ||
+  cause.status === 429 ||
+  cause.code === 'identity.period_closed'
 
 type Props = {
   side: DebtSide
   /** The company's start date: a debt is written as of it. */
   startDate: string
-  /** The company's country takes no old debts of customers: the page has no block for them. */
-  noCustomerDebts?: boolean
+  /** The page has no block of the other side: the member does not see it, or the country takes no old debts of customers. */
+  noOtherBlock?: boolean
   onClose: () => void
 }
 
@@ -71,11 +78,11 @@ export function DebtFile(props: Props) {
   return <FileLoad key={round} {...props} onAnother={() => setRound((n) => n + 1)} />
 }
 
-function FileLoad({ side, startDate, noCustomerDebts, onClose, onAnother }: Props & { onAnother: () => void }) {
+function FileLoad({ side, startDate, noOtherBlock, onClose, onAnother }: Props & { onAnother: () => void }) {
   const intl = useIntl()
   const language = intl.locale.split('-')[0]
   const format = useDisplayFormat()
-  const { text, reason, headerProblem, columnNote } = useDebtFileText(side)
+  const { text, reason, headerProblem, columnNote } = useDebtFileText(side, noOtherBlock, startDate)
 
   const [file, setFile] = useState<Chosen | null>(null)
   const [fileFault, setFileFault] = useState<MessageKey | null>(null)
@@ -152,6 +159,14 @@ function FileLoad({ side, startDate, noCustomerDebts, onClose, onAnother }: Prop
           : []),
       ]
     : []
+
+  // A file may be loaded by tax IDs alone, and then a row without one names nobody.
+  const noName =
+    matching !== null &&
+    !matching.match.reading &&
+    rowsOf(matching.match) > 0 &&
+    !isBound(matching.match, side) &&
+    isBound(matching.match, 'taxId')
 
   /** From a checked file back to its columns. */
   function changeColumns() {
@@ -411,7 +426,9 @@ function FileLoad({ side, startDate, noCustomerDebts, onClose, onAnother }: Prop
                 problems={unmatched}
                 noteOf={columnNote}
                 disabled={busy}
-              />
+              >
+                {noName && <Banner>{text(`debtFile.match.noName.${side}`)}</Banner>}
+              </ColumnMatch>
               <p>
                 <button type="button" className="journal-button primary" disabled={busy || unmatched.length > 0} onClick={checkColumns}>
                   {text('columnMatch.check', { count: rowsOf(matching.match) })}
@@ -440,7 +457,7 @@ function FileLoad({ side, startDate, noCustomerDebts, onClose, onAnother }: Prop
               )}
             </div>
           )}
-          {preview && current && (
+          {preview && current && file && (
             <>
               <p role="status">
                 {text(`debtFile.summary.${side}`, {
@@ -456,11 +473,11 @@ function FileLoad({ side, startDate, noCustomerDebts, onClose, onAnother }: Prop
               {(preview.counts.invalid > 0 || preview.counts.toSave === 0) && (
                 <Banner role="alert">{text(preview.counts.invalid > 0 ? 'openingFile.blocked' : 'debtFile.nothing')}</Banner>
               )}
-              <MissingParties side={side} preview={preview} busy={busy} onLoaded={() => setAttempt((n) => n + 1)} />
+              <MissingParties side={side} file={file} preview={preview} busy={busy} onLoaded={() => setAttempt((n) => n + 1)} />
               {filled && <Banner>{filled}</Banner>}
               {preview.documentsNotKept && <Banner>{text('debtFile.documentsNotKept')}</Banner>}
               {!!preview.suppliers?.length && <SupplierTotals suppliers={preview.suppliers} currency={preview.currency} />}
-              <FileRows key={current.key} side={side} preview={preview} noCustomerDebts={noCustomerDebts} />
+              <FileRows key={current.key} side={side} preview={preview} noOtherBlock={noOtherBlock} />
             </>
           )}
         </>
@@ -484,11 +501,13 @@ const missingParties = (preview: DebtPreview) =>
 /** Names the program does not have, and the load that adds them; after it the chosen debts are checked again. */
 function MissingParties({
   side,
+  file,
   preview,
   busy,
   onLoaded,
 }: {
   side: DebtSide
+  file: Chosen
   preview: DebtPreview
   busy: boolean
   onLoaded: () => void
@@ -532,6 +551,7 @@ function MissingParties({
           entity={side}
           definition={definition}
           back="debtFile.backToDebts"
+          debtFile={file}
           onClose={(wrote) => {
             setDefinition(null)
             if (wrote) onLoaded()
@@ -579,13 +599,13 @@ function SupplierTotals({ suppliers, currency }: { suppliers: NonNullable<DebtPr
 const FileRows = memo(function FileRows({
   side,
   preview,
-  noCustomerDebts,
+  noOtherBlock,
 }: {
   side: DebtSide
   preview: DebtPreview
-  noCustomerDebts?: boolean
+  noOtherBlock?: boolean
 }) {
-  const { text, rowError } = useDebtFileText(side, noCustomerDebts)
+  const { text, rowError } = useDebtFileText(side, noOtherBlock)
   const format = useDisplayFormat()
   const { rows, currency } = preview
   const customer = side === 'customer'

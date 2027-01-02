@@ -2,6 +2,8 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { IntlProvider } from 'react-intl'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { saveBlob } from '../../download'
+import { formatQuantity } from '../../i18n/format'
+import { presetOf } from '../../i18n/presets'
 import az from '../../locales/az.json'
 import { resetUnsavedChanges } from '../../unsaved'
 import { PriceSetting } from './PriceSetting'
@@ -44,6 +46,7 @@ function stubServer(
   file = () => new Response('xlsx'),
   vatPayer = true,
   look: () => Response = () => json({}, 404),
+  parts: () => Response = () => json({}, 404),
 ) {
   const sent: { method: string; path: string; query: string; type: string | null }[] = []
   vi.stubGlobal(
@@ -55,6 +58,7 @@ function stubServer(
       if (url.pathname === '/api/catalog/price-setting/import/columns') return look()
       if (url.pathname === '/api/catalog/price-setting/import') return await load()
       if (url.pathname === '/api/catalog/price-setting/file') return file()
+      if (url.pathname === '/api/catalog/price-setting/file/parts') return parts()
       if (url.pathname === '/api/sales/vat-status') return json({ isVatPayer: vatPayer })
       if (url.pathname === '/api/catalog/vat-rates')
         return json([{ code: 'AZ18', label: 'ƏDV 18%', percent: 18, isDefault: true, isEnabled: true, validFrom: '2001-01-01', validTo: null }])
@@ -115,6 +119,51 @@ describe('price file', () => {
 
     await waitFor(() => expect(saveBlob).toHaveBeenCalledWith(expect.anything(), 'prices.xlsx'))
     expect(sent.map((s) => s.path)).toContain('/api/catalog/price-setting/file')
+  })
+
+  it('offers the template in parts where the catalogue is too large for one document (ERPCO-1118)', async () => {
+    const sent = stubServer(
+      () => json({}, 404),
+      undefined,
+      false,
+      undefined,
+      () => json({ products: 6000, rowsPerFile: 5000, files: 2 }),
+    )
+    show()
+    const dialog = await openDialog()
+    const part = (number: string) => az['priceSetting.file.part'].replace('{part}', number).replace('{files}', '2')
+
+    fireEvent.click(await within(dialog).findByRole('button', { name: part('2') }))
+
+    await waitFor(() =>
+      expect(sent.find((request) => request.path === '/api/catalog/price-setting/file')?.query).toBe('?format=xlsx&part=2'),
+    )
+    expect(within(dialog).getByRole('button', { name: part('1') })).toBeTruthy()
+    expect(within(dialog).queryByRole('button', { name: az['import.template'] })).toBeNull()
+    expect(dialog.textContent).toContain(
+      az['priceSetting.file.parts']
+        .replace('{count}', formatQuantity('6000', presetOf('az')))
+        .replace('{rows}', formatQuantity('5000', presetOf('az')))
+        .replace('{files}', '2'),
+    )
+  })
+
+  it('says in the app language that the part is gone, and counts the parts again (ERPCO-1118)', async () => {
+    const sent = stubServer(
+      () => json({}, 404),
+      () => problem(400, 'catalog.price_file.part'),
+      undefined,
+      undefined,
+      () => json({ products: 6000, rowsPerFile: 5000, files: 2 }),
+    )
+    show()
+    const dialog = await openDialog()
+    const second = az['priceSetting.file.part'].replace('{part}', '2').replace('{files}', '2')
+
+    fireEvent.click(await within(dialog).findByRole('button', { name: second }))
+
+    expect((await within(dialog).findByRole('alert')).textContent).toBe(az['priceSetting.file.refusal.part'])
+    await waitFor(() => expect(sent.filter((request) => request.path === '/api/catalog/price-setting/file/parts')).toHaveLength(2))
   })
 
   it.each([
@@ -207,6 +256,88 @@ describe('price file', () => {
     )
     expect(third.textContent).toContain('A new fault. (catalog.price_file.new_one)')
     expect(screen.queryByRole('heading', { name: az['priceSetting.title.draft'] })).toBeNull()
+  })
+
+  it('names a bad row by its product and the column by its header (ERPCO-1120)', async () => {
+    stubServer(() =>
+      problem(422, 'metadata.import_rows_invalid', {
+        counts: { total: 1, invalid: 1 },
+        rows: [
+          {
+            row: 2,
+            productCode: 'M-7',
+            productName: 'Süd 1 L',
+            errors: [{ column: 3, header: 'Satış', code: 'catalog.price_file.price_invalid', message: 'x', typed: 'abc' }],
+          },
+        ],
+      }),
+    )
+    show()
+    const dialog = await loadFile()
+
+    await within(dialog).findByRole('alert')
+    const [, row] = within(dialog).getAllByRole('row')
+    expect(row.textContent).toContain('M-7 · Süd 1 L')
+    expect(row.textContent).toContain(`Satış: ${az['priceSetting.file.row.priceInvalid']}`)
+    expect(row.textContent).not.toContain(az['import.columnNumber'].replace('{number}', '3'))
+  })
+
+  /* ERPCO-1102: a file over the document's limits says how large it is and how to split it. */
+  const SIZE = { rows: 5000, lists: 10, prices: 50000, maxPrices: 20000, maxLists: 20, rowsPerFile: 2000, listsPerFile: 4 }
+
+  /** The sentence with its numbers in the company's format. */
+  const said = (key: keyof typeof az, values: Record<string, string>) =>
+    Object.entries(values).reduce((text, [name, value]) => text.replace(`{${name}}`, value), az[key])
+
+  const grouped = (value: number) => formatQuantity(String(value), presetOf('az'))
+
+  const sizeLine = () =>
+    said('priceSetting.file.size', {
+      prices: grouped(50000),
+      rows: grouped(5000),
+      lists: '10',
+      maxPrices: grouped(20000),
+      maxLists: '20',
+    })
+
+  it('says how large a file is that is over a document, and both ways to split it', async () => {
+    stubServer(() => problem(422, 'catalog.price_file.too_large', { size: SIZE }))
+    show()
+    const dialog = await loadFile()
+
+    const alert = await within(dialog).findByRole('alert')
+    expect(alert.textContent).toContain(sizeLine())
+    expect(alert.textContent).toContain(said('priceSetting.file.split', { rows: grouped(2000), lists: '4' }))
+  })
+
+  it('offers only fewer columns where fewer rows would not help', async () => {
+    stubServer(() =>
+      problem(422, 'catalog.price_file.too_large', {
+        size: { rows: 1, lists: 21, prices: 21, maxPrices: 20000, maxLists: 20, listsPerFile: 20 },
+      }),
+    )
+    show()
+    const dialog = await loadFile()
+
+    const alert = await within(dialog).findByRole('alert')
+    expect(alert.textContent).toContain(said('priceSetting.file.splitColumns', { lists: '20' }))
+    expect(alert.textContent).not.toContain(az['priceSetting.file.split'].split('{rows}')[0])
+  })
+
+  it('says the size together with the bad rows', async () => {
+    stubServer(() =>
+      problem(422, 'metadata.import_rows_invalid', {
+        counts: { total: 5000, invalid: 1 },
+        rows: [{ row: 2, errors: [{ code: 'catalog.price_file.product_unknown', message: 'x' }] }],
+        size: SIZE,
+      }),
+    )
+    show()
+    const dialog = await loadFile()
+
+    const alert = await within(dialog).findByRole('alert')
+    expect(alert.textContent).toContain(said('priceSetting.file.rowsRefused', { invalid: '1' }))
+    expect(alert.textContent).toContain(sizeLine())
   })
 
   it('names the column of a header the server refuses', async () => {

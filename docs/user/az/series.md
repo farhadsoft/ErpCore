@@ -21,6 +21,7 @@ Hər hansı seriya anbarda və ya yoldadırsa, yaxud tamamlanmamış sifarişdə
 
 1. Məhsulun kartını açın və **Seriya üzrə uçot** qeydini işarələyin. Qeyd dərhal, ayrıca yadda saxlanılır. Kartdakı başqa dəyişiklikləri əvvəlcə yadda saxlayın.
 2. Əvvəldən olan qalığın seriyası yoxdur. Kartda "Seriyasız qalıq" və miqdarı yazılır: onu [inventarizasiyada](#seriyalar-üzrə-sayım) seriyalar üzrə sayın. Şirkətdə «Yeni»-dən başqa mal vəziyyətləri işlədildiyi müddətdə bu miqdara yalnız «Yeni» vəziyyətindəki mal daxildir.
+3. Çoxlu yeni məhsul üçün [məhsul faylında](products.md#məhsulları-fayldan-yükləmək) **Seriya üzrə uçot** sütununu doldurun. Artıq mövcud olan məhsullar öz kartlarında işarələnir.
 
 Məhsulun seriyaları anbarda və ya tamamlanmamış sifarişlərdə olduqca qeyd götürülmür. Mesajda onlar göstərilir. `sales.read` icazəsi olmayan üzv yalnız sifarişlərin sayını görür.
 
@@ -47,6 +48,8 @@ Seriya üzrə uçotda olan məhsulun sətrində məhsulun altında **Seriya** xa
 | Kredit qaiməsi (qaytarma) | Heç nə: seriya qaimə sətrindəki seriyadır |
 
 Bir seriya bir sətirdə yazılır. Bir məhsulun iki seriyası üçün iki sətir əlavə edin. Söndürülmüş, amma qalığı olan seriyanı yenə satmaq və çıxarmaq olar.
+
+Siyahıda xanaya yazılan hərflər axtarılır; boşluq və tire nəzərə alınmır. Yazdıqdan sonra siyahıda bir seriya qalırsa, Enter və ya Tab onu seçir. Başqa sətirdə seçilmiş seriyanın altında həmin sətrin nömrəsi yazılır. Sətrin miqdarından az qalığı olan seriya solğun görünür, amma onu da seçmək olar. Seçilmiş seriyanın qalığı xananın altında qalır.
 
 Təsdiqlənmiş sənədlərdə seriyanın adı görünür. Jurnal yazılışının sətirlərində seriya yazılmır. İki addımla göndərilən yerdəyişmədə seriya qəbul, qaytarma və silinmə zamanı, həmçinin çap vərəqində göstərilir. Qaimənin PDF-ində seriya məhsulun adının altında çap olunur.
 

@@ -112,9 +112,13 @@ internal sealed class MonthEndMoneyQuery(PaymentsDbContext db, ITenantProfileQue
         decimal Moved(bool cash) => sums.Where(sum => sum.Cash == cash).Sum(sum => TillMoves.Sign(sum.Kind) * sum.Amount);
     }
 
-    /// <summary>The money of all orders at the end of a day: taken, less given back, less used on invoices. An undo is a negative row.</summary>
+    /// <summary>
+    /// What customers paid in advance and the company still holds at the end of a day: the money of all orders, taken, less given back,
+    /// less used on invoices, and the advances from the old program, whose money given back is a row beside the orders'. An undo is a negative row.
+    /// </summary>
     private async Task<decimal> HeldAsync(DateOnly day, CancellationToken cancellationToken) =>
         await db.OrderAdvances.Where(row => row.Date <= day)
             .SumAsync(row => row.Kind == AdvanceKinds.Refund ? -row.Amount : row.Amount, cancellationToken)
+        + await db.CustomerOpeningAdvances.Where(row => row.EntryDate <= day).SumAsync(row => row.Amount, cancellationToken)
         - await db.AdvanceApplications.Where(row => row.Date <= day).SumAsync(row => row.Amount, cancellationToken);
 }

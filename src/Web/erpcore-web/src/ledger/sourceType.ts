@@ -29,6 +29,8 @@ const KEYS: Record<string, MessageKey> = {
   'payments.opening_reversal': 'ledger.source.openingMoneyUndo',
   'payments.opening_receivable': 'ledger.source.openingDebt',
   'payments.opening_receivable_reversal': 'ledger.source.openingDebtUndo',
+  'payments.opening_advance': 'ledger.source.openingAdvance',
+  'payments.opening_advance_reversal': 'ledger.source.openingAdvanceUndo',
 }
 
 /** What an entry or a refused posting came from. A reversal carries the original's type with `.reversal` added, once per link. */

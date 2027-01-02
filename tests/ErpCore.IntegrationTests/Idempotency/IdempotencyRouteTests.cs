@@ -211,6 +211,39 @@ public sealed class IdempotencyRouteTests(PostgresFixture postgres, IdempotencyH
                 new { reason = "Typed wrong" },
                 () => world.CountAsync($"SELECT count(*) FROM payments.customer_opening_debts WHERE tenant_id = '{world.Tenant}'")));
         },
+        ["opening-advances"] = async world =>
+        {
+            await world.OpeningAdvanceAsync();
+            var customer = await world.CustomerAsync();
+            return ("opening-advances", new RouteCall(
+                "/api/payments/opening-advances",
+                RouteWorld.OldDebt(customer),
+                () => world.CountAsync($"SELECT count(*) FROM payments.customer_opening_advances WHERE tenant_id = '{world.Tenant}'")));
+        },
+        ["opening-advance-undos"] = async world =>
+        {
+            var advance = await world.OpeningAdvanceAsync(undone: true);
+            return ("opening-advance-undos", new RouteCall(
+                $"/api/payments/opening-advances/{advance}/reverse",
+                new { reason = "Typed wrong" },
+                () => world.CountAsync($"SELECT count(*) FROM payments.customer_opening_advances WHERE tenant_id = '{world.Tenant}'")));
+        },
+        ["opening-advance-uses"] = async world =>
+        {
+            var (advance, invoice) = await world.OpeningAdvanceWithInvoiceAsync();
+            return ("opening-advance-uses", new RouteCall(
+                $"/api/payments/opening-advances/{advance}/uses",
+                new { invoiceId = invoice, amount = "1000.00" },
+                () => world.CountAsync($"SELECT count(*) FROM payments.advance_applications WHERE tenant_id = '{world.Tenant}'")));
+        },
+        ["opening-advance-refunds"] = async world =>
+        {
+            var advance = await world.OpeningAdvanceAsync();
+            return ("opening-advance-refunds", new RouteCall(
+                $"/api/payments/opening-advances/{advance}/refunds",
+                new { method = "bank", amount = "1000.00", reason = "Customer left" },
+                () => world.CountAsync($"SELECT count(*) FROM payments.order_advances WHERE tenant_id = '{world.Tenant}'")));
+        },
         ["advance-take-backs"] = async world =>
         {
             var application = await world.UsedAdvanceAsync(undone: true);

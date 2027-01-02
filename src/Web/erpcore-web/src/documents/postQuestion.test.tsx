@@ -1,5 +1,6 @@
-import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { InvoicePostConfirm } from '../journal/InvoicePostConfirm'
 import { resetUnsavedChanges } from '../unsaved'
 import { InvoiceForm } from './InvoiceForm'
 import { json, line, preview, stored, stubApi, wrap } from './testing'
@@ -124,5 +125,55 @@ describe('the question before posting an invoice (GH #968)', () => {
     await waitFor(() => expect(screen.getByLabelText<HTMLInputElement>('Satış tarixi').value).not.toBe(''))
     fireEvent.click(post)
     await waitFor(() => expect(question().cells()[1].slice(0, 4)).toEqual(['1', 'Süd 1 L', '2', 'Litr']))
+  })
+})
+
+/* The closed period is said in the question, not only by the refusal after "Yes" (ERPCO-1072). The draft is dated 05.12.2026. */
+describe('the question about a draft dated in the closed period', () => {
+  const calendar = (closedUntil: string | null) => () => json(200, { timeZone: 'Asia/Baku', today: '2026-12-31', closedUntil })
+  const warning = () => screen.queryByRole('alert')?.textContent ?? ''
+
+  async function askClosed(closedUntil: string | null, patch: Parameters<typeof stored>[0] = {}) {
+    const read = vi.fn(calendar(closedUntil))
+    stubApi({
+      'GET /api/sales/invoices/i-1': () => json(200, stored({ lines: [milk], ...patch })),
+      'GET /api/identity/company/calendar': read,
+    })
+    wrap(<InvoiceForm id="i-1" onClose={() => undefined} />)
+    await screen.findByRole('button', { name: 'Hərəkətlər' })
+    fireEvent.click(screen.getByRole('button', { name: 'Təsdiqlə' }))
+    await screen.findByRole('alertdialog')
+    return read
+  }
+
+  it('warns for a date on the last closed day and says what to do', async () => {
+    await askClosed('2026-12-05')
+    await waitFor(() => expect(warning()).toContain('Dövr 05.12.2026 tarixinədək bağlıdır, qaimənin tarixi isə 05.12.2026'))
+    expect(warning()).toContain('Qaimədə daha sonrakı tarix seçin.')
+  })
+
+  it('tells a credit note draft to be replaced, since it cannot be changed', async () => {
+    await askClosed('2026-12-31', { kind: 'credit_note', creditKind: 'return', correctsInvoiceId: 'i-0' })
+    await waitFor(() => expect(warning()).toContain('kredit qaiməsinin tarixi isə 05.12.2026'))
+    expect(warning()).toContain('yeni kredit qaiməsi yaradın')
+  })
+
+  it.each([['2026-12-04'], [null]])('says nothing when the books are closed until %s', async (closedUntil) => {
+    const read = await askClosed(closedUntil)
+    await waitFor(() => expect(question().said()).toContain('AnbarƏsas anbar'))
+    // The form and the question each read the calendar: an answer not yet on screen would say nothing too.
+    await waitFor(() => expect(read).toHaveBeenCalled())
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)))
+    expect(warning()).toBe('')
+  })
+
+  it('warns in the question asked from the invoice list', async () => {
+    const row = stored({ lines: [milk] })
+    stubApi({
+      'GET /api/sales/invoices/i-1': () => json(200, row),
+      'GET /api/identity/company/calendar': calendar('2026-12-31'),
+    })
+    wrap(<InvoicePostConfirm row={row} details={() => []} onConfirm={() => undefined} onCancel={() => undefined} />)
+    await waitFor(() => expect(warning()).toContain('Dövr 31.12.2026 tarixinədək bağlıdır'))
   })
 })

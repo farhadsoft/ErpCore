@@ -33,6 +33,8 @@ public sealed class ClosingDateLockTests(PostgresFixture postgres, SharedHost sh
 
     private const string Debts = "payments.customer_opening_debts";
 
+    private const string OldAdvances = "payments.customer_opening_advances";
+
     // A real 1×1 PNG: the file is checked before the company is locked.
     private const string OnePixelPng =
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
@@ -43,6 +45,7 @@ public sealed class ClosingDateLockTests(PostgresFixture postgres, SharedHost sh
         "sales.orders", "sales.invoices", "sales.invoice_lines",
         "payments.payments", "payments.refunds", "payments.money_out", "payments.order_advances", "payments.advance_applications",
         "payments.money_openings", "payments.money_starts", "payments.supplier_opening_debts", "payments.customer_opening_debts",
+        "payments.customer_opening_advances",
         "ledger.journal_entries",
         "inventory.stock_documents", "inventory.stock_movements", "inventory.stock_balances", "inventory.stock_counts",
         "numbering.number_series",
@@ -64,7 +67,7 @@ public sealed class ClosingDateLockTests(PostgresFixture postgres, SharedHost sh
         "invoice", "credit note", "order to invoice", "invoice draft", "invoice edit", "credit note draft", "payment", "ledger reversal",
         "refund", "payment undo", "refund undo", "expense", "expense undo", "money transfer", "money transfer undo", "owner money", "owner money undo", "advance", "advance refund", "advance undo",
         "supplier payment", "supplier payment undo", "supplier debt", "supplier debt undo", "supplier debt file", "old debt file",
-        "opening money", "opening money undo", "old debt", "old debt undo",
+        "opening money", "opening money undo", "old debt", "old debt undo", "old advance", "old advance undo", "old advance use", "old advance take-back", "old advance refund", "old advance refund undo",
         "advance take-back",
         "receipt", "issue", "transfer", "opening", "opening file", "stock posting", "stock posting on the caller", "count", "opening cancel",
     ];
@@ -390,6 +393,23 @@ public sealed class ClosingDateLockTests(PostgresFixture postgres, SharedHost sh
                     debt = BffHarness.Json(text).GetProperty("rows")[0].GetProperty("id").GetGuid();
                 });
                 return Sends($"/api/payments/opening-debts/{debt}/reverse", new { reason = "Typed wrong" }, Debts);
+            case "old advance":
+                return Sends("/api/payments/opening-advances", await OldDebtAsync(), OldAdvances);
+            case "old advance undo":
+                var prepaid = await OldDebtAsync();
+                var advance = Guid.Empty;
+                await _company.TrackedAsync(async () =>
+                {
+                    var response = await PostAsync("/api/payments/opening-advances", prepaid);
+                    var text = await response.Content.ReadAsStringAsync(Ct);
+                    Assert.True(response.IsSuccessStatusCode, text);
+                    advance = BffHarness.Json(text).GetProperty("rows")[0].GetProperty("id").GetGuid();
+                });
+                return Sends($"/api/payments/opening-advances/{advance}/reverse", new { reason = "Typed wrong" }, OldAdvances);
+            case "old advance use" or "old advance take-back":
+                return await ArrangeOldAdvanceUseAsync(name, warehouse);
+            case "old advance refund" or "old advance refund undo":
+                return await ArrangeOldAdvanceRefundAsync(name);
             case "stock posting":
                 return new Writer(() => PostStockAsync(warehouse, goods, onCaller: false), Movements);
             case "stock posting on the caller":
@@ -414,6 +434,55 @@ public sealed class ClosingDateLockTests(PostgresFixture postgres, SharedHost sh
         await _company.StartedAsync(Day(Dated));
         var customer = await _company.CreateCustomerAsync();
         return new { lines = new[] { new { customerId = customer, number = "N-1", documentDate = _company.TodayPlus(-30), amount = "1.00" } } };
+    }
+
+    /// <summary>Neither names a date, so the server's today is what a closing refuses.</summary>
+    private async Task<Writer> ArrangeOldAdvanceUseAsync(string name, Guid warehouse)
+    {
+        await _company.StopVatAsync(_company.TodayPlus(-400));
+        await _company.StartedAsync(Day(Dated));
+        var customer = await _company.CreateCustomerAsync();
+        var service = await _company.CreateProductAsync("S-1", kind: "service", vatRate: "18");
+        var invoice = await _company.DraftAsync(customer, warehouse, service, 1m, 20.00m, _company.Today);
+        var advance = Guid.Empty;
+        await _company.TrackedAsync(async () =>
+        {
+            await _company.PostAndReadAsync(invoice);
+            advance = (await RefundCompany.CreatedAsync(PostAsync(
+                "/api/payments/opening-advances",
+                new { lines = new[] { new { customerId = customer, number = "N-1", documentDate = _company.TodayPlus(-30), amount = "1.00" } } })))
+                .GetProperty("rows")[0].GetProperty("id").GetGuid();
+        });
+        var use = new { invoiceId = invoice, amount = "1.00" };
+        var path = $"/api/payments/opening-advances/{advance}/uses";
+        if (name == "old advance use")
+        {
+            return Sends(path, use, "payments.advance_applications");
+        }
+
+        var used = Guid.Empty;
+        await _company.TrackedAsync(async () => used = (await RefundCompany.CreatedAsync(PostAsync(path, use))).GetProperty("id").GetGuid());
+        return Sends($"/api/payments/advance-applications/{used}/reverse", new { reason = "Typed twice" }, "payments.advance_applications");
+    }
+
+    /// <summary>Neither names a date here either.</summary>
+    private async Task<Writer> ArrangeOldAdvanceRefundAsync(string name)
+    {
+        const string Rows = "payments.order_advances";
+        var prepaid = await OldDebtAsync();
+        var advance = Guid.Empty;
+        await _company.TrackedAsync(async () =>
+            advance = (await RefundCompany.CreatedAsync(PostAsync("/api/payments/opening-advances", prepaid))).GetProperty("rows")[0].GetProperty("id").GetGuid());
+        var money = new { method = "bank", amount = "1.00", reason = "Customer left" };
+        var path = $"/api/payments/opening-advances/{advance}/refunds";
+        if (name == "old advance refund")
+        {
+            return Sends(path, money, Rows);
+        }
+
+        var givenBack = Guid.Empty;
+        await _company.TrackedAsync(async () => givenBack = (await RefundCompany.CreatedAsync(PostAsync(path, money))).GetProperty("id").GetGuid());
+        return Sends($"/api/payments/advances/{givenBack}/reverse", new { reason = "Typed twice" }, Rows);
     }
 
     private async Task<Writer> ArrangeSaleAsync(string name, Guid warehouse)

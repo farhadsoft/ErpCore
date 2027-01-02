@@ -7,6 +7,7 @@ import { message, type MessageKey } from '../i18n/locale'
 import type { Said } from '../i18n/useProblemTitle'
 import { NOT_LOADED, type LookColumn } from '../import/match'
 import { FileRefusal, type HeaderProblem } from '../inventory/openingFileApi'
+import { ProblemError } from '../metadata/api'
 import type { DebtPreview, DebtRow, DebtRowError, DebtSide } from './debtFileApi'
 
 /* What the server says about a file of old debts, in the app language: it is found by the `code`, never by the server's English sentence. */
@@ -54,7 +55,7 @@ const BOUNDS: Record<string, MessageKey> = {
   cell: 'openingFile.refusal.cell',
 }
 
-export function useDebtFileText(side: DebtSide, noCustomerDebts = false) {
+export function useDebtFileText(side: DebtSide, noOtherBlock = false, startDate = '') {
   const intl = useIntl()
   const format = useDisplayFormat()
   const failure = useFailureText()
@@ -80,10 +81,26 @@ export function useDebtFileText(side: DebtSide, noCustomerDebts = false) {
 
     switch (error.code) {
       case 'payments.opening_row_party_missing':
-        return text(`debtFile.error.partyMissing.${side}`)
+        return error.notLoaded?.length
+          ? text(`debtFile.error.partyNotLoaded.${side}`, { columns: error.notLoaded.join(', ') })
+          : text(`debtFile.error.partyMissing.${side}`)
       case 'payments.customer_not_found':
       case 'payments.supplier_not_found': {
-        const said = text(`debtFile.error.notFound.${side}`, { typed })
+        const byTaxId =
+          error.field !== 'taxId'
+            ? null
+            : row.name
+              ? text(`debtFile.error.noTaxIdNamed.${side}`, { name: row.name, typed })
+              : text(`debtFile.error.noTaxId.${side}`, { typed })
+        if (byTaxId && error.sameName?.length) {
+          const parties = error.sameName.map((party) =>
+            party.taxId ? text('debtFile.error.sameNameParty', { name: party.name, taxId: party.taxId }) : party.name,
+          )
+          return `${byTaxId} ${text('debtFile.error.sameName', { parties: parties.join('; ') })}`
+        }
+        const said = byTaxId
+          ? `${byTaxId} ${text(`debtFile.error.loadFirst.${side}`)}`
+          : text(`debtFile.error.notFound.${side}`, { typed })
         return error.nearest ? `${said} ${text('debtFile.error.nearest', { name: error.nearest })}` : said
       }
       case 'payments.opening_row_party_ambiguous':
@@ -96,7 +113,9 @@ export function useDebtFileText(side: DebtSide, noCustomerDebts = false) {
       case 'payments.retail_buyer_no_debt':
         return text('debtFile.error.retailBuyer', { name: typed || name })
       case 'payments.opening_row_number_missing':
-        return text('debtFile.error.numberMissing')
+        return error.notLoaded?.length
+          ? text('debtFile.error.numberNotLoaded', { columns: error.notLoaded.join(', ') })
+          : text('debtFile.error.numberMissing')
       case 'payments.opening_row_date_missing':
         return text('debtFile.error.dateMissing')
       case 'payments.opening_row_date':
@@ -112,12 +131,12 @@ export function useDebtFileText(side: DebtSide, noCustomerDebts = false) {
         return said + inFile
       }
       case 'payments.opening_row_negative': {
-        // What is owed the other way has its own block on the same page, the other side's. A company that keeps no old debts
-        // of customers has no such block for a supplier's file.
-        if (side === 'supplier' && noCustomerDebts) return text('debtFile.error.negative.supplierOnly') + inFile
+        // What is owed the other way has its own block on the same page, the other side's. It is not named where the page
+        // has none: the member does not see it, or the country keeps no old debts of customers.
+        if (noOtherBlock) return text(`debtFile.error.negative.${side}Only`) + inFile
         const page = `${text('nav.section.cash')} > ${text('nav.item.openingMoney')}`
         const block = text(side === 'customer' ? 'opening.suppliers' : 'opening.debt.title')
-        return text(`debtFile.error.negative.${side}`, { page, block }) + inFile
+        return text(`debtFile.error.negative.${side}`, { page, block, advances: text('opening.advance.title') }) + inFile
       }
       case 'payments.amount_invalid':
         // Without a cell's text the fault is the sum of the supplier's rows.
@@ -185,6 +204,15 @@ export function useDebtFileText(side: DebtSide, noCustomerDebts = false) {
   /** Why a check or a load failed. */
   function reason(cause: unknown): Said {
     if (cause instanceof ForbiddenError) return { text: text('journal.forbidden') }
+    // A file has no date to choose: its debts are dated the start date, so the period is opened.
+    if (cause instanceof ProblemError && cause.price?.code === 'identity.period_closed') {
+      const said = text('debtFile.periodClosed', {
+        start: formatDate(startDate, format),
+        date: formatDate(cause.price.closedUntil, format),
+        page: `${text('nav.section.settings')} > ${text('nav.item.company')}`,
+      })
+      return { ...failure(cause), text: said, screen: 'settings.company' }
+    }
     if (cause instanceof FileRefusal) {
       if (cause.code === 'metadata.import_limit_exceeded') {
         const bound = cause.bound

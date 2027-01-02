@@ -15,7 +15,7 @@ import { useRead } from '../ledger/useRead'
 import { ActionKeys } from '../sales/actionKeys'
 import { useCompanyToday } from '../today'
 import { readOpeningDebts, type OpeningDebt } from './api'
-import { nonZero, unpaidFirst } from './OpeningDebts'
+import { isOverdue, nonZero, unpaidFirst } from './OpeningDebts'
 
 const WAITING: Partial<Record<OpeningDebt['books'], MessageKey>> = { pending: 'expense.books.pending', failed: 'expense.books.failed' }
 
@@ -108,7 +108,7 @@ export function CustomerDebts({
           <tbody>
             {unpaidFirst(rows).map((row) => {
               const owes = nonZero(row.remaining)
-              const overdue = owes && row.dueDate !== null && today !== '' && row.dueDate < today
+              const overdue = isOverdue(row, today)
               const state = WAITING[row.books] ?? (!owes ? 'payment.state.paid' : nonZero(row.paid) ? 'payment.state.partial' : 'payment.state.unpaid')
               const offers = pays && owes && row.books === 'posted'
               return (

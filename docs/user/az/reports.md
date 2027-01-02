@@ -135,6 +135,8 @@ Bu, yalnız hesabatlara deyil, tətbiqdəki bütün **CSV** və **XLSX** yüklə
 
    ![](../img/reports/04-receivables-ageing.png)
 
+   Həmin tarixdə müştərilərin [köhnə proqramdakı avanslarından](old-debts.md#qaiməni-avansdan-ödəmək) pul qalıbsa, hesabatın altında **Köhnə proqramdakı avanslar** cədvəli bu qalığı göstərir. O, yuxarıdakı borclardan çıxılmayıb. Fayllarda bu məbləğ sonuncu **Old advance** sütunundadır; avansı olan, borcu olmayan müştəri ayrıca sətirdə yazılır.
+
 5. **CSV/XLSX yükləmə (işləyir).** Hər tabda **Yarat** və **Çap** düymələrinin yanında **CSV** və **XLSX** linkləri görünür (`src/Web/erpcore-web/src/pages/ReportsPage.tsx`, `reporting.export` icazəsi tələb edir):
 
    ![](../img/reports/05-export-buttons.png)

@@ -146,6 +146,10 @@ internal sealed class ImportTemplateService(RecordService records, RecordSchemas
             case ("product", "kind"):
                 rules.Add(Format(texts.WhenEmpty, OptionLabel(field, "goods", language)));
                 break;
+            case ("product", ImportProfile.KeptBySeries):
+                rules.Add(Format(texts.WhenEmpty, texts.No));
+                rules.Add(texts.KeptBySeries);
+                break;
             case ("customer" or "supplier", "country"):
                 rules.Add(Format(texts.WhenEmpty, OptionLabel(field, company.CountryCode, language)));
                 break;

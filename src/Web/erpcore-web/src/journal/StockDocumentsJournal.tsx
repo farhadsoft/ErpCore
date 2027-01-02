@@ -81,7 +81,7 @@ export function StockDocumentsJournal({
   const journal = useJournal<Row>(
     JSON.stringify([kind, range, warehouseId, status]),
     async (cursor, signal) => {
-      // Asked for drafts, the list is them alone, the period taken on the day of the last save, the only date a draft has.
+      // Asked for drafts, the list is them alone, the period taken on `savedOn`, the draft's date.
       if (keepsDrafts(kind) && (status === 'draft' || status === 'marked')) {
         const drafts = draftsWithin(await listStockDrafts(kind, warehouseId, signal), status === 'marked', range.from, range.to)
         return { rows: drafts.map(draftRow), next: null }

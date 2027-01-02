@@ -95,6 +95,18 @@ describe('audit log (GH #123, item 6)', () => {
       'lifetime_updated',
       'legal_updated',
       'Erased',
+      'revoked_all',
+      'worker_created',
+      'password_given',
+      'password_chosen',
+      'below_floor',
+      'order.transfer',
+      'order.partsale',
+      'advance.take',
+      'advance.giveback',
+      'advance.undo',
+      'advance.apply',
+      'advance.unapply',
     ]
     server(() => json({ items: recorded.map((action, n) => entry(n, { action, changes: [] })), nextCursor: null }))
     show()
@@ -120,6 +132,24 @@ describe('audit log (GH #123, item 6)', () => {
     const names = entries().map((row) => row.querySelectorAll('td')[3].textContent!)
     expect(names.filter((name) => recorded.includes(name))).toEqual([])
     expect(new Set(names).size).toBe(recorded.length)
+  })
+
+  it('does not call ended sessions a withdrawn invitation, and names a price line by its number (ERPCO-1000)', async () => {
+    const line = [{ field: 'line 2', old: null, new: 'p-1' }]
+    const items = [
+      entry(1, { entityType: 'identity.session', action: 'revoked', changes: [] }),
+      entry(2, { entityType: 'identity.invitation', action: 'revoked', changes: [] }),
+      entry(3, { entityType: 'sales.price_limit', action: 'below_floor', changes: line }),
+    ]
+    server(() => json({ items, nextCursor: null }))
+    show()
+    await waitFor(() => expect(entries()).toHaveLength(3))
+
+    const cell = (row: number, column: number) => entries()[row].querySelectorAll('td')[column].textContent
+    expect(cell(0, 3)).toBe(az['audit.action.sessionsRevoked'])
+    expect(cell(1, 3)).toBe(az['audit.action.invitationRevoked'])
+    expect(cell(2, 4)).toBe(az['audit.type.sales.price_limit'])
+    expect(cell(2, 6)).toBe(az['audit.field.line'].replace('{number}', '2'))
   })
 
   it('names a changed company setting as the settings screen does (ERPCO-939)', async () => {

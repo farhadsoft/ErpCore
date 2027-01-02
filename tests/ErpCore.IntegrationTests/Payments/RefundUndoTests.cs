@@ -268,11 +268,11 @@ public sealed class RefundUndoTests(PostgresFixture postgres, RefundHost host) :
 
         var file = await _company.FileAsync($"invoiceId={invoice.Id}");
         Assert.Contains(",100.00,", file[1], StringComparison.Ordinal);
-        Assert.EndsWith($",{refund},'=1+1,,,,,", file[1], StringComparison.Ordinal);
+        Assert.EndsWith($",{refund},'=1+1,,,,,,", file[1], StringComparison.Ordinal);
         Assert.StartsWith($"{undo},refund_undo,", file[1], StringComparison.Ordinal);
         Assert.StartsWith($"{refund},refund,", file[2], StringComparison.Ordinal);
         Assert.Contains(",-100.00,", file[2], StringComparison.Ordinal);
-        Assert.EndsWith(",,,,,,,", file[2], StringComparison.Ordinal);
+        Assert.EndsWith(",,,,,,,,", file[2], StringComparison.Ordinal);
     }
 
     private Task<HttpResponseMessage> PostAsync(Guid refund, object body, string? key) =>

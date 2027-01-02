@@ -43,11 +43,13 @@ internal sealed class AdvanceService(
     ITenantAccessResolver access,
     TenantContext caller,
     IAuditSink audit,
-    TillCover cover) : IAdvanceService
+    TillCover cover,
+    OpeningAdvanceUses openingUses,
+    OpeningAdvanceGiveBacks openingGiveBacks) : IAdvanceService
 {
     private static readonly Error OrderNotFound = new("payments.order_not_found", "This order was not found.");
 
-    private static readonly Error AdvanceNotFound = new("payments.advance_not_found", "This record was not found.");
+    internal static readonly Error AdvanceNotFound = new("payments.advance_not_found", "This record was not found.");
 
     private static readonly Error OrderMarked = new(
         "sales.order_marked",
@@ -213,6 +215,13 @@ internal sealed class AdvanceService(
         // The row never changes, so what is read here is still true under the lock. Another shop's row does not exist for the member.
         var rowId = new OrderAdvanceId(id);
         var original = await db.OrderAdvances.AsNoTracking().SingleOrDefaultAsync(row => row.Id == rowId, cancellationToken);
+
+        // First of all, before anything is read by order: an old advance has none, and no shop that could be asked.
+        if (original is { OpeningAdvanceId: not null })
+        {
+            return await openingGiveBacks.UndoAsync(original, why, cancellationToken);
+        }
+
         if (original is null || !await SeesAsync(original.OrderWarehouseId, cancellationToken))
         {
             return Result.Failure<AdvanceView>(AdvanceNotFound);
@@ -230,7 +239,7 @@ internal sealed class AdvanceService(
         }
 
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-        var entered = await EnterAsync(transaction, original.OrderId, profile, null, (original.Method, original.WarehouseId), cancellationToken);
+        var entered = await EnterAsync(transaction, original.OrderId!.Value, profile, null, (original.Method, original.WarehouseId), cancellationToken);
         if (entered.IsFailure)
         {
             return Result.Failure<AdvanceView>(entered.Error!);
@@ -295,11 +304,18 @@ internal sealed class AdvanceService(
         // The row never changes, so what is read here is still true under the lock. It belongs to the shop its order's money belongs to.
         var rowId = new AdvanceApplicationId(applicationId);
         var original = await db.AdvanceApplications.AsNoTracking().SingleOrDefaultAsync(row => row.Id == rowId, cancellationToken);
+
+        // First of all, before anything is read by order: an empty order would match the use of every other old advance.
+        if (original is { OpeningAdvanceId: not null })
+        {
+            return await openingUses.TakeBackAsync(original, why, cancellationToken);
+        }
+
         var shop = original is null
             ? null
             : await db.OrderAdvances.AsNoTracking()
                 .Where(row => row.OrderId == original.OrderId)
-                .Select(row => (Guid?)row.OrderWarehouseId)
+                .Select(row => row.OrderWarehouseId)
                 .FirstOrDefaultAsync(cancellationToken);
         if (original is null || !await SeesAsync(shop, cancellationToken))
         {
@@ -312,7 +328,7 @@ internal sealed class AdvanceService(
         }
 
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-        var entered = await EnterAsync(transaction, original.OrderId, profile, null, null, cancellationToken);
+        var entered = await EnterAsync(transaction, original.OrderId!.Value, profile, null, null, cancellationToken);
         if (entered.IsFailure)
         {
             return Result.Failure<AdvanceApplicationView>(entered.Error!);
@@ -334,7 +350,7 @@ internal sealed class AdvanceService(
             return Result.Failure<AdvanceApplicationView>(PaymentsService.AlreadyReversed);
         }
 
-        if (await RefundRestsOnAsync(original, cancellationToken))
+        if (await RefundRestsOnAsync(db, receivables, original, cancellationToken))
         {
             return Result.Failure<AdvanceApplicationView>(PaymentsService.UndoRefundFirst);
         }
@@ -408,7 +424,8 @@ internal sealed class AdvanceService(
     }
 
     /// <summary>Whether money given back on the invoice would no longer be money its buyer paid and was owed, as when a payment is undone.</summary>
-    private async Task<bool> RefundRestsOnAsync(AdvanceApplication original, CancellationToken cancellationToken)
+    internal static async Task<bool> RefundRestsOnAsync(
+        PaymentsDbContext db, IReceivableQuery receivables, AdvanceApplication original, CancellationToken cancellationToken)
     {
         var balance = await receivables.GetAsync(original.InvoiceId, cancellationToken)
             ?? throw new InvalidOperationException($"The invoice {original.InvoiceId} that used advance money was not found.");
@@ -695,7 +712,7 @@ internal sealed class AdvanceService(
     private static Error FieldError(string code, string message, string field) =>
         new(code, message, new Dictionary<string, IReadOnlyList<string>> { [field] = [message] });
 
-    private static AdvanceView View(OrderAdvance row) => new(
+    internal static AdvanceView View(OrderAdvance row) => new(
         row.Id.Value,
         row.OrderId,
         row.Kind,
@@ -709,9 +726,10 @@ internal sealed class AdvanceService(
         row.EmployeeId,
         row.EmployeeName,
         row.CreatedAt,
-        row.CreatedBy);
+        row.CreatedBy,
+        OpeningAdvanceId: row.OpeningAdvanceId?.Value);
 
-    private static AdvanceApplicationView View(AdvanceApplication row) => new(
+    internal static AdvanceApplicationView View(AdvanceApplication row) => new(
         row.Id.Value,
         row.OrderId,
         row.InvoiceId,
@@ -720,7 +738,8 @@ internal sealed class AdvanceService(
         row.ReversesId?.Value,
         row.Reason,
         row.CreatedAt,
-        row.CreatedBy);
+        row.CreatedBy,
+        OpeningAdvanceId: row.OpeningAdvanceId?.Value);
 
     /// <summary>What a request knows once it is accepted and before it takes the locks. The till was chosen for an order of <paramref name="Shop"/>.</summary>
     private sealed record AdvanceWrite(TenantId TenantId, Guid Actor, TenantProfile Profile, Guid? Shop, Guid? Till, EmployeeSummary Employee);

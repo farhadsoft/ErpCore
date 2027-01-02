@@ -9,13 +9,16 @@ internal sealed record SupplierOpeningDebtLine(Guid SupplierId, decimal Amount);
 internal sealed record SupplierOpeningDebtView(
     Guid Id, Guid SupplierId, string SupplierName, DateOnly EntryDate, decimal Amount, string Currency, Guid? ReversesId, string Books);
 
+/// <summary>An opening debt as the list shows it: <paramref name="Paid"/> is what the payments to the supplier have closed of it.</summary>
+internal sealed record SupplierOpeningDebtListed(SupplierOpeningDebtView Debt, decimal Paid);
+
 /// <summary>The answer to a saving: every row of it.</summary>
 internal sealed record SupplierOpeningDebtsSaved(IReadOnlyList<SupplierOpeningDebtView> Rows);
 
 /// <summary>What the company owed its suppliers on its start date.</summary>
 internal interface ISupplierOpeningDebtService
 {
-    Task<Result<IReadOnlyList<SupplierOpeningDebtView>>> ListAsync(CancellationToken cancellationToken);
+    Task<Result<IReadOnlyList<SupplierOpeningDebtListed>>> ListAsync(CancellationToken cancellationToken);
 
     Task<Result<SupplierOpeningDebtsSaved>> RecordAsync(IReadOnlyList<SupplierOpeningDebtLine> lines, CancellationToken cancellationToken);
 

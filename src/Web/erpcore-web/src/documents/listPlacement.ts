@@ -21,12 +21,27 @@ export function placeList(
   return { up, room: Math.max(0, Math.floor(up ? above : below)) }
 }
 
-/** The part of the window a list can be seen in: the status bar at its foot covers what lies under it. */
+/** The part of the window a list can be seen in: the status bar at its foot, and the keyboard, cover what lies under them. */
 function viewport(): { top: number; bottom: number } {
   const height = window.innerHeight
   const bar = document.querySelector('.status-bar')?.getBoundingClientRect()
   const stuck = bar && bar.height > 0 && bar.bottom >= height - 1
-  return { top: 0, bottom: stuck ? bar.top : height }
+  const bottom = stuck ? bar.top : height
+  // A pinch zoom makes the visual viewport small too, and covers nothing.
+  const seen = window.visualViewport
+  if (!seen || seen.scale > 1.01) return { top: 0, bottom }
+  // The keyboard may also have moved what is seen down the page, so its top counts too.
+  return { top: seen.offsetTop, bottom: Math.min(bottom, seen.offsetTop + seen.height) }
+}
+
+/** The top of a document's bar pinned over the page on a phone, in the field's own window; a dialog lies over the bar. */
+function pinnedTop(field: Element): number {
+  const tops = [...document.querySelectorAll('.document-primary')].flatMap((bar) => {
+    const same = ['.records', '[role="dialog"]'].every((box) => bar.closest(box) === field.closest(box))
+    const { top, height } = bar.getBoundingClientRect()
+    return same && height > 0 && getComputedStyle(bar).position === 'fixed' ? [top] : []
+  })
+  return Math.min(Infinity, ...tops)
 }
 
 /**
@@ -34,7 +49,8 @@ function viewport(): { top: number; bottom: number } {
  * upward puts over its top cannot be scrolled to.
  */
 function seenFrom(field: Element): { top: number; bottom: number } {
-  const view = viewport()
+  const visible = viewport()
+  const view = { top: visible.top, bottom: Math.min(visible.bottom, pinnedTop(field)) }
   for (let box = field.parentElement; box && box !== document.body; box = box.parentElement) {
     const { overflowY } = getComputedStyle(box)
     if (overflowY === '' || overflowY === 'visible') continue
@@ -55,7 +71,7 @@ function fit(list: HTMLElement) {
   const { up, room } = placeList(edges, seenFrom(field), list.offsetHeight)
   list.toggleAttribute('data-up', up)
   // Downward a short window scrolls, so the list is not squeezed to a row or two there.
-  const least = up ? 0 : Math.min(LEAST, placeList(edges, viewport(), 0).room)
+  const least = up ? 0 : Math.min(LEAST, placeList(edges, { top: 0, bottom: Math.min(viewport().bottom, pinnedTop(field)) }, 0).room)
   list.style.setProperty('--list-room', `${Math.max(room, least)}px`)
   rows.scrollTop = scrolled
 }
@@ -75,7 +91,12 @@ export function useListPlacement(list: RefObject<HTMLElement | null>, open: bool
     place()
     window.addEventListener('resize', place)
     window.addEventListener('scroll', moved, true)
+    // A phone's keyboard shrinks and moves what is seen without resizing or scrolling the window.
+    window.visualViewport?.addEventListener('resize', place)
+    window.visualViewport?.addEventListener('scroll', place)
     return () => {
+      window.visualViewport?.removeEventListener('scroll', place)
+      window.visualViewport?.removeEventListener('resize', place)
       window.removeEventListener('resize', place)
       window.removeEventListener('scroll', moved, true)
     }

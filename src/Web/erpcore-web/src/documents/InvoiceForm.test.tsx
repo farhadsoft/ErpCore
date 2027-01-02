@@ -10,7 +10,8 @@ import { InWindows } from './testingWindows'
 
 // The reference search has its own tests; here a choice is one click.
 // A member who may write and post sales documents: without sales.write the form opens locked (GH #1178).
-vi.mock('../auth/AuthProvider', () => ({ useAuth: () => ({ user: { userId: 'u-1', tenantId: 't-a', permissions: ['sales.write', 'sales.post'] } }) }))
+const auth = vi.hoisted(() => ({ permissions: [] as string[] }))
+vi.mock('../auth/AuthProvider', () => ({ useAuth: () => ({ user: { userId: 'u-1', tenantId: 't-a', permissions: auth.permissions } }) }))
 vi.mock('./ReferenceSelect', () => ({
   ReferenceSelect: ({
     entity,
@@ -109,7 +110,10 @@ const wrap = (node: React.ReactNode) =>
 
 const bodyOf = (call: Call) => JSON.parse(String(call.init?.body)) as Record<string, unknown>
 
-beforeEach(() => resetUnsavedChanges())
+beforeEach(() => {
+  resetUnsavedChanges()
+  auth.permissions = ['sales.write', 'sales.post']
+})
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
@@ -241,6 +245,25 @@ describe('InvoiceForm', () => {
 
     const said = az['form.postClosed.sale'].replace('{of}', '05.12.2026, Demo Müştəri MMC').replace('{closed}', '31.12.2026')
     await waitFor(() => expect(document.body.textContent).toContain(said))
+  })
+
+  it.each(['return', 'price'] as const)('names a %s credit note draft by date and buyer when the books are closed (ERPCO-1070)', async (creditKind) => {
+    // Posting a return needs the right to credit too (GH #1204), and a price note the right to change prices.
+    auth.permissions = [...auth.permissions, 'sales.credit', 'sales.credit_price']
+    stubApi({
+      'GET /api/sales/invoices/i-1': () => json(200, stored({ kind: 'credit_note', creditKind })),
+      'POST /api/sales/invoices/i-1/post': () =>
+        json(409, { title: 'Refused.', code: 'sales.credit_note_period_closed', closedUntil: '2026-12-31' }),
+    })
+    wrap(<InvoiceForm id="i-1" onClose={() => undefined} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Təsdiqlə' }))
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Bəli' }))
+
+    const said = az['form.postClosed.return'].replace('{of}', '05.12.2026, Demo Müştəri MMC').replace('{closed}', '31.12.2026')
+    await waitFor(() => expect(document.body.textContent).toContain(said))
+    expect(document.body.textContent).not.toContain(az['refusal.sales.credit_note_period_closed'])
+    // A price note brought no goods back, so the words are those both kinds can say.
+    expect(said).not.toContain('Qaytarma')
   })
 
   it('keeps the refusal’s own words when it is the day of the money that is closed (decision 224)', async () => {

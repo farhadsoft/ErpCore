@@ -21,6 +21,7 @@ The switch cannot be turned off while a series is in stock or on the way, or whi
 
 1. Open the product card and tick **Kept by series**. The mark is saved at once, on its own. Save other changes to the card first.
 2. Stock that was there before has no series. The card shows "Stock without a series" with the quantity: count it by series in a [stock count](#count-by-series). While the company keeps stock states other than New, this quantity counts New goods only.
+3. Many new products at once: fill in the column **Kept by series** of the [product file](products.md#load-products-from-a-file). Products that are already there are marked on their cards.
 
 The mark cannot be removed while the product's series are in stock or on unfinished orders. The message names them. A member without `sales.read` sees only the number of orders.
 
@@ -47,6 +48,8 @@ A line of a product kept by series has a **Series** field under the product. It 
 | Credit note (return) | Nothing: the series is the one on the invoice line |
 
 One series takes one line. For two series of a product, add two lines. A series that was switched off and still has stock can still be sold and moved out.
+
+The list searches what is typed into the field; spaces and dashes do not matter. When one series is left, Enter or Tab takes it. A series already chosen on another line names that line. A series with less stock than the line asks for is shown dimmed and can still be chosen. What is left of the chosen series stays under the field.
 
 Posted documents name the series. The lines of the journal entry do not. A transfer sent in two steps names it when it is received, returned or written off, and on its printed sheet. The invoice PDF prints it under the product's name.
 

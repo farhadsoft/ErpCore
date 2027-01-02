@@ -18,12 +18,12 @@ Məhsulu anbara daxil etmək, çıxarmaq və anbarlar arasında yerdəyişmə et
 - Filtrlər: **Dövr** (sənəd tarixinə görə) və **Anbar**. Yerdəyişmədə anbar hər iki tərəfə uyğun gəlir.
 - Təsdiqlənmiş sənədi açmaq üçün nömrəsinə klikləyin, sətrə iki dəfə basın və ya sətri seçib Enter, yaxud **Aç** basın.
 - **Yarat** (Ins) yeni sənəd açır.
-- Mədaxil və yerdəyişmə qaralamaları birinci səhifədə, təsdiqlənmiş sənədlərdən yuxarıda durur, **Dövr** nə olursa olsun. Qaralamanın nişanı **Qaralama**, nömrəsi "—" (telefonda "Nömrəsiz"), tarixi isə son dəfə saxlanıldığı gündür. Bir aydan çox saxlanılmayan qaralamada neçə gündür qaralama olduğu da yazılır. Heç bir qaralama öz-özünə silinmir.
-- Mədaxil və yerdəyişmə jurnallarında **Vəziyyət** filtri var. **Qaralama** və **Silinməyə işarələnib** yalnız həmin qaralamaları göstərir və onda **Dövr** onlara da tətbiq olunur, son saxlanıldığı günə görə; **Təsdiqlənib** qaralamaları gizlədir. **Ay sonu** səhifəsində **Bağlamazdan əvvəl** bölməsindəki saylar bu siyahıları artıq süzülmüş açır.
+- Mədaxil və yerdəyişmə qaralamaları birinci səhifədə, təsdiqlənmiş sənədlərdən yuxarıda durur, **Dövr** nə olursa olsun. Qaralamanın nişanı **Qaralama**, nömrəsi "—" (telefonda "Nömrəsiz"), tarixi isə mədaxildə saxlanıldığı tarix, yerdəyişmədə son dəfə saxlanıldığı gündür. Bir aydan çox saxlanılmayan qaralamada neçə gündür qaralama olduğu da yazılır. Heç bir qaralama öz-özünə silinmir.
+- Mədaxil və yerdəyişmə jurnallarında **Vəziyyət** filtri var. **Qaralama** və **Silinməyə işarələnib** yalnız həmin qaralamaları göstərir və onda **Dövr** onlara da tətbiq olunur, həmin tarixə görə; **Təsdiqlənib** qaralamaları gizlədir. **Ay sonu** səhifəsində **Bağlamazdan əvvəl** bölməsindəki saylar bu siyahıları artıq süzülmüş açır.
 - Bu jurnallarda **Kopyala**, **Təsdiqlə**, **Silinməyə işarələ** və **Çap** düymələri hələ yoxdur. Qaralamanın öz pəncərəsində **Təsdiqlə** və **Silinməyə işarələ**, təsdiqlənmiş mədaxil və yerdəyişmədə isə **Çap** düyməsi var.
 - Nömrələmədən əvvəl təsdiqlənmiş sənədin nömrəsi yerində "—" yazılır. Hərəkətlərinin hamısı bir növdən olmayan köhnə sənəd üç jurnalın heç birində yoxdur. **Anbar hərəkətləri**-ndən istifadə edin.
 
-**Anbar hərəkətləri**-ndə **Sənəd** sütunu malı hərəkət etdirənin nömrəsini göstərir: mədaxil, məxaric, yerdəyişmə, ilkin qalıq, inventarizasiya, satış sənədi və ya kredit-nota. Açmaq üçün nömrəyə klikləyin. Ləğvetmə hərəkətində ləğv edilmiş sənədin nömrəsi yazılır. Satış sənədinin və kredit-notanın nömrəsi yalnız satışlara baxmaq icazəsi olan üzvə görünür, ilkin qalıq nömrəsi isə yalnız `inventory.opening` ilə keçiddir. Yükləmələrdə (CSV, XLSX) bu sütun yoxdur.
+**Anbar hərəkətləri**-ndə **Sənəd** sütunu malı hərəkət etdirənin nömrəsini göstərir: mədaxil, məxaric, yerdəyişmə, ilkin qalıq, inventarizasiya, satış sənədi və ya kredit qaiməsi. Açmaq üçün nömrəyə klikləyin. Ləğvetmə hərəkətində ləğv edilmiş sənədin nömrəsi yazılır. Satış sənədinin və kredit qaiməsinin nömrəsi yalnız satışlara baxmaq icazəsi olan üzvə görünür, ilkin qalıq nömrəsi isə yalnız `inventory.opening` ilə keçiddir. Yükləmələrdə (CSV, XLSX) bu sütun yoxdur.
 
 ## Mədaxil, məxaric və yerdəyişmə
 
@@ -63,7 +63,7 @@ Yeni məxaric və yerdəyişmədə **Nömrə** və **Tarix** yerində **Təsdiql
 - Saxlamaq üçün yalnız anbar lazımdır (yerdəyişmədə **Haradan (anbar)**). Qalanı sonra yazıla bilər: təchizatçı, miqdar, maya dəyəri. Boş sətir saxlanmır. Miqdarı və ya maya dəyəri olan sətirdə məhsul seçilməlidir.
 - Davam etmək üçün qaralamanı jurnaldan açın. Anbara yazmaq icazəsi olan hər üzv onu istənilən cihazda dəyişə bilər. Qaralama saxlanıldığı **İşçi** ilə qalır, onu həmkarınız açanda da; siz başqasını seçsəniz və ya həmin ad söndürülübsə, dəyişir.
 - **Təsdiqlə** və **Təsdiqlə və bağla** əvvəlcə ekrandakını saxlayır, sonra təsdiqləyir. Təsdiqləmədən əvvəlki sual eynidir. Təsdiqləmə rədd edilsə, qaralama saxlanıldığı kimi qalır.
-- Mədaxilin tarixi saxlanmır. Bu gündən başqa gün seçmisinizsə, təsdiqləyəndə onu yenidən seçin.
+- Mədaxil tarixini saxlayır. Saxlanmış mədaxil bu günün yox, saxlanıldığı tarixlə açılır və başqasını seçməsəniz, həmin tarixlə təsdiqlənir. Bu tarix bugünkü deyilsə, forma "Qaralama … tarixi ilə saxlanıb" yazır; **Bu günün tarixini qoy** onu bu günə dəyişir. Mağazalarla məhdudlaşdırılmış üzv mədaxili yalnız bu günün tarixi ilə yazır, ona görə onda qaralama bu günlə açılır.
 - Lazım olmayan qaralama üçün **Silinməyə işarələ** basın. O, jurnalda qalır və təsdiqlənmir. **İşarəni götür** onu yenidən adi qaralama edir.
 - Siz açandan sonra qaralamanı başqası saxlayıbsa, sizin saxlamağınız rədd edilir: "Qaralama bu arada dəyişdirilib." Yazdıqlarınız ekranda qalır; onun yazdığını görmək üçün pəncərəni bağlayıb qaralamanı yenidən açın. Başqası onu təsdiqləyibsə, təsdiqləndiyi yazılır.
 - Maya dəyərinə baxmaq icazəsi olmayan üzv qaralamadakı maya dəyərinin yerində "Maya dəyəri yazılıb" görür. Başqasını yazmasa, o olduğu kimi qalır. Belə üzv məbləği görmür.

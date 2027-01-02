@@ -206,7 +206,8 @@ internal sealed class TillService(
             .Where(row => choice.WarehouseId is { } till ? row.WarehouseId == till : !choice.NoShop || row.WarehouseId is null)
             .GroupBy(row => row.SourceType))
         {
-            var posted = await ledger.PostedSourceIdsAsync(type.Key, type.Min(row => row.Date), type.Max(row => row.Date), cancellationToken);
+            // Asked about these rows alone: the journal has no index by date, so a range of days reads all of it.
+            var posted = await ledger.PostedAmongAsync([type.Key], [.. type.Select(row => row.Id)], null, cancellationToken);
             waiting.AddRange(type.Where(row => !posted.Contains(row.Id)).Select(row => row.Amount));
         }
 

@@ -29,6 +29,7 @@ import { useUnsavedChanges } from '../unsaved'
 import {
   downloadOpeningTemplate,
   FileRefusal,
+  isSeriesWithoutName,
   loadOpeningFile,
   lookOpeningFile,
   previewOpeningFile,
@@ -38,7 +39,7 @@ import {
   type OpeningRow,
   type OpeningUpload,
 } from './openingFileApi'
-import { FileRows, LoadedDocuments, NotInFile, WarehouseTotals } from './OpeningFileTables'
+import { EarlierFiles, FileRows, LoadedDocuments, NotInFile, WarehouseTotals, type LoadedFile } from './OpeningFileTables'
 import { useOpeningFileText } from './openingFileText'
 import { OpeningTemplate } from './OpeningTemplate'
 import { OpeningWarehouse } from './OpeningWarehouse'
@@ -141,15 +142,31 @@ type Chosen = OpeningUpload & { id: number; name: string }
  */
 export function OpeningFile({ onClose, onOpen }: { onClose: () => void; onOpen: (id: string) => void }) {
   const [round, setRound] = useState(0)
+  // Kept across rounds: a large shop loads several files, and needs to see what is in already (ERPCO-1101).
+  const [earlier, setEarlier] = useState<LoadedFile[]>([])
   // A new round starts from nothing, the date too: the next file may be another shop's, with another first day.
-  return <FileLoad key={round} onClose={onClose} onOpen={onOpen} onAnother={() => setRound((n) => n + 1)} />
+  // The last date is offered as a button, never written into the box (GH #1196).
+  return (
+    <FileLoad
+      key={round}
+      earlier={earlier}
+      onLoaded={(file) => setEarlier((files) => [...files, file])}
+      onClose={onClose}
+      onOpen={onOpen}
+      onAnother={() => setRound((n) => n + 1)}
+    />
+  )
 }
 
 function FileLoad({
+  earlier,
+  onLoaded,
   onClose,
   onOpen,
   onAnother,
 }: {
+  earlier: LoadedFile[]
+  onLoaded: (file: LoadedFile) => void
   onClose: () => void
   onOpen: (id: string) => void
   onAnother: () => void
@@ -159,7 +176,7 @@ function FileLoad({
   const phone = usePhone()
   const { reason, headerProblem } = useOpeningFileText()
   const { today } = useCompanyDate()
-  // Typed, never offered: the file means the start of this day, and a wrong one books goods twice.
+  // Never filled in by itself: the file means the start of this day, and a wrong one books goods twice.
   const [asOf, setTypedDate] = useState('')
   const late = today !== '' && asOf > today
   const early = asOf !== '' && asOf < FIRST_AS_OF
@@ -183,6 +200,7 @@ function FileLoad({
   const preview = matchOpen ? undefined : current?.preview
   const bySeries = useKeptBySeries(preview?.rows)
   const created = preview ? newSeriesOf(preview.rows) : []
+  const withoutName = preview ? preview.rows.filter(isSeriesWithoutName) : []
   // Long names would push the question's buttons off a phone, so it may name none and give the count alone.
   const askedNames = firstOf(namesOf(created), ASKED_SERIES, ASKED_LENGTH)
 
@@ -346,7 +364,9 @@ function FileLoad({
     try {
       // Other columns or another warehouse are another load, with its own key.
       const action = `${file.id}|${asOf}|${employeeId ?? ''}|${JSON.stringify(choice ?? null)}`
-      setResult(await keys.run(action, (idempotencyKey) => loadOpeningFile(file, asOf, employeeId, idempotencyKey, choice)))
+      const answer = await keys.run(action, (idempotencyKey) => loadOpeningFile(file, asOf, employeeId, idempotencyKey, choice))
+      setResult(answer)
+      if (answer.documents.length > 0) onLoaded({ name: file.name, load: answer })
       setUnknown(false)
     } catch (cause) {
       if (!employee.refused(cause)) {
@@ -409,6 +429,8 @@ function FileLoad({
 
   // The server takes any day from FIRST_AS_OF, so a year typed wrong passes: the question says the date is old.
   const oldDate = today !== '' && asOf < monthBefore(today)
+
+  const lastDate = earlier.at(-1)?.load.asOf
 
   const title = text('openingFile.title')
   const loaded = !!result && result.documents.length > 0
@@ -527,6 +549,7 @@ function FileLoad({
         </>
       ) : (
         <>
+          {earlier.length > 0 && <EarlierFiles files={earlier} open={!file} />}
           <OpeningWarehouse
             warehouses={warehouses}
             disabled={busy}
@@ -536,21 +559,25 @@ function FileLoad({
               setAttempt((n) => n + 1)
             }}
           />
-          <p className="muted">{text(bySeries ? 'openingFile.intro.series' : 'openingFile.intro')}</p>
-          {/* Said before the upload: a row without a cost is refused, and a shop may not have the figure at hand. */}
-          <p>{text('openingFile.costHint')}</p>
-          <p className="muted">{text('openingFile.limit')}</p>
-          <OpeningTemplate
-            warehouses={warehouses}
-            attempt={listed}
-            bySeries={bySeries}
-            onDownload={(filled) => void template(filled)}
-          />
-          {templateFailure && (
-            <p role="alert" className="error">
-              <ProblemText said={templateFailure} />
-            </p>
-          )}
+          {/* Read before the upload; folded once a file is chosen, so the check stands near the button (ERPCO-1101). */}
+          <details className="opening-help" open={!file}>
+            <summary>{text('openingFile.help')}</summary>
+            <p className="muted">{text(bySeries ? 'openingFile.intro.series' : 'openingFile.intro')}</p>
+            {/* Said before the upload: a row without a cost is refused, and a shop may not have the figure at hand. */}
+            <p>{text('openingFile.costHint')}</p>
+            <p className="muted">{text('openingFile.limit')}</p>
+            <OpeningTemplate
+              warehouses={warehouses}
+              attempt={listed}
+              bySeries={bySeries}
+              onDownload={(filled) => void template(filled)}
+            />
+            {templateFailure && (
+              <p role="alert" className="error">
+                <ProblemText said={templateFailure} />
+              </p>
+            )}
+          </details>
 
           {/* Locked while the load is out, so what is on screen stays what was sent. */}
           <fieldset className="form-body" disabled={busy}>
@@ -574,6 +601,20 @@ function FileLoad({
               </label>
               {!phone && <EmployeeSelect choice={employee} />}
             </div>
+            {lastDate && !asOf && (
+              <p>
+                <button
+                  type="button"
+                  className="journal-button"
+                  onClick={() => {
+                    changed()
+                    setTypedDate(lastDate)
+                  }}
+                >
+                  {text('openingFile.date.last', { date: formatDate(lastDate, format) })}
+                </button>
+              </p>
+            )}
             <p className="muted">{text('openingFile.date.hint')}</p>
             <p>
               {/* The browser words its own file button in its own language, so the label is the button and the input is only hidden. */}
@@ -709,6 +750,15 @@ function FileLoad({
                       ),
                     })}
                   </span>
+                </Banner>
+              )}
+              {withoutName.length > 0 && (
+                <Banner>
+                  {text('openingFile.seriesWithoutName', {
+                    count: count(withoutName.length),
+                    series: withoutName[0].characteristic!,
+                    rows: firstOf(withoutName.map((row) => String(row.row)), NAMED_SERIES, NAMED_LENGTH, 1),
+                  })}
                 </Banner>
               )}
               {reopened > 0 && preview.counts.invalid === 0 && (

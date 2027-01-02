@@ -92,6 +92,7 @@ function stubApi(answers: Record<string, () => Response | Promise<Response>> = {
       // The question before a count is posted reads the warehouse (ERPCO-805): it holds nothing here.
       if (url.pathname === '/api/metadata/records/product') return json(200, { items: [], nextCursor: null })
       if (url.pathname === '/api/inventory/stock') return json(200, [])
+      if (url.pathname === '/api/inventory/stock/goods') return json(200, [])
       return json(404, { title: 'Not stubbed' })
     }),
   )

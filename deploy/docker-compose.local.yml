@@ -8,7 +8,7 @@ name: erpcore-local
 services:
   postgres:
     image: postgres:17
-    command: ["postgres", "-c", "shared_buffers=128MB"]
+    command: ["postgres", "-c", "shared_buffers=128MB", "-c", "random_page_cost=1.1"]
     shm_size: 256mb
     environment:
       POSTGRES_USER: erpcore

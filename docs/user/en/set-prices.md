@@ -82,7 +82,7 @@ A Price setting document sets new prices for many products and price lists in on
 
 ### The list of documents
 
-Open **Sales > Price setting**. The list shows **Number**, **Date**, **Price lists** (how many), **Products** (how many), **Entered by** and **Comment**. It opens on **This quarter**; change the period or the **Status** to see other documents. A draft has no number yet. A document opens in a window of its own: from the list, when new, copied or loaded from a file, and from a link in another document or a product card (see [navigation](navigation.md#steps); `PriceSetting.tsx`, `PriceSetting.test.tsx`).
+Open **Sales > Price setting**. The list shows **Number**, **Date**, **Price lists** (how many), **Products** (how many), **Entered by** and **Comment**. It opens from the first day of the previous quarter with no end date, so a document dated ahead is in it too; change the period or the **Status** to see other documents. A draft has no number yet. A document opens in a window of its own: from the list, when new, copied or loaded from a file, and from a link in another document or a product card (see [navigation](navigation.md#steps); `PriceSetting.tsx`, `PriceSetting.test.tsx`).
 
 ### Make a document
 
@@ -127,6 +127,14 @@ A price that the document does not set is taken from the price lists on the docu
 | **Copy from another price list** | Writes another list's prices, as of the date you choose, into one column. **Keep the prices already typed** is ticked at first |
 
 Products marked for deletion are left out.
+
+### A long document
+
+- The lines are shown 100 at a time, 50 on a phone. **‹** and **›** with "1–100 / 5,000" turn the page, under the table and, on a computer, over it too. Enter and the arrow keys go on to the next or previous page; **Ins** adds a line and opens the last one.
+- **Find in the document: name or code** leaves the matching lines, also when typed without Azerbaijani letters. A line without a product stays. Escape empties the box.
+- A line keeps its number in the document on every page and in a search. **Save**, posting, **Fill** and **Change by %** always take the whole document, not only what is on screen. The browser's own find sees only the page shown.
+- Pressing a fault or a warning empties the search, opens the page of that line and puts the cursor in the box.
+- On a phone the number of lines, **Post and close** and **Save** stay at the foot of the screen.
 
 ### Change prices by %
 
@@ -201,15 +209,17 @@ Today's prices can be taken out as a file, filled in with new ones and loaded ba
 
 The same works through the API ([API appendix](api-appendix.md#price-file)).
 
-- **Who:** downloading needs `catalog.read` and `reporting.export` (starter roles Admin and Accountant). Loading needs `catalog.write` (Admin, Accountant, Warehouse).
+- **Who:** downloading needs `catalog.read` and `reporting.export` (starter roles Admin and Accountant). Loading needs `catalog.read` and `catalog.write` (Admin, Accountant, Warehouse).
 - **Columns:** `Kod` (the product code), an optional `Ad` that is not read, and one column per price type, with the name of the type. The first two are also read under usual names such as "Product code" and "Product name", unless a price type is called that. If the file has another column name, the window asks [which column is which](products.md#which-column-is-which): choose the code, the price type or **Not loaded** for each column, with at least one price type, and press **Load** again. A title above the column names and a total row are not loaded; the same section says how to change that. What you chose is remembered when the file is loaded. A price file has no check, so if a remembered choice is wrong, press **Change columns** before **Load**.
 - **The download** has every product that is not marked for deletion, with the price in force today. An empty cell means the product has no price of that type. The **Maya** column is there only for members with `inventory.cost.read`.
 - **New prices** are without VAT, with up to 4 decimals, written with a point or a comma. More decimals are refused, never rounded. A value such as `1,200` or `1.200` is refused too, because it can mean 1200 or 1.2: write `1200` or `1,20`. A number cell in XLSX is read as the number it holds. An empty cell changes nothing, and a row without a price is left out.
-- **All or nothing:** an unknown code, a product marked for deletion, a product on two rows or a wrong price saves nothing. The screen lists the bad rows with the reason for each (the first 100).
+- **All or nothing:** an unknown code, a product marked for deletion, a product on two rows or a wrong price saves nothing. The screen lists the bad rows (the first 100): the row number, the product's code and name, and for each fault the column, by its header in your file, and the reason.
 - **The draft** is dated today. No price changes until a member with `catalog.prices.post` posts it. While **Do not write zero prices** is ticked (it is at first), a 0 from the file is not written.
+- **The template of a large catalogue comes in parts.** Where the products are more than one document holds with every price filled (5,000 products; fewer with more than 4 price types), the **Load from file** window offers **Template, file 1 of 2** and so on instead of one template. Each part loads back as it is and makes its own draft. **Today's prices** still gives every product in one file.
 - **Loading the same file twice makes two drafts.** Delete the one you do not need. If the server does not answer a load, look in the list before loading again: the draft may already be there.
 - **In a spreadsheet, work with the XLSX file.** A CSV opened and saved there can lose the leading zeros of a code. Such a row is refused, and the reason names the code it may be: "It may be this code: 00001."
 - **Limits:** 2 MB, 5,000 products, 20,000 prices and 20 price types with a price in one file.
+- **A larger file:** nothing is loaded, and the message says how many prices, rows and price columns the file has and how much one file may hold. For example, 5,000 products with 10 price types is 50,000 prices: split it into files of at most 2,000 rows, or of at most 4 price columns beside `Kod`. Load them one after another; each file makes its own draft.
 - Another company can load the file if it has the same product codes and price type names.
 - **Price type names:** two price types with the same name cannot be loaded from a file. Delete their columns from the downloaded file and set those prices on the screen. A price type named exactly `Kod` makes every file refused, and one named exactly `Ad` does too while the file has an `Ad` column.
 

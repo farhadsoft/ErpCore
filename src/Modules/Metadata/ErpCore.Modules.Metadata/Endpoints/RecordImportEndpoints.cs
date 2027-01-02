@@ -59,6 +59,7 @@ internal static class RecordImportEndpoints
                 string? columns,
                 string? headerRow,
                 string? keepTotals,
+                bool? repeats,
                 [FromQuery] string[] word,
                 HttpRequest request,
                 RecordService records,
@@ -93,7 +94,7 @@ internal static class RecordImportEndpoints
                     return MetadataProblems.Failure(RequestBodyLimit.Refused(ImportProfile.MaxBytes));
                 }
 
-                var report = await imports.RunAsync(profile, content, isCsv, apply == true, choice.Value, cancellationToken);
+                var report = await imports.RunAsync(profile, content, isCsv, apply == true, repeats == true, choice.Value, cancellationToken);
                 return report.IsSuccess
                     ? Results.Ok(new
                     {
@@ -110,7 +111,7 @@ internal static class RecordImportEndpoints
             .LimitBody(ImportProfile.MaxBytes, MetadataProblems.Failure)
             .RequireAuthorization()
             .WithSummary("Checks a file of records and, with apply=true, loads it")
-            .WithDescription("The body is the file itself, XLSX or CSV (UTF-8), at most 2 MB and 2000 rows. Without `apply` no record is saved: the answer lists every row as new, role, existing or invalid. With `apply=true` the file is checked again; any invalid row is 422 metadata.import_rows_invalid and nothing is saved, otherwise every row is created, roleAdded, skipped (the company has it) or failed. An existing record is never changed, except that a customer whose tax ID stands in a supplier file becomes a supplier too, and the other way round (`role`, with the card's name in `existingName`). A product file may name each product's group as a path of names split by \" / \"; `newGroups` lists the groups the company does not have, which a check only names and a load creates. `headerRow` is the row the column names were read from and `totals` the total rows that are not loaded; `remembered` is true when a column or word was read as it was chosen for an earlier file. " + Choice + "`entity` is product, customer or supplier. Needs the entity's read and write permission.");
+            .WithDescription("The body is the file itself, XLSX or CSV (UTF-8), at most 2 MB and 2000 rows. Without `apply` no record is saved: the answer lists every row as new, role, existing or invalid. With `apply=true` the file is checked again; any invalid row is 422 metadata.import_rows_invalid and nothing is saved, otherwise every row is created, roleAdded, skipped (the company has it) or failed. An existing record is never changed, except that a customer whose tax ID stands in a supplier file becomes a supplier too, and the other way round (`role`, with the card's name in `existingName`). A product file may name each product's group as a path of names split by \" / \"; `newGroups` lists the groups the company does not have, which a check only names and a load creates. `headerRow` is the row the column names were read from and `totals` the total rows that are not loaded; `remembered` is true when a column or word was read as it was chosen for an earlier file. `repeats=true`, for a customer or supplier file with a row per document, takes rows with the same tax ID, or without one the same name and phone, for one party: only the first is answered, with the number of its rows not listed in `repeats`; two names under one tax ID are metadata.import_two_names, and a row without a tax ID that may be one of several parties is metadata.import_tax_id_needed. " + Choice + "`entity` is product, customer or supplier. Needs the entity's read and write permission.");
 
         group.MapPost("/records/{entity}/import/columns", async (
                 string entity,

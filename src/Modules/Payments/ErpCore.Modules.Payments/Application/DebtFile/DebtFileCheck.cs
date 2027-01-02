@@ -36,8 +36,14 @@ internal static class DebtFileCheck
             {
                 if (row.DebtNumber is null && !wrong.Contains(DebtFileReader.Number))
                 {
-                    Add(row, DebtFileReader.Number, "payments.opening_row_number_missing",
-                        "The row has a date and no number. Write the document's number, or empty the date and load the debt as one total.");
+                    row.Errors.Add(new DebtRowError(
+                        DebtFileReader.Number,
+                        null,
+                        "payments.opening_row_number_missing",
+                        row.NumberNotLoaded is { } columns
+                            ? $"The row has a date and no number, and these columns are not loaded: {Quoted(columns)}. Choose the one that holds the document's number, or empty the date and load the debt as one total."
+                            : "The row has a date and no number. Write the document's number, or empty the date and load the debt as one total.",
+                        NotLoaded: row.NumberNotLoaded));
                 }
                 else if (row.DebtNumber is { } number && !OldDebtRules.IsNumber(number))
                 {
@@ -120,9 +126,15 @@ internal static class DebtFileCheck
         {
             if (!row.Errors.Any(error => error.Field == column || error.Field == DebtFileReader.TaxId))
             {
-                Add(row, column, "payments.opening_row_party_missing",
-                    customer ? "The row does not say whose debt it is. Write the customer's name or tax ID."
-                        : "The row does not say whom the debt is to. Write the supplier's name or tax ID.");
+                row.Errors.Add(new DebtRowError(
+                    column,
+                    null,
+                    "payments.opening_row_party_missing",
+                    row.NameNotLoaded is { } columns
+                        ? $"The row has no tax ID, and these columns are not loaded: {Quoted(columns)}. Choose the one that holds the {column}'s name, or write the tax ID."
+                        : customer ? "The row does not say whose debt it is. Write the customer's name or tax ID."
+                        : "The row does not say whom the debt is to. Write the supplier's name or tax ID.",
+                    NotLoaded: row.NameNotLoaded));
             }
 
             return;
@@ -134,14 +146,19 @@ internal static class DebtFileCheck
         var typed = row.TaxId ?? row.Name;
         if (found.Count == 0)
         {
-            var who = row.TaxId is null ? $"named {ImportCellRules.Typed(row.Name)}" : $"with the tax ID {ImportCellRules.Typed(row.TaxId)}";
+            // The name the row gives comes first: a tax ID alone does not tell a person whose row it is (decision 174).
+            var named = row.Name is null ? "" : $" named {ImportCellRules.Typed(row.Name)}";
+            var who = row.TaxId is null ? named : $"{named} with the tax ID {ImportCellRules.Typed(row.TaxId)}";
             row.Errors.Add(new DebtRowError(
                 row.TaxId is null ? column : DebtFileReader.TaxId,
                 null,
                 customer ? "payments.customer_not_found" : "payments.supplier_not_found",
-                $"There is no {column} {who}. Load the {column}s first, or correct the row.",
+                row.SameName is { } same
+                    ? $"There is no {column}{who}. The same name has: {string.Join("; ", same.Select(party => party.TaxId is null ? party.Name : $"{party.Name}, tax ID {party.TaxId}"))}. Correct the tax ID in the row, or load the {column} first."
+                    : $"There is no {column}{who}. Load the {column}s first, or correct the row.",
                 Typed: ImportCellRules.Typed(typed),
-                Nearest: match.Nearest));
+                Nearest: row.SameName is null ? match.Nearest : null,
+                SameName: row.SameName));
         }
         else if (row.MeantTaxIds is { } meant)
         {
@@ -178,6 +195,8 @@ internal static class DebtFileCheck
             row.PartyName = found[0].Name;
         }
     }
+
+    private static string Quoted(IReadOnlyList<string> columns) => string.Join(", ", columns.Select(column => $"\"{column}\""));
 
     private static string Text(DateOnly date) => date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 

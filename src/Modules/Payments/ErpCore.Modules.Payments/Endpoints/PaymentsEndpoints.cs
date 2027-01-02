@@ -159,7 +159,7 @@ internal static class PaymentsEndpoints
             .RequirePermission(PaymentsPermissions.Read)
             .ScopeFiltered()
             .WithSummary("Lists the payments, refunds and order money of the company, newest first, optionally of one invoice or old debt")
-            .WithDescription("`from` and `to` (yyyy-MM-dd, inclusive) bound the date and `method` (`cash`, `card` or `bank`) keeps one method; another one is refused (`400` `payments.method_invalid`). `kind` is `payment` or `refund`, money of an invoice, or `advance` or `advance_refund`, money taken in advance on a customer order or given back from it; the amount of money given back is negative. The undo of one is `payment_undo`, `refund_undo`, `advance_undo` or `advance_refund_undo`. A row of an order has no `invoiceId`: it names `orderId`, `orderNumber` and `customerId`, belongs to the order's warehouse, and is left out when `invoiceId` or `openingDebtId` is asked for. It is undone at `/api/payments/advances/{id}/reverse`. `warehouseId` is the till, null on a payment recorded before it was kept. An undone row names its undo in `reversedById`, also when that is dated outside the period; the undo is a row of its own kind with the opposite amount that names the undone row in `reversesId` and says why in `reason`. A payment of an old debt has a null `invoiceId` and carries `openingDebtId`, `oldNumber`, `customerId` and `customerName`; `openingDebtId`, `oldNumber` and `customerName` are null on every other row. With `limit` (1-500) the list comes in pages: pass the `Next-Cursor` response header back as `cursor`; the last page has none. A cursor that cannot be read is refused (`400` `payments.cursor_invalid`). Without `limit` the whole list is answered and `cursor` is ignored.");
+            .WithDescription("`from` and `to` (yyyy-MM-dd, inclusive) bound the date and `method` (`cash`, `card` or `bank`) keeps one method; another one is refused (`400` `payments.method_invalid`). `kind` is `payment` or `refund`, money of an invoice, or `advance` or `advance_refund`, money taken in advance on a customer order or given back from it; the amount of money given back is negative. The undo of one is `payment_undo`, `refund_undo`, `advance_undo` or `advance_refund_undo`. A row of an order has no `invoiceId`: it names `orderId`, `orderNumber` and `customerId`, belongs to the order's warehouse, and is left out when `invoiceId` or `openingDebtId` is asked for. It is undone at `/api/payments/advances/{id}/reverse`. Money given back from an advance of the old program is an `advance_refund` without an order: it carries `openingAdvanceId`, `oldNumber`, `customerId` and `customerName`, and is undone at the same route. `warehouseId` is the till, null on a payment recorded before it was kept. An undone row names its undo in `reversedById`, also when that is dated outside the period; the undo is a row of its own kind with the opposite amount that names the undone row in `reversesId` and says why in `reason`. A payment of an old debt has a null `invoiceId` and carries `openingDebtId`, `oldNumber`, `customerId` and `customerName`; `openingDebtId`, `openingAdvanceId`, `oldNumber` and `customerName` are null on every other row. With `limit` (1-500) the list comes in pages: pass the `Next-Cursor` response header back as `cursor`; the last page has none. A cursor that cannot be read is refused (`400` `payments.cursor_invalid`). Without `limit` the whole list is answered and `cursor` is ignored.");
 
         group.MapGet("/payments/totals", async (
                 Guid? invoiceId,
@@ -336,8 +336,9 @@ internal static class PaymentsEndpoints
         otherDate = day.OtherDate.Select(DayRow),
         paidFromAdvances = new
         {
-            total = DecimalText.Amount(day.PaidFromAdvances.Sum(order => order.Amount)),
+            total = DecimalText.Amount(day.PaidFromAdvances.Sum(order => order.Amount) + day.PaidFromOpeningAdvances.Sum(advance => advance.Amount)),
             orders = day.PaidFromAdvances.Select(Response),
+            openingAdvances = day.PaidFromOpeningAdvances.Select(Response),
         },
     };
 
@@ -348,6 +349,15 @@ internal static class PaymentsEndpoints
         number = order.Number,
         customerId = order.CustomerId,
         amount = DecimalText.Amount(order.Amount),
+    };
+
+    /// <summary>The money of one old advance: its customer and old document in place of an order.</summary>
+    internal static object Response(OpeningAdvanceAmount advance) => new
+    {
+        id = advance.Id,
+        number = advance.Number,
+        customerId = advance.CustomerId,
+        amount = DecimalText.Amount(advance.Amount),
     };
 
     private static object Response(MethodFigures figures) => new
@@ -377,6 +387,7 @@ internal static class PaymentsEndpoints
         openingDebtId = row.OpeningDebtId,
         oldNumber = row.OldNumber,
         customerName = row.CustomerName,
+        openingAdvanceId = row.OpeningAdvanceId,
     };
 
     private static object Response(PaymentView payment) => new
@@ -402,6 +413,7 @@ internal static class PaymentsEndpoints
         openingDebtId = payment.OpeningDebtId,
         oldNumber = payment.OldNumber,
         customerName = payment.CustomerName,
+        openingAdvanceId = payment.OpeningAdvanceId,
     };
 }
 
@@ -415,7 +427,7 @@ internal sealed record PaymentReversalBody(string? Date = null, string? Reason =
 /// <summary>The body of a refund: a positive amount as a decimal string, and a date for card and bank only.</summary>
 internal sealed record RefundBody(Guid InvoiceId, string Method, string Amount, string? RefundDate = null, Guid? WarehouseId = null, Guid? EmployeeId = null);
 
-/// <summary>Payments' RFC 7807 mapping: a missing invoice, order, payment, refund, advance, expense, expense article, opening figure, old debt or count of a till is 404, what the state of the invoice, the order or the books refuses is 409, undoing an undo is 422, everything else is the caller's input.</summary>
+/// <summary>Payments' RFC 7807 mapping: a missing invoice, order, payment, refund, advance, expense, expense article, opening figure, old debt, old advance or count of a till is 404, what the state of the invoice, the order or the books refuses is 409, undoing an undo is 422, everything else is the caller's input.</summary>
 internal static class PaymentsProblems
 {
     /// <summary>
@@ -452,8 +464,8 @@ internal static class PaymentsProblems
                 or "payments.article_not_found" or "payments.order_not_found" or "payments.advance_not_found"
                 or "payments.opening_not_found" or "payments.till_not_found" or "payments.move_not_found"
                 or "payments.supplier_not_found" or "payments.supplier_payment_not_found" or "payments.supplier_debt_not_found"
-                or "payments.opening_debt_not_found" or "payments.count_not_found" => StatusCodes.Status404NotFound,
-            "payments.not_reversible" or "metadata.import_rows_invalid" => StatusCodes.Status422UnprocessableEntity,
+                or "payments.opening_debt_not_found" or "payments.opening_advance_not_found" or "payments.count_not_found" => StatusCodes.Status404NotFound,
+            "payments.not_reversible" or "payments.opening_advance_is_undo" or "metadata.import_rows_invalid" => StatusCodes.Status422UnprocessableEntity,
             "metadata.import_type_unsupported" => StatusCodes.Status415UnsupportedMediaType,
             "metadata.import_stopped" => StatusCodes.Status500InternalServerError,
             "payments.exceeds_outstanding"
@@ -487,6 +499,16 @@ internal static class PaymentsProblems
                 or "payments.old_debts_country_unsupported"
                 or "payments.old_debts_vat_payer"
                 or "payments.opening_debt_duplicate"
+                or "payments.opening_advance_country_unsupported"
+                or "payments.opening_advance_vat_payer"
+                or "payments.opening_advance_no_account"
+                or "payments.opening_advance_duplicate"
+                or "payments.opening_advance_in_use"
+                or "payments.opening_advance_other_customer"
+                or "payments.opening_advance_exceeds_left"
+                or "payments.opening_advance_exceeds_invoice"
+                or "payments.opening_advance_cash_right"
+                or "payments.retail_buyer_no_advance"
                 or "payments.retail_buyer_no_debt"
                 or "payments.opening_debt_reversed"
                 or "payments.opening_debt_not_booked"

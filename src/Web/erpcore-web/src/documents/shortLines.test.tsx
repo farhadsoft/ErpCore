@@ -4,7 +4,7 @@ import az from '../locales/az.json'
 import { resetUnsavedChanges } from '../unsaved'
 import { blankLine, type Draft } from './draft'
 import { InvoiceForm } from './InvoiceForm'
-import { stillLeft, stillRefused, type Refused } from './refusedAt'
+import { leftNow, stillRefused, stockOf, type Refused } from './refusedAt'
 import { json, line, stored, stubApi, wrap } from './testing'
 
 /* A sale refused for stock says under each short line what is left, with what to do about it there (ERPCO-966). */
@@ -137,6 +137,66 @@ describe('a sale refused for stock (ERPCO-966)', () => {
 
     fireEvent.click(within(rows()[2]).getByRole('button', { name: 'Miqdarı 1,5 et' }))
     expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Miqdar 3' }).value).toBe('1,5')
+  })
+
+  /** Stock 5 for three lines of one product: 6 (short), 3 (fits) and 4 (short, 2 left), as the server answers it. */
+  async function threeOfOne() {
+    const of = (lineNo: number, quantity: string) => ({ ...butter, id: `l-${lineNo}`, lineNo, quantity })
+    screenIs(false)
+    stubApi({
+      'GET /api/sales/invoices/i-1': () => json(200, stored({ lines: [of(1, '6'), of(2, '3'), of(3, '4')] })),
+      'POST /api/sales/invoices/i-1/stock-check': () =>
+        refusal({ ...butterShort, available: '5', requested: '6', line: 0 }, { ...butterShort, available: '2', requested: '4', line: 2 }),
+    })
+    wrap(<InvoiceForm id="i-1" onClose={() => undefined} />)
+    await screen.findByRole('heading', { level: 2, name: /Qaimə/ })
+    fireEvent.click(screen.getAllByRole('button', { name: /^Təsdiqlə/ })[0])
+    await saidShort()
+  }
+
+  it('offers nothing that a line between two short ones takes, once the first is lowered (GH #1795)', async () => {
+    await threeOfOne()
+    expect(actions(2)).toEqual(['Miqdarı 2 et', 'Sətri sil'])
+
+    fireEvent.change(screen.getByRole('textbox', { name: 'Miqdar 1' }), { target: { value: '5' } })
+
+    expect(said()).toEqual([null, null, expect.stringMatching(/^Anbarda qalmayıb\. Mövcud: 0( \S+)?\.$/)])
+    expect(actions(2)).toEqual(['Sətri sil'])
+  })
+
+  it('does not offer what a later line that was never short takes (GH #1795)', async () => {
+    await threeOfOne()
+
+    expect(said()[0]).toMatch(/^Anbarda 2( \S+)? qalıb, tələb olunan: 6( \S+)?\.$/)
+    expect(actions(0)).toEqual(['Miqdarı 2 et', 'Sətri sil'])
+
+    fireEvent.click(within(rows()[0]).getByRole('button', { name: 'Miqdarı 2 et' }))
+    expect(actions(2)).toEqual(['Sətri sil'])
+  })
+
+  it('never offers more than was asked when a line that fitted is lowered (GH #1795)', async () => {
+    await threeOfOne()
+
+    // 4 are left for the third line, which asks for 4: it is short no more, and the first finds nothing.
+    fireEvent.change(screen.getByRole('textbox', { name: 'Miqdar 2' }), { target: { value: '1' } })
+
+    expect(said()).toEqual([expect.stringMatching(/^Anbarda qalmayıb\./), null, null])
+    expect(actions(0)).toEqual(['Sətri sil'])
+  })
+
+  it('does not advise a smaller quantity when a later line takes all there is (GH #1795)', async () => {
+    screenIs(false)
+    stubApi({
+      'GET /api/sales/invoices/i-1': () => json(200, stored({ lines: [{ ...butter, id: 'l-1', lineNo: 1, quantity: '5' }, butter] })),
+      'POST /api/sales/invoices/i-1/stock-check': () => refusal({ ...butterShort, available: '3', requested: '5', line: 0 }),
+    })
+    wrap(<InvoiceForm id="i-1" onClose={() => undefined} />)
+    await screen.findByRole('heading', { level: 2, name: /Qaimə/ })
+    fireEvent.click(screen.getAllByRole('button', { name: /^Təsdiqlə/ })[0])
+    await saidShort()
+
+    expect(actions(0)).toEqual(['Sətri sil'])
+    expect(next()).toEqual([az['form.availability.next.none'], null])
   })
 
   it('writes a large figure into the box as a plain number', async () => {
@@ -298,16 +358,42 @@ describe('a sale refused for stock (ERPCO-966)', () => {
       row({ series: { id: 's-2', name: 'B' }, quantity: '1' }),
       row({ quantity: '' }),
     ]
-    const taken = lines.map((one) => one.key).filter((key) => key !== short.key)
+    const mark: Refused = { field: 'quantity', key: short.key, line: 2, short: { available: '3', requested: '9', stock: '5' } }
 
-    expect(stillLeft({ available: '5', requested: '9', taken }, lines, short)).toBe('3')
-    expect(stillLeft({ available: '5', requested: '9' }, lines, short)).toBe('5')
+    expect(leftNow([mark], lines)).toEqual([{ ...mark, short: { ...mark.short, available: '3' } }])
+    expect(leftNow([mark], lines.slice(1))).toEqual([{ ...mark, short: { ...mark.short, available: '5' } }])
+  })
+
+  it('lets a short line go once it has enough, and counts what it then takes (GH #1795)', () => {
+    const row = (quantity: string) => ({ ...blankLine(), productId: 'p-2', quantity })
+    const [fits, first, second] = [row('3'), row('4'), row('4')]
+    const mark = (line: typeof fits, at: number): Refused => ({
+      field: 'quantity',
+      key: line.key,
+      line: at,
+      short: { available: '2', requested: '4', stock: '5' },
+    })
+    const marks = [mark(first, 2), mark(second, 3)]
+
+    expect(leftNow(marks, [fits, first, second])).toEqual(marks)
+    expect(leftNow(marks, [first, second])).toEqual([{ ...marks[1], short: { available: '1', requested: '4', stock: '5' } }])
+  })
+
+  it.each(['.5', ',5', '0.5'])('counts a quantity typed as %s (GH #1795)', (half) => {
+    const row = (quantity: string) => ({ ...blankLine(), productId: 'p-2', quantity })
+    const short = row('9')
+    const lines = [row('3.'), row(half), short]
+    const stock = stockOf('6.5', lines, short, new Set([short.key]))
+    const mark: Refused = { field: 'quantity', key: short.key, line: 3, short: { available: '6.5', requested: '9', stock } }
+
+    expect(stock).toBe('10.0')
+    expect(leftNow([mark], lines)).toEqual([mark])
   })
 
   it('forgets the words when the goods or the warehouse are others', () => {
     const row = { ...blankLine(), productId: 'p-2', quantity: '3' }
     const before = { warehouseId: 'w-1', lines: [row] } as Draft
-    const marks: Refused[] = [{ field: 'quantity', key: row.key, line: 1, short: { available: '1', requested: '3' } }]
+    const marks: Refused[] = [{ field: 'quantity', key: row.key, line: 1, short: { available: '1', requested: '3', stock: '1' } }]
 
     expect(stillRefused(marks, before, { ...before })).toEqual(marks)
     expect(stillRefused(marks, before, { ...before, warehouseId: 'w-2' })).toEqual([])

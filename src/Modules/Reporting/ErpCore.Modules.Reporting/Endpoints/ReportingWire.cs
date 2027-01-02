@@ -228,6 +228,16 @@ internal static class ReportingWire
             total = DecimalText.Amount(view.Totals.Total),
         },
         reconciliation = Reconciliation(view.Reconciliation),
+        oldAdvances = new
+        {
+            total = DecimalText.Amount(view.OldAdvances.Sum(row => row.Amount)),
+            rows = view.OldAdvances.Select(row => new
+            {
+                customerId = row.CustomerId,
+                customerName = row.CustomerName,
+                amount = DecimalText.Amount(row.Amount),
+            }),
+        },
     };
 
     public static object Dashboard(DashboardView view) => new

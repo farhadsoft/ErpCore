@@ -3,6 +3,7 @@ import { useIntl } from 'react-intl'
 import { LoadError } from '../components/states'
 import { message } from '../i18n/locale'
 import { plainReason } from '../i18n/plainReason'
+import { markSignedIn } from '../kept/store'
 import { getUser, redirectToLogin, type SessionUser } from './session'
 import { announceSession, rememberSession } from './sessionHold'
 
@@ -33,6 +34,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           return
         }
         rememberSession(current)
+        // Signed in again: forms may be kept on this device again, in every tab.
+        markSignedIn(current.userId)
         // A sign-in lands here: the other tabs may now be working for somebody or something else.
         announceSession()
         setUser(current)

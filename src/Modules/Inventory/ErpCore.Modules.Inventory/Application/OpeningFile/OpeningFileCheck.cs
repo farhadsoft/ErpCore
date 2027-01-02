@@ -71,13 +71,31 @@ internal sealed record OpeningBook(
     /// <summary>The pieces <c>Cost</c> is the cost of: the product's in the warehouse, of every value.</summary>
     public decimal ProductQuantity { get; init; }
 
-    /// <summary>The latest live opening of the product in the warehouse, of any value.</summary>
-    public LiveOpening? ProductOpening { get; init; }
+    /// <summary>The latest live opening of the product in the warehouse whose pieces have no value.</summary>
+    public LiveOpening? OpeningWithoutValue { get; init; }
 
     /// <summary>The row names a value and the book holds pieces of the product without one.</summary>
     public bool HasNoValue { get; init; }
 
+    /// <summary>The book holds pieces of the product without a value, whether or not the row names one.</summary>
+    public bool HoldsWithoutValue { get; init; }
+
+    /// <summary>Pieces of the product without a value were sent here and not taken in, whether or not the row names one.</summary>
+    public bool ExpectsWithoutValue { get; init; }
+
     public decimal Today => Quantity + MovedSince;
+
+    /// <summary>The book of a value the product does not have yet: no pieces of its own, and what is true of every value.</summary>
+    public OpeningBook OfNewValue() =>
+        this with
+        {
+            Quantity = 0m,
+            MovedSince = 0m,
+            Opening = null,
+            HasLaterOpening = false,
+            HasNoValue = HoldsWithoutValue,
+            IsNotReceived = ExpectsWithoutValue,
+        };
 }
 
 /// <summary>The books of the file's rows, by warehouse, product and value; a key that is not here has nothing.</summary>
@@ -104,10 +122,11 @@ internal sealed record OpeningCheckedRow(OpeningFileRow Row, string Outcome, Ope
     public LiveOpening? Existing => Outcome == OpeningOutcomes.Existing ? Book.Opening : null;
 
     /// <summary>
-    /// The opening a row that will be added has there already, of its own value or else of the same product. The same paper with a
-    /// later date would book sold goods again, so the screen asks whether they were counted again.
+    /// The opening a row that will be added has there already, of its own value or else of pieces without one, which may have been the
+    /// row's. The same paper with a later date would book sold goods again, so the screen asks whether they were counted again. An
+    /// opening of another value says nothing about this one.
     /// </summary>
-    public LiveOpening? PriorOpening => Outcome == OpeningOutcomes.New ? Book.Opening ?? Book.ProductOpening : null;
+    public LiveOpening? PriorOpening => Outcome == OpeningOutcomes.New ? Book.Opening ?? Book.OpeningWithoutValue : null;
 
     /// <summary>
     /// The file's cost is not the one the book was loaded with, or, for stock that came otherwise, not its average. Only said of a row
@@ -135,26 +154,44 @@ internal static class OpeningFileCheck
 
     private static OpeningCheckedRow Check(OpeningFileRow row, OpeningStockState state)
     {
+        // A row whose warehouse or product is not known has no book yet: it is taken for one to add.
+        var book = row.IsPlaced ? state.BookOf(row.Key) : OpeningBook.Nothing;
         if (row.Errors.Count > 0)
         {
-            return new OpeningCheckedRow(row, OpeningOutcomes.Invalid, OpeningBook.Nothing, row.Errors);
-        }
-
-        var book = state.BookOf(row.Key);
-        var outcome = Outcome(row, book);
-        if (outcome == OpeningOutcomes.New && row.UnitCost <= 0)
-        {
+            // Every fault of the row at once (decision 174), so a missing cost is said beside the others.
             return new OpeningCheckedRow(
-                row,
-                OpeningOutcomes.Invalid,
-                book,
-                [new OpeningRowError(
-                    OpeningFileReader.UnitCost, null, "inventory.opening_row_cost", "Opening stock needs a unit cost greater than zero.",
-                    Typed: row.TypedUnitCost)]);
+                row, OpeningOutcomes.Invalid, OpeningBook.Nothing, LacksCostToo(row, book) ? [.. row.Errors, NoCostWritten(row)] : row.Errors);
         }
 
-        return new OpeningCheckedRow(row, outcome, book, []);
+        var outcome = Outcome(row, book);
+        return outcome == OpeningOutcomes.New && row.UnitCost <= 0
+            ? new OpeningCheckedRow(row, OpeningOutcomes.Invalid, book, [NoCostWritten(row)])
+            : new OpeningCheckedRow(row, outcome, book, []);
     }
+
+    /// <summary>
+    /// A row that is wrong already would be refused for its cost as well once the rest is put right. A cost cell with a fault of its own
+    /// has said so, and a service is not loaded at whatever cost. A quantity that could not be read is taken for pieces to add, unless
+    /// the book holds some.
+    /// </summary>
+    private static bool LacksCostToo(OpeningFileRow row, OpeningBook book)
+    {
+        if (row.UnitCost > 0
+            || row.Errors.Any(error => error.Field == OpeningFileReader.UnitCost || error.Code == OpeningFileReader.ServiceCode))
+        {
+            return false;
+        }
+
+        // The pieces of the product's other values say nothing about the one the row will name, which may be new.
+        var own = row.IsValueUnknown ? book.OfNewValue() : book;
+        return row.Errors.Any(error => error.Field == OpeningFileReader.Quantity)
+            ? own.Quantity == 0
+            : Outcome(row, own) == OpeningOutcomes.New;
+    }
+
+    private static OpeningRowError NoCostWritten(OpeningFileRow row) =>
+        new(OpeningFileReader.UnitCost, null, "inventory.opening_row_cost", "Opening stock needs a unit cost greater than zero.",
+            Typed: row.TypedUnitCost);
 
     private static string Outcome(OpeningFileRow row, OpeningBook book)
     {

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Button, Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components'
 import { useIntl } from 'react-intl'
 import { ForbiddenError } from '../../auth/apiFetch'
@@ -24,13 +24,16 @@ import { useCompanyDate } from '../../today'
 import { useUnsavedChanges } from '../../unsaved'
 import { defaultVatRate, useVatRates } from '../vatRateField'
 import {
+  countPriceParts,
   downloadPriceTemplate,
   loadPriceFile,
   lookPriceFile,
   PriceFileRefusal,
   type PriceFileDraft,
+  type PriceFileParts,
   type PriceFileRow,
   type PriceFileRowError,
+  type PriceFileSize,
 } from './priceFileApi'
 
 /** The server's bound on the body; a larger file is not sent. */
@@ -66,7 +69,6 @@ const REFUSALS: Record<string, MessageKey> = {
   'metadata.import_busy': 'import.refusal.busy',
   'metadata.import_running': 'priceSetting.file.refusal.running',
   'catalog.price_file.no_prices': 'priceSetting.file.refusal.noPrices',
-  'catalog.price_setting.invalid': 'priceSetting.file.refusal.documentLimit',
 }
 
 const BOUNDS: Record<string, MessageKey> = {
@@ -108,6 +110,9 @@ export function PriceFileLoad({ onClose, onLoaded }: { onClose: (unsure: boolean
   const rates = useVatRates(payer === true)
   const { today } = useCompanyDate()
   const [templateFailure, setTemplateFailure] = useState<{ cause: unknown } | null>(null)
+  // Null until it is read, or when it cannot be: the one template is offered then.
+  const [parts, setParts] = useState<PriceFileParts | null>(null)
+  const [counted, setCounted] = useState(0)
   const [file, setFile] = useState<Chosen | null>(null)
   const [fault, setFault] = useState<MessageKey | null>(null)
   const [loading, setLoading] = useState(false)
@@ -146,12 +151,24 @@ export function PriceFileLoad({ onClose, onLoaded }: { onClose: (unsure: boolean
     }
   }
 
-  async function template() {
+  useEffect(() => {
+    if (!mayDownload) return
+    const abort = new AbortController()
+    countPriceParts(abort.signal).then(
+      (read) => !abort.signal.aborted && setParts(read),
+      () => {},
+    )
+    return () => abort.abort()
+  }, [mayDownload, counted])
+
+  async function template(part?: number) {
     setTemplateFailure(null)
     try {
-      await downloadPriceTemplate()
+      await downloadPriceTemplate(part)
     } catch (cause) {
       setTemplateFailure({ cause })
+      // The products became fewer: the buttons were made from an old count.
+      if (cause instanceof ProblemError && cause.code === 'catalog.price_file.part') setCounted((times) => times + 1)
     }
   }
 
@@ -199,6 +216,23 @@ export function PriceFileLoad({ onClose, onLoaded }: { onClose: (unsure: boolean
     return text(Object.hasOwn(HEADERS, problem) ? HEADERS[problem] : 'priceSetting.file.header.unknown', { name })
   }
 
+  /** A file over one document: how large it is, and how to split it. */
+  function tooLarge(size: PriceFileSize): string[] {
+    const lists = number(size.listsPerFile)
+    return [
+      text('priceSetting.file.size', {
+        prices: number(size.prices),
+        rows: number(size.rows),
+        lists: number(size.lists),
+        maxPrices: number(size.maxPrices),
+        maxLists: number(size.maxLists),
+      }),
+      size.rowsPerFile
+        ? text('priceSetting.file.split', { rows: number(size.rowsPerFile), lists })
+        : text('priceSetting.file.splitColumns', { lists }),
+    ]
+  }
+
   /** Why the file was refused as a whole; one line for each thing wrong. */
   function refused(cause: unknown): string[] {
     // The session check's own sentence is English and for nobody to read.
@@ -208,8 +242,13 @@ export function PriceFileLoad({ onClose, onLoaded }: { onClose: (unsure: boolean
       if (cause.code === 'metadata.import_rows_invalid') {
         const all = text('priceSetting.file.rowsRefused', { invalid: number(cause.invalid) })
         const shownRows = cause.rows.length
-        return shownRows < cause.invalid ? [all, text('priceSetting.file.rowsShown', { shown: number(shownRows) })] : [all]
+        return [
+          all,
+          ...(shownRows < cause.invalid ? [text('priceSetting.file.rowsShown', { shown: number(shownRows) })] : []),
+          ...(cause.size ? tooLarge(cause.size) : []),
+        ]
       }
+      if (cause.code === 'catalog.price_file.too_large' && cause.size) return tooLarge(cause.size)
       if (cause.code === 'metadata.import_limit_exceeded') {
         const bound = cause.bound
         return bound && Object.hasOwn(BOUNDS, bound.name)
@@ -224,6 +263,8 @@ export function PriceFileLoad({ onClose, onLoaded }: { onClose: (unsure: boolean
   /** The template is the "today's prices" file, so a refused download reads as that link's does. */
   function templateRefused(cause: unknown): string {
     if (cause instanceof ProblemError && cause.status === 413) return text('export.tooLarge')
+    // Only the download answers this, and it is no PriceFileRefusal.
+    if (cause instanceof ProblemError && cause.code === 'catalog.price_file.part') return text('priceSetting.file.refusal.part')
     const heavy = heavyReadRefusal(cause)
     return heavy ? text(heavy) : refused(cause).join(' ')
   }
@@ -341,11 +382,35 @@ export function PriceFileLoad({ onClose, onLoaded }: { onClose: (unsure: boolean
                   )}
                   {mayDownload && (
                     <>
-                      <p className="import-link">
-                        <Button className="link-button" isDisabled={loading} onPress={() => void template()}>
-                          {text('import.template')}
-                        </Button>
-                      </p>
+                      {parts && parts.files > 1 ? (
+                        <>
+                          <p>
+                            {text('priceSetting.file.parts', {
+                              count: number(parts.products),
+                              rows: number(parts.rowsPerFile),
+                              files: number(parts.files),
+                            })}
+                          </p>
+                          <p className="opening-templates">
+                            {Array.from({ length: parts.files }, (_, index) => index + 1).map((part) => (
+                              <Button
+                                key={part}
+                                className="journal-button"
+                                isDisabled={loading}
+                                onPress={() => void template(part)}
+                              >
+                                {text('priceSetting.file.part', { part: number(part), files: number(parts.files) })}
+                              </Button>
+                            ))}
+                          </p>
+                        </>
+                      ) : (
+                        <p className="import-link">
+                          <Button className="link-button" isDisabled={loading} onPress={() => void template()}>
+                            {text('import.template')}
+                          </Button>
+                        </p>
+                      )}
                       <p className="muted import-hint">{text('priceSetting.file.templateHint')}</p>
                       {templateFailure && (
                         <p role="alert" className="error">
@@ -402,6 +467,7 @@ export function PriceFileLoad({ onClose, onLoaded }: { onClose: (unsure: boolean
                         <thead>
                           <tr>
                             <th>{text('import.column.row')}</th>
+                            <th>{text('journal.column.product')}</th>
                             <th>{text('import.column.reason')}</th>
                           </tr>
                         </thead>
@@ -411,10 +477,15 @@ export function PriceFileLoad({ onClose, onLoaded }: { onClose: (unsure: boolean
                               <td className="import-number" data-label={text('import.column.row')}>
                                 {row.row}
                               </td>
+                              <td data-label={text('journal.column.product')}>
+                                {[row.productCode, row.productName].filter(Boolean).join(' · ')}
+                              </td>
                               <td className="import-reasons">
                                 {row.errors.map((error, index) => (
                                   <div key={index}>
-                                    {error.column ? <b>{`${text('import.columnNumber', { number: error.column })}: `}</b> : null}
+                                    {error.column ? (
+                                      <b>{`${error.header || text('import.columnNumber', { number: error.column })}: `}</b>
+                                    ) : null}
                                     {rowError(error, row.row)}
                                   </div>
                                 ))}

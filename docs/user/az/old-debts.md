@@ -38,15 +38,16 @@ Cavab itərsə, təkrar eyni açarla gedir və borclar iki dəfə yazılmır; si
 Borc çox olanda onları Excel (xlsx) və ya CSV faylından yükləyin: ən çoxu 2 000 sətir, 2 MB. `payments.opening` icazəsi lazımdır; bəzi mağazalarla məhdud üzv yükləyə bilmir.
 
 1. **Pul vəsaitləri > Başlanğıc pul və borclar** açın. **Müştərilərin bizə borcu** bölməsində **Müştəri borclarını fayldan yüklə** basın.
-2. **Şablonu endir** basın və doldurun, ya da köhnə proqramdan çıxardığınız öz faylınızı götürün (proqram sütun adını tanımasa, hansının nə olduğunu soruşur, 3-cü addıma baxın). Bir sətir bir borcdur: **Müştəri** və ya **VÖEN**, **Məbləğ**. Köhnə sənədin **Nömrə** və **Tarix** xanaları yazılıbsa, hər sənəd ayrıca yazılır; **Ödəniş müddəti** məcburi deyil. Məbləği minlik ayırıcısız yazın (1250 və ya 1250,40): 1.250 kimi tək nöqtə və ya vergüldən sonra üç rəqəm qəbul edilmir. Nömrə və tarix ikisi də boşdursa, sətir müştərinin bütün borcudur: "Köhnə borc" nömrəsi və başlanğıc tarixindən bir gün əvvəlki tarix alır. Ekran bunu yazmazdan əvvəl deyir.
-3. **Fayl seç** basın. Fayl dərhal yoxlanır, heç nə yazılmır. Cədvəldə hər sətir və onun bütün səhvləri görünür. Məbləği boş və ya 0 olan sətir ötürülür, yükləmədən əvvəlki sual onu buraxılan sətirlər arasında sayır. Sıfırdan az məbləğ müştərinin borcu deyil: sətri çıxarın. Bu pulu ona qaytaracaqsınızsa, eyni səhifənin **Təchizatçılara borcumuz** bölməsində əl ilə daxil edin (tərəfin kartında təchizatçı rolu olmalıdır). Müştəri hələ göndərilməmiş mal üçün qabaqcadan ödəyibsə, ora yazmayın; mühasibinizdən soruşun.
-   - Proqram sütun adını tanımasa, [hansı sütun nədir](products.md#hansı-sütun-nədir) deyə soruşur; fayl adının yanındakı **Sütunları dəyiş** eyni cədvəli açır. Ad və ya VÖEN sütunu və məbləğ sütunu lazımdır, qalanları **Yüklənmir** edilə bilər. Sonra **Yoxla (sətir sayı: n)** basın. Seçdikləriniz növbəti müştəri borcları faylı üçün yadda qalır.
+2. **Şablonu endir** basın və doldurun, ya da köhnə proqramdan çıxardığınız öz faylınızı götürün (proqram sütun adını tanımasa, hansının nə olduğunu soruşur, 3-cü addıma baxın). Bir sətir bir borcdur: **Müştəri** və ya **VÖEN**, **Məbləğ**. Köhnə sənədin **Nömrə** və **Tarix** xanaları yazılıbsa, hər sənəd ayrıca yazılır; **Ödəniş müddəti** məcburi deyil. Məbləği 1250 və ya 1250,40 kimi yazın. Hər iki işarə olanda, sonuncudan sonra düz iki rəqəm varsa, məbləğ də oxunur: 1.250,00. 1.250 kimi tək nöqtə və ya vergüldən sonra üç rəqəm qəbul edilmir. Nömrə və tarix ikisi də boşdursa, sətir müştərinin bütün borcudur: "Köhnə borc" nömrəsi və başlanğıc tarixindən bir gün əvvəlki tarix alır. Ekran bunu yazmazdan əvvəl deyir.
+3. **Fayl seç** basın. Fayl dərhal yoxlanır, heç nə yazılmır. Cədvəldə hər sətir və onun bütün səhvləri görünür. Məbləği boş və ya 0 olan sətir ötürülür, yükləmədən əvvəlki sual onu buraxılan sətirlər arasında sayır. Sıfırdan az məbləğ müştərinin borcu deyil: sətri çıxarın. Bu pulu ona qaytaracaqsınızsa, eyni səhifənin **Təchizatçılara borcumuz** bölməsində əl ilə daxil edin (tərəfin kartında təchizatçı rolu olmalıdır). Müştəri hələ göndərilməmiş mal üçün qabaqcadan ödəyibsə, ora yox, **Müştərilərin avansları** bölməsinə yazın ([necə](#müştərilərin-başlamazdan-əvvəl-ödədiyi-avanslar)).
+   - Proqram sütun adını tanımasa, [hansı sütun nədir](products.md#hansı-sütun-nədir) deyə soruşur; fayl adının yanındakı **Sütunları dəyiş** eyni cədvəli açır. Ad və ya VÖEN sütunu və məbləğ sütunu lazımdır, qalanları **Yüklənmir** edilə bilər. Yalnız VÖEN sütunu seçilibsə, ekran ad üçün sütun seçilmədiyini yazır; belə halda VÖEN-i olmayan sətir yüklənməyən sütunların adını göstərir. Tarixi olub nömrəsi olmayan sətir də belə edir. Sonra **Yoxla (sətir sayı: n)** basın. Seçdikləriniz növbəti müştəri borcları faylı üçün yadda qalır.
    - "Saldo" sütununda həm müştərinin sizə borcu, həm də sizin ona borcunuz ola bilər, ona görə proqram onu özü məbləğ saymır: məbləğdirsə, **Məbləğ** seçin. Debet və kredit sütunları bir-birindən çıxılmır.
    - Sütun adlarından yuxarıdakı başlıq və yekun sətri yüklənmir. Yoxlama hansı sətirlərin buraxıldığını yazır, yükləmədən əvvəlki sual da onu təkrar edir.
-4. Səhv varsa, faylı düzəldin və yenidən seçin. **Yüklə** yalnız səhvsiz fayl üçün işləyir. Fayldakı müştərilər proqramda yoxdursa, bir sətir onların sayını yazır; yanındakı **Müştəriləri fayldan yüklə** (`parties.write` icazəsi) onları əlavə edir və borc faylı yenidən yoxlanır.
+4. Səhv varsa, faylı düzəldin və yenidən seçin. **Yüklə** yalnız səhvsiz fayl üçün işləyir. Fayldakı müştərilər proqramda yoxdursa, bir sətir onların sayını yazır; yanındakı **Müştəriləri fayldan yüklə** (`parties.write` icazəsi) onları əlavə edir və borc faylı yenidən yoxlanır. Həmin fayl özü oxunur, onu yenidən seçmək lazım deyil. VÖEN-i eyni olan, VÖEN yoxdursa, adı və telefonu eyni olan sətirlərdən bir kart yaradılır və yalnız çatışmayan müştərilər əlavə olunur. Bir VÖEN üçün iki fərqli ad səhv sayılır.
+   - Sətirdəki VÖEN heç kimdə yoxdursa, amma ad kimdəsə varsa, sətir bu adın kimə aid olduğunu və müştəriləri görmək icazəniz (`parties.read`) varsa, kartdakı VÖEN-i yazır. Faylda VÖEN-i düzəldin.
 5. **Yüklə** basın və təsdiqləyin.
 
-**Gözlənilən nəticə:** ya bütün borclar yazılır, ya heç biri. Ekran yazılan borcların sayını və cəmini göstərir: cəmi köhnə proqramdakı cəmlə tutuşdurun. Cavab itərsə, faylı dəyişmədən **Yüklə** basın: borclar iki dəfə yazılmır.
+**Gözlənilən nəticə:** ya bütün borclar yazılır, ya heç biri. Ekran yazılan borcların sayını və cəmini göstərir: cəmi köhnə proqramdakı cəmlə tutuşdurun. Böyük faylın yüklənməsi bir qədər çəkə bilər; ekran beş dəqiqəyədək gözləyir. Cavab itərsə, faylı dəyişmədən **Yüklə** basın: borclar iki dəfə yazılmır.
 
 Təchizatçılara borc da eyni qayda ilə yüklənir: [Təchizatçılara ilkin borclar](supplier-payments.md#təchizatçılara-ilkin-borclar).
 
@@ -54,9 +55,8 @@ Təchizatçılara borc da eyni qayda ilə yüklənir: [Təchizatçılara ilkin b
 
 Hər yazılmış borcda müştəri, köhnə sənədin nömrəsi, sənədin tarixi, ödəniş müddəti, **Borc**, **Ödənilib** və **Qalıq** görünür. Qalığın cəmi yuxarıdadır.
 
-- Ödəniş müddətinin yanında **Gecikmiş** yazılır: müddət şirkətin bu günündən əvvəldirsə və qalıq varsa. Bu yalnız işarədir: borca heç nə əlavə olunmur.
+- Ödəniş müddətinin yanında **Gecikmiş** yazılır: müddət şirkətin bu günündən əvvəldirsə və qalıq varsa. Ödəniş müddəti olmayan borc paneldə və debitor borcları hesabatında olduğu kimi sənədin tarixindən sayılır. Bu yalnız işarədir: borca heç nə əlavə olunmur.
 - Hələ jurnalda olmayan borcda "Hələ jurnalda deyil" və ya "Jurnala yazılmayıb" yazılır və düymə yoxdur. Gözləyin və ya mühasibdən hesabı düzəltməyi və **Hesabatlar > Jurnala yazılmayan əməliyyatlar** bölməsində yenidən göndərməyi xahiş edin.
-- Ödəniş müddəti olmayan borc burada heç vaxt **Gecikmiş** işarələnmir, amma panel onu sənədin tarixindən gecikmiş sayır, debitor borcları hesabatı da həmin tarixdən yaşlandırır.
 - Ən köhnə sənəd birincidir. Tam ödənilmiş borc sonuncudur.
 
 ## Müştərinin bütün borcunu bir məbləğlə almaq
@@ -112,10 +112,51 @@ Məhdudiyyətlər:
 - Başlanğıc tarixi bağlı dövrdədirsə, heç nə yazılmır və ləğv olmur. Mesaj əvvəlcə bağlanma tarixini geri çəkməyi deyir.
 - Köhnə borc durarkən başlanğıc tarixi dəyişmir.
 
+## Müştərilərin başlamazdan əvvəl ödədiyi avanslar
+
+Avans müştərinin köhnə proqramda ödədiyi, malını isə hələ almadığı puldur. **Mühasib hesabları təsdiqləyənə qədər həqiqi avansları daxil etməyin.**
+
+Onları yuxarıdakı şirkətlər və şəxslər yaza bilər. Hesablar planında müştərilərin avansları üçün hesab da olmalıdır: Ukrayna şirkəti onu əvvəlcə mühasiblə birlikdə təyin edir.
+
+1. **Pul vəsaitləri > Başlanğıc pul və borclar** açın və **Müştərilərin avansları** bölməsini tapın.
+2. **+ Avans əlavə et** basın. Müştərini seçin və məbləği yazın. **Köhnə sənədin nömrəsi** və **Sənədin tarixi** boş qala bilər. Bir müştərinin nömrəsiz bir avansı ola bilər.
+3. **Yadda saxla** basın: ya bütün sətirlər yazılır, ya heç biri; səhv sətirlərin hamısı göstərilir.
+
+**Gözlənilən nəticə:** avans siyahıdadır. Kassa və bank dəyişmir: bu pul artıq başlanğıc pulun içindədir. **Satış > Ödəniş qəbzləri** səhifəsində **Sifarişlər üzrə alınmış pul** tabı onu sifarişlərdən sonra göstərir.
+
+Düzəltmək üçün avansın yanında **Ləğv et** basın, səbəbi yazın və təsdiqləyin. Sonra onu yenidən yazın. Başlanğıc tarixi bağlı dövrdədirsə, ləğv olmur; avans durarkən başlanğıc tarixi dəyişmir. Qaimə ödənilmiş və ya bir hissəsi qaytarılmış avans da ləğv olunmur: əvvəlcə onu ləğv edin. Mesaj həmin qaimələri və günləri göstərir.
+
+### Qaiməni avansdan ödəmək
+
+Ödənişi ləğv etmək hüququ lazımdır (`payments.reverse`: Administrator və Mühasib). Yalnız bəzi anbarlarda işləyən istifadəçi bunu edə bilmir.
+
+1. Həmin müştərinin təsdiqlənmiş qaiməsini açın. Qaimə üzrə borc varsa və avansdan pul qalıbsa, qaimədə **Bu müştərinin köhnə proqramdan avansı var. Qalıb:** və məbləğ yazılır.
+2. **Köhnə avansdan ödə** basın. Avans birdən çoxdursa, birini seçin. Məbləğ özü yazılır: avansın qalığı, qaimənin borcu ondan azdırsa, həmin borc. Daha az məbləğ yaza bilərsiniz.
+3. Yadda saxlayın.
+
+**Gözlənilən nəticə:** qaimənin borcu həmin məbləğ qədər azalır, qaimədə **köhnə avansdan ödənilib** sətri nömrə, məbləğ və tarixlə görünür. Kassa, bank və günün yekunu dəyişmir. Tarix bu gündür; qaimənin və ya avansın son istifadəsinin tarixi daha sonradırsa, həmin tarixdir.
+
+Bunu geri almaq üçün həmin sətrin yanında **Geri götür** basın və səbəbi yazın. Qaimə üzrə borc yenidən yaranır, pul avansa qayıdır; onu yenidən, həmin qaimədə də istifadə etmək olar. Bu qaimə üzrə müştəriyə pul qaytarılıbsa, əvvəlcə onu ləğv edin.
+
+**Qalıq harada görünür:** **Müştərilərin avansları** bölməsində **Qalıb** və **İstifadə olunub** sütunlarında; müştərinin borcunda **Köhnə proqramdakı avansdan qalıb** sətrində; **Sifarişlər üzrə alınmış pul** tabında; [debitor borcları hesabatında](reports.md) cədvəlin altında. Bu pul borcdan özü çıxılmır. Yalnız bəzi anbarlarda işləyən istifadəçi onu görmür.
+
+### Avansın pulunu qaytarmaq
+
+Müştəri mal yox, pulunu istəyəndə. Pul qaytarmaq hüququ (`payments.refund`) və bu səhifəyə giriş lazımdır. Yalnız bəzi anbarlarda işləyən istifadəçi bunu edə bilmir.
+
+1. **Pul vəsaitləri > Başlanğıc pul və borclar** səhifəsində **Müştərilərin avansları** bölməsini açın. Avansın yanında **Pulu qaytar** basın. Düymə avansda pul qaldıqca görünür.
+2. Üsulu, kassa birdən çoxdursa, kassanı da seçin. Köhnə proqramda pulun necə ödənildiyi bilinmir, ona görə nağd qaytarmaq üçün ödənişi ləğv etmək hüququ da lazımdır (`payments.reverse`: Administrator və Mühasib). Bu hüquq yoxdursa, pulu kart və ya bank ilə qaytarın.
+3. Məbləği (ən çoxu qalıq qədər) və səbəbi yazın. Səbəbdə şəxsi məlumat yazmayın.
+4. **Pulu qaytar** basın.
+
+**Gözlənilən nəticə:** **Qalıb** həmin məbləğ qədər azalır, avansda **Qaytarılıb** sətri tarix, üsul və məbləğlə görünür. Pul kassadan və ya bankdan çıxır və günün yekununa düşür. **Satış > Ödəniş qəbzləri** onu **Köhnə avans** və nömrəsi ilə göstərir. Tarix bu gündür; avansın son istifadəsi və ya qaytarılması daha sonrakı gündədirsə, həmin gündür.
+
+Səhvən yazılıbsa, həmin sətrin yanında **Ləğv et** basın və səbəbi yazın (`payments.reverse`). Pul yenidən avansda olur. Pul həqiqətən müştəriyə verilibsə, onu ləğv etməyin.
+
 ## Kitablarda nə olur
 
 Hər borc başlanğıc tarixi ilə yazılır: debitor borcları açılış qalıqlarına qarşı, `000` hesabı. Bu hesab mühasibin təsdiqini gözləyir: təsdiqdən əvvəl həqiqi şirkət məlumatı daxil etməyin ([Başlanğıc pulun mühasibat uçotu](posting-reference.md#başlanğıc-pul)). Debitor borcları hesabatı, panel və ay sonu yoxlaması bunu sayır. Hesabat müştəriləri göstərir, ayrı-ayrı borcları yox.
 
 ## Mənbələr
 
-`src/Web/erpcore-web/src/tills/OpeningDebts.tsx` və `OpeningMoney.tsx`; `CustomerDebts.tsx`; `PaymentDialog.tsx`; `OpeningDebtEndpoints.cs`; `OpeningDebtService.cs`.
+`src/Web/erpcore-web/src/tills/OpeningDebts.tsx` və `OpeningMoney.tsx`; `CustomerDebts.tsx`; `PaymentDialog.tsx`; `OpeningDebtEndpoints.cs`; `OpeningDebtService.cs`; `OpeningAdvances.tsx`; `OpeningAdvanceEndpoints.cs`; `OpeningAdvanceService.cs`; `OldAdvanceMoney.tsx`; `OldAdvanceDialog.tsx`; `OpeningAdvanceUses.cs`; `AdvanceGiveBack.tsx`; `OpeningAdvanceGiveBacks.cs`.

@@ -62,9 +62,10 @@ export function useRecordRefusal(): { text: (cause: unknown) => string; fields: 
     const list = uses
       .map(({ kind, documents, more }) => {
         const named = documents
-          .map(({ number, date, warehouse }) =>
-            number ?? [date && formatDate(date, format), warehouse && `(${warehouse})`].filter(Boolean).join(' '),
-          )
+          .map(({ number, date, warehouse, marked }) => {
+            const about = [!number && warehouse, marked && intl.formatMessage(message('journal.legend.marked'))].filter(Boolean).join(', ')
+            return [number ?? (date && formatDate(date, format)), about && `(${about})`].filter(Boolean).join(' ')
+          })
           .filter(Boolean)
           .join(', ')
         const name = intl.formatMessage(message(UNIT_USES[kind].name))
@@ -73,8 +74,8 @@ export function useRecordRefusal(): { text: (cause: unknown) => string; fields: 
       })
       .join('; ')
     const removable = uses.every((use) => UNIT_USES[use.kind].removable)
-    // A use with no document listed is one the member cannot see: there is no “there” to send them to.
-    const remove = uses.every((use) => use.documents.length > 0) ? 'unitUse.removeThere' : 'unitUse.removeUnseen'
+    // Some are not the member's to see: no “there” to send them to, so they are told to ask, at once and not at the next try.
+    const remove = uses.every((use) => use.documents.length > 0 && !use.unseen) ? 'unitUse.removeThere' : 'unitUse.removeUnseen'
     return [
       intl.formatMessage(message('unitUse.lead'), { list }),
       intl.formatMessage(message(removable ? remove : 'unitUse.newProduct')),

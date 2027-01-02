@@ -213,6 +213,14 @@ public sealed class ClosedUntilTests(PostgresFixture postgres) : IAsyncLifetime,
             Assert.Equal(code, await SalesHarness.CodeOf(refused));
             Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
             Assert.Equal("draft", (await InvoiceAsync(company, id)).GetProperty("status").GetString());
+            var problem = await refused.Content.ReadFromJsonAsync<JsonElement>(Ct);
+            Assert.Equal(Text(Closed), problem.GetProperty("closedUntil").GetString());
+            if (id == noteId)
+            {
+                // Decision 174 (ERPCO-1070): which document, of what date, and what to do.
+                Assert.Contains($"The credit note of {Text(Before)} was not posted", problem.GetRawText(), StringComparison.Ordinal);
+                Assert.Contains("mark this one for deletion", problem.GetRawText(), StringComparison.Ordinal);
+            }
         }
 
         Assert.Equal(stock, await company.StockAsync(warehouse, product));

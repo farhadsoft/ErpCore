@@ -1,6 +1,7 @@
 using ErpCore.Infrastructure.Authorization;
 using ErpCore.Infrastructure.Http;
 using ErpCore.Infrastructure.Idempotency;
+using ErpCore.Modules.Catalog.Contracts;
 using ErpCore.Modules.Inventory.Infrastructure;
 using ErpCore.Modules.Inventory.Application;
 using ErpCore.Modules.Inventory.Contracts;
@@ -140,7 +141,7 @@ internal static class InventoryEndpoints
             .Idempotent<StockDocumentDetail>("inventory", Cancelled)
             .WithSummary("Cancels a posted goods receipt by reversal movements")
             .WithDescription("The body is { reason } (1 to 500 characters, inventory.request_invalid otherwise); the Idempotency-Key header is optional. The stock is taken back by receipt_cancel movements dated today in the company's time zone, at the value the stock still holds of the receipt (what has been sold since keeps its cost), and the ledger books Dr GRNI (531) the receipt's cost, Cr inventory (205) the value taken out, and the difference to cost of goods sold (701). The document and its number stay, with cancelledAt, cancelledBy, cancelReason and reversalDocumentId set, and the answer is the document with lines and reversalLines. "
-                + "It is refused (409) when the document is already cancelled (inventory.cancel_already_cancelled), is not a posted receipt (inventory.cancel_not_receipt), has fewer of its goods in stock than it received (inventory.cancel_not_enough_stock, with received and available), was counted in the warehouse after it (inventory.cancel_counted_after), has a journal entry that was reversed (inventory.cancel_entry_reversed), has a debt that is paid at least in part (inventory.cancel_paid), has stock on hand with no value to take out (inventory.cancel_no_value) or its supplier's debt cannot be found (inventory.cancel_debt_unknown), or when the books are closed up to today (inventory.cancel_period_closed, with closedUntil). Every product at fault is named under products. Nothing is written when it is refused.");
+                + "It is refused (409) when the document is already cancelled (inventory.cancel_already_cancelled), is not a posted receipt (inventory.cancel_not_receipt), has fewer of its goods in stock than it received (inventory.cancel_not_enough_stock, with received and available), was counted in the warehouse after it (inventory.cancel_counted_after), has a journal entry that was reversed (inventory.cancel_entry_reversed), has a debt that is paid at least in part (inventory.cancel_paid; for a caller with payments.out it names the payments to reverse, newest first, under payments with id, number and date, at most 20, and how many there are in all under paymentCount), has stock on hand with no value to take out (inventory.cancel_no_value) or its supplier's debt cannot be found (inventory.cancel_debt_unknown), or when the books are closed up to today (inventory.cancel_period_closed, with closedUntil). Every product at fault is named under products. Nothing is written when it is refused.");
 
         group.MapGet("/documents", async (
                 string? kind,
@@ -330,6 +331,19 @@ internal static class InventoryEndpoints
             .ScopeOpen("decision 4: the quantity of any warehouse, the split by series and state only for the member's own; no cost")
             .WithSummary("The quantity on hand of up to 100 products, per warehouse")
             .WithDescription("Repeat `productId` for each product, 1 to 100 different ids; `warehouseId` keeps one warehouse. Only quantities that are not zero are listed, reserved goods included, as decimal strings; an unknown product gives no row. A row of which some is of a series or not New also has `parts` (characteristic, state, canBeSold and quantity, adding up to the row) and `sellableQuantity`, the quantity in states that may be sold, reservations not taken off; for a member limited to locations, only rows of their own warehouses have them. No cost is in the answer.");
+
+        group.MapGet("/stock/goods", async (Guid warehouseId, IInventoryService inventory, CancellationToken cancellationToken) =>
+            {
+                var result = await inventory.WarehouseGoodsAsync(warehouseId, cancellationToken);
+                return result.IsSuccess
+                    ? Results.Ok(result.Value.Select(InventoryWire.WarehouseGoods))
+                    : InventoryProblems.Failure(result.Error!);
+            })
+            .RequirePermission(InventoryPermissions.Read)
+            .RequirePermission(CatalogPermissions.Read)
+            .ScopeFiltered()
+            .WithSummary("Everything that lies in one warehouse, with names: the goods of a stock count")
+            .WithDescription("One row per product whose quantity in `warehouseId` is not zero, reserved goods included, as decimal strings, with its code, name and unit; not paged. A switched-off product that is still in stock is listed. A row of which some is of a series or not New also has `parts` and `sellableQuantity`, as in `/stock`. A member limited to locations may name only their own warehouses; another is 403 access.out_of_scope. No cost is in the answer.");
 
         group.MapGet("/stock/characteristics", async (
                 Guid[] productId,
@@ -524,7 +538,9 @@ internal static class InventoryEndpoints
                 + "counted against, unless its line says recounted: true. In a company that uses characteristics (a series, say) a line of a "
                 + "product that tracks one has characteristicId, or characteristic with the text, which adds a value the product does not have; "
                 + "a product and its value are one line, and each value keeps its own book quantity. A line without one counts only goods the "
-                + "books hold without a value, and the post takes it only down (inventory.characteristic_required). A version query that is not the stored one is refused with "
+                + "books hold without a value, and the post takes it only down (inventory.characteristic_required). A save with faulty lines is "
+                + "refused once for all of them, here and on POST /counts: each is listed in lineFaults with its number from 1 in what was sent, "
+                + "its field and its code; quantities that are no decimal are refused before the rest, named in errors only. A version query that is not the stored one is refused with "
                 + "inventory.count_stale, and a posted count refuses a change with inventory.count_posted.");
 
         group.MapPost("/counts/{id:guid}/post", async (
@@ -629,14 +645,14 @@ internal static class InventoryEndpoints
             .RequirePermission(InventoryPermissions.Read)
             .ScopeFiltered()
             .WithSummary("Lists the receipts and transfers that are saved and not posted, newest first, in keyset pages")
-            .WithDescription("Filters: `kind` (receipt or transfer) and `warehouseId` (either side of a transfer). A draft has no number, moves no stock and is in no other list or report. `savedOn` is the day of the last save, `ageDays` the days since the first one, and `old` is true after 30; nothing removes a draft by itself. Drafts marked for deletion are listed with deletionMarked. `totalCost`, of a receipt, is left out without inventory.cost.read. A member limited to locations sees the drafts of their own warehouses only.");
+            .WithDescription("Filters: `kind` (receipt or transfer) and `warehouseId` (either side of a transfer). A draft has no number, moves no stock and is in no other list or report. `savedOn` is the draft's date: the one a receipt was saved with (`documentDate`), and for a transfer the day of the last save. `ageDays` the days since the first one, and `old` is true after 30; nothing removes a draft by itself. Drafts marked for deletion are listed with deletionMarked. `totalCost`, of a receipt, is left out without inventory.cost.read. A member limited to locations sees the drafts of their own warehouses only.");
 
         group.MapGet("/documents/drafts/count", async (IStockDocumentService documents, CancellationToken cancellationToken) =>
                 Results.Ok(new { count = await documents.CountDraftsAsync(cancellationToken) }))
             .RequirePermission(InventoryPermissions.Read)
             .ScopeFiltered()
             .WithSummary("Counts the receipts and transfers that are saved and not posted")
-            .WithDescription("Drafts marked for deletion are not counted. A draft has no document date until it is posted, so the count is of all of them. A member limited to locations gets the count of their own warehouses.");
+            .WithDescription("Drafts marked for deletion are not counted. The count takes no period: it is of every such draft, whatever its date. A member limited to locations gets the count of their own warehouses.");
 
         group.MapPost("/documents/drafts", async (
                 StockDraftBody body,
@@ -656,7 +672,7 @@ internal static class InventoryEndpoints
             .ScopeFiltered()
             .Idempotent<StockDraftView>("inventory", DraftCreated)
             .WithSummary("Saves a receipt or a transfer to go on with later")
-            .WithDescription("The body is { kind, warehouseId, targetWarehouseId, supplierId, supplierDocumentNumber, comment, employeeId, lines: [{ productId, quantity, unitCost, stateId, characteristicId, characteristic }] }; quantity and unitCost are decimal strings and may be missing. A value no document could hold is refused, and so is a cost or a sum of quantities above 99,999,999, every fault at once: `errors` points at each field and `faults` names the line, the product and the rule. Without employeeId it is the signed-in user's own. An Idempotency-Key header makes a retry replay the same draft.");
+            .WithDescription("The body is { kind, warehouseId, targetWarehouseId, supplierId, supplierDocumentNumber, documentDate, comment, employeeId, lines: [{ productId, quantity, unitCost, stateId, characteristicId, characteristic }] }; quantity and unitCost are decimal strings and may be missing. `documentDate` (yyyy-MM-dd) is a receipt's date, the company's today when it is missing: a future day, a day before 2000, a date on a transfer and, for a member limited to locations, any day but today are refused. A value no document could hold is refused, and so is a cost or a sum of quantities above 99,999,999, every fault at once: `errors` points at each field and `faults` names the line, the product and the rule. Without employeeId it is the signed-in user's own. An Idempotency-Key header makes a retry replay the same draft.");
 
         group.MapGet("/documents/drafts/{id:guid}", async (
                 Guid id, IStockDocumentService documents, ICostAccess costs, CancellationToken cancellationToken) =>

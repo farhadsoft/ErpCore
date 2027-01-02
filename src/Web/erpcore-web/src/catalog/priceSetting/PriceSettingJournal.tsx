@@ -14,16 +14,14 @@ import { CommentText } from '../../journal/CommentText'
 import { PeriodPopover } from '../../journal/JournalFilters'
 import type { JournalActions } from '../../journal/JournalToolbar'
 import { JournalView, type JournalColumn } from '../../journal/JournalView'
-import type { PeriodChoice } from '../../journal/period'
+import { periodRange, previousQuarterStart, type PeriodChoice } from '../../journal/period'
 import type { RowState } from '../../journal/StatusMark'
 import { seenCount, useJournal } from '../../journal/useJournal'
 import { useMemberNames } from '../../journal/useMemberNames'
-import { usePeriodRange } from '../../today'
+import { useCompanyToday } from '../../today'
 import { deletePriceDocument, listPriceDocuments, type PriceDocumentRow, type PriceDocumentStatus } from './api'
 import { PriceFileLoad } from './PriceFileLoad'
 import { PRICE_FILE } from './priceFileApi'
-
-const THIS_QUARTER: PeriodChoice = { kind: 'preset', preset: 'thisQuarter' }
 
 export const STATE_OF: Record<PriceDocumentStatus, RowState> = { draft: 'draft', posted: 'posted', unposted: 'cancelled' }
 
@@ -52,12 +50,16 @@ export function PriceSettingJournal({
   const mayLoad = can(user, 'catalog.write')
   const mayDownload = can(user, 'catalog.read') && can(user, 'reporting.export')
   const [importing, setImporting] = useState(false)
-  const [period, setPeriod] = useState<PeriodChoice>(THIS_QUARTER)
+  // `null` is the list's own period: from the previous quarter with no end, because prices are prepared ahead and a document
+  // dated tomorrow or last month must not drop out of it (ERPCO-1089, decision 230).
+  const [chosen, setChosen] = useState<PeriodChoice | null>(null)
+  const today = useCompanyToday()
+  const period: PeriodChoice = chosen ?? { kind: 'range', from: previousQuarterStart(today), to: '' }
   const [status, setStatus] = useState<PriceDocumentStatus | ''>('')
   const [selected, setSelected] = useState<string | null>(null)
   const [deleting, setDeleting] = useState<PriceDocumentRow | null>(null)
   const [deleteError, setDeleteError] = useState<Said | null>(null)
-  const range = usePeriodRange(period)
+  const range = periodRange(period, today)
 
   // The server answers the whole period at once, so the status is filtered here.
   const journal = useJournal<PriceDocumentRow>(
@@ -115,7 +117,7 @@ export function PriceSettingJournal({
     { label: 'journal.column.comment', cell: (row) => (row.comment ? <CommentText text={row.comment} /> : missing) },
   ]
 
-  const filtered = status !== '' || JSON.stringify(period) !== JSON.stringify(THIS_QUARTER)
+  const filtered = status !== '' || chosen !== null
 
   return (
     <>
@@ -127,7 +129,7 @@ export function PriceSettingJournal({
         selected={current && nameOf(current)}
         filters={
           <>
-            <PeriodPopover value={period} onChange={setPeriod} />
+            <PeriodPopover value={period} onChange={setChosen} />
             <label>
               {t('journal.filter.status')}
               <select value={status} onChange={(event) => setStatus(event.target.value as PriceDocumentStatus | '')}>
@@ -161,7 +163,7 @@ export function PriceSettingJournal({
         onRetry={journal.reload}
         filtered={filtered}
         onClear={() => {
-          setPeriod(THIS_QUARTER)
+          setChosen(null)
           setStatus('')
         }}
         hint="journal.hint.open"

@@ -12,11 +12,12 @@ import { message, type MessageKey } from '../i18n/locale'
 import { inSentence, type Said } from '../i18n/useProblemTitle'
 import { addDecimals, totalsByCurrency } from '../journal/decimal'
 import { useMemberNames } from '../journal/useMemberNames'
-import { ProblemError } from '../metadata/api'
+import { ProblemError, type PaymentName } from '../metadata/api'
 import type { useRecordSummaries } from '../metadata/useRecordNames'
 import { quantityText } from '../reporting/quantityText'
 import { ActionKeys, answerLost } from '../sales/actionKeys'
 import { cancelReceipt, getStockDocument, type StockDocument } from './api'
+import type { OpenItem } from './StockPostingForm'
 import { useInventoryFailure } from './useInventoryFailure'
 import { withTrace } from './withTrace'
 
@@ -40,12 +41,14 @@ export function CancelReceiptButton({
   document,
   products,
   warehouse,
+  openItem,
   onChange,
 }: {
   document: StockDocument
   products: Products
   /** The receipt's warehouse by name, when the list of warehouses holds it. */
   warehouse?: string
+  openItem?: OpenItem
   onChange: (document: StockDocument) => void
 }) {
   const intl = useIntl()
@@ -83,6 +86,7 @@ export function CancelReceiptButton({
           document={document}
           products={products}
           warehouse={warehouse}
+          openItem={openItem}
           onCancelled={onChange}
           onClose={close}
         />
@@ -98,12 +102,14 @@ function CancelReceiptDialog({
   document,
   products,
   warehouse,
+  openItem,
   onCancelled,
   onClose,
 }: {
   document: StockDocument
   products: Products
   warehouse?: string
+  openItem?: OpenItem
   onCancelled: (document: StockDocument) => void
   /** `stale`: the receipt may not be what the screen shows. */
   onClose: (stale: boolean) => void
@@ -118,7 +124,7 @@ function CancelReceiptDialog({
   const [missing, setMissing] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<Said | null>(null)
-  const [refusal, setRefusal] = useState<{ said: Said; code: string } | null>(null)
+  const [refusal, setRefusal] = useState<{ said: Said; code: string; payments?: PaymentName[] } | null>(null)
   const [stale, setStale] = useState(false)
   const text = (key: MessageKey) => intl.formatMessage(message(key))
 
@@ -138,6 +144,16 @@ function CancelReceiptDialog({
       ? intl.formatMessage(message('cancelReceipt.returnFirst'), { hasName: warehouse ? 'yes' : 'no', warehouse })
       : undefined
 
+  // A payment named by the refusal leads to the payments to suppliers of its day.
+  const payments = refusal?.payments
+  const toPayment =
+    payments && openItem
+      ? (index: number) => {
+          close()
+          openItem('cash', 'cash.supplierPayments', payments[index].date)
+        }
+      : undefined
+
   async function send(event: FormEvent) {
     event.preventDefault()
     if (sending.current) return
@@ -154,7 +170,7 @@ function CancelReceiptDialog({
     } catch (cause) {
       const code = cause instanceof ProblemError ? cause.code : undefined
       if (code && FINAL.has(code)) {
-        setRefusal({ said: failure(cause), code })
+        setRefusal({ said: failure(cause), code, payments: (cause as ProblemError).paidBy?.payments })
         if (code === 'inventory.cancel_already_cancelled') setStale(true)
       } else {
         const lost = answerLost(cause)
@@ -179,7 +195,7 @@ function CancelReceiptDialog({
         {refusal ? (
           <>
             <div role="alert" className="cancel-receipt-refusal">
-              <ProblemText said={next ? { ...refusal.said, next } : refusal.said} />
+              <ProblemText said={next ? { ...refusal.said, next } : refusal.said} onItem={toPayment} />
             </div>
             <div className="modal-actions">
               <button type="button" className="journal-button primary" autoFocus onClick={close}>

@@ -36,6 +36,8 @@ internal static class JournalMessages
         [typeof(AdvanceApplicationReversed)] = [PostingRules.AdvanceUnapply],
         [typeof(CustomerOpeningDebtRecorded)] = [PostingRules.OpeningReceivable],
         [typeof(CustomerOpeningDebtReversed)] = [PostingRules.OpeningReceivableReversal],
+        [typeof(CustomerOpeningAdvanceRecorded)] = [PostingRules.OpeningAdvance],
+        [typeof(CustomerOpeningAdvanceReversed)] = [PostingRules.OpeningAdvanceReversal],
         [typeof(SupplierOpeningDebtRecorded)] = [PostingRules.OpeningPayable],
         [typeof(SupplierOpeningDebtReversed)] = [PostingRules.OpeningPayableReversal],
     };

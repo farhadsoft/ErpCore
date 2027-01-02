@@ -21,6 +21,8 @@ export type CustomerDebt = {
   /** A shop's retail buyer pays each invoice from the invoice. */
   retailBuyer: boolean
   rows: CustomerDebtRow[]
+  /** What is left of the advances from before ErpCore, never taken off `total`; null for a member limited to some shops. */
+  oldAdvance: string | null
 }
 
 export type CustomerPaymentInput = { method: PaymentMethod; amount: string; warehouseId?: string }

@@ -25,7 +25,8 @@ import { useAmountMark } from '../components/amountMark'
 import { normalizeDecimal } from '../metadata/fields'
 import { ActionKeys } from '../sales/actionKeys'
 import { useVatPayerToday } from '../sales/useVatPayerToday'
-import { listSupplierDebts, recordSupplierDebts, reverseSupplierDebt, type SupplierDebt } from './api'
+import { nonZero, unpaidFirst } from '../tills/OpeningDebts'
+import { listSupplierDebts, recordSupplierDebts, reverseSupplierDebt, type ListedSupplierDebt } from './api'
 
 const SUM = /^\d+(\.\d{1,2})?$/
 const isZero = (amount: string) => /^0+(\.0+)?$/.test(amount)
@@ -56,13 +57,14 @@ export function OpeningSupplierDebts({
   const label = (key: MessageKey) => intl.formatMessage(message(key))
   const [version, setVersion] = useState(0)
   const [keys] = useState(() => new ActionKeys())
-  const [reversing, setReversing] = useState<SupplierDebt | null>(null)
+  const [reversing, setReversing] = useState<ListedSupplierDebt | null>(null)
   const [said, setSaid] = useState<MessageKey | null>(null)
   const vatPayer = useVatPayerToday()
   const read = useRead(`supplier-debts:${version}:${reload}`, listSupplierDebts)
   // The list stays on screen while it is read again.
-  const [shown, setShown] = useState<SupplierDebt[] | null>(null)
+  const [shown, setShown] = useState<ListedSupplierDebt[] | null>(null)
   if (read.data && read.data !== shown) setShown(read.data)
+  const titleId = useId()
   // Opened for the old debts: the list comes into view once it is there.
   const section = useRef<HTMLElement>(null)
   const loaded = shown !== null
@@ -75,7 +77,7 @@ export function OpeningSupplierDebts({
     setVersion((current) => current + 1)
   }
 
-  const total = shown && addDecimals(shown.map((debt) => debt.amount))
+  const left = shown && addDecimals(shown.map((debt) => debt.remaining))
   // The picker reads the suppliers, which needs a right of its own.
   const enters = can(user, 'payments.opening') && can(user, 'parties.read')
 
@@ -85,10 +87,16 @@ export function OpeningSupplierDebts({
   return (
     <section ref={section} className="opening-suppliers" aria-busy={read.loading}>
       <div className="opening-heading">
-        <h3>{label('opening.suppliers')}</h3>
+        <h3 id={titleId}>{label('opening.suppliers')}</h3>
         {shown && (
           <span>
-            {shown.length > 0 && total !== null ? <MoneyText amount={total!} currency={shown[0].currency} /> : label('opening.none')}
+            {shown.length > 0 && left !== null ? (
+              <>
+                {label('opening.debt.leftTotal')} <MoneyText amount={left} currency={shown[0].currency} />
+              </>
+            ) : (
+              label('opening.none')
+            )}
           </span>
         )}
       </div>
@@ -114,32 +122,67 @@ export function OpeningSupplierDebts({
         </p>
       )}
       {shown && shown.length > 0 && (
-        <ul className="opening-figures">
-          {shown.map((debt) => (
-            <li key={debt.id}>
-              <strong>{debt.supplierName}</strong>
-              <span className="opening-amount">
-                <MoneyText amount={debt.amount} currency={debt.currency} />
-              </span>
-              {debt.books !== 'posted' && (
-                <span className="muted">{label(debt.books === 'failed' ? 'expense.books.failed' : 'expense.books.pending')}</span>
-              )}
-              {can(user, 'payments.opening') && debt.books === 'posted' && (
-                <button
-                  type="button"
-                  className="journal-button"
-                  aria-label={`${label('journal.action.cancelRecord')}: ${debt.supplierName}`}
-                  onClick={() => {
-                    setSaid(null)
-                    setReversing(debt)
-                  }}
-                >
-                  {label('journal.action.cancelRecord')}
-                </button>
-              )}
-            </li>
-          ))}
-        </ul>
+        <>
+          <table className="journal-table" data-cards aria-labelledby={titleId}>
+            <thead>
+              <tr>
+                <th>{label('form.field.supplier')}</th>
+                <th className="amount">{label('opening.debt.debt')}</th>
+                <th className="amount">{label('opening.debt.paid')}</th>
+                <th className="amount">{label('opening.debt.left')}</th>
+                <th>
+                  <span className="visually-hidden">{label('opening.debt.actions')}</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {unpaidFirst(shown).map((debt) => (
+                <tr key={debt.id}>
+                  <td data-card="title" data-label={label('form.field.supplier')}>
+                    {debt.supplierName}
+                  </td>
+                  <td className="amount opening-debt-typed" data-label={label('opening.debt.debt')}>
+                    <MoneyText amount={debt.amount} currency={debt.currency} />
+                  </td>
+                  <td className="amount" data-label={label('opening.debt.paid')}>
+                    <MoneyText amount={debt.paid} currency={debt.currency} />
+                  </td>
+                  <td className="amount" data-card="amount" data-label={label('opening.debt.left')}>
+                    <strong>
+                      <MoneyText amount={debt.remaining} currency={debt.currency} />
+                    </strong>
+                  </td>
+                  <td data-empty={(debt.books === 'posted' && nonZero(debt.remaining) && !can(user, 'payments.opening')) || undefined}>
+                    {debt.books !== 'posted' ? (
+                      <span className="muted">{label(debt.books === 'failed' ? 'expense.books.failed' : 'expense.books.pending')}</span>
+                    ) : (
+                      <>
+                        {!nonZero(debt.remaining) && <span className="muted">{label('opening.debt.fullyPaid')} </span>}
+                        {can(user, 'payments.opening') && (
+                          <button
+                            type="button"
+                            className="journal-button"
+                            disabled={nonZero(debt.paid)}
+                            aria-label={`${label('journal.action.cancelRecord')}: ${debt.supplierName}`}
+                            onClick={() => {
+                              setSaid(null)
+                              setReversing(debt)
+                            }}
+                          >
+                            {label('journal.action.cancelRecord')}
+                          </button>
+                        )}
+                      </>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {can(user, 'payments.opening') && shown.some((debt) => nonZero(debt.paid)) && (
+            <p className="muted">{label('opening.debt.paidNote')}</p>
+          )}
+        </>
       )}
       {vatPayer ? (
         <>

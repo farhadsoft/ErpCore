@@ -54,7 +54,7 @@ internal sealed record InvoiceLabels(
     bool AlwaysPrintSaleDate = false)
 {
     /// <summary>The unit codes a product can carry, in the order of every language's <see cref="UnitWords"/>.</summary>
-    private static readonly string[] UnitCodes = ["C62", "KGM", "GRM", "LTR", "MTR", "MTK", "HUR", "DAY", "SET", "KMT"];
+    private static readonly string[] UnitCodes = ["C62", "KGM", "GRM", "LTR", "MTR", "MTK", "HUR", "DAY", "SET", "KMT", "XBX", "XPK", "XRO"];
 
     /// <summary>The unit as a person reads it; a code with no word prints as it is (GH #914).</summary>
     public string UnitName(string code)
@@ -81,7 +81,7 @@ internal sealed record InvoiceLabels(
         "exempt", "not subject", "Net total", "VAT", "Total",
         "Exempt from VAT", "Basis of exemption",
         "DRAFT", "assigned on posting", "Preview: not an accounting document.",
-        "pcs|kg|g|l|m|m²|h|day|set|km",
+        "pcs|kg|g|l|m|m²|h|day|set|km|box|pack|roll",
         "Unit price", "Amount", "Tax ID", "Series: {0}",
         "Phone:", "Handed over by:", "Received by:", "(name, signature)", "line|lines|lines");
 
@@ -95,7 +95,7 @@ internal sealed record InvoiceLabels(
         "azad", "cəlb olunmur", "ƏDV-siz cəmi", "ƏDV", "Yekun məbləğ",
         "ƏDV-dən azad olunan", "ƏDV-dən azad olmanın əsası",
         "QARALAMA", "təsdiqləndikdən sonra", "Önbaxış: mühasibat sənədi deyil.",
-        "ədəd|kq|q|l|m|m²|saat|gün|dəst|km",
+        "ədəd|kq|q|l|m|m²|saat|gün|dəst|km|qutu|paket|rulon",
         "Vahidinin satış qiyməti", "Yekun məbləğ", "VÖEN", "Seriya: {0}",
         "Tel.:", "Təhvil verdi:", "Təhvil aldı:", "(ad, soyad, imza)", "sətir|sətir|sətir");
 
@@ -109,7 +109,7 @@ internal sealed record InvoiceLabels(
         "звільн.", "не об’єкт", "Разом без ПДВ", "ПДВ", "Всього",
         "Звільнено від ПДВ", "Підстава звільнення",
         "ЧЕРНЕТКА", "після проведення", "Попередній перегляд: не є бухгалтерським документом.",
-        "шт.|кг|г|л|м|м²|год|дн.|компл.|км",
+        "шт.|кг|г|л|м|м²|год|дн.|компл.|км|кор.|уп.|рул.",
         "Ціна", "Сума", "Податковий номер", "Серія: {0}",
         "Тел.:", "Передано:", "Отримано:", "(прізвище, ім’я, підпис)", "рядок|рядки|рядків");
 
@@ -123,7 +123,7 @@ internal sealed record InvoiceLabels(
         "zw", "np", "Razem netto", "Razem VAT", "Razem do zapłaty",
         "Sprzedaż zwolniona", "Podstawa zwolnienia",
         "WERSJA ROBOCZA", "po zaksięgowaniu", "Podgląd: to nie jest dokument księgowy.",
-        "szt.|kg|g|l|m|m²|godz.|dn.|kpl.|km",
+        "szt.|kg|g|l|m|m²|godz.|dn.|kpl.|km|pud.|opak.|rol.",
         "Cena jedn.", "Wartość", "NIP", "Seria: {0}",
         "Tel.:", "Wydający:", "Odbierający:", "(imię, nazwisko, podpis)", "wiersz|wiersze|wierszy");
 
@@ -137,7 +137,7 @@ internal sealed record InvoiceLabels(
         "befreit", "nicht stb.", "Summe netto", "Umsatzsteuer", "Gesamtbetrag",
         "Steuerbefreite Umsätze", "Grund der Steuerbefreiung",
         "ENTWURF", "nach dem Buchen", "Vorschau: kein Buchhaltungsbeleg.",
-        "Stk.|kg|g|l|m|m²|Std.|Tag|Satz|km",
+        "Stk.|kg|g|l|m|m²|Std.|Tag|Satz|km|Box|Pck.|Rolle",
         "Einzelpreis", "Betrag", "Steuernummer", "Serie: {0}",
         "Tel.:", "Übergeben von:", "Erhalten von:", "(Name, Unterschrift)", "Position|Positionen|Positionen",
         AlwaysPrintSaleDate: true);

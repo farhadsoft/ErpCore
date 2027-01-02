@@ -41,7 +41,7 @@ Do the checks in this order. Account numbers are those of the Azerbaijani chart 
 | 4 | The same report: **Total**, **VAT** | Account 521, credit minus debit | The month only |
 | 5 | **Sales > Payment receipts**, period = the month: **Cash, whole period** under the list, minus the month's cash expenses, minus the month's cash payments to suppliers, plus the cash of each till under **Cash and bank > Opening money and debts** that is dated in the month, plus **Change in the tills** (see the notes) | Account 221, debit minus credit | The month only |
 | 6 | The same list: **Bank, whole period** plus **Card, whole period** (shown only when there is card money), minus the month's bank expenses, minus the month's bank payments to suppliers, plus the **Bank** figure under **Cash and bank > Opening money and debts**, if it is dated in the month, plus **Change in the bank** (see the notes) | Account 223, debit minus credit | The month only |
-| 7 | **Sales > Payment receipts**, tab **Money on orders**, date = last day: total (only if you take money on customer orders) | Account 543, credit balance | Period with no start, end = last day |
+| 7 | **Sales > Payment receipts**, tab **Money on orders**, date = last day: total (only if you take money on customer orders or entered advances from the old program) | Account 543, credit balance | Period with no start, end = last day |
 
 Notes:
 
@@ -74,6 +74,8 @@ The **Admin** does this (permission `identity.company.manage`; the standard **Ac
 - an expense, a move of money, the owner's money, a payment to a supplier;
 - opening money and opening debts;
 - the undo of any of these, and a ledger reversal.
+
+Drafts left in closed days are named separately on **Month end**, under **Before closing**, also when a later month is on screen: a draft of a closed day can no longer be posted with its date, and each kind says what to do. Give a sales invoice a later date. A credit note draft cannot be changed: create a new one with a later date and mark the old one for deletion. A warehouse document or a stock count posted now gets a date after the closed period. If it did happen in those days, the administrator can move the closing date back. When an invoice is dated in the closed period, the posting question says so before **Yes**.
 
 If the screen says that some journal postings failed, do step 7 of [part 1](#1-finish-the-documents) first: a retry keeps the old date. More: [Settings](settings.md#company).
 

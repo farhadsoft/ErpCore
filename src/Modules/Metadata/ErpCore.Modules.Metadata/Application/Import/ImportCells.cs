@@ -58,10 +58,11 @@ internal static class ImportCells
     public static IReadOnlyList<string> OptionsOf(ImportField field, string text, ImportChoice choice) =>
         choice.Word(field.Name, text) is { } said ? [said] : ImportName.Find(text, field.Options);
 
-    private static JsonNode Boolean(string text) => text.ToLowerInvariant() switch
+    /// <summary>Yes and no in the languages of the screens, of German, and of a Russian program.</summary>
+    private static JsonNode Boolean(string text) => ImportText.Fold(text) switch
     {
-        "bəli" or "yes" or "true" or "1" => true,
-        "xeyr" or "no" or "false" or "0" => false,
+        "bəli" or "yes" or "так" or "tak" or "ja" or "да" or "true" or "1" => true,
+        "xeyr" or "no" or "ні" or "nie" or "nein" or "нет" or "false" or "0" => false,
         _ => text,
     };
 

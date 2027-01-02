@@ -63,7 +63,7 @@ const order = {
   version: 2,
   lines: [{ id: 'ol-1', lineNo: 1, productId: 'p-1', productName: 'Mal 1', quantity: '10', openQuantity: '10', unitPrice: '10.00', discountPercent: '0' }],
 }
-const held = { currency: 'AZN', date: '2026-12-25', total: '255.00', orders: [{ orderId: 'o-1', number: order.number, customerId: 'c-1', amount: '255.00' }] }
+const held = { currency: 'AZN', date: '2026-12-25', total: '255.00', orders: [{ orderId: 'o-1', number: order.number, customerId: 'c-1', amount: '255.00' }], openingAdvances: [] }
 
 const transfer = {
   id: 't-1',

@@ -2,7 +2,7 @@ import { apiFetch } from '../auth/apiFetch'
 import { saveBlob, serverFileName } from '../download'
 import type { LeftOutRows } from '../import/LeftOut'
 import { choiceQuery, lookAtFile, type FileChoice, type ImportLook } from '../import/match'
-import { withTimeout } from '../inventory/api'
+import { LOAD_TIMEOUT_MS, withTimeout } from '../inventory/api'
 import { readAnswer, type OpeningUpload } from '../inventory/openingFileApi'
 import { readProblem } from '../metadata/api'
 
@@ -25,6 +25,10 @@ export type DebtRowError = {
   nearest?: string | null
   /** What may have been meant: the tax IDs a number cell may stand for, or the amounts to write instead of "1.250". */
   meant?: string[] | null
+  /** Who has the row's name, when nobody has its tax ID. */
+  sameName?: { name: string; taxId?: string | null }[] | null
+  /** The headers of columns that may hold what the row lacks and are not loaded. */
+  notLoaded?: string[] | null
   /** The sum written already, for a user who may see it. */
   standing?: string | null
 }
@@ -121,14 +125,17 @@ export async function loadDebtFile(
   idempotencyKey: string,
   choice?: FileChoice,
 ): Promise<DebtLoad> {
-  return withTimeout(async (signal) =>
-    readAnswer<DebtLoad>(
-      await apiFetch(`${PATHS[side]}/apply?${choiceQuery(choice)}`, {
-        method: 'POST',
-        headers: { 'Content-Type': upload.type, 'Idempotency-Key': idempotencyKey },
-        body: upload.bytes,
-        signal,
-      }),
-    ),
+  return withTimeout(
+    async (signal) =>
+      readAnswer<DebtLoad>(
+        await apiFetch(`${PATHS[side]}/apply?${choiceQuery(choice)}`, {
+          method: 'POST',
+          headers: { 'Content-Type': upload.type, 'Idempotency-Key': idempotencyKey },
+          body: upload.bytes,
+          signal,
+        }),
+      ),
+    undefined,
+    LOAD_TIMEOUT_MS,
   )
 }

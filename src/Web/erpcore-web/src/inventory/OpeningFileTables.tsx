@@ -3,12 +3,15 @@ import { useIntl } from 'react-intl'
 import { useDisplayFormat } from '../i18n/displayFormat'
 import { formatDate, formatMoney, formatQuantity, formatTrimmedQuantity, formatUnitCost } from '../i18n/format'
 import { message, type MessageKey } from '../i18n/locale'
-import type {
-  OpeningDocumentSummary,
-  OpeningOutcome,
-  OpeningRow,
-  OpeningUnnamed,
-  OpeningWarehouseTotals,
+import { addDecimals } from '../journal/decimal'
+import {
+  isSeriesWithoutName,
+  type OpeningDocumentSummary,
+  type OpeningLoad,
+  type OpeningOutcome,
+  type OpeningRow,
+  type OpeningUnnamed,
+  type OpeningWarehouseTotals,
 } from './openingFileApi'
 import { useOpeningFileText } from './openingFileText'
 import { useVatWords } from '../sales/useVatWords'
@@ -69,6 +72,7 @@ const needsLook = (row: OpeningRow) =>
   row.priorOpening !== undefined ||
   row.costDiffers === true ||
   row.newCharacteristic === true ||
+  isSeriesWithoutName(row) ||
   !['new', 'existing', 'empty'].includes(row.outcome)
 
 /** The refusals that say the series written on a row is not one the product has. */
@@ -158,6 +162,10 @@ export const FileRows = memo(function FileRows({ rows, currency }: { rows: Openi
   // Rows with errors are what to correct; without any, the ones to count or to look at.
   const wanted = invalid > 0 ? rows.filter((row) => row.outcome === 'invalid') : rows.filter(needsLook)
   const [only, setOnly] = useState(invalid > 0)
+  // Up to 2,000 rows stand under the warehouse totals, so they are unfolded only when a row is wrong (ERPCO-1101).
+  const [open, setOpen] = useState(() =>
+    rows.some((row) => row.priorOpening !== undefined || row.costDiffers === true || !['new', 'existing', 'empty'].includes(row.outcome)),
+  )
   const shown = only && wanted.length > 0 ? wanted : rows
   const quantity = (value: string | null | undefined) => (value ? formatTrimmedQuantity(value, format) : '—')
   const costs = rows.some((row) => row.unitCost !== undefined || row.totalCost !== undefined)
@@ -201,6 +209,16 @@ export const FileRows = memo(function FileRows({ rows, currency }: { rows: Openi
         )}
         {row.rounded && <div className="muted">{text('openingFile.row.rounded')}</div>}
       </>
+    )
+  }
+
+  if (!open) {
+    return (
+      <p>
+        <button type="button" className="journal-button" onClick={() => setOpen(true)}>
+          {text('openingFile.rows.show', { count: formatQuantity(String(rows.length), format) })}
+        </button>
+      </p>
     )
   }
 
@@ -314,6 +332,69 @@ export const NotInFile = memo(function NotInFile({
     </div>
   )
 })
+
+/** One file loaded while the screen has been open, as the server answered it. */
+export type LoadedFile = { name: string; load: OpeningLoad }
+
+/** What the files before this one put in stock (ERPCO-1101), so the next file does not start from a blank screen. */
+export function EarlierFiles({ files, open }: { files: LoadedFile[]; open: boolean }) {
+  const text = useTableText()
+  const format = useDisplayFormat()
+  const count = (value: number) => formatQuantity(String(value), format)
+  const amounts = files.map((file) => file.load.totalCost)
+  // A server that hides costs sends none.
+  const costs = amounts.every((amount) => amount !== undefined)
+  const total = costs ? addDecimals(amounts as string[]) : null
+  // One company, so one currency.
+  const money = (amount: string) => formatMoney(amount, files[0].load.currency, format)
+  const documents = files.reduce((sum, file) => sum + file.load.documents.length, 0)
+
+  return (
+    <details className="opening-help opening-earlier" open={open}>
+      <summary>
+        {text('openingFile.earlier', { files: count(files.length), documents: count(documents) })}
+        {total !== null && (
+          <>
+            {' '}
+            {text('journal.column.totalCost')}: <strong>{money(total)}</strong>
+          </>
+        )}
+      </summary>
+      <div className="journal">
+        <table className="journal-table" data-cards aria-label={text('openingFile.earlier.table')}>
+          <thead>
+            <tr>
+              <th>{text('openingFile.confirm.file')}</th>
+              <th>{text('journal.column.date')}</th>
+              <th>{text('form.field.warehouse')}</th>
+              <th className="amount">{text('openingFile.documents')}</th>
+              {costs && <th className="amount">{text('journal.column.totalCost')}</th>}
+            </tr>
+          </thead>
+          <tbody>
+            {files.map((file, index) => (
+              <tr key={index}>
+                <td data-card="title">{file.name}</td>
+                <td data-label={text('journal.column.date')}>{formatDate(file.load.asOf, format)}</td>
+                <td data-label={text('form.field.warehouse')}>
+                  {[...new Set(file.load.documents.map((document) => document.warehouseCode))].join(', ')}
+                </td>
+                <td className="amount" data-label={text('openingFile.documents')}>
+                  {count(file.load.documents.length)}
+                </td>
+                {costs && (
+                  <td className="amount" data-card="amount" data-label={text('journal.column.totalCost')}>
+                    {money(file.load.totalCost!)}
+                  </td>
+                )}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </details>
+  )
+}
 
 /** The documents a load made, each opening its own page. */
 export function LoadedDocuments({

@@ -173,6 +173,12 @@ public sealed partial class LocationScopeTests
         Assert.Equal(HttpStatusCode.Created, (await BffHarness.PostJsonAsync(member, "/api/inventory/receipts", Receipt(today))).StatusCode);
         Assert.Equal(HttpStatusCode.Created, (await BffHarness.PostJsonAsync(member, "/api/inventory/receipts", Receipt(null))).StatusCode);
         Assert.Equal(HttpStatusCode.Created, (await company.PostJsonAsync("/api/inventory/receipts", Receipt(yesterday))).StatusCode);
+
+        // A saved receipt carries its date (ERPCO-1071): today's only for this member too.
+        object Draft(string? date) => new { kind = "receipt", warehouseId = shop.Warehouse, documentDate = date };
+        const string Drafts = "/api/inventory/documents/drafts";
+        await AssertProblemAsync(HttpStatusCode.Conflict, "inventory.date_not_today", await BffHarness.PostJsonAsync(member, Drafts, Draft(yesterday)));
+        Assert.Equal(HttpStatusCode.Created, (await BffHarness.PostJsonAsync(member, Drafts, Draft(today))).StatusCode);
     }
 
     private static Task<JsonElement> ReadAsync(HttpClient browser, string path) => browser.GetFromJsonAsync<JsonElement>(path, Ct);

@@ -66,6 +66,7 @@ let warehousesHeld: Promise<void> | null = null
 
 beforeEach(() => {
   resetUnsavedChanges()
+  openItem.mockClear()
   auth.permissions = ['*']
   sent = []
   document_ = posted
@@ -102,11 +103,12 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+const openItem = vi.fn()
 const show = (locale: Language = 'az') =>
   render(
     <IntlProvider locale={locale} messages={LANGUAGES[locale]} defaultLocale="en">
       <main>
-        <StockDocumentView kind="receipt" id="d-1" onClose={() => {}} />
+        <StockDocumentView kind="receipt" id="d-1" onClose={() => {}} openItem={openItem} />
       </main>
     </IntlProvider>,
   )
@@ -331,6 +333,48 @@ describe('a refused cancellation', () => {
       expect(footer(dialog)).toEqual([`${LANGUAGES[locale]['form.close']}Esc`])
     },
   )
+
+  const paidBy = [
+    { id: 'm-2', number: 'TO/2026/0002', date: '2026-12-30' },
+    { id: 'm-1', number: 'TO/2026/0001', date: '2026-12-28' },
+  ]
+  const paid = (locale: Language, index: number) =>
+    fill(LANGUAGES[locale]['refusalFacts.inventory.cancel_paid.payment'], {
+      number: paidBy[index].number,
+      date: formatDate(paidBy[index].date, presetOf(locale)),
+    })
+
+  it.each(LOCALES)('names every payment to reverse, and a press leads to the payments of its day, in %s', async (locale) => {
+    answer = () => json(409, { title: 'Refused', code: 'inventory.cancel_paid', payments: paidBy, paymentCount: 2 })
+    const dialog = await send(locale)
+
+    const second = await within(dialog).findByRole('button', { name: paid(locale, 1) })
+    expect(within(dialog).getAllByRole('listitem').map(said)).toEqual([paid(locale, 0), paid(locale, 1)])
+    expect(dialog.querySelector('.problem-next')).toBeNull()
+    // The sentence for who may not see the payments gives way.
+    expect(said(dialog)).not.toContain(LANGUAGES[locale]['refusal.inventory.cancel_paid'])
+
+    fireEvent.click(second)
+
+    expect(openItem.mock.calls).toEqual([['cash', 'cash.supplierPayments', '2026-12-28']])
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('says how many payments are not listed', async () => {
+    answer = () => json(409, { title: 'Refused', code: 'inventory.cancel_paid', payments: paidBy, paymentCount: 5 })
+    const dialog = await send('en')
+
+    await waitFor(() => expect(dialog.querySelector('.problem-next')?.textContent).toBe('And 3 earlier payments.'))
+    expect(said(dialog)).toContain('Reverse these 5 payments to the supplier first:')
+  })
+
+  it('falls back to the plain sentence when a payment is not well formed', async () => {
+    answer = () => json(409, { title: 'Refused', code: 'inventory.cancel_paid', payments: [paidBy[0], { number: 'TO/2026/0001' }], paymentCount: 2 })
+    const dialog = await send()
+
+    await waitFor(() => expect(said(dialog)).toContain(az['refusal.inventory.cancel_paid']))
+    expect(within(dialog).queryAllByRole('listitem')).toHaveLength(0)
+  })
 
   it('reads the receipt again on Close when somebody else cancelled it', async () => {
     answer = () => json(409, { title: 'Refused', code: 'inventory.cancel_already_cancelled' })

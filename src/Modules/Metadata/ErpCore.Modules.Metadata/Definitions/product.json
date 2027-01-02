@@ -63,7 +63,10 @@
         { "value": "HUR", "label": { "en": "Hour", "pl": "Godzina", "uk": "Година", "de": "Stunde", "az": "Saat" } },
         { "value": "DAY", "label": { "en": "Day", "pl": "Dzień", "uk": "День", "de": "Tag", "az": "Gün" } },
         { "value": "SET", "label": { "en": "Set", "pl": "Zestaw", "uk": "Набір", "de": "Satz", "az": "Dəst" } },
-        { "value": "KMT", "label": { "en": "Kilometre", "pl": "Kilometr", "uk": "Кілометр", "de": "Kilometer", "az": "Kilometr" } }
+        { "value": "KMT", "label": { "en": "Kilometre", "pl": "Kilometr", "uk": "Кілометр", "de": "Kilometer", "az": "Kilometr" } },
+        { "value": "XBX", "label": { "en": "Box", "pl": "Pudełko", "uk": "Коробка", "de": "Box", "az": "Qutu" } },
+        { "value": "XPK", "label": { "en": "Pack", "pl": "Opakowanie", "uk": "Упаковка", "de": "Packung", "az": "Paket" } },
+        { "value": "XRO", "label": { "en": "Roll", "pl": "Rolka", "uk": "Рулон", "de": "Rolle", "az": "Rulon" } }
       ]
     },
     {

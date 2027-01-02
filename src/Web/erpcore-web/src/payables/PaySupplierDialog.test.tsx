@@ -275,6 +275,128 @@ describe('paying more cash than the till holds', () => {
     expect(sent[1]).toMatchObject({ path: '/api/payments/supplier-payments', body: { amount: '500' } })
   })
 
+  it('after a lost answer asks about another sum from the till as it is then, never about the same payment again', async () => {
+    const tills = short()
+    const { sent } = serveSuppliers({
+      tills,
+      answer: () => {
+        // The payment went through; only its answer was lost.
+        tills[0] = { ...tills[0], balance: '50.00' }
+        throw new TypeError('Failed to fetch')
+      },
+    })
+    const { dialog } = await open()
+    type(dialog, '100')
+    submit(dialog)
+    await within(dialog).findByRole('alert')
+
+    submit(dialog)
+    await waitFor(() => expect(sent).toHaveLength(2))
+    await within(dialog).findByRole('alert')
+    expect(sent[1].key).toBe(sent[0].key)
+
+    type(dialog, '90')
+    submit(dialog)
+    await screen.findByRole('button', { name: /^Yenə də ödə: 90,00/ })
+    expect(text(screen.getByRole('dialog').querySelector('.dialog-summary'))).toMatch(/50,00.*Alfa MMC.*90,00.*40,00/)
+    expect(sent).toHaveLength(2)
+  })
+
+  it('says nothing about what is left in the till for a payment sent a second time', async () => {
+    const tills = short()
+    const { sent } = serveSuppliers({
+      tills,
+      answer: (_, attempt) => {
+        if (attempt > 1) return json(supplierPayment('1', { date: TODAY }), 201)
+        tills[0] = { ...tills[0], balance: '50.00' }
+        throw new TypeError('Failed to fetch')
+      },
+    })
+    const { dialog } = await open()
+    type(dialog, '100')
+    submit(dialog)
+    await within(dialog).findByRole('alert')
+    // Another sum: the till is read again, now without the first payment.
+    type(dialog, '90')
+    submit(dialog)
+    fireEvent.click(await screen.findByRole('button', { name: az['supplierPayments.pay.ask.back'] }))
+    const form = screen.getByRole('dialog')
+    type(form, '100')
+    submit(form)
+
+    expect(await screen.findByText(az['supplierPayments.pay.recorded'])).toBeTruthy()
+    expect(sent[1].key).toBe(sent[0].key)
+    expect(screen.queryByText(az['supplierPayments.pay.tillLeft'])).toBeNull()
+  })
+
+  it('sends nothing when the window is closed while the tills are read again', async () => {
+    const { sent } = serveSuppliers({
+      answer: () => {
+        throw new TypeError('Failed to fetch')
+      },
+    })
+    let release = () => {}
+    const onClose = vi.fn()
+    const view = render(
+      <IntlProvider locale="az" messages={az} defaultLocale="en">
+        <PaySupplierDialog supplierId="s-1" keys={new ActionKeys()} onChanged={() => undefined} onClose={onClose} />
+      </IntlProvider>,
+    )
+    onClose.mockImplementation(() => view.unmount())
+    const dialog = await screen.findByRole('dialog')
+    await waitFor(() => expect(within(dialog).getByLabelText<HTMLInputElement>(az['payment.date']).value).toBe(TODAY))
+    await waitFor(() => expect(dialog.querySelector('.till-after')).not.toBeNull())
+    type(dialog, '100')
+    submit(dialog)
+    await within(dialog).findByRole('alert')
+
+    const held = new Promise<void>((resolve) => (release = resolve))
+    const served = fetch
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).includes('/api/payments/tills')) await held
+      return served(input, init)
+    })
+    type(dialog, '90')
+    submit(dialog)
+    fireEvent.click(within(dialog).getByRole('button', { name: new RegExp(`^${az['journal.confirm.cancel']}`) }))
+    await act(async () => {
+      release()
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    })
+
+    expect(onClose).toHaveBeenCalled()
+    expect(sent).toHaveLength(1)
+  })
+
+  it("reads the till again when the owner's window is closed after its answer was lost", async () => {
+    const tills = short()
+    const { sent } = serveSuppliers({
+      tills,
+      answer: (write) => {
+        if (!write.path.endsWith('/owner-money')) return json(supplierPayment('1', { date: TODAY }), 201)
+        tills[0] = { ...tills[0], balance: '500.00' }
+        throw new TypeError('Failed to fetch')
+      },
+    })
+    const { dialog } = await open()
+    type(dialog, '500')
+    submit(dialog)
+    fireEvent.click(button(az['supplierPayments.pay.ask.owner']))
+    const owner = await screen.findByRole('dialog', { name: az['ownerMoney.title'] })
+    await waitFor(() => expect(within(owner).getByLabelText<HTMLInputElement>(az['payment.date']).value).toBe(TODAY))
+    fireEvent.click(button(/^Çatışmayan: 350,00/))
+    fireEvent.submit(owner.querySelector('form')!)
+    await within(owner).findByRole('alert')
+    fireEvent.click(within(owner).getByRole('button', { name: az['journal.confirm.cancel'] }))
+
+    const form = screen.getByRole('dialog')
+    await waitFor(() => expect(text(form.querySelector('.till-after'))).toMatch(/500,00.*0,00/))
+    // The till holds the sum now: nothing to ask.
+    submit(form)
+    expect(await screen.findByText(az['supplierPayments.pay.recorded'])).toBeTruthy()
+    expect(sent[1]).toMatchObject({ path: '/api/payments/supplier-payments', body: { amount: '500' } })
+  })
+
   it.each([
     // The server refuses this member itself (decision 193).
     ['a member limited to shops', { restrictLocations: true, warehouseIds: ['w-1'] }, 'cash'],

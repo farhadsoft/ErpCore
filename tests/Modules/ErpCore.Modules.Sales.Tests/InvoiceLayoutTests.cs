@@ -12,7 +12,7 @@ namespace ErpCore.Modules.Sales.Tests;
 public sealed class InvoiceLayoutTests
 {
     private const double PointsPerCm = 72 / 2.54;
-    private static readonly string[] UnitCodes = ["C62", "KGM", "GRM", "LTR", "MTR", "MTK", "HUR", "DAY", "SET", "KMT"];
+    private static readonly string[] UnitCodes = ["C62", "KGM", "GRM", "LTR", "MTR", "MTK", "HUR", "DAY", "SET", "KMT", "XBX", "XPK", "XRO"];
 
     private const string LongName =
         "Großküchenkühlanlageninstallationsdienstleistungspauschale with a long description that has to wrap onto a second and a third " +

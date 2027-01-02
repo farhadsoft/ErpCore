@@ -98,6 +98,10 @@ namespace ErpCore.Modules.Payments.Infrastructure.Migrations
                         .HasColumnType("character(3)")
                         .HasColumnName("currency");
 
+                    b.Property<Guid?>("CustomerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("customer_id");
+
                     b.Property<DateOnly>("Date")
                         .HasColumnType("date")
                         .HasColumnName("date");
@@ -106,7 +110,11 @@ namespace ErpCore.Modules.Payments.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("invoice_id");
 
-                    b.Property<Guid>("OrderId")
+                    b.Property<Guid?>("OpeningAdvanceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("opening_advance_id");
+
+                    b.Property<Guid?>("OrderId")
                         .HasColumnType("uuid")
                         .HasColumnName("order_id");
 
@@ -129,7 +137,10 @@ namespace ErpCore.Modules.Payments.Infrastructure.Migrations
                     b.HasIndex("TenantId", "InvoiceId")
                         .IsUnique()
                         .HasDatabaseName("ux_advance_applications_invoice")
-                        .HasFilter("reverses_id IS NULL");
+                        .HasFilter("reverses_id IS NULL AND order_id IS NOT NULL");
+
+                    b.HasIndex("TenantId", "OpeningAdvanceId")
+                        .HasDatabaseName("ix_advance_applications_tenant_opening_advance");
 
                     b.HasIndex("TenantId", "OrderId")
                         .HasDatabaseName("ix_advance_applications_tenant_order");
@@ -142,9 +153,17 @@ namespace ErpCore.Modules.Payments.Infrastructure.Migrations
                         .IsUnique()
                         .HasDatabaseName("ux_advance_applications_link");
 
+                    b.HasIndex("TenantId", "Id", "OpeningAdvanceId", "CustomerId", "InvoiceId", "Currency", "Amount")
+                        .IsUnique()
+                        .HasDatabaseName("ux_advance_applications_opening_link");
+
                     b.ToTable("advance_applications", "payments", t =>
                         {
+                            t.HasCheckConstraint("ck_advance_applications_customer", "(customer_id IS NULL) = (opening_advance_id IS NULL)");
+
                             t.HasCheckConstraint("ck_advance_applications_reversal", "(reverses_id IS NULL AND amount > 0 AND reason IS NULL) OR (reverses_id IS NOT NULL AND amount < 0 AND reason IS NOT NULL AND char_length(btrim(reason)) BETWEEN 1 AND 500 AND reason !~ '[\\x01-\\x1f\\x7f-\\x9f]')");
+
+                            t.HasCheckConstraint("ck_advance_applications_source", "num_nonnulls(order_id, opening_advance_id) = 1");
                         });
                 });
 
@@ -178,6 +197,89 @@ namespace ErpCore.Modules.Payments.Infrastructure.Migrations
                         .HasDatabaseName("ux_money_starts_tenant");
 
                     b.ToTable("money_starts", "payments");
+                });
+
+            modelBuilder.Entity("ErpCore.Modules.Payments.Domain.CustomerOpeningAdvance", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("amount");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasColumnType("character(3)")
+                        .HasColumnName("currency");
+
+                    b.Property<Guid>("CustomerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("customer_id");
+
+                    b.Property<DateOnly>("DocumentDate")
+                        .HasColumnType("date")
+                        .HasColumnName("document_date");
+
+                    b.Property<DateOnly>("EntryDate")
+                        .HasColumnType("date")
+                        .HasColumnName("entry_date");
+
+                    b.Property<string>("OldNumber")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("old_number");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("reason");
+
+                    b.Property<Guid?>("ReversesId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("reverses_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_customer_opening_advances");
+
+                    b.HasIndex("TenantId", "CustomerId")
+                        .HasDatabaseName("ix_customer_opening_advances_tenant_customer");
+
+                    b.HasIndex("TenantId", "ReversesId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_customer_opening_advances_one_reversal");
+
+                    b.HasIndex("TenantId", "Id", "CustomerId", "Currency")
+                        .IsUnique()
+                        .HasDatabaseName("ux_customer_opening_advances_use");
+
+                    b.HasIndex("TenantId", "Id", "CustomerId", "EntryDate", "Currency", "Amount")
+                        .IsUnique()
+                        .HasDatabaseName("ux_customer_opening_advances_link");
+
+                    b.ToTable("customer_opening_advances", "payments", t =>
+                        {
+                            t.HasCheckConstraint("ck_customer_opening_advances_dates", "document_date < entry_date");
+
+                            t.HasCheckConstraint("ck_customer_opening_advances_number", "char_length(old_number) BETWEEN 1 AND 64 AND old_number = btrim(old_number) AND old_number !~ '[\\x01-\\x1f\\x7f-\\x9f]'");
+
+                            t.HasCheckConstraint("ck_customer_opening_advances_reversal", "(reverses_id IS NULL AND amount > 0 AND reason IS NULL) OR (reverses_id IS NOT NULL AND amount < 0 AND reason IS NOT NULL AND char_length(btrim(reason)) BETWEEN 1 AND 500 AND reason !~ '[\\x01-\\x1f\\x7f-\\x9f]')");
+                        });
                 });
 
             modelBuilder.Entity("ErpCore.Modules.Payments.Domain.CustomerOpeningDebt", b =>
@@ -615,11 +717,15 @@ namespace ErpCore.Modules.Payments.Infrastructure.Migrations
                         .HasColumnType("character varying(8)")
                         .HasColumnName("method");
 
-                    b.Property<Guid>("OrderId")
+                    b.Property<Guid?>("OpeningAdvanceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("opening_advance_id");
+
+                    b.Property<Guid?>("OrderId")
                         .HasColumnType("uuid")
                         .HasColumnName("order_id");
 
-                    b.Property<Guid>("OrderWarehouseId")
+                    b.Property<Guid?>("OrderWarehouseId")
                         .HasColumnType("uuid")
                         .HasColumnName("order_warehouse_id");
 
@@ -646,6 +752,9 @@ namespace ErpCore.Modules.Payments.Infrastructure.Migrations
                     b.HasIndex("TenantId", "Date")
                         .HasDatabaseName("ix_order_advances_tenant_date");
 
+                    b.HasIndex("TenantId", "OpeningAdvanceId")
+                        .HasDatabaseName("ix_order_advances_tenant_opening_advance");
+
                     b.HasIndex("TenantId", "OrderId")
                         .HasDatabaseName("ix_order_advances_tenant_order");
 
@@ -657,13 +766,23 @@ namespace ErpCore.Modules.Payments.Infrastructure.Migrations
                         .IsUnique()
                         .HasDatabaseName("ux_order_advances_link");
 
+                    b.HasIndex("TenantId", "Id", "OpeningAdvanceId", "CustomerId", "Kind", "Currency", "Method", "Amount")
+                        .IsUnique()
+                        .HasDatabaseName("ux_order_advances_opening_link");
+
                     b.ToTable("order_advances", "payments", t =>
                         {
                             t.HasCheckConstraint("ck_order_advances_kind", "kind IN ('received', 'refund')");
 
                             t.HasCheckConstraint("ck_order_advances_method", "method IN ('cash', 'card', 'bank')");
 
+                            t.HasCheckConstraint("ck_order_advances_opening_kind", "opening_advance_id IS NULL OR kind = 'refund'");
+
                             t.HasCheckConstraint("ck_order_advances_reversal", "(reverses_id IS NULL AND amount > 0 AND ((kind = 'received' AND reason IS NULL) OR (kind = 'refund' AND reason IS NOT NULL AND char_length(btrim(reason)) BETWEEN 1 AND 500 AND reason !~ '[\\x01-\\x1f\\x7f-\\x9f]'))) OR (reverses_id IS NOT NULL AND amount < 0 AND reason IS NOT NULL AND char_length(btrim(reason)) BETWEEN 1 AND 500 AND reason !~ '[\\x01-\\x1f\\x7f-\\x9f]')");
+
+                            t.HasCheckConstraint("ck_order_advances_shop", "(order_warehouse_id IS NULL) = (opening_advance_id IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_order_advances_source", "num_nonnulls(order_id, opening_advance_id) = 1");
                         });
                 });
 

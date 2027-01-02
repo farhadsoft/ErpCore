@@ -25,6 +25,7 @@ import { ActionKeys } from '../sales/actionKeys'
 import {
   listTills,
   readCountry,
+  readOpeningAdvances,
   readOpeningDebts,
   readOpenings,
   recordOpening,
@@ -37,6 +38,7 @@ import {
 } from './api'
 import { DebtFile } from './DebtFile'
 import type { DebtSide } from './debtFileApi'
+import { OpeningAdvances } from './OpeningAdvances'
 import { OpeningDebts } from './OpeningDebts'
 
 /** One figure the company starts with: a till's cash or the money in the bank. */
@@ -68,28 +70,43 @@ export function OpeningMoney({ atDebts }: { atDebts?: boolean }) {
   })
   // The old debts are a read of their own: a failure there leaves the money figures usable. A member limited to shops has none.
   const readsDebts = can(user, 'payments.read') && !isLimited(user)
-  const debtsRead = useRead(`openingDebts:${readsDebts}:${version}`, async (signal) => {
+  const debtsRead = useRead(`openingDebts:${readsDebts}:${version}:${looks}`, async (signal) => {
     if (!readsDebts) return null
     const [debts, country] = await Promise.all([readOpeningDebts(signal), readCountry(signal)])
     return { rows: debts.rows, country }
+  })
+  // So are the old advances, for the same members.
+  const advancesRead = useRead(`openingAdvances:${readsDebts}:${version}:${looks}`, async (signal) => {
+    if (!readsDebts) return null
+    const [advances, country] = await Promise.all([readOpeningAdvances(signal), readCountry(signal)])
+    return { rows: advances.rows, country }
   })
   // The fields keep what is typed in them while the figures are read again.
   const [shown, setShown] = useState(read.data)
   if (read.data && read.data !== shown) setShown(read.data)
   const [debts, setDebts] = useState(debtsRead.data)
   if (debtsRead.data && debtsRead.data !== debts) setDebts(debtsRead.data)
+  const [advances, setAdvances] = useState(advancesRead.data)
+  if (advancesRead.data && advancesRead.data !== advances) setAdvances(advancesRead.data)
 
-  // Where customers' old debts are not entered, a screen opened for the old debts goes to the suppliers'.
-  const suppliersOnly = !!debts?.country && !OPENING_BALANCE_COUNTRIES.includes(debts.country)
+  // No block for customers' old debts: this member does not see it, or the country takes none. A screen opened for the old
+  // debts then goes to the suppliers', and a suppliers' file names no customers' block.
+  const suppliersOnly = !readsDebts || (!!debts?.country && !OPENING_BALANCE_COUNTRIES.includes(debts.country))
+  // Debts to suppliers are dated the start date, and they are cost figures: without the right to see costs they are not
+  // shown, and a customers' file names no such block.
+  const seesSuppliers = can(user, 'payments.out') && can(user, 'inventory.cost.read')
 
-  // The journal takes a figure a moment after it is saved, and only then can it be taken back: the figures are read again until
+  // The journal takes a figure, a debt or an advance a moment after it is saved, and only then can it be taken back: the figures are read again until
   // it has, so the button appears without the screen being opened again.
-  const waits = !!shown?.openings.rows.some((row) => row.books === 'pending' && !row.reversesId && !row.reversedById)
+  const waits =
+    !!shown?.openings.rows.some((row) => row.books === 'pending' && !row.reversesId && !row.reversedById) ||
+    [...(debts?.rows ?? []), ...(advances?.rows ?? [])].some((row) => row.books === 'pending')
+  const reading = read.loading || debtsRead.loading || advancesRead.loading
   useEffect(() => {
-    if (!waits || read.loading || looks >= JOURNAL_LOOKS) return
+    if (!waits || reading || looks >= JOURNAL_LOOKS) return
     const timer = setTimeout(() => setLooks(looks + 1), 1000 * 2 ** looks)
     return () => clearTimeout(timer)
-  }, [waits, read.loading, looks])
+  }, [waits, reading, looks])
 
   function changed(text: MessageKey | null) {
     setSaid(text)
@@ -111,7 +128,7 @@ export function OpeningMoney({ atDebts }: { atDebts?: boolean }) {
         <DebtFile
           side={fileOf}
           startDate={shown.openings.startDate}
-          noCustomerDebts={suppliersOnly}
+          noOtherBlock={fileOf === 'customer' ? !seesSuppliers : suppliersOnly}
           onClose={() => {
             setFileOf(null)
             setLoads((current) => current + 1)
@@ -142,7 +159,7 @@ export function OpeningMoney({ atDebts }: { atDebts?: boolean }) {
             tills={shown.tills}
             enters={can(user, 'payments.opening')}
             keys={keys}
-            owes={(debts?.rows.length ?? 0) > 0}
+            owes={(debts?.rows.length ?? 0) + (advances?.rows.length ?? 0) > 0}
             onChanged={changed}
             onReverse={(figure) => {
               setSaid(null)
@@ -170,6 +187,27 @@ export function OpeningMoney({ atDebts }: { atDebts?: boolean }) {
             onAsk={() => setSaid(null)}
             arrive={atDebts}
             onFromFile={() => fromFile('customer')}
+          />
+        )}
+        {readsDebts && advancesRead.failure !== null && (
+          <LoadError
+            text={intl.formatMessage(message('journal.error'), { reason: reason(advancesRead.failure) })}
+            cause={advancesRead.failure}
+            onRetry={advancesRead.retry}
+          />
+        )}
+        {shown && readsDebts && advances && shown.openings.startDate !== null && (
+          <OpeningAdvances
+            rows={advances.rows}
+            country={advances.country}
+            startDate={shown.openings.startDate}
+            currency={shown.openings.currency}
+            enters={can(user, 'payments.opening')}
+            takesBack={can(user, 'payments.reverse')}
+            givesBack={can(user, 'payments.refund')}
+            keys={keys}
+            onChanged={changed}
+            onAsk={() => setSaid(null)}
           />
         )}
         {reversing?.live && (
@@ -200,8 +238,7 @@ export function OpeningMoney({ atDebts }: { atDebts?: boolean }) {
             </dl>
           </ReverseForm>
         )}
-        {/* Debts are dated the start date, and they are cost figures: without the right to see costs they are not shown. */}
-        {shown?.openings.startDate && can(user, 'payments.out') && can(user, 'inventory.cost.read') && <OpeningSupplierDebts currency={shown.openings.currency} arrive={atDebts && suppliersOnly} reload={loads} onFromFile={() => fromFile('supplier')} />}
+        {shown?.openings.startDate && seesSuppliers && <OpeningSupplierDebts currency={shown.openings.currency} arrive={atDebts && suppliersOnly} reload={loads} onFromFile={() => fromFile('supplier')} />}
       </section>
     </>
   )
@@ -223,7 +260,7 @@ type FiguresProps = {
   tills: readonly Till[]
   enters: boolean
   keys: ActionKeys
-  /** Whether an old debt stands: the start date cannot move under it. */
+  /** Whether an old debt or an old advance stands: the start date cannot move under it. */
   owes: boolean
   onChanged: (said: MessageKey | null) => void
   onReverse: (figure: Figure) => void

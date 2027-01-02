@@ -35,7 +35,8 @@ internal static class PaymentKinds
 /// refund carries its refund date in <see cref="PaymentDate"/> and a NEGATIVE amount, so a reader that adds the column gets the net money.
 /// An undone row names its undo in <see cref="ReversedById"/>; the undo has the kind of an undo, names the row in <see cref="ReversesId"/>, has the
 /// opposite sign and says why. A row of a customer order's money names the order and its customer instead of an invoice. A payment of an
-/// old debt names no invoice either: it carries the debt, the old document number and the customer. The fields from
+/// old debt names no invoice either: it carries the debt, the old document number and the customer; money
+/// given back from an old advance names no order and carries the advance the same way. The fields from
 /// <see cref="ReversesId"/> on are optional because an answer stored before them is still replayed.
 /// </summary>
 internal sealed record PaymentView(
@@ -59,13 +60,18 @@ internal sealed record PaymentView(
     Guid? CustomerId = null,
     Guid? OpeningDebtId = null,
     string? OldNumber = null,
-    string? CustomerName = null);
+    string? CustomerName = null,
+    Guid? OpeningAdvanceId = null);
 
 /// <summary>Money of one customer order: what it holds, or what its invoices used of it on a day.</summary>
 internal sealed record OrderAmount(Guid OrderId, string? Number, Guid CustomerId, decimal Amount);
 
-/// <summary>The customer orders that hold money at the end of <paramref name="Date"/>.</summary>
-internal sealed record HeldMoney(DateOnly Date, string Currency, IReadOnlyList<OrderAmount> Orders);
+/// <summary>An advance from the old program: it has a customer and an old document, and no order.</summary>
+internal sealed record OpeningAdvanceAmount(Guid Id, string Number, Guid CustomerId, decimal Amount);
+
+/// <summary>The customer orders that hold money at the end of <paramref name="Date"/>, and the old advances that stand then.</summary>
+internal sealed record HeldMoney(
+    DateOnly Date, string Currency, IReadOnlyList<OrderAmount> Orders, IReadOnlyList<OpeningAdvanceAmount> OpeningAdvances);
 
 /// <summary>The body of a payment: which invoice or old debt, when, how, how much, and the till and the employee when the request names them.</summary>
 internal sealed record PaymentInput(

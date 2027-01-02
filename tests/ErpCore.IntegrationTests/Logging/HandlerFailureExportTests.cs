@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
 using ErpCore.IntegrationTests.Api;
 using ErpCore.SharedKernel;
 using Microsoft.Extensions.DependencyInjection;
@@ -12,6 +14,11 @@ namespace ErpCore.IntegrationTests.Logging;
 /// exception holds one marker while the event's body holds another). The messages go to the error queue at once, and the raw traces,
 /// logs and metrics, and the console lines, are searched for every marker once the host has flushed. A fourth event succeeds, so a
 /// message span reaches the collector even when every failed handler's span is dropped.
+///
+/// Wolverine ends a message's span only after the handler returned and the inbox or the error queue was written, so neither the
+/// handler's own signal nor the dead letter says that the span is there to be flushed. The test therefore waits until the span of
+/// each of the four messages has ended. A flush before that misses the span, the passing one or a failed one that carries a marker, and
+/// leaves it to the export at shutdown, which can be lost (see <see cref="OtlpReceiver.Flush"/>).
 ///
 /// Two layers keep a failure's text off a span: Wolverine does not record the exception on the span
 /// (<c>RecordExceptionsOnSpans = false</c>), and the trace filter drops any span that still holds an event with data. Each layer alone
@@ -51,7 +58,11 @@ public sealed class HandlerFailureExportTests(PostgresFixture postgres) : IClass
                     services.ConfigureWolverine(options => options.Discovery.IncludeType<FailingHandlers>());
                 });
 
-            await using (var scope = factory.Services.CreateAsyncScope())
+            // Started after the host, so the host's trace provider has already taken a span when it is counted here as ended.
+            var services = factory.Services;
+            using var spans = new EndedMessageSpans();
+
+            await using (var scope = services.CreateAsyncScope())
             {
                 var bus = scope.ServiceProvider.GetRequiredService<IMessageBus>();
                 await bus.PublishAsync(new FailingThrowEvent(company, user, markers["throw"], "plain"));
@@ -77,7 +88,14 @@ public sealed class HandlerFailureExportTests(PostgresFixture postgres) : IClass
                 describe: rows => $"[{string.Join(" | ", rows)}]");
             Assert.Contains(deadLetters, row => row.Contains(markers["body"], StringComparison.Ordinal));
 
-            OtlpReceiver.Flush(factory.Services);
+            await Eventually.UntilAsync(
+                _ => Task.FromResult(spans.Missing()),
+                missing => missing.Count == 0,
+                "the span of every message has ended",
+                Ct,
+                describe: missing => $"still open: {string.Join(", ", missing)}");
+
+            OtlpReceiver.Flush(services);
         }
 
         // The controls at the collector: the passing message's span and the failure's log record (its exception's type) arrived.
@@ -105,6 +123,37 @@ public sealed class HandlerFailureExportTests(PostgresFixture postgres) : IClass
         Assert.DoesNotContain("otel.status_description", traces, StringComparison.Ordinal);
         Assert.DoesNotContain(company.Value.ToString(), traces, StringComparison.Ordinal);
         Assert.DoesNotContain(user.ToString(), traces, StringComparison.Ordinal);
+    }
+
+    /// <summary>The message types of this test whose processing span has ended; no other test publishes them.</summary>
+    private sealed class EndedMessageSpans : IDisposable
+    {
+        private static readonly string[] Expected =
+        [
+            typeof(FailingThrowEvent).FullName!,
+            typeof(FailingParseEvent).FullName!,
+            typeof(FailingAggregateEvent).FullName!,
+            typeof(PassingEvent).FullName!,
+        ];
+
+        private readonly ConcurrentDictionary<string, bool> _ended = new(StringComparer.Ordinal);
+
+        private readonly ActivityListener _listener;
+
+        public EndedMessageSpans()
+        {
+            // It asks for no span of its own (no Sample callback): it only hears of the ones the host's provider created.
+            _listener = new ActivityListener
+            {
+                ShouldListenTo = source => source.Name == "Wolverine",
+                ActivityStopped = span => _ended[span.OperationName] = true,
+            };
+            ActivitySource.AddActivityListener(_listener);
+        }
+
+        public IReadOnlyList<string> Missing() => [.. Expected.Where(type => !_ended.ContainsKey(type))];
+
+        public void Dispose() => _listener.Dispose();
     }
 
     /// <summary>The dead letters that hold one of the markers.</summary>
@@ -135,7 +184,7 @@ public sealed partial class FailingHandlers
     public const string Line = "failing test handler started";
 
     /// <summary>The runs whose passing event was handled.</summary>
-    public static readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, bool> Passed = new();
+    public static readonly ConcurrentDictionary<Guid, bool> Passed = new();
 
     public static void Handle(PassingEvent message) => Passed[message.Run] = true;
 

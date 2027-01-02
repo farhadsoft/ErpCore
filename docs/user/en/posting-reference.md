@@ -114,6 +114,34 @@ A debt a customer already had on the day the company started keeping money in Er
 
 It is booked against the opening balances account, never against revenue. A debt typed by mistake is taken back with the same accounts and amount with debit and credit swapped, on the date of the original. The journal refuses to reverse either entry by hand.
 
+## Customer's old advance
+
+What a customer had paid before the company started keeping money in ErpCore, for goods not delivered yet. It is entered on **Cash and bank > Opening money and debts** ([old advances](old-debts.md#advances-customers-paid-before-you-started)), or through the API (`POST /api/payments/opening-advances`), by the same companies as old debts. Date of the entry: the **money start date**. Description: `Müştərinin ilkin avansı, {old document number}` in Azerbaijan, `Opening advance of a customer, {old document number}` elsewhere.
+
+| Debit | Credit | Amount |
+|---|---|---|
+| 000 | | The amount paid in advance |
+| | 543 | The same amount |
+
+No till and no bank account is in the entry: that money is already in the opening money. An advance typed by mistake is taken back with the same accounts and amount with debit and credit swapped, on the date of the original.
+
+An invoice [paid from the advance](old-debts.md#pay-an-invoice-from-the-advance) (`POST /api/payments/opening-advances/{id}/uses`) moves the money from the advance to the debt, on the day of the use:
+
+| Operation | Debit | Credit | Amount |
+|---|---|---|---|
+| **Used on an invoice** | 543 | 211 | The amount used |
+| **Taken back from the invoice** | 211 | 543 | The amount it had used |
+
+Money of it [given back to the customer](old-debts.md#give-money-of-the-advance-back) (`POST /api/payments/opening-advances/{id}/refunds`) is booked as money given back on a customer order, with the same description:
+
+| Operation | Debit | Credit | Amount |
+|---|---|---|---|
+| **Given back, cash** | 543 | 221 | The amount given back |
+| **Given back, card or bank** | 543 | 223 | The amount given back |
+| **Undo of it** | 221 or 223 | 543 | The original amount |
+
+The Ukrainian template has no account for `customer_advances`: set the role with your accountant first. The accountant has not confirmed these accounts yet.
+
 ## Expense
 
 Recorded under **Cash and bank > Expenses** ([expenses](expenses.md)). Date: the **expense date**. Description: `Xərc {number} (icarə)` in Azerbaijan, `Expense {number} (rent)` elsewhere, with the word of the category; an article the company added goes to `expense_other` and prints the word of `other`; the comment is not in the journal.

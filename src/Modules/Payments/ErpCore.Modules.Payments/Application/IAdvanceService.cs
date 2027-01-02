@@ -3,12 +3,12 @@ using ErpCore.SharedKernel;
 namespace ErpCore.Modules.Payments.Application;
 
 /// <summary>
-/// One row of an order's money. <paramref name="Amount"/> is its effect on what is held, as in the payment list: positive for money
+/// One row of an order's money, or money given back from an old advance, which has no order. <paramref name="Amount"/> is its effect on what is held, as in the payment list: positive for money
 /// taken, negative for money given back, and the opposite for the undo of either.
 /// </summary>
 internal sealed record AdvanceView(
     Guid Id,
-    Guid OrderId,
+    Guid? OrderId,
     string Kind,
     DateOnly Date,
     string Method,
@@ -21,12 +21,13 @@ internal sealed record AdvanceView(
     string EmployeeName,
     DateTimeOffset CreatedAt,
     Guid CreatedBy,
-    Guid? ReversedById = null);
+    Guid? ReversedById = null,
+    Guid? OpeningAdvanceId = null);
 
-/// <summary>Advance money used on one invoice, or the taking back of that use (negative).</summary>
+/// <summary>Advance money of an order or of an old advance used on one invoice, or the taking back of that use (negative).</summary>
 internal sealed record AdvanceApplicationView(
     Guid Id,
-    Guid OrderId,
+    Guid? OrderId,
     Guid InvoiceId,
     DateOnly Date,
     decimal Amount,
@@ -34,7 +35,8 @@ internal sealed record AdvanceApplicationView(
     string? Reason,
     DateTimeOffset CreatedAt,
     Guid CreatedBy,
-    Guid? ReversedById = null);
+    Guid? ReversedById = null,
+    Guid? OpeningAdvanceId = null);
 
 /// <summary>The money of one order: what is held, how much more may be taken, and the rows, newest first.</summary>
 internal sealed record OrderAdvancesView(

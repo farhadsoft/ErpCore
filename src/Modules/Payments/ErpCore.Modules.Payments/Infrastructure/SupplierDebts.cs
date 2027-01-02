@@ -57,6 +57,46 @@ internal sealed class SupplierDebtReader(PaymentsDbContext db, ISupplierReceiptQ
             .Select(part => (decimal?)part.Paid)
             .FirstOrDefault();
 
+    public async Task<IReadOnlyList<SupplierPaymentName>> PaymentsToReverseAsync(
+        Guid supplierId, Guid receiptDocumentId, CancellationToken cancellationToken)
+    {
+        var account = await ReadAsync(supplierId, cancellationToken);
+        var older = account.Debts.TakeWhile(debt => debt.Kind != OpenDebtKinds.Receipt || debt.Id != receiptDocumentId).ToList();
+        if (older.Count == account.Debts.Count)
+        {
+            return [];
+        }
+
+        // The debts before the receipt are closed first, so it is unpaid once no more than they come to is left paid.
+        var above = account.Paid - older.Sum(debt => debt.Amount);
+        if (above <= 0m)
+        {
+            return [];
+        }
+
+        var standing = await db.MoneyOut.AsNoTracking()
+            .Where(row => row.Kind == MoneyOutKinds.Supplier && row.SupplierId == supplierId && row.ReversesId == null
+                && !db.MoneyOut.Any(undo => undo.ReversesId == row.Id))
+            .OrderByDescending(row => row.Date)
+            .ThenByDescending(row => row.CreatedAt)
+            .ThenByDescending(row => row.Id)
+            .Select(row => new { row.Id, row.Number, row.Date, row.Amount })
+            .ToListAsync(cancellationToken);
+        var named = new List<SupplierPaymentName>();
+        foreach (var payment in standing)
+        {
+            if (above <= 0m)
+            {
+                break;
+            }
+
+            named.Add(new SupplierPaymentName(payment.Id.Value, payment.Number, payment.Date));
+            above -= payment.Amount;
+        }
+
+        return named;
+    }
+
     public async Task<SupplierAccount> ReadAsync(Guid supplierId, CancellationToken cancellationToken) =>
         (await ReadAllAsync(supplierId, cancellationToken)).SingleOrDefault() ?? new SupplierAccount(supplierId, null, [], []);
 
@@ -97,6 +137,23 @@ internal sealed class SupplierDebtReader(PaymentsDbContext db, ISupplierReceiptQ
                     ],
                     [.. money[id]])),
         ];
+    }
+
+    /// <summary>
+    /// What the payments have closed of each of these opening debts, by its id. A supplier's opening debt is the first a payment closes,
+    /// so no receipt is read for it.
+    /// </summary>
+    public async Task<IReadOnlyDictionary<Guid, decimal>> PaidOfOpeningsAsync(
+        IReadOnlyList<SupplierOpeningDebt> openings, CancellationToken cancellationToken)
+    {
+        Guid?[] suppliers = [.. openings.Select(debt => (Guid?)debt.SupplierId)];
+        var paid = (await db.MoneyOut.AsNoTracking()
+                .Where(row => row.Kind == MoneyOutKinds.Supplier && suppliers.Contains(row.SupplierId))
+                .GroupBy(row => row.SupplierId)
+                .Select(group => new { group.Key, Amount = group.Sum(row => row.Amount) })
+                .ToListAsync(cancellationToken))
+            .ToDictionary(row => row.Key!.Value, row => row.Amount);
+        return openings.ToDictionary(debt => debt.Id.Value, debt => Math.Clamp(paid.GetValueOrDefault(debt.SupplierId), 0m, debt.Amount));
     }
 
     /// <summary>Waits for everybody else who decides from this supplier's account. Inside a transaction, after the closing date lock.</summary>

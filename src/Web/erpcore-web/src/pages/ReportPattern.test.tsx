@@ -52,6 +52,7 @@ function stub() {
 
 const receivables = {
   rows: [{ customerId: '3', customerName: 'Gamma', current: '1', days1To30: '0', days31To60: '0', days61To90: '0', over90: '0', creditBalance: '0', total: '1' }],
+  oldAdvances: { total: '0.00', rows: [] },
   totals: { current: '1', days1To30: '0', days31To60: '0', days61To90: '0', over90: '0', creditBalance: '0', total: '1' },
   reconciliation,
 }

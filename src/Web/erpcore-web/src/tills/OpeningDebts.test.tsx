@@ -226,6 +226,25 @@ describe('the old debts of customers', () => {
     expect(rows[2].textContent).toContain('FS-1')
   })
 
+  // The dashboard and the receivables report count a debt with no due date from its document date: the list says the same.
+  it('marks a debt with no due date overdue once its document date is past', async () => {
+    serveTills({
+      openings,
+      debts: () => [
+        debt('d-1', { number: 'BEFORE', documentDate: '2026-11-30', dueDate: null }),
+        debt('d-2', { number: 'LATER', documentDate: '2026-11-30', dueDate: '2027-12-31' }),
+        debt('d-3', { number: 'PAID', documentDate: '2026-11-30', dueDate: null, paid: '320.00', remaining: '0.00' }),
+      ],
+    })
+    open('payments.read', 'payments.opening')
+
+    const table = await screen.findByRole('table', { name: az['opening.debt.title'] })
+    const rowOf = (number: string) => within(table).getByText(number).closest('tr')!
+    await within(rowOf('BEFORE')).findByText(az['opening.debt.overdue'])
+    expect(within(rowOf('LATER')).queryByText(az['opening.debt.overdue'])).toBeNull()
+    expect(within(rowOf('PAID')).queryByText(az['opening.debt.overdue'])).toBeNull()
+  })
+
   it('says a closed period in the words of an old debt', async () => {
     serveTills({ openings, answer: () => refusal('identity.period_closed', 400) })
     open('payments.read', 'payments.opening')

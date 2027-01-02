@@ -11,7 +11,8 @@ namespace ErpCore.Modules.Payments.Infrastructure;
 /// <para>
 /// Cash taken on an invoice is the cash paid on it and the cash of its customer order that it used. Money an invoice used has no method,
 /// so the order keeps the cash first: an invoice holds only the order's cash that cannot still be held on the order, and only what no
-/// other invoice of the order has given back. The same note is then never given back twice.
+/// other invoice of the order has given back. The same note is then never given back twice. Of an old advance nobody knows how it was
+/// paid, so what an invoice used of one counts as no cash.
 /// </para>
 /// </summary>
 internal static class InvoiceCash
@@ -22,10 +23,11 @@ internal static class InvoiceCash
     /// </summary>
     public static async Task<IReadOnlyList<Guid>> LockOrdersAsync(PaymentsDbContext db, Guid invoiceId, CancellationToken cancellationToken)
     {
-        // Posting writes these rows with the invoice, so a posted invoice never gains an order later.
+        // Posting writes the use of an order's money with the invoice, so a posted invoice never gains an order later. A use of an old
+        // advance can come later and has no order: the invoice's own lock guards it.
         var orders = await db.AdvanceApplications.AsNoTracking()
-            .Where(row => row.InvoiceId == invoiceId)
-            .Select(row => row.OrderId)
+            .Where(row => row.InvoiceId == invoiceId && row.OrderId != null)
+            .Select(row => row.OrderId!.Value)
             .Distinct()
             .ToListAsync(cancellationToken);
         foreach (var order in orders.Order())

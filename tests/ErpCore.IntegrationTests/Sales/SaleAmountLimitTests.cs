@@ -67,6 +67,28 @@ public sealed class SaleAmountLimitTests(PostgresFixture postgres) : IAsyncLifet
         await RefusedAsync(await _sales.PutJsonAsync(Path("invoices", draft), Body(draft, two)), Code, "/lines", "total");
     }
 
+    /// <summary>No VAT rate is known for 2010, so the order has no total; its lines before VAT must still fit.</summary>
+    [Fact]
+    public async Task An_order_dated_before_the_first_VAT_rate_is_still_held_to_the_limit()
+    {
+        object Dated(params (string Quantity, string Price)[] lines) => new
+        {
+            customerId = _customer,
+            orderDate = "2010-12-31",
+            warehouseId = _warehouse,
+            lines = lines.Select(line => new { productId = _product, quantity = line.Quantity, unitPrice = line.Price, discountPercent = "0" }),
+        };
+        const string Code = "sales.amount_too_large";
+
+        await CreatedAsync("/api/sales/orders", Dated(("1", "1"), ("2", "10")));
+        await RefusedAsync(
+            await _sales.PostJsonAsync("/api/sales/orders", Dated(("1", "1"), ("99999999999999", "99999999999999"))),
+            Code, "/lines/1/quantity", "Line 2");
+        await RefusedAsync(
+            await _sales.PostJsonAsync("/api/sales/orders", Dated(("60000000", "100000000"), ("60000000", "100000000"))),
+            Code, "/lines", "total");
+    }
+
     [Fact]
     public async Task An_old_order_the_books_cannot_value_still_lists_opens_and_shows_its_advances()
     {
@@ -93,6 +115,9 @@ public sealed class SaleAmountLimitTests(PostgresFixture postgres) : IAsyncLifet
         Assert.False(read.TryGetProperty("paid", out _));
         Assert.Equal(10, read.GetProperty("lines").GetArrayLength());
 
+        // A VAT payer takes no money in advance whatever the order is worth, so only another company shows that the order's value is not read.
+        var status = await _sales.PostJsonAsync("/api/sales/vat-statuses", new { effectiveFrom = "2026-01-01", isVatPayer = false });
+        Assert.Equal(HttpStatusCode.Created, status.StatusCode);
         var advances = await ReadAsync($"/api/payments/orders/{id}/advances");
         Assert.Equal(0m, SalesHarness.Amount(advances.GetProperty("canTake")));
     }

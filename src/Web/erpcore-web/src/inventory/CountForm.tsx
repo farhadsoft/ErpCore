@@ -143,12 +143,56 @@ const COUNT_FAULTS: Record<string, MessageKey> = {
   'inventory.characteristic_required': 'count.fault.characteristic_required',
   'inventory.characteristic_inactive': 'count.fault.characteristic_inactive',
   'inventory.count_moved': 'count.fault.count_moved',
+  // Only a save is refused for these.
+  'inventory.count_too_large': 'count.fault.count_too_large',
+  'inventory.count_negative': 'count.fault.count_negative',
+  'inventory.count_twice': 'count.fault.count_twice',
+  'catalog.characteristics_not_tracked': 'count.fault.characteristic_not_tracked',
+  'catalog.characteristic_invalid': 'count.fault.series_invalid',
+  'catalog.characteristic_inactive': 'count.fault.series_off',
+  'catalog.characteristic_stale': 'count.fault.series_stale',
 }
+/** A save refuses a line with no series whatever its quantity, so there it is not told to correct one. */
+const COUNT_SAVE_FAULTS: Record<string, MessageKey> = {
+  ...COUNT_FAULTS,
+  'inventory.characteristic_required': 'count.fault.characteristic_required_save',
+}
+/** What one line is told: the sentence, and the facts it names (`first` is the key of the line this one repeats). */
+type Reason = { worded: MessageKey; max?: string; first?: string }
 /** The field a click on a listed fault goes to; the product where the line has to be removed. */
 const COUNT_FAULT_FIELDS: Record<string, StockCell['field']> = {
   'inventory.characteristic_required': 'series',
   'inventory.characteristic_inactive': 'quantity',
   'inventory.count_moved': 'quantity',
+  'inventory.count_too_large': 'quantity',
+  'inventory.count_negative': 'quantity',
+  'catalog.characteristic_invalid': 'series',
+  'catalog.characteristic_inactive': 'series',
+  'catalog.characteristic_stale': 'series',
+}
+
+/**
+ * The lines a refusal speaks of, in the order of the rows on screen (decision 174), with what each is told where the server says it
+ * line by line. `counted` are the lines its line numbers count: what a save sent, or the stored count's order for a post.
+ */
+function refusedLines(
+  cause: unknown,
+  onScreen: readonly LineDraft[],
+  counted: readonly LineDraft[] = onScreen,
+  sentences: Record<string, MessageKey> = COUNT_FAULTS,
+) {
+  const faulty = (cause instanceof ProblemError ? (cause.lineFaults ?? []) : []).flatMap(({ index, code, max, first }) => {
+    const line = counted[index]
+    const worded = sentences[code]
+    if (!line || !worded) return []
+    const reason: Reason = { worded, max, first: first ? counted[first - 1]?.key : undefined }
+    return [{ key: line.key, field: COUNT_FAULT_FIELDS[code] ?? ('productId' as const), reason }]
+  })
+  const row = (key: string) => onScreen.findIndex((line) => line.key === key)
+  const inRows = <T extends StockCell>(cells: T[]) => cells.sort((a, b) => row(a.key) - row(b.key))
+  if (faulty.length === 0) return { cells: inRows(refusedRows(cause, onScreen, counted)), reasons: undefined }
+  const cells = inRows(faulty)
+  return { cells, reasons: cells.map((cell) => cell.reason) }
 }
 
 /** The lines of the warehouse's goods that the form does not have yet. */
@@ -275,7 +319,7 @@ function CountEditor({ initial, onClose, viewOnly, openItem }: EditorProps) {
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set())
   // `cells`: the lines a refusal speaks of, in the order of its list.
   // `reasons`: what is wrong with each of those lines, for a refusal that says it line by line.
-  const [error, setError] = useState<(Said & { cells?: StockCell[]; reasons?: MessageKey[]; warehouse?: boolean }) | null>(null)
+  const [error, setError] = useState<(Said & { cells?: StockCell[]; reasons?: Reason[]; warehouse?: boolean }) | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   // The lines of the products the last refused post named: their stock moved after they were counted.
   const [moved, setMoved] = useState<string[]>([])
@@ -508,6 +552,9 @@ function CountEditor({ initial, onClose, viewOnly, openItem }: EditorProps) {
       cell: { key: fault.line, field: 'series' as const },
     })),
   ]
+  // By row, whatever kind the fault is (decision 174).
+  const rowNumber = (key: string) => draft.lines.findIndex((line) => line.key === key)
+  rowFaults.sort((a, b) => rowNumber(a.cell.key) - rowNumber(b.cell.key))
   const listed: (Said & { cells?: StockCell[] }) | null =
     rowFaults.length > 0
       ? {
@@ -523,12 +570,16 @@ function CountEditor({ initial, onClose, viewOnly, openItem }: EditorProps) {
         ...error,
         items:
           error.cells?.map(({ key, own }, index) => {
-            const worded = error.reasons?.[index]
-            if (worded) {
+            const told = error.reasons?.[index]
+            if (told) {
               const line = draft.lines.find((one) => one.key === key)
               const row = rowOf(key)
               const product = [row.product, line && seriesSaid(line)].filter(Boolean).join(', ')
-              return intl.formatMessage(message('stockRefusal.named'), { ...row, product, reason: intl.formatMessage(message(worded)) })
+              const why = intl.formatMessage(message(told.worded), {
+                ...(told.max ? { max: formatTrimmedQuantity(told.max, format) } : {}),
+                ...(told.first ? { first: rowOf(told.first).line } : {}),
+              })
+              return intl.formatMessage(message('stockRefusal.named'), { ...row, product, reason: why })
             }
             if (!own) return intl.formatMessage(message('stockRefusal.row'), rowOf(key))
             const line = draft.lines.find((one) => one.key === key)
@@ -658,6 +709,21 @@ function CountEditor({ initial, onClose, viewOnly, openItem }: EditorProps) {
     }
   }
 
+  /** A refused save, its lines listed by the rows on screen. */
+  function showSaveRefusal(cause: unknown, traced = false) {
+    const { cells, reasons } = refusedLines(cause, countedLines, countedLines, COUNT_SAVE_FAULTS)
+    // The lines it speaks of may stand hidden behind the search or the filter.
+    if (cells.length > 0) showAll()
+    const why = reasons ? { text: intl.formatMessage(message('count.fault.lead')) } : reason(cause)
+    const said = inSentence(why, (text) => saveFailure(intl, text))
+    setError({
+      ...(traced ? withTrace(said, cause) : said),
+      ...(cells.length > 0 ? { cells } : {}),
+      ...(reasons ? { reasons } : {}),
+      warehouse: refusesWarehouse(cause),
+    })
+  }
+
   async function onSave(recounted?: string) {
     setConfirm(null)
     setError(null)
@@ -668,14 +734,7 @@ function CountEditor({ initial, onClose, viewOnly, openItem }: EditorProps) {
       if (recounted) setMoved((current) => current.filter((key) => key !== recounted))
       setNotice(intl.formatMessage(message('form.saved')))
     } catch (cause) {
-      const cells = refusedRows(cause, countedLines)
-      // The lines it speaks of may stand hidden behind the search or the filter.
-      if (cells.length > 0) showAll()
-      setError({
-        ...inSentence(reason(cause), (said) => saveFailure(intl, said)),
-        ...(cells.length > 0 ? { cells } : {}),
-        warehouse: refusesWarehouse(cause),
-      })
+      showSaveRefusal(cause)
     } finally {
       setBusy(false)
     }
@@ -703,10 +762,7 @@ function CountEditor({ initial, onClose, viewOnly, openItem }: EditorProps) {
       // refused by its version.
       ;({ count: target, lines, counted } = await save())
     } catch (cause) {
-      const cells = refusedRows(cause, countedLines)
-      if (cells.length > 0) showAll()
-      const said = withTrace(inSentence(reason(cause), (text) => saveFailure(intl, text)), cause)
-      setError({ ...said, ...(cells.length > 0 ? { cells } : {}), warehouse: refusesWarehouse(cause) })
+      showSaveRefusal(cause, true)
       setBusy(false)
       return
     }
@@ -725,13 +781,11 @@ function CountEditor({ initial, onClose, viewOnly, openItem }: EditorProps) {
       // An answer under 500 says nothing was posted; no answer, or a server fault, leaves the outcome unknown.
       const answered =
         cause instanceof ForbiddenError || (cause instanceof ProblemError && cause.status < 500 && cause.code !== 'idempotency.in_progress')
-      // Every faulty line at once (decision 174); the server numbers them in the stored count's order.
-      const faulty = (cause instanceof ProblemError ? (cause.lineFaults ?? []) : []).flatMap(({ index, code }) => {
-        const line = counted[index]
-        const worded = COUNT_FAULTS[code]
-        return line && worded ? [{ line, code, worded }] : []
-      })
-      const stale = faulty.filter((fault) => fault.code === 'inventory.count_moved').map((fault) => fault.line.productId)
+      // Every faulty line at once (decision 174). The post sends no lines: the server numbers them in the stored count's order.
+      const { cells, reasons } = refusedLines(cause, lines, counted)
+      const stale = (cause instanceof ProblemError ? (cause.lineFaults ?? []) : []).flatMap(({ index, code }) =>
+        code === 'inventory.count_moved' && counted[index] ? [counted[index].productId] : [],
+      )
       const products = cause instanceof ProblemError ? (cause.moved ?? (stale.length > 0 ? stale : undefined)) : undefined
       if (products) {
         setMoved(lines.filter((line) => products.includes(line.productId)).map((line) => line.key))
@@ -759,7 +813,7 @@ function CountEditor({ initial, onClose, viewOnly, openItem }: EditorProps) {
       // A stored count keeps its warehouse, and warehouses are never deleted: the way out is to switch it on again.
       const off = refusesWarehouse(cause)
       const why =
-        faulty.length > 0
+        reasons
           ? { text: intl.formatMessage(message('count.fault.lead')) }
           : off && warehouseName
           ? { text: intl.formatMessage(message('count.warehouseOff'), { warehouse: warehouseName }) }
@@ -767,16 +821,11 @@ function CountEditor({ initial, onClose, viewOnly, openItem }: EditorProps) {
       const failed = inSentence(why, (said) =>
         intl.formatMessage(message(answered ? 'form.postError' : 'posting.unknownOutcome'), { reason: said, journal }),
       )
-      // The post sends no lines: its field pointers count the stored count's order, not the one on screen.
-      const cells =
-        faulty.length > 0
-          ? faulty.map(({ line, code }): StockCell => ({ key: line.key, field: COUNT_FAULT_FIELDS[code] ?? 'productId' }))
-          : refusedRows(cause, lines, counted)
       if (cells.length > 0) showAll()
       setError({
         ...withTrace(failed, cause),
         ...(cells.length > 0 ? { cells } : {}),
-        ...(faulty.length > 0 ? { reasons: faulty.map((fault) => fault.worded) } : {}),
+        ...(reasons ? { reasons } : {}),
         warehouse: off,
       })
     }

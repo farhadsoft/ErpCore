@@ -138,6 +138,12 @@ export function CustomerDebtSum({
               {(!lead || lead.detailsOpen) && pay('customer-debt-end')}
             </>
           )}
+          {shown.oldAdvance && !isNotPositive(shown.oldAdvance) && (
+            <span className="customer-debt-advance">
+              {label('debt.card.oldAdvance')}: <MoneyText amount={shown.oldAdvance} currency={shown.currency} />
+              {owes && <span className="muted"> ({label('debt.card.oldAdvance.note')})</span>}
+            </span>
+          )}
         </section>
       )}
       {lead && !lead.detailsOpen && (

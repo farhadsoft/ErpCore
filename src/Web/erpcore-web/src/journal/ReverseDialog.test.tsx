@@ -264,6 +264,26 @@ describe('undo of a payment recorded by mistake (GH #95)', () => {
     expect(server.sent[0].path).toBe('/api/payments/payments/p-1/reverse')
   })
 
+  it('sends money given back from an old advance to the route of advances, with the reason and no date', async () => {
+    const ofAdvance = { kind: 'advance_refund', amount: '-80.00', invoiceId: null, openingAdvanceId: 'oa-1', oldNumber: 'AV-17', customerName: 'Sahil Market' }
+    const server = api([row('b-1', { ...ofAdvance, paymentDate: '2025-12-28' })])
+    show()
+    const dialog = await open()
+
+    expect(dialog.textContent).toContain(az['journal.reverse.titleRefund'])
+    expect(dialog.textContent).toContain(az['journal.oldAdvance'].replace('{number}', 'AV-17'))
+    expect(dialog.textContent).toContain(az['journal.reverse.hintRefund'])
+    await waitFor(() => expect(dateOf(dialog).value).toBe(TODAY))
+    expect(dateOf(dialog).readOnly).toBe(true)
+    fireEvent.change(reasonOf(dialog), { target: { value: 'Səhv məbləğ' } })
+    submit(dialog)
+
+    await screen.findByText(az['journal.reverse.done'])
+    expect(server.sent).toEqual([
+      { path: '/api/payments/advances/b-1/reverse', body: { reason: 'Səhv məbləğ' }, key: expect.any(String) },
+    ])
+  })
+
   it.each([
     ['advance', '80.00', 'journal.reverse.titlePayment', 'order.money.reverseHint'],
     ['advance_refund', '-80.00', 'journal.reverse.titleRefund', 'journal.reverse.hintRefund'],

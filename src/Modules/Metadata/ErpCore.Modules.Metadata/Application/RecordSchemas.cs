@@ -43,14 +43,14 @@ internal sealed class RecordSchemas(EffectiveDefinitions definitions, HybridCach
             key,
             _ => JsonSchema.FromText(json, new BuildOptions { Dialect = Dialect.Draft202012, SchemaRegistry = new() }));
 
-        return Result.Success(new RecordSchema(schema, definition.Definition, json, definition.Version));
+        return Result.Success(new RecordSchema(schema, definition.Definition, json, definition.Version, key));
     }
 
-    /// <summary>The schema the rows of a file must satisfy: the entity's own, plus the fields only a file has to fill.</summary>
+    /// <summary>The schema the rows of a file must satisfy: the entity's own, plus the fields only a file has or has to fill.</summary>
     public async Task<Result<RecordSchema>> GetForImportAsync(ImportProfile profile, CancellationToken cancellationToken)
     {
         var read = await GetAsync(profile.Entity, cancellationToken);
-        if (read.IsFailure || profile.Needed.Count == 0)
+        if (read.IsFailure || (profile.Needed.Count == 0 && profile.FileOnly.Count == 0))
         {
             return read;
         }
@@ -59,11 +59,12 @@ internal sealed class RecordSchemas(EffectiveDefinitions definitions, HybridCach
         return Result.Success(read.Value with
         {
             Definition = definition,
-            Schema = RecordSchemaBuilder.Build(definition),
+            // Every saved row of a file asks for it, so it is kept like the entity's own.
+            Schema = Parsed.GetOrAdd($"{read.Value.Key}/import", _ => RecordSchemaBuilder.Build(definition)),
             Json = RecordSchemaBuilder.Document(definition).ToJsonString(),
         });
     }
 }
 
-/// <summary>A record schema, the definition it was generated from (which names the personal and active fields) and its JSON text.</summary>
-internal sealed record RecordSchema(JsonSchema Schema, JsonObject Definition, string Json, int Version);
+/// <summary>A record schema, the definition it was generated from (which names the personal and active fields), its JSON text and its cache key.</summary>
+internal sealed record RecordSchema(JsonSchema Schema, JsonObject Definition, string Json, int Version, string Key);

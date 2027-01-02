@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Net;
+using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using ClosedXML.Excel;
@@ -107,11 +108,28 @@ public sealed partial class RecordImportTests(PostgresFixture postgres, ImportTe
         var unit = applied.Rows[1].GetProperty("errors")[0];
         Assert.Equal((3, "vedrə"), (unit.GetProperty("column").GetInt32(), unit.GetProperty("typed").GetString()));
         Assert.Equal(
-            ["C62", "KGM", "GRM", "LTR", "MTR", "MTK", "HUR", "DAY", "SET", "KMT"],
+            ["C62", "KGM", "GRM", "LTR", "MTR", "MTK", "HUR", "DAY", "SET", "KMT", "XBX", "XPK", "XRO"],
             unit.GetProperty("allowed").EnumerateArray().Select(value => value.GetString()));
         Assert.False(applied.Rows[2].GetProperty("errors")[0].TryGetProperty("allowed", out _));
         Assert.Equal(["code:metadata.record_invalid"], applied.Errors(2));
         Assert.Empty(await ImportTestHost.NamesAsync(browser, "product"));
+    }
+
+    /// <summary>A shop's file with goods by the box, the pack and the roll is loaded with those units (ERPCO-1080, ERPCO-1107).</summary>
+    [Fact]
+    public async Task Goods_sold_by_the_box_and_by_the_pack_are_loaded()
+    {
+        var browser = await host.CompanyAsync();
+
+        var goods = await ImportTestHost.ImportAsync(
+            browser, "product", "Kod,Ad,Vahid\nB-1,Yumurta,qutu\nB-2,Çay,paket\nB-3,Tea,Box\nB-4,Rice,pack\nB-5,Кабель,рул.\nB-6,Плівка,упаков\n", apply: true);
+
+        Assert.True(goods.Status == 200, goods.Body);
+        Assert.Equal(["created", "created", "created", "created", "created", "created"], goods.Outcomes);
+        Assert.Equal(
+            ["B-1 XBX", "B-2 XPK", "B-3 XBX", "B-4 XPK", "B-5 XRO", "B-6 XPK"],
+            (await ImportTestHost.RecordsAsync(browser, "product")).Select(item => item.GetProperty("data"))
+                .Select(data => $"{data.GetProperty("code").GetString()} {data.GetProperty("unit").GetString()}").Order(StringComparer.Ordinal));
     }
 
     /// <summary>The columns and the units as other programs write them (ERPCO-957).</summary>
@@ -278,6 +296,116 @@ public sealed partial class RecordImportTests(PostgresFixture postgres, ImportTe
     }
 
     /// <summary>
+    /// For the notice alone +994 50 and 050 are one phone (ERPCO-1086): the row is still a new card, and is told to write the phone as
+    /// the card does, because only then the next check finds it.
+    /// </summary>
+    [Theory]
+    [InlineData("055 444 55 66", "+994 55 444 55 66", true)]
+    [InlineData("+994 (0)55 444-55-66", "0554445566", true)]
+    [InlineData("00994554445566", "994 55 444 55 66", true)]
+    [InlineData("055 444 55 66", "055-444-55-66", false)]
+    [InlineData("055 444 55 66", "+994 55 444 55 67", null)]
+    [InlineData("055 444 55 66", "+48 55 444 55 66", null)]
+    public async Task The_notice_knows_a_phone_with_and_without_the_country_code(string onCard, string inFile, bool? otherwise)
+    {
+        var browser = await host.CompanyAsync();
+        await CreateAsync(browser, "customer", new { name = "Veli", kind = "individual", country = "AZ", phone = onCard });
+        var file = $"Ad,Telefon\nVeli,{inFile}\n";
+
+        var preview = await ImportTestHost.ImportAsync(browser, "supplier", file, apply: false);
+
+        Assert.Equal(["new"], preview.Outcomes);
+        var cards = preview.Rows[0].GetProperty("warnings").EnumerateArray().Select(warning => warning.GetProperty("card")).ToList();
+        Assert.Equal(otherwise is { } expected ? [(onCard, expected)] : [], cards.Select(card => (card.GetProperty("phone").GetString()!, card.GetProperty("writtenOtherwise").GetBoolean())));
+
+        // What counts as a card the company has does not change: the phone is compared as it is written.
+        var again = await ImportTestHost.ImportAsync(browser, "customer", file, apply: false);
+        Assert.Equal([otherwise is false ? "existing" : "new"], again.Outcomes);
+    }
+
+    /// <summary>A row that writes the phone as the card does takes no notice away from one that writes it otherwise.</summary>
+    [Fact]
+    public async Task Both_forms_of_a_phone_in_one_file_are_told_of_the_card()
+    {
+        var browser = await host.CompanyAsync();
+        await CreateAsync(browser, "customer", new { name = "Veli", kind = "individual", country = "AZ", phone = "055 444 55 66" });
+
+        var preview = await ImportTestHost.ImportAsync(browser, "supplier", "Ad,Telefon\nVeli,0554445566\nVeli,+994554445566\n", apply: false);
+
+        Assert.Equal(["new", "new"], preview.Outcomes);
+        Assert.Equal(
+            [false, true],
+            preview.Rows.SelectMany(row => row.GetProperty("warnings").EnumerateArray())
+                .Select(warning => warning.GetProperty("card").GetProperty("writtenOtherwise").GetBoolean()));
+    }
+
+    /// <summary>
+    /// A card of the file's own role with the phone in the other form is named, and nothing is merged (decision 230). It goes before a
+    /// card of the other role: writing the phone as it does is enough to keep one card.
+    /// </summary>
+    [Theory]
+    [InlineData("customer", "supplier")]
+    [InlineData("supplier", "customer")]
+    public async Task A_card_of_the_files_own_role_with_the_phone_in_the_other_form_is_named(string loads, string other)
+    {
+        var browser = await host.CompanyAsync();
+        await CreateAsync(browser, loads, new { name = "Veli", kind = "individual", country = "AZ", phone = "055 444 55 66" });
+        await CreateAsync(browser, other, new { name = "Veli", kind = "individual", country = "AZ", phone = "+994554445566" });
+        await CreateAsync(browser, loads, new { name = "Aysel", kind = "individual", country = "AZ", phone = "+994 50 111 22 33" });
+        const string File = "Ad,Telefon,VÖEN\nveli,+994 55 444 55 66,\nVeli,0554445566,\nAysel,050 111 22 33,\nVeli,+994 55 444 55 67,\nVeli,+994 (0)55 444 55 66,1234567890\n";
+
+        var preview = await ImportTestHost.ImportAsync(browser, loads, File, apply: false);
+        var applied = await ImportTestHost.ImportAsync(browser, loads, File, apply: true);
+
+        Assert.Equal("existing", preview.Outcomes[1]);
+        Assert.Equal("new", preview.Outcomes[0]);
+        Assert.Equal("new", preview.Outcomes[2]);
+        Assert.Equal("created", applied.Outcomes[0]);
+        foreach (var answer in new[] { preview, applied })
+        {
+            Assert.Equal(["Veli/055 444 55 66", "", "Aysel/+994 50 111 22 33", "", ""], answer.Rows.Select(Own));
+        }
+
+        static string Own(JsonElement row) => string.Join(
+            ';',
+            row.GetProperty("warnings").EnumerateArray()
+                .Where(warning => warning.GetProperty("code").GetString() is "parties.own_card_phone" or "parties.separate_card")
+                .Select(warning => (warning.GetProperty("code").GetString() == "parties.own_card_phone" ? "" : "other role: ")
+                    + $"{warning.GetProperty("card").GetProperty("name").GetString()}/{warning.GetProperty("card").GetProperty("phone").GetString()}"));
+    }
+
+    /// <summary>A card in use is named before one that is not, and a shop's retail buyer never: it cannot get the other role.</summary>
+    [Fact]
+    public async Task The_card_named_is_one_in_use_and_no_retail_buyer()
+    {
+        var browser = await host.CompanyAsync();
+        // Switched off before the other card is made: it stands first in the table.
+        using var old = await BffHarness.PostJsonAsync(
+            browser, "/api/metadata/records/customer", new { data = new { name = "veli", kind = "individual", country = "AZ" } });
+        Assert.True(old.IsSuccessStatusCode, await old.Content.ReadAsStringAsync(Ct));
+        var card = await old.Content.ReadFromJsonAsync<JsonElement>(Ct);
+        using var off = await BffHarness.PutJsonAsync(
+            browser,
+            $"/api/metadata/records/customer/{card.GetProperty("id").GetGuid()}",
+            new { version = card.GetProperty("version").GetInt32(), data = new { name = "veli", kind = "individual", country = "AZ", isActive = false } });
+        Assert.True(off.IsSuccessStatusCode, await off.Content.ReadAsStringAsync(Ct));
+        await CreateAsync(browser, "customer", new { name = "Veli", kind = "individual", country = "AZ" });
+        using var made = await BffHarness.PostJsonAsync(browser, "/api/inventory/warehouses", new { code = "SHOP", name = "Shop", isActive = true, kind = "shop" });
+        Assert.True(made.IsSuccessStatusCode, await made.Content.ReadAsStringAsync(Ct));
+        var shop = (await made.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetGuid();
+        using var offered = await BffHarness.PutJsonAsync(browser, $"/api/parties/retail-buyers/{shop}", new { offered = true });
+        Assert.True(offered.IsSuccessStatusCode, await offered.Content.ReadAsStringAsync(Ct));
+        var buyer = (await offered.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("name").GetString();
+
+        var preview = await ImportTestHost.ImportAsync(browser, "supplier", $"Ad\nVELI\n\"{buyer}\"\n", apply: false);
+
+        Assert.Equal(["new", "new"], preview.Outcomes);
+        var warning = Assert.Single(preview.Rows[0].GetProperty("warnings").EnumerateArray());
+        Assert.Equal("Veli", warning.GetProperty("card").GetProperty("name").GetString());
+        Assert.Empty(preview.Rows[1].GetProperty("warnings").EnumerateArray());
+    }
+
+    /// <summary>
     /// A number cell with all the digits of the row's country has lost no zero, so it is the tax ID; a shorter one, in a number cell or
     /// as text, says how many digits it has and needs (decision 225). The country stands after the tax ID here.
     /// </summary>
@@ -314,7 +442,7 @@ public sealed partial class RecordImportTests(PostgresFixture postgres, ImportTe
         Assert.Equal("123456789", preview.Rows[1].GetProperty("key").GetString());
         var error = preview.Rows[1].GetProperty("errors")[0];
         Assert.Equal(("123456789", 10), (error.GetProperty("typed").GetString(), error.GetProperty("needs").GetInt32()));
-        Assert.Equal(["taxId:metadata.import_cell_digits"], preview.Errors(2));
+        Assert.Equal(["taxId:metadata.import_text_digits"], preview.Errors(2));
         Assert.Equal(["taxId:parties.tax_id_invalid"], preview.Errors(4));
         Assert.Equal(["taxId:metadata.import_cell_not_text"], preview.Errors(5));
     }
@@ -358,6 +486,71 @@ public sealed partial class RecordImportTests(PostgresFixture postgres, ImportTe
         Assert.Equal([4], preview.Rows[0].GetProperty("errors")[0].GetProperty("rows").EnumerateArray().Select(row => row.GetInt32()));
         Assert.Equal([2], preview.Rows[2].GetProperty("errors")[0].GetProperty("rows").EnumerateArray().Select(row => row.GetInt32()));
     }
+
+    /// <summary>A file of debts has a row per document: its rows of one party are one card (decision 226).</summary>
+    [Theory]
+    [InlineData("customer")]
+    [InlineData("supplier")]
+    public async Task Rows_of_one_party_make_one_card_when_the_file_is_one_of_documents(string entity)
+    {
+        const string File = "Ad,VÖEN,Telefon\nAlfa,1234567890,\nBeta,,0501112233\nAlfa,123 456 7890,\nbeta,,050 111 22 33\nalfa,,\nBeta,,0509998877\nVar,2234567890,\nVar,2234567890,\n";
+        var browser = await host.CompanyAsync();
+        await CreateAsync(browser, entity, new { name = "Var", taxId = "2234567890", kind = "legal", country = "AZ" });
+
+        var preview = await ImportTestHost.ImportAsync(browser, entity, File, apply: false, "repeats=true");
+        var applied = await ImportTestHost.ImportAsync(browser, entity, File, apply: true, "repeats=true");
+
+        Assert.Equal(["2 new 2", "3 new 1", "7 new 0", "8 existing 1"], Repeated(preview));
+        Assert.Equal(["2 created 2", "3 created 1", "7 created 0", "8 skipped 1"], Repeated(applied));
+        Assert.Equal(["Alfa", "Beta", "Beta", "Var"], await ImportTestHost.NamesAsync(browser, entity));
+    }
+
+    [Theory]
+    [InlineData("customer")]
+    [InlineData("supplier")]
+    public async Task Two_names_under_one_tax_id_stay_an_error(string entity)
+    {
+        var browser = await host.CompanyAsync();
+
+        var preview = await ImportTestHost.ImportAsync(
+            browser, entity, "Ad,VÖEN\nAlfa,1234567890\nBeta,\nAlfa 2,1234567890\n", apply: false, "repeats=true");
+
+        // Every row is listed, so none is counted as left out.
+        Assert.Equal(["2 invalid 0", "3 new 0", "4 invalid 0"], Repeated(preview));
+        Assert.Equal(["name:metadata.import_two_names"], preview.Errors(0));
+        Assert.Equal(["name:metadata.import_two_names"], preview.Errors(2));
+        var error = preview.Rows[0].GetProperty("errors")[0];
+        Assert.Equal("1234567890", error.GetProperty("typed").GetString());
+        Assert.Equal(["Alfa", "Alfa 2"], error.GetProperty("meant").EnumerateArray().Select(name => name.GetString()));
+        Assert.Equal([4], error.GetProperty("rows").EnumerateArray().Select(row => row.GetInt32()));
+    }
+
+    [Fact]
+    public async Task A_name_that_two_tax_ids_have_does_not_say_which_of_them_a_row_is()
+    {
+        var browser = await host.CompanyAsync();
+
+        var preview = await ImportTestHost.ImportAsync(
+            browser, "customer", "Ad,VÖEN\nAlfa,1234567890\nAlfa,2234567890\nAlfa,\n", apply: false, "repeats=true");
+
+        Assert.Equal(["new", "new", "invalid"], preview.Outcomes);
+        Assert.Equal(["taxId:metadata.import_tax_id_needed"], preview.Errors(2));
+        Assert.Equal([2, 3], preview.Rows[2].GetProperty("errors")[0].GetProperty("rows").EnumerateArray().Select(row => row.GetInt32()));
+    }
+
+    [Fact]
+    public async Task A_code_twice_in_a_file_of_products_stays_an_error()
+    {
+        var browser = await host.CompanyAsync();
+
+        var preview = await ImportTestHost.ImportAsync(browser, "product", "Kod,Ad\nA-1,Kabel\nA-1,Kabel\n", apply: false, "repeats=true");
+
+        Assert.Equal(["invalid", "invalid"], preview.Outcomes);
+    }
+
+    private static IEnumerable<string> Repeated(Answer answer) =>
+        answer.Rows.Select(row =>
+            $"{row.GetProperty("number")} {row.GetProperty("outcome").GetString()} {(row.TryGetProperty("repeats", out var repeats) ? repeats.GetInt32() : 0)}");
 
     [Fact]
     public async Task Another_companys_records_do_not_count()
@@ -663,10 +856,11 @@ public sealed partial class RecordImportTests(PostgresFixture postgres, ImportTe
         var sheet = workbook.Worksheet(1);
         Assert.Equal([sheetName, notesName], workbook.Worksheets.Select(worksheet => worksheet.Name));
         string[] headers = [.. sheet.Row(1).CellsUsed().Select(cell => cell.GetString())];
-        Assert.Equal(8, headers.Length);
+        Assert.Equal(9, headers.Length);
         Assert.Equal(codeHeader, headers[0]);
         Assert.Equal(language == "az" ? "Qrup" : "Group", headers[2]);
-        Assert.Equal(language == "az" ? "Rəf" : "Shelf", headers[^1]);
+        Assert.Equal(language == "az" ? "Rəf" : "Shelf", headers[^2]);
+        Assert.Equal(language == "az" ? "Seriya üzrə uçot" : "Kept by series", headers[^1]);
         Assert.Equal(no, VatRequired(workbook));
 
         // The headers are filled in by position, so each one must still mean its field.

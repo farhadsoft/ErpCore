@@ -46,11 +46,17 @@ internal static class PriceFileReader
         }
 
         var (code, priceColumns, skipped) = bound.Value;
+        var name = matches.FirstOrDefault(match => match.Bound == NameColumn)?.Index;
         sheet = ImportTotals.Without(sheet, matches, CodeColumn, choice);
         var rows = new List<PriceFileRow>();
         foreach (var cells in sheet.Rows)
         {
             var row = new PriceFileRow(cells.Number);
+            if (name is { } named && ImportCellRules.Typed(cells[named].Text) is { Length: > 0 } written)
+            {
+                row.Name = written;
+            }
+
             for (var index = 0; index < cells.Cells.Count; index++)
             {
                 if (index == code || skipped.Contains(index) || cells[index].IsEmpty)
@@ -74,6 +80,16 @@ internal static class PriceFileReader
             }
 
             ReadCode(row, code + 1, cells[code]);
+            // A column is named by what its header says, as the person sees it in the file (ERPCO-1120).
+            for (var index = 0; index < row.Errors.Count; index++)
+            {
+                if (row.Errors[index].Column is { } column && column <= sheet.Header.Count
+                    && ImportCellRules.Typed(sheet.Header[column - 1].Text) is { Length: > 0 } header)
+                {
+                    row.Errors[index] = row.Errors[index] with { Header = header };
+                }
+            }
+
             rows.Add(row);
         }
 
@@ -120,6 +136,7 @@ internal static class PriceFileReader
 
     private static void ReadPrice(PriceFileRow row, Guid list, int column, ImportCell cell)
     {
+        row.PriceCells.Add(list);
         if (ImportCellRules.Unreadable(cell) is { } unreadable)
         {
             row.Refuse(column, unreadable, cell);
@@ -202,17 +219,27 @@ internal static class PriceFileReader
     /// What of the choices is worth keeping for the next file. A caller who may not see costs does not say what a purchase price is for
     /// everybody after them.
     /// </summary>
+    /// <param name="memory">What the company chose before.</param>
+    /// <param name="sheet">The file.</param>
+    /// <param name="said">What came with the request, not completed.</param>
+    /// <param name="lists">The price types the caller may see.</param>
+    /// <param name="hiddenCosts">The names of the cost price types, whatever the company calls them; null for a caller who sees them.</param>
     public static IReadOnlyList<ImportRemembered> New(
-        ImportMemory memory, ImportSheet sheet, ImportChoice said, IReadOnlyList<PriceFileList> lists, bool seesCost)
+        ImportMemory memory, ImportSheet sheet, ImportChoice said, IReadOnlyList<PriceFileList> lists, IReadOnlyList<string>? hiddenCosts)
     {
         ArgumentNullException.ThrowIfNull(memory);
         ArgumentNullException.ThrowIfNull(sheet);
+        if (hiddenCosts is null)
+        {
+            return memory.New(sheet, said, cell => NamedBy(cell, lists), field => Takes(field, lists));
+        }
+
         var purchase = sheet.Header
-            .Where(cell => ImportWords.IsPurchasePrice(ImportText.Fold(cell.Text)))
+            .Where(cell => ImportWords.IsPurchasePrice(ImportText.Fold(cell.Text)) || hiddenCosts.Any(name => SameColumn(name, cell.Text)))
             .Select(cell => ImportRemembered.MarkOf(cell.Text))
             .ToHashSet(StringComparer.Ordinal);
-        return [.. memory.New(sheet, said, cell => NamedBy(cell, lists), field => Takes(field, lists), keepsHidden: !seesCost)
-            .Where(kept => seesCost || kept.Field.Length > 0 || !purchase.Contains(kept.Mark))];
+        return [.. memory.New(sheet, said, cell => NamedBy(cell, lists), field => Takes(field, lists), keepsHidden: true)
+            .Where(kept => kept.Field.Length > 0 || !purchase.Contains(kept.Mark))];
     }
 
     /// <summary>One of the file's own two columns in the caller's language.</summary>
@@ -302,10 +329,16 @@ internal sealed class PriceFileRow(int number)
 
     public string? Code { get; set; }
 
+    /// <summary>The product's name: the company's own once the code is found, before that what the file's <c>Ad</c> says.</summary>
+    public string? Name { get; set; }
+
     /// <summary>The code was a number in the spreadsheet, so it may have lost the zeros it starts with.</summary>
     public bool IsCodeNumber { get; set; }
 
     public List<(Guid List, decimal Price)> Prices { get; } = [];
+
+    /// <summary>The price type of every price cell that holds something, whether it was read as a price or not.</summary>
+    public List<Guid> PriceCells { get; } = [];
 
     public List<PriceFileRowError> Errors { get; } = [];
 
@@ -314,7 +347,7 @@ internal sealed class PriceFileRow(int number)
 }
 
 /// <summary>
-/// One problem of a row, with the column it is in and what the cell holds. A message never quotes a price; <c>Typed</c> does, from a
+/// One problem of a row, with the column it is in, that column's header and what the cell holds. A message never quotes a price; <c>Typed</c> does, from a
 /// column of a price type the caller may see, and <see cref="WithoutCost"/> drops the cell of a column that has no name. <c>Meant</c> holds what to
 /// write in place of a price with two readings, or the company's codes that the cell may have held before a spreadsheet dropped
 /// their zeros.
@@ -325,7 +358,8 @@ internal sealed record PriceFileRowError(
     string Message,
     IReadOnlyList<int>? Rows = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Typed = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Meant = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Meant = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Header = null)
 {
     /// <summary>The same fault without what may be a cost: nothing says what a cell under no column name holds.</summary>
     public PriceFileRowError WithoutCost() => Code == ImportCellRules.WithoutHeader.Code ? this with { Typed = null } : this;

@@ -269,6 +269,7 @@ export function SelectionDialog({
                       aria-activedescendant={highlighted}
                       autoComplete="off"
                       autoFocus
+                      maxLength={200}
                       value={query}
                       onChange={(event) => setQuery(event.target.value)}
                       onKeyDown={onKeyDown}

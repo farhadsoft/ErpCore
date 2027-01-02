@@ -186,6 +186,14 @@ describe('the old debts on the customer card', () => {
     expect(within(rows[3]).queryByRole('button')).toBeNull()
   })
 
+  it('marks a debt with no due date overdue from its document date, as the dashboard counts it', async () => {
+    serveTills({ debts: () => [debt('d-1', { number: 'BEFORE', documentDate: '2026-11-30', dueDate: null })] })
+    openCard('payments.read')
+
+    const block = await screen.findByRole('region', { name: az['debts.card.title'] })
+    await within(block).findByText(az['opening.debt.overdue'])
+  })
+
   it('takes a payment from the card and reads the debts again', async () => {
     let paid = false
     const { sent } = serveTills({

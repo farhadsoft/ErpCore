@@ -34,6 +34,7 @@ const bodies: Record<string, unknown> = {
     rows: [
       { customerId: '1', customerName: 'Bakı MMC', current: '0.00', days1To30: '354.00', days31To60: '0', days61To90: '0', over90: '0', creditBalance: '-60.00', total: '294.00' },
     ],
+    oldAdvances: { total: '0.00', rows: [] },
     totals: { current: '0.00', days1To30: '354.00', days31To60: '0', days61To90: '0', over90: '0', creditBalance: '-60.00', total: '294.00' },
   },
   '/api/reporting/stock': {

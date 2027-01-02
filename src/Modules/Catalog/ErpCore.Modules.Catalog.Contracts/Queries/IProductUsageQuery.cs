@@ -18,13 +18,21 @@ public interface IProductUsageQuery
 /// <param name="Kind">One of <see cref="ProductUseKinds"/>.</param>
 /// <param name="Documents">The documents to name.</param>
 /// <param name="More">Whether the caller may read more of them than are listed.</param>
-public sealed record ProductUse(string Kind, IReadOnlyList<ProductUseDocument> Documents, bool More)
+/// <param name="Unseen">
+/// Whether others of them exist that the caller may not read. Told only for a kind a line can be removed from
+/// (<see cref="ProductUseKinds.IsRemovable"/>): a document of any other kind keeps the unit, seen or not.
+/// </param>
+public sealed record ProductUse(string Kind, IReadOnlyList<ProductUseDocument> Documents, bool More, bool Unseen)
 {
     public const int Shown = 5;
 }
 
 /// <summary>A document as a user finds it: its number, or for a draft, which has none, its date and warehouse.</summary>
-public sealed record ProductUseDocument(string? Number, DateOnly? Date, string? Warehouse);
+/// <param name="Number">The number, when it has one.</param>
+/// <param name="Date">The document's date.</param>
+/// <param name="Warehouse">The warehouse of a draft.</param>
+/// <param name="Marked">Whether it is marked for deletion; it holds the product all the same.</param>
+public sealed record ProductUseDocument(string? Number, DateOnly? Date, string? Warehouse, bool Marked = false);
 
 public static class ProductUseKinds
 {

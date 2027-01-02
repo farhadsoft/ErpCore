@@ -15,7 +15,7 @@ import { normalizeDecimal } from '../metadata/fields'
 import { useRecordSummaries } from '../metadata/useRecordNames'
 import type { ActionKeys } from '../sales/actionKeys'
 import { inStock, isPositive, rowKey, sendForOrder, sourceStock, type SendLine, type SendRow } from '../sales/orderSend'
-import { NO_SERIES, type SeriesValue } from '../series/series'
+import { NO_SERIES, takenElsewhere, type SeriesValue } from '../series/series'
 import { SeriesField } from '../series/SeriesField'
 import { SeriesText } from '../series/SeriesText'
 import { useSeries } from '../series/useSeries'
@@ -332,7 +332,7 @@ export function SendForOrderDialog({ order, rows: opened, keys, reread, onSent, 
                 <th scope="col">{t('order.send.col.now')}</th>
               </tr>
             </thead>
-            {rows.map((row) => {
+            {rows.map((row, position) => {
               const key = rowKey(row)
               const open = isPositive(row.leftToSend)
               const ticked = open && !cleared.has(key)
@@ -360,6 +360,8 @@ export function SendForOrderDialog({ order, rows: opened, keys, reread, onSent, 
                       )}
                     </td>
                     <td className="sell-product">
+                      {/* The rows are goods by product and series, not the order's lines, so the window numbers its own. */}
+                      <span className="sell-number">{position + 1}.</span>
                       <span>{nameOf(row)}</span>
                       {code && <span className="muted">{code}</span>}
                       {row.characteristicId
@@ -372,6 +374,16 @@ export function SendForOrderDialog({ order, rows: opened, keys, reread, onSent, 
                               warehouseId={from}
                               unit={unit || undefined}
                               value={picked[key] ?? NO_SERIES}
+                              needed={send(row)}
+                              // An unticked row takes nothing.
+                              taken={takenElsewhere(
+                                rows.map((one) => ({
+                                  productId: one.productId,
+                                  seriesId: isPositive(one.leftToSend) && !cleared.has(rowKey(one)) ? seriesId(one) : undefined,
+                                  quantity: send(one),
+                                })),
+                                position,
+                              )}
                               ariaLabel={`${t('series.label')}: ${nameOf(row)}`}
                               disabled={busy}
                               note={ticked && unchosen.has(key) && !seriesId(row) ? t('series.missing') : null}

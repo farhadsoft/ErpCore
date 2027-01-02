@@ -73,6 +73,10 @@ internal sealed record ImportRowReport(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ExistingName { get; init; }
 
+    /// <summary>How many further rows of the file are the same party and are not listed; left out when there are none.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? Repeats { get; init; }
+
     /// <summary>The kind a new record of the row gets, given in the file or not; left out where the company has the record.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Kind { get; init; }
@@ -83,7 +87,8 @@ internal sealed record ImportRowReport(
 /// record form gets them, and the other rows it is about. A cell that is none of its field's choices comes back as <c>Typed</c>, with the
 /// values that are allowed (decision 174). An amount that can be read two ways comes back as <c>Typed</c>, with what to write instead
 /// in <c>Meant</c> (decision 217). A tax ID with too few digits comes back as <c>Typed</c>, with how many there must be in <c>Needs</c>,
-/// and a party of the other role with the row's name and phone as <c>Card</c> (decision 225).
+/// and a party of the other role with the row's name and phone as <c>Card</c> (decision 225). A tax ID with two names in the
+/// file comes back as <c>Typed</c>, with the names in <c>Meant</c> (decision 226).
 /// </summary>
 internal sealed record ImportRowError(
     string? Field,

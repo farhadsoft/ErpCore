@@ -34,12 +34,12 @@ vi.mock('../documents/WarehouseSelect', () => ({
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 
-const product = (id: string, name: string, code: string) => ({ id, version: 1, data: { name, code, unit: 'C62' } })
-const stock = (productId: string, quantity: string) => ({ productId, warehouseId: 'w-1', quantity })
+const NAMES: Record<string, { name: string; code: string }> = { 'p-coffee': { name: 'Qəhvə', code: 'QH' }, 'p-tea': { name: 'Çay', code: 'CY' } }
+const stock = (productId: string, quantity: string) => ({ productId, ...NAMES[productId], unit: 'C62', quantity })
 
 type Sent = { method: string; path: string; body: unknown }
 
-/** A warehouse with coffee (12) and tea (5); salt is a product with no stock. `stored` is the count c-1, if one is opened. */
+/** A warehouse with coffee (12) and tea (5). `stored` is the count c-1, if one is opened. */
 function stubApi(
   held = [stock('p-coffee', '12.0000'), stock('p-tea', '5.0000')],
   stored?: object,
@@ -59,11 +59,7 @@ function stubApi(
         return json(200, { total: 0, documents: [] })
       }
       if (pathname === '/api/inventory/counts/c-1' && method === 'GET') return json(200, stored)
-      if (pathname === '/api/metadata/records/product') {
-        const items = [product('p-coffee', 'Qəhvə', 'QH'), product('p-salt', 'Duz', 'DZ'), product('p-tea', 'Çay', 'CY')]
-        return json(200, { items, nextCursor: null })
-      }
-      if (pathname === '/api/inventory/stock') {
+      if (pathname === '/api/inventory/stock/goods') {
         reads += 1
         return json(200, held)
       }

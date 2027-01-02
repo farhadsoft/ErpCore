@@ -111,18 +111,19 @@ What the company already owed on its start date.
 2. For more suppliers press **+ Add a supplier** (up to 100).
 3. Press **Save**. All lines are saved, or none.
 
-**Expected:** each supplier is listed with the amount. A refused line is named: "Line 2: …".
+**Expected:** each supplier is listed with **Debt**, **Paid** and **Left**, and the total of what is left is at the top. A debt paid in full is last and says **Paid in full**. A refused line is named: "Line 2: …".
 
-To take one back: press **Reverse** beside it, write the reason and press **Reverse**. The button shows once the debt is in the books.
+To take one back: press **Reverse** beside it, write the reason and press **Reverse**. The button shows once the debt is in the books, and is off for a debt with a payment.
 
 - A supplier has one opening debt.
 - Only for an active supplier.
 - Saving and reversing are refused while the start date is in a closed period.
 - If a payment went to the opening debt, even when other debts would cover it, it cannot be reversed: reverse the payment first.
-- The amount stays as typed: it does not go down with payments. The start date cannot move while an opening debt stands.
+- **Debt** stays as typed. **Paid** is what the payments to the supplier have closed of it: the opening debt is paid before any goods receipt. **Left** is the rest.
+- The start date cannot move while an opening debt stands.
 - A VAT payer cannot enter opening debts yet.
 
-For many suppliers, load the debts from a file: press **Load debts to suppliers from a file** in the same part (a member limited to some shops does not see it). The steps are those of [customers' debts](old-debts.md#load-debts-from-a-file). A row holds the supplier's name or tax ID and the amount. A supplier's rows are added up into one debt; document numbers and dates are not saved, and the table of columns says so. What you choose for the columns is remembered separately from the file of customers' debts. If you split the debts into several files, keep all rows of one supplier in the same file: a supplier whose debt is already written is refused. Suppliers the program does not have are counted in one line; **Load suppliers from a file** beside it (right `parties.write`) adds them, and the debt file is checked again.
+For many suppliers, load the debts from a file: press **Load debts to suppliers from a file** in the same part (a member limited to some shops does not see it). The steps are those of [customers' debts](old-debts.md#load-debts-from-a-file). A row holds the supplier's name or tax ID and the amount. A supplier's rows are added up into one debt; document numbers and dates are not saved, and the table of columns says so. What you choose for the columns is remembered separately from the file of customers' debts. If you split the debts into several files, keep all rows of one supplier in the same file: a supplier whose debt is already written is refused. Suppliers the program does not have are counted in one line; **Load suppliers from a file** beside it (right `parties.write`) adds them from this same file, one card for all rows of a supplier, and the debt file is checked again.
 
 API: `POST` and `GET /api/payments/supplier-opening-debts`, `POST …/{id}/reverse`.
 

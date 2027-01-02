@@ -1,6 +1,6 @@
 import { vi } from 'vitest'
 import { expense, json, TODAY, type Sent } from '../expenses/testing'
-import type { Opening, OpeningDebt, Openings, OwnerMoney, Till, TillDay, TillList, Transfer } from './api'
+import type { Opening, OpeningAdvance, OpeningDebt, Openings, OwnerMoney, Till, TillDay, TillList, Transfer } from './api'
 
 export const till = (warehouseId: string | null, name: string | null, extra: Partial<Till> = {}): Till => ({
   warehouseId,
@@ -66,6 +66,22 @@ export const debt = (id: string, extra: Partial<OpeningDebt> = {}): OpeningDebt 
   ...extra,
 })
 
+export const advance = (id: string, extra: Partial<OpeningAdvance> = {}): OpeningAdvance => ({
+  id,
+  customerId: 'c-1',
+  customerName: 'Sahil Market',
+  number: 'AV-17',
+  documentDate: '2026-11-20',
+  entryDate: '2026-12-01',
+  amount: '180.00',
+  left: '180.00',
+  uses: [],
+  giveBacks: [],
+  currency: 'AZN',
+  books: 'posted',
+  ...extra,
+})
+
 export const transfer = (id: string, extra: Partial<Transfer> = {}): Transfer => ({
   id,
   number: `PK/2026/${id}`,
@@ -108,6 +124,7 @@ export const ownerMoney = (id: string, extra: Partial<OwnerMoney> = {}): OwnerMo
 
 type Server = {
   debts?: () => OpeningDebt[]
+  advances?: () => OpeningAdvance[]
   /** What customer `c-1` owes in all. */
   customer?: () => object
   /** The take a payment belongs to, for its receipt; by default none is told. */
@@ -131,6 +148,7 @@ export function serveTills({
   expenses = [],
   answer,
   debts,
+  advances,
   customer,
   take,
   country = 'AZ',
@@ -168,10 +186,12 @@ export function serveTills({
           return json(openings?.() ?? { startDate: null, currency: 'AZN', rows: [] })
         case '/api/payments/opening-debts':
           return json({ rows: debts?.() ?? [] })
+        case '/api/payments/opening-advances':
+          return json({ rows: advances?.() ?? [] })
         case '/api/payments/supplier-opening-debts':
           return json({ rows: [] })
         case '/api/payments/customers/c-1/debt':
-          return json(customer?.() ?? { total: '0.00', here: '0.00', currency: 'AZN', retailBuyer: false, rows: [] })
+          return json(customer?.() ?? { total: '0.00', here: '0.00', currency: 'AZN', retailBuyer: false, rows: [], oldAdvance: null })
         case '/api/identity/company':
           return json({ countryCode: country })
         case '/api/sales/vat-status':

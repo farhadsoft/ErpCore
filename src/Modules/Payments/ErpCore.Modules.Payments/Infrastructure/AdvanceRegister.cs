@@ -110,8 +110,8 @@ internal sealed class AdvanceRegister(PaymentsDbContext db, ICustomerOrderQuery 
     public async Task<IReadOnlyList<OrderAmount>> UsedOnAsync(DateOnly day, Guid? warehouseId, CancellationToken cancellationToken)
     {
         var used = await db.AdvanceApplications.AsNoTracking()
-            .Where(row => row.Date == day)
-            .GroupBy(row => row.OrderId)
+            .Where(row => row.Date == day && row.OrderId != null)
+            .GroupBy(row => row.OrderId!.Value)
             .Select(group => new { OrderId = group.Key, Amount = group.Sum(row => row.Amount) })
             .ToDictionaryAsync(order => order.OrderId, order => order.Amount, cancellationToken);
         if (used.Count == 0)
@@ -121,19 +121,51 @@ internal sealed class AdvanceRegister(PaymentsDbContext db, ICustomerOrderQuery 
 
         var ids = used.Keys.ToArray();
         var customers = await db.OrderAdvances.AsNoTracking()
-            .Where(row => ids.Contains(row.OrderId) && (warehouseId == null || row.OrderWarehouseId == warehouseId))
-            .Select(row => new { row.OrderId, row.CustomerId })
+            .Where(row => row.OrderId != null && ids.Contains(row.OrderId.Value) && (warehouseId == null || row.OrderWarehouseId == warehouseId))
+            .Select(row => new { OrderId = row.OrderId!.Value, row.CustomerId })
             .Distinct()
             .ToListAsync(cancellationToken);
         return await NumberedAsync(customers.Select(order => (order.OrderId, order.CustomerId, used[order.OrderId])), cancellationToken);
+    }
+
+    /// <summary>
+    /// What invoices used of each old advance on <paramref name="day"/>, less what was taken back that day. An old advance belongs to no
+    /// shop: it is left out when one shop is asked for, and a member limited to some does not get it.
+    /// </summary>
+    public async Task<IReadOnlyList<OpeningAdvanceAmount>> OpeningUsedOnAsync(
+        DateOnly day, Guid? warehouseId, DataScope scope, CancellationToken cancellationToken)
+    {
+        if (warehouseId is not null || scope.IsRestricted)
+        {
+            return [];
+        }
+
+        var used = await db.AdvanceApplications.AsNoTracking()
+            .Where(row => row.Date == day && row.OpeningAdvanceId != null)
+            .GroupBy(row => row.OpeningAdvanceId!.Value)
+            .Select(group => new { Advance = group.Key, Amount = group.Sum(row => row.Amount) })
+            .Where(advance => advance.Amount != 0m)
+            .ToDictionaryAsync(advance => advance.Advance, advance => advance.Amount, cancellationToken);
+        if (used.Count == 0)
+        {
+            return [];
+        }
+
+        var ids = used.Keys.ToArray();
+        var advances = await db.CustomerOpeningAdvances.AsNoTracking()
+            .Where(row => ids.Contains(row.Id))
+            .OrderBy(row => row.DocumentDate)
+            .ThenBy(row => row.Id)
+            .ToListAsync(cancellationToken);
+        return [.. advances.Select(row => new OpeningAdvanceAmount(row.Id.Value, row.OldNumber, row.CustomerId, used[row.Id]))];
     }
 
     /// <summary>What each order holds at the end of <paramref name="day"/>: taken less given back and used, all by their own dates.</summary>
     public async Task<IReadOnlyList<OrderAmount>> HeldAsync(DateOnly day, DataScope scope, CancellationToken cancellationToken)
     {
         var received = await Of(scope)
-            .Where(row => row.Date <= day)
-            .GroupBy(row => new { row.OrderId, row.CustomerId })
+            .Where(row => row.Date <= day && row.OrderId != null)
+            .GroupBy(row => new { OrderId = row.OrderId!.Value, row.CustomerId })
             .Select(group => new
             {
                 group.Key.OrderId,
@@ -142,8 +174,8 @@ internal sealed class AdvanceRegister(PaymentsDbContext db, ICustomerOrderQuery 
             })
             .ToListAsync(cancellationToken);
         var used = await db.AdvanceApplications.AsNoTracking()
-            .Where(row => row.Date <= day)
-            .GroupBy(row => row.OrderId)
+            .Where(row => row.Date <= day && row.OrderId != null)
+            .GroupBy(row => row.OrderId!.Value)
             .Select(group => new { OrderId = group.Key, Amount = group.Sum(row => row.Amount) })
             .ToDictionaryAsync(order => order.OrderId, order => order.Amount, cancellationToken);
         return await NumberedAsync(
@@ -151,7 +183,22 @@ internal sealed class AdvanceRegister(PaymentsDbContext db, ICustomerOrderQuery 
             cancellationToken);
     }
 
-    /// <summary>The rows the filters of the payment list ask for, of the orders <paramref name="scope"/> allows.</summary>
+    /// <summary>
+    /// The old advances that hold money at the end of <paramref name="day"/>, less what was used or given back by then. They belong to no shop: a
+    /// member limited to some does not get them.
+    /// </summary>
+    public async Task<IReadOnlyList<OpeningAdvanceAmount>> OpeningHeldAsync(
+        DateOnly day, DataScope scope, CancellationToken cancellationToken) =>
+        scope.IsRestricted
+            ? []
+            :
+            [
+                .. (await OpeningAdvanceMoney.ListAsync(db, null, day, cancellationToken))
+                    .Where(row => row.Left != 0m)
+                    .Select(row => new OpeningAdvanceAmount(row.Advance.Id.Value, row.Advance.OldNumber, row.Advance.CustomerId, row.Left)),
+            ];
+
+    /// <summary>The rows the filters of the payment list ask for, of the orders <paramref name="scope"/> allows. An old advance is of no shop.</summary>
     private IQueryable<OrderAdvance> Asked(DateOnly? from, DateOnly? to, string? method, DataScope scope)
     {
         var rows = Of(scope);
@@ -177,7 +224,7 @@ internal sealed class AdvanceRegister(PaymentsDbContext db, ICustomerOrderQuery 
         }
 
         var shops = scope.WarehouseIds.ToArray();
-        return rows.Where(row => shops.Contains(row.OrderWarehouseId));
+        return rows.Where(row => row.OrderWarehouseId != null && shops.Contains(row.OrderWarehouseId.Value));
     }
 
     private IQueryable<OrderAdvance> At(Guid? till) =>
@@ -200,16 +247,16 @@ internal sealed class AdvanceRegister(PaymentsDbContext db, ICustomerOrderQuery 
 
     /// <summary>
     /// A till's rows as <paramref name="scope"/> may read them. The money counts for the till whoever's order it is, but an order of
-    /// another shop is not this member's to know: its row names neither the order nor the customer.
+    /// another shop is not this member's to know, nor is an old advance, which is of no shop: the row names neither it nor the customer.
     /// </summary>
     private async Task<IReadOnlyList<PaymentView>> AsReadByAsync(
         IQueryable<OrderAdvance> query, DataScope scope, CancellationToken cancellationToken)
     {
         var rows = await query.ToListAsync(cancellationToken);
         var views = await ViewsAsync(rows, cancellationToken);
-        return [.. rows.Zip(views, (row, view) => scope.Allows(row.OrderWarehouseId)
+        return [.. rows.Zip(views, (row, view) => !scope.IsRestricted || (row.OrderWarehouseId is { } shop && scope.Allows(shop))
             ? view
-            : view with { OrderId = null, OrderNumber = null, CustomerId = null })];
+            : view with { OrderId = null, OrderNumber = null, CustomerId = null, OpeningAdvanceId = null })];
     }
 
     private async Task<IReadOnlyList<PaymentView>> ViewsAsync(IQueryable<OrderAdvance> query, CancellationToken cancellationToken) =>
@@ -217,8 +264,8 @@ internal sealed class AdvanceRegister(PaymentsDbContext db, ICustomerOrderQuery 
 
     private async Task<IReadOnlyList<PaymentView>> ViewsAsync(List<OrderAdvance> rows, CancellationToken cancellationToken)
     {
-        var numbers = await orders.NumbersAsync([.. rows.Select(row => row.OrderId).Distinct()], cancellationToken);
-        return [.. rows.Select(row => View(row, numbers.GetValueOrDefault(row.OrderId)))];
+        var numbers = await orders.NumbersAsync([.. rows.Select(row => row.OrderId).OfType<Guid>().Distinct()], cancellationToken);
+        return [.. rows.Select(row => View(row, row.OrderId is { } order ? numbers.GetValueOrDefault(order) : null))];
     }
 
     private static PaymentView View(OrderAdvance row, string? number) => new(
@@ -238,7 +285,8 @@ internal sealed class AdvanceRegister(PaymentsDbContext db, ICustomerOrderQuery 
         EmployeeName: row.EmployeeName,
         OrderId: row.OrderId,
         OrderNumber: number,
-        CustomerId: row.CustomerId);
+        CustomerId: row.CustomerId,
+        OpeningAdvanceId: row.OpeningAdvanceId?.Value);
 
     private static string Kind(OrderAdvance row) => (row.Kind == AdvanceKinds.Refund, row.ReversesId is not null) switch
     {

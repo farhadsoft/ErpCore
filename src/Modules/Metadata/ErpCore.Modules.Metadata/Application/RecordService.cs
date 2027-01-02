@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using ErpCore.Infrastructure.Records;
 using ErpCore.Infrastructure.Tenancy;
+using ErpCore.Modules.Metadata.Application.Import;
 using ErpCore.Modules.Metadata.Contracts;
 using ErpCore.Modules.Metadata.Domain;
 using ErpCore.SharedKernel;
@@ -33,13 +34,17 @@ internal sealed class RecordService(
     private readonly IRecordProvider[] _providers = [.. providers];
 
     /// <param name="addOnly">The caller holds the entity's add right and not its write right.</param>
+    /// <param name="file">The profile of the file the record comes from: its row may carry fields the record API does not take.</param>
     public async Task<Result<RecordView>> CreateAsync(
         string entity,
         JsonObject data,
         CancellationToken cancellationToken,
-        bool addOnly = false)
+        bool addOnly = false,
+        ImportProfile? file = null)
     {
-        var schema = await schemas.GetAsync(entity, cancellationToken);
+        var schema = file is null
+            ? await schemas.GetAsync(entity, cancellationToken)
+            : await schemas.GetForImportAsync(file, cancellationToken);
         if (schema.IsFailure)
         {
             return Result.Failure<RecordView>(schema.Error!);

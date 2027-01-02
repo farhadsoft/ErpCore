@@ -16,7 +16,7 @@ type Props = {
   onOpenOrder?: (id: string) => void
 }
 
-/** The customer orders that hold money at the end of a date. Every figure is the server's. */
+/** The customer orders that hold money at the end of a date, and the advances from the old program. Every figure is the server's. */
 export function HeldMoney({ date, onChoose, limited, onOpenOrder }: Props) {
   const intl = useIntl()
   const t = (key: MessageKey) => intl.formatMessage(message(key))
@@ -40,12 +40,13 @@ export function HeldMoney({ date, onChoose, limited, onOpenOrder }: Props) {
       </p>
       {journal.error && <LoadError text={journal.error} cause={journal.cause} onRetry={journal.reload} />}
       {journal.loading && <Skeleton />}
-      {held && held.orders.length === 0 && <EmptyState title={t('held.empty')} />}
-      {held && held.orders.length > 0 && (
+      {held && held.orders.length + held.openingAdvances.length === 0 && <EmptyState title={t('held.empty')} />}
+      {held && held.orders.length + held.openingAdvances.length > 0 && (
         <OrderAmounts
           name={t('dayTotal.tabHeld')}
           amountLabel="held.column"
           orders={held.orders}
+          oldAdvances={held.openingAdvances}
           total={held.total}
           currency={held.currency}
           onOpenOrder={onOpenOrder}

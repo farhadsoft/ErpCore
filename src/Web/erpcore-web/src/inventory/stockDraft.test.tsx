@@ -17,9 +17,17 @@ import { StockPostingForm } from './StockPostingForm'
 vi.setConfig({ testTimeout: 15_000 })
 
 const ALL = ['inventory.read', 'inventory.write', 'inventory.cost.read', 'parties.read']
-const auth = vi.hoisted(() => ({ permissions: [] as string[] }))
+const auth = vi.hoisted(() => ({ permissions: [] as string[], limited: false }))
 vi.mock('../auth/AuthProvider', () => ({
-  useAuth: () => ({ user: { userId: 'u-1', email: 'a@example.com', tenantId: 't-a', permissions: auth.permissions } }),
+  useAuth: () => ({
+    user: {
+      userId: 'u-1',
+      email: 'a@example.com',
+      tenantId: 't-a',
+      permissions: auth.permissions,
+      ...(auth.limited ? { restrictLocations: true, warehouseIds: ['w-1'] } : {}),
+    },
+  }),
 }))
 
 vi.mock('../metadata/useRecordNames', () => ({
@@ -85,7 +93,8 @@ const hold = (input: StockDraftInput, id: string, version: number): StockDraft =
   ...input,
   id,
   version,
-  savedOn: '2026-12-28',
+  // The draft's date: the one a receipt was sent with, else the day of the save.
+  savedOn: input.documentDate ?? '2026-12-28',
   ageDays: 0,
   old: false,
   deletionMarked: stored?.deletionMarked ?? false,
@@ -188,6 +197,7 @@ beforeEach(() => {
   resetUnsavedChanges()
   localStorage.clear()
   auth.permissions = ALL
+  auth.limited = false
   stored = null
   made = 0
   postedId = null
@@ -506,23 +516,81 @@ describe('an opened draft', () => {
     await waitFor(() => expect(foot()).toBe(`${az['journal.column.amountNet']}20,50 ₼`))
   })
 
-  it('posts the version that was read, with the date only when one was chosen', async () => {
+  it('posts the version that was read, with the date on screen', async () => {
     await openDraft()
     post()
 
     await waitFor(() => expect(heading()).toContain('MD-000031'))
     expect(steps()).toEqual(['post'])
-    expect(calls[0].body).toEqual({ version: 1 })
+    expect(calls[0].body).toEqual({ version: 1, documentDate: '2026-12-28' })
     expect(calls[0].key).toBeTruthy()
-    cleanup()
+  })
 
-    postedId = null
+  it('opens a receipt on the date it was saved with, not on today, and posts it so (ERPCO-1071)', async () => {
+    await openDraft('receipt', { savedOn: '2026-12-20' })
+    expect(field(az['journal.column.date']).value).toBe('2026-12-20')
+    expect(hasUnsavedChanges()).toBe(false)
+    post()
+
+    await waitFor(() => expect(postedId).toBe('s-1'))
+    expect(steps()).toEqual(['post'])
+    expect(calls[0].body).toEqual({ version: 1, documentDate: '2026-12-20' })
+  })
+
+  it('shows the date a draft of another day keeps, and puts today only when asked (decision 229)', async () => {
+    await openDraft('receipt', { savedOn: '2026-12-20' })
+    const note = az['stockDraft.savedDate'].replace('{date}', '20.12.2026')
+    const ask = await screen.findByRole('button', { name: az['stockDraft.useToday'] })
+    expect(screen.getByText(note)).toBeTruthy()
+    expect(field(az['journal.column.date']).value).toBe('2026-12-20')
+
+    fireEvent.click(ask)
+    expect(field(az['journal.column.date']).value).toBe('2026-12-28')
+    expect(document.activeElement).toBe(field(az['journal.column.date']))
+    expect(screen.queryByText(note)).toBeNull()
+    save()
+    await saved()
+
+    expect(bodies('save')[0].documentDate).toBe('2026-12-28')
+  })
+
+  it('says nothing of the date of a draft saved today (decision 229)', async () => {
+    await openDraft('receipt', { savedOn: '2026-12-28' })
+    await waitFor(() => expect(field(az['journal.column.date']).max).toBe('2026-12-28'))
+
+    expect(screen.queryByRole('button', { name: az['stockDraft.useToday'] })).toBeNull()
+  })
+
+  it('saves a chosen date with the draft', async () => {
     await openDraft()
     type(az['journal.column.date'], '2026-12-20')
-    expect(screen.getByText(az['stockDraft.dateNote'])).toBeTruthy()
+    expect(heading()).toContain(az['form.unsaved'])
+    save()
+    await saved()
+
+    expect(bodies('save')[0].documentDate).toBe('2026-12-20')
+    expect(field(az['journal.column.date']).value).toBe('2026-12-20')
+  })
+
+  it('is saved and not changed after a save with the date box left empty', async () => {
+    await openDraft()
+    type(az['journal.column.date'], '')
+    save()
+    await saved()
+
+    expect(bodies('save')[0]).not.toHaveProperty('documentDate')
+    expect(field(az['journal.column.date']).value).toBe('2026-12-28')
+    expect(hasUnsavedChanges()).toBe(false)
+  })
+
+  it('opens on today for a member limited to warehouses, who writes today only (decision 94)', async () => {
+    auth.limited = true
+    await openDraft('receipt', { savedOn: '2026-12-20' })
+    await waitFor(() => expect(field(az['journal.column.date']).value).toBe('2026-12-28'))
     post()
+
     await waitFor(() => expect(postedId).toBe('s-1'))
-    expect(calls[0].body).toEqual({ version: 1, documentDate: '2026-12-20' })
+    expect(calls[0].body).toEqual({ version: 1 })
   })
 
   it('saves what was changed before it posts', async () => {

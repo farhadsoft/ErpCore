@@ -52,6 +52,9 @@ internal sealed class PaymentsDbContext(DbContextOptions<PaymentsDbContext> opti
     internal const string DebtNumberCheck =
         @"char_length(old_number) BETWEEN 1 AND 64 AND old_number = btrim(old_number) AND old_number !~ '[\x01-\x1f\x7f-\x9f]'";
 
+    /// <summary>The same rule for an old advance; its number obeys <see cref="DebtNumberCheck"/>.</summary>
+    internal const string OpeningAdvanceReversalCheck = "(reverses_id" + OriginalRow + ") OR (reverses_id" + UndoRow + ")";
+
     internal const string DebtDatesCheck = "document_date < entry_date AND (due_date IS NULL OR due_date >= document_date)";
 
     /// <summary>The bank belongs to no shop; a till's shop is stored with its name.</summary>
@@ -136,6 +139,8 @@ internal sealed class PaymentsDbContext(DbContextOptions<PaymentsDbContext> opti
     public DbSet<SupplierOpeningDebt> SupplierOpeningDebts => Set<SupplierOpeningDebt>();
 
     public DbSet<CustomerOpeningDebt> CustomerOpeningDebts => Set<CustomerOpeningDebt>();
+
+    public DbSet<CustomerOpeningAdvance> CustomerOpeningAdvances => Set<CustomerOpeningAdvance>();
 
     public DbSet<CompanyMoneyStart> MoneyStarts => Set<CompanyMoneyStart>();
 
@@ -282,6 +287,9 @@ internal sealed class PaymentsDbContext(DbContextOptions<PaymentsDbContext> opti
                 table.HasCheckConstraint("ck_order_advances_kind", AdvanceKindCheck);
                 table.HasCheckConstraint("ck_order_advances_method", MethodCheck(PaymentMethods.All));
                 table.HasCheckConstraint("ck_order_advances_reversal", AdvanceReversalCheck);
+                table.HasCheckConstraint("ck_order_advances_source", "num_nonnulls(order_id, opening_advance_id) = 1");
+                table.HasCheckConstraint("ck_order_advances_shop", "(order_warehouse_id IS NULL) = (opening_advance_id IS NOT NULL)");
+                table.HasCheckConstraint("ck_order_advances_opening_kind", "opening_advance_id IS NULL OR kind = 'refund'");
             });
             advance.HasKey(entity => entity.Id);
             advance.Property(entity => entity.Kind).HasMaxLength(8).IsRequired();
@@ -292,11 +300,16 @@ internal sealed class PaymentsDbContext(DbContextOptions<PaymentsDbContext> opti
             advance.Property(entity => entity.EmployeeName).HasMaxLength(100).IsRequired();
             advance.HasIndex(entity => new { entity.TenantId, entity.OrderId })
                 .HasDatabaseName("ix_order_advances_tenant_order");
+            advance.HasIndex(entity => new { entity.TenantId, entity.OpeningAdvanceId })
+                .HasDatabaseName("ix_order_advances_tenant_opening_advance");
             advance.HasIndex(entity => new { entity.TenantId, entity.Date })
                 .HasDatabaseName("ix_order_advances_tenant_date");
             advance.HasIndex(entity => new { entity.TenantId, entity.Id, entity.OrderId, entity.Kind, entity.Currency, entity.Method, entity.Amount })
                 .IsUnique()
                 .HasDatabaseName("ux_order_advances_link");
+            advance.HasIndex(entity => new { entity.TenantId, entity.Id, entity.OpeningAdvanceId, entity.CustomerId, entity.Kind, entity.Currency, entity.Method, entity.Amount })
+                .IsUnique()
+                .HasDatabaseName("ux_order_advances_opening_link");
             advance.HasIndex(entity => new { entity.TenantId, entity.ReversesId })
                 .IsUnique()
                 .HasDatabaseName("ux_order_advances_one_reversal");
@@ -304,20 +317,31 @@ internal sealed class PaymentsDbContext(DbContextOptions<PaymentsDbContext> opti
         modelBuilder.Entity<AdvanceApplication>(application =>
         {
             application.ToTable("advance_applications", table =>
-                table.HasCheckConstraint("ck_advance_applications_reversal", ApplicationReversalCheck));
+            {
+                table.HasCheckConstraint("ck_advance_applications_reversal", ApplicationReversalCheck);
+                table.HasCheckConstraint("ck_advance_applications_source", "num_nonnulls(order_id, opening_advance_id) = 1");
+                table.HasCheckConstraint("ck_advance_applications_customer", "(customer_id IS NULL) = (opening_advance_id IS NULL)");
+            });
             application.HasKey(entity => entity.Id);
             application.Property(entity => entity.Amount).HasPrecision(18, 2);
             application.Property(entity => entity.Currency).HasColumnType("character(3)");
             application.Property(entity => entity.Reason).HasMaxLength(500);
             application.HasIndex(entity => new { entity.TenantId, entity.OrderId })
                 .HasDatabaseName("ix_advance_applications_tenant_order");
+            application.HasIndex(entity => new { entity.TenantId, entity.OpeningAdvanceId })
+                .HasDatabaseName("ix_advance_applications_tenant_opening_advance");
+
+            // An invoice uses its order's money once, at posting. It may use several old advances: what they hold is the limit there.
             application.HasIndex(entity => new { entity.TenantId, entity.InvoiceId })
                 .IsUnique()
-                .HasFilter("reverses_id IS NULL")
+                .HasFilter("reverses_id IS NULL AND order_id IS NOT NULL")
                 .HasDatabaseName("ux_advance_applications_invoice");
             application.HasIndex(entity => new { entity.TenantId, entity.Id, entity.OrderId, entity.InvoiceId, entity.Currency, entity.Amount })
                 .IsUnique()
                 .HasDatabaseName("ux_advance_applications_link");
+            application.HasIndex(entity => new { entity.TenantId, entity.Id, entity.OpeningAdvanceId, entity.CustomerId, entity.InvoiceId, entity.Currency, entity.Amount })
+                .IsUnique()
+                .HasDatabaseName("ux_advance_applications_opening_link");
             application.HasIndex(entity => new { entity.TenantId, entity.ReversesId })
                 .IsUnique()
                 .HasDatabaseName("ux_advance_applications_one_reversal");
@@ -384,6 +408,31 @@ internal sealed class PaymentsDbContext(DbContextOptions<PaymentsDbContext> opti
             debt.HasIndex(entity => new { entity.TenantId, entity.ReversesDebtId })
                 .IsUnique()
                 .HasDatabaseName("ux_customer_opening_debts_one_reversal");
+        });
+        modelBuilder.Entity<CustomerOpeningAdvance>(advance =>
+        {
+            advance.ToTable("customer_opening_advances", table =>
+            {
+                table.HasCheckConstraint("ck_customer_opening_advances_reversal", OpeningAdvanceReversalCheck);
+                table.HasCheckConstraint("ck_customer_opening_advances_number", DebtNumberCheck);
+                table.HasCheckConstraint("ck_customer_opening_advances_dates", "document_date < entry_date");
+            });
+            advance.HasKey(entity => entity.Id);
+            advance.Property(entity => entity.OldNumber).HasMaxLength(64).IsRequired();
+            advance.Property(entity => entity.Amount).HasPrecision(18, 2);
+            advance.Property(entity => entity.Currency).HasColumnType("character(3)");
+            advance.Property(entity => entity.Reason).HasMaxLength(500);
+            advance.HasIndex(entity => new { entity.TenantId, entity.CustomerId })
+                .HasDatabaseName("ix_customer_opening_advances_tenant_customer");
+            advance.HasIndex(entity => new { entity.TenantId, entity.Id, entity.CustomerId, entity.EntryDate, entity.Currency, entity.Amount })
+                .IsUnique()
+                .HasDatabaseName("ux_customer_opening_advances_link");
+            advance.HasIndex(entity => new { entity.TenantId, entity.Id, entity.CustomerId, entity.Currency })
+                .IsUnique()
+                .HasDatabaseName("ux_customer_opening_advances_use");
+            advance.HasIndex(entity => new { entity.TenantId, entity.ReversesId })
+                .IsUnique()
+                .HasDatabaseName("ux_customer_opening_advances_one_reversal");
         });
         modelBuilder.Entity<CompanyMoneyStart>(start =>
         {

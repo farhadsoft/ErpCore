@@ -91,7 +91,7 @@ internal static class AdvanceEndpoints
             .ScopeFiltered()
             .Idempotent<AdvanceView>("payments", Created)
             .WithSummary("Undoes advance money that was taken or given back by mistake")
-            .WithDescription("Needs an `Idempotency-Key` header. Adds a second row with the opposite amount, dated the company's today; the first one stays. `reason` is 1 to 500 characters on one line. Money taken can be undone while the order still holds that much; undoing a give-back follows the rules of taking money. Money really returned to a buyer is a give-back, not an undo.");
+            .WithDescription("Needs an `Idempotency-Key` header. Adds a second row with the opposite amount, dated the company's today; the first one stays. `reason` is 1 to 500 characters on one line. Money taken can be undone while the order still holds that much; undoing a give-back follows the rules of taking money. Money really returned to a buyer is a give-back, not an undo. `id` may also be one of an old advance's `giveBacks`: no rule of an order applies then, the old advance holds the amount again, and the undo is never dated before the advance's latest row. A member limited to some warehouses gets 404 for it, because an old advance belongs to none.");
 
         group.MapPost("/advance-applications/{id:guid}/reverse", async (
                 Guid id,
@@ -106,13 +106,13 @@ internal static class AdvanceEndpoints
                 }
 
                 var result = await advances.TakeBackAsync(id, body.Reason, cancellationToken);
-                return result.IsSuccess ? TakenBack(result.Value) : PaymentsProblems.Failure(result.Error!);
+                return result.IsSuccess ? Used(result.Value) : PaymentsProblems.Failure(result.Error!);
             })
             .RequirePermission(PaymentsPermissions.Reverse)
             .ScopeFiltered()
-            .Idempotent<AdvanceApplicationView>("payments", TakenBack)
-            .WithSummary("Takes advance money back from an invoice to its customer order")
-            .WithDescription("Needs an `Idempotency-Key` header. `id` is one of the order's `applications`. Adds a second row with the opposite amount, dated the company's today, or the day the money was used if that is later; the first one stays. The invoice owes the amount again and the order holds it again, so it can be given back. The invoice does not use the order's money a second time: it is paid the ordinary way. `reason` is 1 to 500 characters on one line. Refused with 409 while money given back on the invoice rests on it, and for an order marked for deletion.");
+            .Idempotent<AdvanceApplicationView>("payments", Used)
+            .WithSummary("Takes advance money back from an invoice to its customer order or old advance")
+            .WithDescription("Needs an `Idempotency-Key` header. `id` is one of the order's `applications`, or one of an old advance's `uses`. Adds a second row with the opposite amount, dated the company's today, or the day the money was used if that is later; the first one stays. The invoice owes the amount again and the order or the old advance holds it again. The invoice does not use the order's money a second time: it is paid the ordinary way. An old advance can be used on it again. `reason` is 1 to 500 characters on one line. Refused with 409 while money given back on the invoice rests on it, and for an order marked for deletion. A member limited to some warehouses gets 404 for a use of an old advance, which belongs to none.");
 
         group.MapGet("/orders/{orderId:guid}/advances", async (
                 Guid orderId,
@@ -136,7 +136,7 @@ internal static class AdvanceEndpoints
             .RequirePermission(PaymentsPermissions.Read)
             .ScopeFiltered()
             .WithSummary("Lists the customer orders that hold advance money at the end of a date")
-            .WithDescription("`date` (yyyy-MM-dd, 2000 to 2100) is the company's today when left out. `amount` is what was taken on the order less what was given back or used on invoices, each by its own date; orders holding nothing are left out. `total` over all warehouses is the balance of the account for customer advances on that date. A member limited to some warehouses gets the orders of those only.");
+            .WithDescription("`date` (yyyy-MM-dd, 2000 to 2100) is the company's today when left out. `amount` is what was taken on the order less what was given back or used on invoices, each by its own date; orders holding nothing are left out. `openingAdvances` are the advances from the old program that still hold money on that date, less what was used on invoices or given back, each with its customer and old document `number`. `total` is both together; over all warehouses it is the balance of the account for customer advances on that date. A member limited to some warehouses gets the orders of those only, and no old advances.");
 
         return group;
     }
@@ -145,15 +145,20 @@ internal static class AdvanceEndpoints
     {
         date = Day(held.Date),
         currency = held.Currency,
-        total = DecimalText.Amount(held.Orders.Sum(order => order.Amount)),
+        total = DecimalText.Amount(held.Orders.Sum(order => order.Amount) + held.OpeningAdvances.Sum(advance => advance.Amount)),
         orders = held.Orders.Select(PaymentsEndpoints.Response),
+        openingAdvances = held.OpeningAdvances.Select(PaymentsEndpoints.Response),
     };
 
     /// <summary>The answer to a recorded row; the idempotency key stores exactly this, inside the same transaction.</summary>
-    private static IResult Created(AdvanceView row) => Results.Created($"/api/payments/orders/{row.OrderId}/advances", Response(row));
+    internal static IResult Created(AdvanceView row) => Results.Created(
+        row.OrderId is { } order ? $"/api/payments/orders/{order}/advances" : OpeningAdvanceEndpoints.Route,
+        Response(row));
 
-    private static IResult TakenBack(AdvanceApplicationView row) =>
-        Results.Created($"/api/payments/orders/{row.OrderId}/advances", Response(row));
+    /// <summary>The answer to a use of an old advance and to the taking back of any use.</summary>
+    internal static IResult Used(AdvanceApplicationView row) => Results.Created(
+        row.OrderId is { } order ? $"/api/payments/orders/{order}/advances" : OpeningAdvanceEndpoints.Route,
+        Response(row));
 
     private static object Response(OrderAdvancesView money) => new
     {
@@ -169,6 +174,7 @@ internal static class AdvanceEndpoints
     {
         id = row.Id,
         orderId = row.OrderId,
+        openingAdvanceId = row.OpeningAdvanceId,
         invoiceId = row.InvoiceId,
         date = Day(row.Date),
         amount = DecimalText.Amount(row.Amount),
@@ -183,6 +189,7 @@ internal static class AdvanceEndpoints
     {
         id = row.Id,
         orderId = row.OrderId,
+        openingAdvanceId = row.OpeningAdvanceId,
         kind = row.Kind,
         date = Day(row.Date),
         method = row.Method,

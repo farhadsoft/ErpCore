@@ -22,6 +22,7 @@ import { ReferenceSelect, type Pinned } from './ReferenceSelect'
 import { priceMoney } from '../catalog/priceText'
 import { showTyped } from './draft'
 import { above } from './useOrderMoney'
+import { ClosedDateNotice } from './ClosedDateNotice'
 
 const ZERO = /^-?0*(\.0*)?$/
 /** What the server reads as money: digits, at most two decimals that count. */
@@ -188,6 +189,7 @@ export function RetailPayDialog({
     <>
     <DocumentDialog title={label('payment.title')} onClose={() => (busy ? undefined : onClose())}>
       <div ref={takeFocus} tabIndex={-1} className="retail-pay" onKeyDown={onKeyDown}>
+        <ClosedDateNotice date={issueDate} />
         <dl className="dialog-summary">
           <div>
             <dt>{label('form.field.customer')}</dt>

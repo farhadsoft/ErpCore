@@ -70,7 +70,7 @@ public sealed class CatalogProductTests(PostgresFixture postgres) : IAsyncLifeti
         var units = await _harness.Client.GetFromJsonAsync<JsonElement>("/api/catalog/units", Ct);
 
         Assert.Equal(
-            ["C62", "KGM", "GRM", "LTR", "MTR", "MTK", "HUR", "DAY", "SET", "KMT"],
+            ["C62", "KGM", "GRM", "LTR", "MTR", "MTK", "HUR", "DAY", "SET", "KMT", "XBX", "XPK", "XRO"],
             units.EnumerateArray().Select(unit => unit.GetProperty("code").GetString()));
     }
 

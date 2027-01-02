@@ -18,6 +18,12 @@ public interface IReceivableQuery
     /// <summary>The old debts that stand from <paramref name="asOf"/> or before, and the rows that take one back.</summary>
     Task<IReadOnlyList<OpeningDebtInfo>> OpeningDebtsAsync(DateOnly asOf, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// What each customer's advances from the old program still hold at the end of <paramref name="asOf"/>, one row per customer, none that
+    /// holds nothing. They belong to no shop, and they are never taken off what the customer owes.
+    /// </summary>
+    Task<IReadOnlyList<OpeningAdvancesHeld>> OpeningAdvancesAsync(DateOnly asOf, CancellationToken cancellationToken);
+
     /// <summary>What the invoices and old debts still owed to the company at a date add up to.</summary>
     Task<ReceivableTotals> TotalsAsOfAsync(DateOnly asOf, CancellationToken cancellationToken);
 }
@@ -29,7 +35,7 @@ public interface IReceivableQuery
 public sealed record ReceivableTotals(decimal Open, decimal Overdue);
 
 /// <summary>
-/// The three parts of the balance, all in the company's base currency. <see cref="Paid"/> is net: payments and the order's advance money
+/// The three parts of the balance, all in the company's base currency. <see cref="Paid"/> is net: payments and the advance money
 /// used on the invoice, less what was given back. <see cref="Outstanding"/> can go negative when a credit note lands after the payment:
 /// the customer then has a credit balance (the approved plan's −24.60). <see cref="Refundable"/> is the most that may be given back now,
 /// never below zero, and <see cref="LatestDocumentDate"/> is the latest date among its payments, advances used, credit notes and undone
@@ -49,7 +55,7 @@ public enum ReceivableMoneyKind
 {
     Payment,
 
-    /// <summary>Advance money of an order, used on its invoice.</summary>
+    /// <summary>Advance money used on an invoice: its order's, or an old advance's of its customer.</summary>
     AdvanceUsed,
     Refund,
 }
@@ -59,6 +65,9 @@ public enum ReceivableMoneyKind
 /// payment names an invoice or an old debt, and money of the other kinds always an invoice.
 /// </summary>
 public readonly record struct ReceivableMoney(Guid Id, Guid? InvoiceId, Guid? OpeningDebtId, decimal Amount);
+
+/// <summary>What a customer paid before the program and no invoice has used yet; <see cref="Amount"/> is positive.</summary>
+public sealed record OpeningAdvancesHeld(Guid CustomerId, decimal Amount);
 
 /// <summary>
 /// One row of an old debt. The row that takes a debt back has an id of its own, the <see cref="DebtId"/> of the debt, the same dates and

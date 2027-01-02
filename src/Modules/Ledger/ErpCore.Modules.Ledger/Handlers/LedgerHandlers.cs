@@ -114,6 +114,14 @@ public static class LedgerHandlers
         posting.PostAsync(message, cancellationToken);
 
     [NonTransactional]
+    public static Task<Result> Handle(CustomerOpeningAdvanceRecorded message, ILedgerPosting posting, CancellationToken cancellationToken) =>
+        posting.PostAsync(message, cancellationToken);
+
+    [NonTransactional]
+    public static Task<Result> Handle(CustomerOpeningAdvanceReversed message, ILedgerPosting posting, CancellationToken cancellationToken) =>
+        posting.PostAsync(message, cancellationToken);
+
+    [NonTransactional]
     public static Task<Result> Handle(SupplierPaid message, ILedgerPosting posting, CancellationToken cancellationToken) =>
         posting.PostAsync(message, cancellationToken);
 

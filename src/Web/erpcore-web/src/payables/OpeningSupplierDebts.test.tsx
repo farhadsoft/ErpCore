@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { IntlProvider } from 'react-intl'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -182,12 +184,58 @@ describe('the opening debts to suppliers', () => {
     ])
   })
 
+  it('says beside each debt what is paid and left, the paid in full last, and adds up what is left', async () => {
+    serveSuppliers({
+      debts: () => [
+        supplierDebt('d-1', { supplierName: 'Alfa MMC', amount: '90.00', paid: '90.00', remaining: '0.00' }),
+        supplierDebt('d-2', { supplierId: 's-2', supplierName: 'Şirin Süd', amount: '623.50', paid: '250.00', remaining: '373.50' }),
+        supplierDebt('d-3', { supplierId: 's-3', supplierName: 'Bərəkət', amount: '100.00', remaining: '100.00' }),
+      ],
+    })
+    show()
+
+    const table = await screen.findByRole('table', { name: az['opening.suppliers'] })
+    const [head, first, second, last] = within(table).getAllByRole('row')
+    expect(within(head).getAllByRole('columnheader').map((cell) => cell.textContent)).toEqual([
+      az['form.field.supplier'],
+      az['opening.debt.debt'],
+      az['opening.debt.paid'],
+      az['opening.debt.left'],
+      az['opening.debt.actions'],
+    ])
+    expect(text(first)).toMatch(/Şirin Süd.*623,50 ₼.*250,00 ₼.*373,50 ₼/)
+    expect(text(second)).toMatch(/Bərəkət.*100,00 ₼.*0,00 ₼.*100,00 ₼/)
+    expect(text(last)).toContain('Alfa MMC')
+    expect(text(last)).toContain(az['opening.debt.fullyPaid'])
+    expect(text(document.querySelector('.opening-heading'))).toContain(`${az['opening.debt.leftTotal']} 473,50 ₼`)
+    // A debt a payment went to is taken back only after the payment, as the server has it.
+    const cancel = (name: string) => screen.getByRole('button', { name: `${az['journal.action.cancelRecord']}: ${name}` })
+    expect(cancel('Şirin Süd').hasAttribute('disabled')).toBe(true)
+    expect(cancel('Alfa MMC').hasAttribute('disabled')).toBe(true)
+    expect(cancel('Bərəkət').hasAttribute('disabled')).toBe(false)
+    expect(screen.getByText(az['opening.debt.paidNote'])).toBeTruthy()
+  })
+
+  // jsdom applies no media query: the class on the cell is read from the table and its rules from the source.
+  it('names the typed debt on a phone card, where the first sum would read bare', async () => {
+    serveSuppliers({ debts: () => [supplierDebt('d-1', { amount: '623.50', paid: '250.00', remaining: '373.50' })] })
+    show()
+
+    const table = await screen.findByRole('table', { name: az['opening.suppliers'] })
+    const typed = table.querySelector('tbody td.opening-debt-typed')
+    expect(typed?.getAttribute('data-label')).toBe(az['opening.debt.debt'])
+    // A literal inside new URL would be rewritten by Vite to an asset address.
+    const path = '../styles/phone.css'
+    const phone = readFileSync(fileURLToPath(new URL(path, import.meta.url)), 'utf8')
+    expect(phone).toMatch(/td\.opening-debt-typed::before\s*\{\s*content: attr\(data-label\) ': ';/)
+  })
+
   it('shows a VAT payer what is recorded and no way to add', async () => {
     serveSuppliers({ debts: () => [supplierDebt('d-1')], vatPayer: true })
     show()
 
     expect(await screen.findByText(az['opening.suppliers.vatPayer'])).toBeTruthy()
-    expect(text(document.querySelector('.opening-figures'))).toContain('Alfa MMC')
+    expect(text(screen.getByRole('table', { name: az['opening.suppliers'] }))).toContain('Alfa MMC')
     expect(screen.queryByRole('form')).toBeNull()
   })
 

@@ -50,6 +50,39 @@ public sealed class DebtFileAmountTests
         Assert.Equal(decimal.Parse(amount, System.Globalization.CultureInfo.InvariantCulture), row.Amount);
     }
 
+    /// <summary>Both marks in one amount, the last one before exactly two digits, have one reading (decision 226).</summary>
+    [Theory]
+    [InlineData("1.250,00", "1250")]
+    [InlineData("1,250.00", "1250")]
+    [InlineData("12.500,40", "12500.40")]
+    [InlineData(" 1.250.000,50 ", "1250000.50")]
+    [InlineData("1,250,000.50", "1250000.50")]
+    public void An_amount_with_both_marks_is_read_as_money(string written, string amount)
+    {
+        foreach (var role in new[] { PartyRole.Customer, PartyRole.Supplier })
+        {
+            var row = Read(role, new ImportCell(ImportCellKind.Text, written));
+
+            Assert.Empty(row.Errors);
+            Assert.Equal(decimal.Parse(amount, System.Globalization.CultureInfo.InvariantCulture), row.Amount);
+        }
+    }
+
+    [Theory]
+    [InlineData("1.25,00")]
+    [InlineData("1.250,0")]
+    [InlineData("1.250,000")]
+    [InlineData("1250.000,00")]
+    [InlineData("0.250,00")]
+    [InlineData("1.250.00")]
+    [InlineData("1,250.000,00")]
+    public void Both_marks_in_any_other_order_are_no_amount(string written)
+    {
+        var row = Read(PartyRole.Customer, new ImportCell(ImportCellKind.Text, written));
+
+        Assert.Equal(("payments.opening_row_amount", 0m), (Assert.Single(row.Errors).Code, row.Amount));
+    }
+
     private static DebtFileRow Read(PartyRole role, ImportCell amount)
     {
         ImportCell[] header =

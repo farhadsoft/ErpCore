@@ -1,4 +1,5 @@
 using System.Data;
+using System.Globalization;
 using ErpCore.Infrastructure.Authorization;
 using ErpCore.Infrastructure.Idempotency;
 using ErpCore.Infrastructure.Persistence;
@@ -362,27 +363,22 @@ internal sealed class InventoryService(
             return Result.Failure<StockCountView>(StockPostingService.WarehouseNotFound("/warehouseId"));
         }
 
-        if ((InvalidLines(input.Lines) ?? await UnknownProductAsync(input.Lines, cancellationToken)) is { } invalid)
+        if (input.Lines is { Count: > StockLimits.Lines })
         {
-            return Result.Failure<StockCountView>(invalid);
+            return Result.Failure<StockCountView>(StockLimits.TooManyLines());
         }
 
-        var named = await NameCountLinesAsync(input.Lines ?? [], cancellationToken);
-        if (named.IsFailure)
-        {
-            return Result.Failure<StockCountView>(named.Error!);
-        }
-
-        var (lines, tracked) = named.Value;
+        var (lines, tracked, faults, series) = await CheckCountLinesAsync(input.Lines ?? [], cancellationToken);
 
         // The draft and the answer to a keyed request commit together: a retry after a lost response replays this draft.
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         var count = StockCount.Create(tenantId, warehouse, clock.UtcNow);
         db.Counts.Add(count);
         var book = await BookAsync(warehouse, [.. lines.Select(line => line.ProductId)], tracked, cancellationToken);
-        if (NothingWithoutValue(lines, tracked, book.Of) is { } unnamed)
+        NothingWithoutValue(lines, tracked, book.Of, faults);
+        if (faults.Count > 0)
         {
-            return Result.Failure<StockCountView>(unnamed);
+            return Result.Failure<StockCountView>(await CountNotSavedAsync(lines, faults, series, cancellationToken));
         }
 
         AddLines(count, lines, line => book.Of(line));
@@ -423,18 +419,12 @@ internal sealed class InventoryService(
             return Result.Failure<StockCountView>(CountStale);
         }
 
-        if ((InvalidLines(lines) ?? await UnknownProductAsync(lines, cancellationToken)) is { } invalid)
+        if (lines is { Count: > StockLimits.Lines })
         {
-            return Result.Failure<StockCountView>(invalid);
+            return Result.Failure<StockCountView>(StockLimits.TooManyLines());
         }
 
-        var named = await NameCountLinesAsync(lines, cancellationToken);
-        if (named.IsFailure)
-        {
-            return Result.Failure<StockCountView>(named.Error!);
-        }
-
-        var (counted, tracked) = named.Value;
+        var (counted, tracked, faults, series) = await CheckCountLinesAsync(lines, cancellationToken);
         var existing = await db.CountLines.Where(line => line.StockCountId == count.Id).ToListAsync(cancellationToken);
         // A part already on the draft (a product, and its value when it is kept by one) keeps the book quantity it was first typed
         // against, whatever number is typed now; a line that kept none keeps none. Only a new line, or one counted again, reads the
@@ -446,9 +436,10 @@ internal sealed class InventoryService(
         var book = await BookAsync(
             count.WarehouseId, [.. counted.Where(ReadsBook).Select(line => line.ProductId)], tracked, cancellationToken);
         decimal? Expected(CountLineInput line) => ReadsBook(line) ? book.Of(line) : kept[(line.ProductId, line.CharacteristicId)];
-        if (NothingWithoutValue(counted, tracked, Expected) is { } unnamed)
+        NothingWithoutValue(counted, tracked, Expected, faults);
+        if (faults.Count > 0)
         {
-            return Result.Failure<StockCountView>(unnamed);
+            return Result.Failure<StockCountView>(await CountNotSavedAsync(counted, faults, series, cancellationToken));
         }
 
         db.CountLines.RemoveRange(existing);
@@ -696,7 +687,42 @@ internal sealed class InventoryService(
             .ThenBy(balance => balance.WarehouseId)
             .Select(balance => new StockQuantityView(balance.ProductId, balance.WarehouseId.Value, balance.Quantity))
             .ToListAsync(cancellationToken);
-        return Result.Success(await WithPartsAsync(rows, wanted, warehouseId, cancellationToken));
+        var parts = db.BalanceParts.AsNoTracking().Where(part => wanted.Contains(part.ProductId));
+        if (warehouseId is { } partsOf)
+        {
+            parts = parts.Where(part => part.WarehouseId == new WarehouseId(partsOf));
+        }
+
+        return Result.Success(await WithPartsAsync(rows, parts, cancellationToken));
+    }
+
+    public async Task<Result<IReadOnlyList<WarehouseGoodsView>>> WarehouseGoodsAsync(Guid warehouseId, CancellationToken cancellationToken)
+    {
+        if (!(await dataScope.GetAsync(cancellationToken)).Allows(warehouseId))
+        {
+            return Result.Failure<IReadOnlyList<WarehouseGoodsView>>(InventoryScope.OutOfScope);
+        }
+
+        var warehouse = new WarehouseId(warehouseId);
+
+        // One picture, as in StockQuantitiesAsync.
+        await using var snapshot = db.Database.CurrentTransaction is null
+            ? await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, cancellationToken)
+            : null;
+        var rows = await db.Balances.AsNoTracking()
+            .Where(balance => balance.WarehouseId == warehouse && balance.Quantity != 0)
+            .OrderBy(balance => balance.ProductId)
+            .Select(balance => new StockQuantityView(balance.ProductId, balance.WarehouseId.Value, balance.Quantity))
+            .ToListAsync(cancellationToken);
+        var stock = await WithPartsAsync(
+            rows, db.BalanceParts.AsNoTracking().Where(part => part.WarehouseId == warehouse), cancellationToken);
+        var labels = await products.GetLabelsAsync([.. stock.Select(row => row.ProductId)], cancellationToken);
+        return Result.Success<IReadOnlyList<WarehouseGoodsView>>(
+        [
+            .. stock
+                .Where(row => labels.ContainsKey(row.ProductId))
+                .Select(row => new WarehouseGoodsView(row, labels[row.ProductId])),
+        ]);
     }
 
     /// <summary>
@@ -705,8 +731,7 @@ internal sealed class InventoryService(
     /// </summary>
     private async Task<IReadOnlyList<StockQuantityView>> WithPartsAsync(
         List<StockQuantityView> rows,
-        Guid[] wanted,
-        Guid? warehouseId,
+        IQueryable<StockBalancePart> partsOfRows,
         CancellationToken cancellationToken)
     {
         if (rows.Count == 0 || tenant.Current is not { } tenantId)
@@ -715,13 +740,7 @@ internal sealed class InventoryService(
         }
 
         var newState = StockStateId.BuiltInNew(tenantId);
-        var apart = db.BalanceParts.AsNoTracking().Where(part =>
-            wanted.Contains(part.ProductId) && part.Quantity != 0 && (part.StateId != newState || part.CharacteristicId != null));
-        if (warehouseId is { } warehouse)
-        {
-            apart = apart.Where(part => part.WarehouseId == new WarehouseId(warehouse));
-        }
-
+        var apart = partsOfRows.Where(part => part.Quantity != 0 && (part.StateId != newState || part.CharacteristicId != null));
         var scope = await dataScope.GetAsync(cancellationToken);
         if (scope.IsRestricted)
         {
@@ -901,89 +920,199 @@ internal sealed class InventoryService(
         return Result.Success(new MovementList(items, next, names, documents));
     }
 
-    /// <summary>The first line a count may not hold: a negative counted quantity, then a part counted twice.</summary>
-    private static Error? InvalidLines(IReadOnlyList<CountLineInput>? lines) =>
-        Unbounded(lines) ?? NegativeCount(lines) ?? DuplicatePart(lines);
+    /// <summary>
+    /// What keeps one line of a count from being saved: the refusal it is by itself, the code it is listed under (finer than the refusal's
+    /// where one refusal covers several faults), its field, and what is wrong and what to do. <c>Max</c> is the largest quantity a line of a
+    /// too large one may hold and <c>First</c> the number of the line a part is already counted on, for a client that words the fault itself.
+    /// </summary>
+    private sealed record LineFault(Error Refusal, string Listed, string Field, string What, string? Max = null, int? First = null);
 
-    /// <summary>A count holds what its columns hold, and no more lines than a posting.</summary>
-    private static Error? Unbounded(IReadOnlyList<CountLineInput>? lines)
+    /// <summary>
+    /// Every line of a count is checked and every faulty one is kept (decision 174), the first fault of each. Every typed value is turned
+    /// into its id (plan 58, part B); a typed value is found, or added to the product's list, and a save refused after that may leave an
+    /// unused value. <c>Tracked</c> are the products kept by a value: none with the company's switch off, when no line names one and
+    /// Catalog is not asked. <c>Series</c> are the values the lines name, by line.
+    /// </summary>
+    private async Task<(
+        IReadOnlyList<CountLineInput> Lines,
+        IReadOnlySet<Guid> Tracked,
+        SortedDictionary<int, LineFault> Faults,
+        Dictionary<int, string> Series)> CheckCountLinesAsync(
+        IReadOnlyList<CountLineInput> lines,
+        CancellationToken cancellationToken)
     {
-        if (lines is { Count: > StockLimits.Lines })
-        {
-            return StockLimits.TooManyLines();
-        }
+        var faults = new SortedDictionary<int, LineFault>();
+        var series = new Dictionary<int, string>();
+        void Fault(int index, Error refusal, string listed, string field, string what) =>
+            faults.TryAdd(index, new LineFault(refusal, listed, field, what));
+        void Refused(int index, string code, string field, string what) =>
+            Fault(index, new Error(code, what), code, field, what);
+        static string At(CountLineInput line) => line.Characteristic is null ? "characteristicId" : "characteristic";
 
-        foreach (var (index, line) in (lines ?? []).Index())
+        foreach (var (index, line) in lines.Index())
         {
             if (!StockLimits.InRange(line.CountedQuantity))
             {
-                return StockLimits.OutOfRange($"/lines/{index}/countedQuantity");
+                var refusal = StockLimits.OutOfRange($"/lines/{index}/countedQuantity");
+                faults.TryAdd(index, new LineFault(
+                    refusal, "inventory.count_too_large", "countedQuantity",
+                    $"the counted quantity is too large. {refusal.Message} Check what was typed.",
+                    Max: StockLimits.Amount.ToString(CultureInfo.InvariantCulture)));
+            }
+            else if (line.CountedQuantity < 0)
+            {
+                // A shelf holds no less than nothing: zero is a count (the product is gone), below zero is a typing error.
+                Fault(
+                    index, new Error("inventory.posting_invalid", "A counted quantity is zero or more."), "inventory.count_negative",
+                    "countedQuantity", "the counted quantity is below zero. Write 0 or more.");
             }
         }
 
-        return null;
+        if (lines.Count > 0)
+        {
+            // ERPCO-312: every product a count names is a product of this company when the draft is saved, not only when posted.
+            var known = await products.GetKindsAsync([.. lines.Select(line => line.ProductId).Distinct()], cancellationToken);
+            foreach (var (index, line) in lines.Index())
+            {
+                if (!known.ContainsKey(line.ProductId))
+                {
+                    Refused(
+                        index, "inventory.product_not_found", "productId",
+                        "it was not found. Remove the line and add the product again.");
+                }
+            }
+        }
+
+        var naming = lines.Index()
+            .Where(line => line.Item.CharacteristicId is not null || line.Item.Characteristic is not null)
+            .ToList();
+        foreach (var (index, line) in naming)
+        {
+            if (line.Characteristic is { } typed)
+            {
+                series[index] = typed;
+            }
+
+            if (line.CharacteristicId is not null && line.Characteristic is not null)
+            {
+                Fault(
+                    index, new Error("inventory.posting_invalid", "Name the value by its id or by its text, not by both."),
+                    "inventory.count_series_twice_named", At(line),
+                    "the series is given both by its id and by its text. Send one of them.");
+            }
+        }
+
+        var resolved = lines.ToList();
+        IReadOnlySet<Guid> tracked = new HashSet<Guid>();
+        if (!await db.Settings.AnyAsync(settings => settings.UseCharacteristics, cancellationToken))
+        {
+            foreach (var (index, line) in naming)
+            {
+                Refused(
+                    index, "inventory.characteristics_off", At(line),
+                    "the line names a series, but stock by series is switched off. Remove the line and add the product again, "
+                    + "or ask an administrator to switch it on in the warehouse settings.");
+            }
+        }
+        else
+        {
+            tracked = await characteristics.TrackedAsync([.. lines.Select(line => line.ProductId)], cancellationToken);
+            var values = await characteristics.GetAsync(
+                [.. naming.Where(line => line.Item.CharacteristicId is not null).Select(line => line.Item.CharacteristicId!.Value)],
+                cancellationToken);
+            foreach (var (index, line) in naming)
+            {
+                var value = line.CharacteristicId is { } id && values.TryGetValue(id, out var found) && found.ProductId == line.ProductId
+                    ? found
+                    : null;
+                if (value is not null)
+                {
+                    series[index] = value.Value;
+                }
+
+                if (faults.ContainsKey(index))
+                {
+                    continue;
+                }
+
+                if (!tracked.Contains(line.ProductId))
+                {
+                    Refused(
+                        index, "inventory.characteristic_not_tracked", At(line),
+                        "the line names a series, but this product is not kept by series. Remove the line and add the product again.");
+                }
+                else if (line.CharacteristicId is not null && value is null)
+                {
+                    Refused(
+                        index, "inventory.characteristic_not_found", At(line),
+                        "the series on the line is not one of this product's. Remove the line and add the product again.");
+                }
+            }
+
+            foreach (var (index, line) in naming.Where(line => line.Item.Characteristic is not null && !faults.ContainsKey(line.Index)))
+            {
+                var found = await characteristics.FindOrCreateAsync(line.ProductId, line.Characteristic, cancellationToken);
+                if (found.IsFailure)
+                {
+                    Refused(
+                        index, found.Error!.Code, "characteristic",
+                        $"the series on the line was not accepted. {found.Error.Message} Choose another series or correct its name.");
+                    continue;
+                }
+
+                resolved[index] = line with { CharacteristicId = found.Value, Characteristic = null };
+            }
+        }
+
+        // A part (a product, and its value when it is kept by one) is counted on one line. Each line is measured against the stock as it
+        // stands before any adjustment, so a second line for the same part would adjust it a second time and leave it below the count.
+        var first = new Dictionary<(Guid, Guid?), int>();
+        foreach (var (index, line) in resolved.Index())
+        {
+            if (line.Characteristic is not null || first.TryAdd((line.ProductId, line.CharacteristicId), index))
+            {
+                continue;
+            }
+
+            var (part, twice) = line.CharacteristicId is null
+                ? ("product", "A product is counted on one line only.")
+                : ("series", "A value is counted on one line only.");
+            var counted = first[(line.ProductId, line.CharacteristicId)] + 1;
+            faults.TryAdd(index, new LineFault(
+                new Error("inventory.posting_invalid", twice), "inventory.count_twice", "productId",
+                $"this {part} is already counted on line {counted}. Keep one line with the whole quantity and remove the other.",
+                First: counted));
+        }
+
+        return (resolved, tracked, faults, series);
     }
 
-    /// <summary>
-    /// A shelf holds no less than nothing. Zero is a count (the product is gone); below zero is a typing error, and refusing it here names
-    /// the field instead of leaving it to a stock refusal at posting.
-    /// </summary>
-    private static Error? NegativeCount(IReadOnlyList<CountLineInput>? lines)
+    /// <summary>The refusal of a save: every faulty line, named with its number in what was sent and with its product.</summary>
+    private async Task<Error> CountNotSavedAsync(
+        IReadOnlyList<CountLineInput> lines,
+        SortedDictionary<int, LineFault> faults,
+        Dictionary<int, string> series,
+        CancellationToken cancellationToken)
     {
-        foreach (var (index, line) in (lines ?? []).Index())
-        {
-            if (line.CountedQuantity < 0)
-            {
-                return Field(
-                    "inventory.posting_invalid",
-                    "A counted quantity is zero or more.",
-                    $"/lines/{index}/countedQuantity");
-            }
-        }
-
-        return null;
-    }
-
-    /// <summary>
-    /// A part (a product, and its value when it is kept by one) is counted on one line. Each line is measured against the stock as it
-    /// stands before any adjustment, so a second line for the same part would adjust it a second time and leave it below the count. A
-    /// value still typed as text is compared once it has its id.
-    /// </summary>
-    private static Error? DuplicatePart(IReadOnlyList<CountLineInput>? lines)
-    {
-        var seen = new HashSet<(Guid, Guid?)>();
-        foreach (var (index, line) in (lines ?? []).Index())
-        {
-            if (line.Characteristic is null && !seen.Add((line.ProductId, line.CharacteristicId)))
-            {
-                return Field(
-                    "inventory.posting_invalid",
-                    line.CharacteristicId is null ? "A product is counted on one line only." : "A value is counted on one line only.",
-                    $"/lines/{index}/productId");
-            }
-        }
-
-        return null;
-    }
-
-    /// <summary>ERPCO-312: every product a count names is a product of this company when the draft is saved, not only when posted.</summary>
-    private async Task<Error?> UnknownProductAsync(IReadOnlyList<CountLineInput>? lines, CancellationToken cancellationToken)
-    {
-        if (lines is not { Count: > 0 })
-        {
-            return null;
-        }
-
-        var known = await products.GetKindsAsync([.. lines.Select(line => line.ProductId).Distinct()], cancellationToken);
-        foreach (var (index, line) in lines.Index())
-        {
-            if (!known.ContainsKey(line.ProductId))
-            {
-                return Field("inventory.product_not_found", "The product is not a product of this company.", $"/lines/{index}/productId");
-            }
-        }
-
-        return null;
+        var named = await products.GetManyAsync([.. faults.Keys.Select(index => lines[index].ProductId).Distinct()], cancellationToken);
+        var first = faults.Values.First().Refusal;
+        return StockPostingService.CountRefusal(
+            first.Code,
+            "The count is not saved.",
+            [
+                .. faults.Select(fault => new StockPostingService.CountFault(
+                    fault.Key,
+                    lines[fault.Key].ProductId,
+                    named.GetValueOrDefault(lines[fault.Key].ProductId),
+                    series.GetValueOrDefault(fault.Key),
+                    fault.Value.Listed,
+                    fault.Value.Field,
+                    fault.Value.What,
+                    fault.Value.Max,
+                    fault.Value.First)),
+            ],
+            fault => $"Line {fault.Line + 1}, {fault.Sentence}",
+            first.Extensions);
     }
 
     private void AddLines(StockCount count, IReadOnlyList<CountLineInput> lines, Func<CountLineInput, decimal?> expected)
@@ -996,97 +1125,26 @@ internal sealed class InventoryService(
     }
 
     /// <summary>
-    /// The lines with every typed value turned into its id (plan 58, part B), and the products on them that are kept by a value: none
-    /// with the company's switch off, when no line names one and Catalog is not asked. A typed value is found, or added to the
-    /// product's list; a save refused after that may leave an unused value.
-    /// </summary>
-    private async Task<Result<(IReadOnlyList<CountLineInput> Lines, IReadOnlySet<Guid> Tracked)>> NameCountLinesAsync(
-        IReadOnlyList<CountLineInput> lines,
-        CancellationToken cancellationToken)
-    {
-        static Result<(IReadOnlyList<CountLineInput>, IReadOnlySet<Guid>)> Refused(string code, string message, string field) =>
-            Result.Failure<(IReadOnlyList<CountLineInput>, IReadOnlySet<Guid>)>(Field(code, message, field));
-
-        static string At(int index, CountLineInput line) =>
-            $"/lines/{index}/{(line.Characteristic is null ? "characteristicId" : "characteristic")}";
-
-        var naming = lines.Index()
-            .Where(line => line.Item.CharacteristicId is not null || line.Item.Characteristic is not null)
-            .ToList();
-        foreach (var (index, line) in naming)
-        {
-            if (line.CharacteristicId is not null && line.Characteristic is not null)
-            {
-                return Refused("inventory.posting_invalid", "Name the value by its id or by its text, not by both.", At(index, line));
-            }
-        }
-
-        if (!await db.Settings.AnyAsync(settings => settings.UseCharacteristics, cancellationToken))
-        {
-            return naming.Count == 0
-                ? Result.Success((lines, (IReadOnlySet<Guid>)new HashSet<Guid>()))
-                : Refused(
-                    "inventory.characteristics_off",
-                    "Characteristics are not switched on for this company.",
-                    At(naming[0].Index, naming[0].Item));
-        }
-
-        var tracked = await characteristics.TrackedAsync([.. lines.Select(line => line.ProductId)], cancellationToken);
-        var values = await characteristics.GetAsync(
-            [.. naming.Where(line => line.Item.CharacteristicId is not null).Select(line => line.Item.CharacteristicId!.Value)],
-            cancellationToken);
-        foreach (var (index, line) in naming)
-        {
-            if (!tracked.Contains(line.ProductId))
-            {
-                return Refused(
-                    "inventory.characteristic_not_tracked", "This product does not track a characteristic.", At(index, line));
-            }
-
-            if (line.CharacteristicId is { } id && (!values.TryGetValue(id, out var value) || value.ProductId != line.ProductId))
-            {
-                return Refused("inventory.characteristic_not_found", "This product has no value with that id.", At(index, line));
-            }
-        }
-
-        var resolved = lines.ToList();
-        foreach (var (index, line) in naming.Where(line => line.Item.Characteristic is not null))
-        {
-            var found = await characteristics.FindOrCreateAsync(line.ProductId, line.Characteristic, cancellationToken);
-            if (found.IsFailure)
-            {
-                return Refused(found.Error!.Code, found.Error.Message, At(index, line));
-            }
-
-            resolved[index] = line with { CharacteristicId = found.Value, Characteristic = null };
-        }
-
-        return DuplicatePart(resolved) is { } twice
-            ? Result.Failure<(IReadOnlyList<CountLineInput>, IReadOnlySet<Guid>)>(twice)
-            : Result.Success(((IReadOnlyList<CountLineInput>)resolved, tracked));
-    }
-
-    /// <summary>
     /// A line of a product kept by a value names one. The exception is goods the books still hold without one (stock from before the
     /// product was marked): a line without a value may count those, and the post lets it count them only down.
     /// </summary>
-    private static Error? NothingWithoutValue(
+    private static void NothingWithoutValue(
         IReadOnlyList<CountLineInput> lines,
         IReadOnlySet<Guid> tracked,
-        Func<CountLineInput, decimal?> expected)
+        Func<CountLineInput, decimal?> expected,
+        SortedDictionary<int, LineFault> faults)
     {
         foreach (var (index, line) in lines.Index())
         {
-            if (line.CharacteristicId is null && tracked.Contains(line.ProductId) && expected(line) == 0)
+            if (!faults.ContainsKey(index) && line.CharacteristicId is null && tracked.Contains(line.ProductId) && expected(line) == 0)
             {
-                return Field(
-                    "inventory.characteristic_required",
-                    "This product is kept by its characteristic: name it.",
-                    $"/lines/{index}/characteristicId");
+                // The book quantity is not said: a count is taken without seeing it.
+                const string what = "this product is kept by series and the line names none. "
+                    + "Choose the series, or remove the line.";
+                faults[index] = new LineFault(
+                    new Error("inventory.characteristic_required", what), "inventory.characteristic_required", "characteristicId", what);
             }
         }
-
-        return null;
     }
 
     private Task<StockCount?> LockCountAsync(Guid id, CancellationToken cancellationToken) =>

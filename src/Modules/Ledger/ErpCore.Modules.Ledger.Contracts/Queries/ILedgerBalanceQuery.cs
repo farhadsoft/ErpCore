@@ -149,6 +149,12 @@ public static class LedgerSourceTypes
     /// <summary>The booking that takes such a debt back; its source id is the counter-row.</summary>
     public const string OpeningReceivableReversal = "payments.opening_receivable_reversal";
 
+    /// <summary>Money a customer had paid in advance before the company started keeping money here.</summary>
+    public const string OpeningAdvance = "payments.opening_advance";
+
+    /// <summary>The booking that takes such an advance back; its source id is the counter-row.</summary>
+    public const string OpeningAdvanceReversal = "payments.opening_advance_reversal";
+
     /// <summary>What the company owed a supplier before it started keeping money here.</summary>
     public const string OpeningPayable = "payments.opening_payable";
 

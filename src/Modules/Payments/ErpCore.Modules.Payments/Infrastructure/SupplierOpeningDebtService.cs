@@ -52,25 +52,28 @@ internal sealed class SupplierOpeningDebtService(
     private static readonly Error NotInTheBooks = new(
         "payments.original_not_booked", "This debt is not in the books yet. If its posting failed, retry it first.");
 
-    public async Task<Result<IReadOnlyList<SupplierOpeningDebtView>>> ListAsync(CancellationToken cancellationToken)
+    public async Task<Result<IReadOnlyList<SupplierOpeningDebtListed>>> ListAsync(CancellationToken cancellationToken)
     {
         if (await profiles.GetCurrentAsync(cancellationToken) is null)
         {
-            return Result.Failure<IReadOnlyList<SupplierOpeningDebtView>>(PaymentsService.TenantRequired);
+            return Result.Failure<IReadOnlyList<SupplierOpeningDebtListed>>(PaymentsService.TenantRequired);
         }
 
         var rows = await db.StandingSupplierDebts().OrderBy(debt => debt.Id).ToListAsync(cancellationToken);
         var names = await parties.GetNamesAsync([.. rows.Select(debt => debt.SupplierId)], cancellationToken);
         var posted = await ledger.PostedSourceIdsAsync(LedgerSourceTypes.OpeningPayable, null, null, cancellationToken);
         var failed = await ledger.FailedSourceIdsAsync(LedgerSourceTypes.OpeningPayable, cancellationToken);
-        return Result.Success<IReadOnlyList<SupplierOpeningDebtView>>(
+        var paid = await debts.PaidOfOpeningsAsync(rows, cancellationToken);
+        return Result.Success<IReadOnlyList<SupplierOpeningDebtListed>>(
         [
-            .. rows.Select(debt => View(
-                debt,
-                names.GetValueOrDefault(debt.SupplierId, debt.SupplierId.ToString()),
-                posted.Contains(debt.Id.Value) ? BookStates.Posted
-                    : failed.Contains(debt.Id.Value) ? BookStates.Failed
-                    : BookStates.Pending)),
+            .. rows.Select(debt => new SupplierOpeningDebtListed(
+                View(
+                    debt,
+                    names.GetValueOrDefault(debt.SupplierId, debt.SupplierId.ToString()),
+                    posted.Contains(debt.Id.Value) ? BookStates.Posted
+                        : failed.Contains(debt.Id.Value) ? BookStates.Failed
+                        : BookStates.Pending),
+                paid[debt.Id.Value])),
         ]);
     }
 

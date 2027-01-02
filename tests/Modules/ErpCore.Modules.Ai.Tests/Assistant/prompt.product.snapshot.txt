@@ -240,6 +240,36 @@ Entity configuration (data):
               "de": "Kilometer",
               "az": "Kilometr"
             }
+          },
+          {
+            "value": "XBX",
+            "label": {
+              "en": "Box",
+              "pl": "Pudełko",
+              "uk": "Коробка",
+              "de": "Box",
+              "az": "Qutu"
+            }
+          },
+          {
+            "value": "XPK",
+            "label": {
+              "en": "Pack",
+              "pl": "Opakowanie",
+              "uk": "Упаковка",
+              "de": "Packung",
+              "az": "Paket"
+            }
+          },
+          {
+            "value": "XRO",
+            "label": {
+              "en": "Roll",
+              "pl": "Rolka",
+              "uk": "Рулон",
+              "de": "Rolle",
+              "az": "Rulon"
+            }
           }
         ]
       },

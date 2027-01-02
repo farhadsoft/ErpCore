@@ -1,7 +1,13 @@
+using System.Collections.Concurrent;
+using System.Data.Common;
 using System.Globalization;
 using System.Net;
 using System.Text.Json;
 using ErpCore.IntegrationTests.Sales;
+using ErpCore.Modules.Ledger.Infrastructure;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
 using static ErpCore.IntegrationTests.Payments.RefundCompany;
 
 namespace ErpCore.IntegrationTests.Payments;
@@ -132,6 +138,32 @@ public sealed class TillBalanceTests(PostgresFixture postgres, RefundHost host) 
         Assert.EndsWith("now -10.00, waiting 0 0.00", Line(await DayAsync(company, "")), StringComparison.Ordinal);
     }
 
+    /// <summary>The journal has no index by date: asked for a range of days it was read whole, 0.3 s of the till in a company with much data.</summary>
+    [Fact]
+    public async Task The_till_asks_the_journal_about_its_own_rows_and_not_about_days()
+    {
+        var sent = new JournalCommands();
+        await using var own = new RefundHost
+        {
+            Added = services => services.ConfigureDbContext<LedgerDbContext>(options => options.AddInterceptors(sent)),
+        };
+        await own.EnsureStartedAsync(postgres);
+        await using var company = await OpenAsync(own, "till-journal");
+        await company.Sales.UnmapAsync("expense_other");
+        await company.Sales.SpentAsync(Text(Today), "10.00", shop: company.Shop);
+        sent.All.Clear();
+
+        Assert.EndsWith("waiting 1 -10.00", Line(await DayAsync(company, "")), StringComparison.Ordinal);
+
+        Assert.NotEmpty(sent.All);
+        Assert.All(sent.All, text =>
+        {
+            var where = text[text.IndexOf("WHERE", StringComparison.Ordinal)..];
+            Assert.Contains("source_event_id = ANY", where, StringComparison.Ordinal);
+            Assert.DoesNotContain(".date", where, StringComparison.Ordinal);
+        });
+    }
+
     [Fact]
     public async Task A_closed_shop_keeps_its_till_and_an_unused_one_disappears()
     {
@@ -188,5 +220,25 @@ public sealed class TillBalanceTests(PostgresFixture postgres, RefundHost host) 
                  """,
                 Ct)),
             CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>What was asked of the journal.</summary>
+    private sealed class JournalCommands : DbCommandInterceptor
+    {
+        public ConcurrentQueue<string> All { get; } = new();
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command,
+            CommandEventData eventData,
+            InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.Contains("FROM ledger.journal_entries", StringComparison.Ordinal))
+            {
+                All.Enqueue(command.CommandText);
+            }
+
+            return ValueTask.FromResult(result);
+        }
     }
 }

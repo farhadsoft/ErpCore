@@ -212,6 +212,8 @@ Sifarişdə pul olduqda:
 
 **Satış > Ödəniş qəbzləri** ödənişlərin, alıcılara qaytarılan pulun, həmçinin müştəri sifarişləri üzrə alınmış və qaytarılmış pulun siyahısıdır; sonuncularda sifarişin nömrəsi göstərilir. Müştərinin adını müştəriləri görə bilən istifadəçi görür, digərləri xətt görür.
 
+Müştərinin köhnə proqramdan avansı varsa, qaiməni [ondan ödəmək](old-debts.md#qaiməni-avansdan-ödəmək) olar.
+
 ## Ödəniş qəbzini çap etmək
 
 Qəbz alıcının ödədiyi pulun kağızıdır. Bir A4 vərəqində iki eyni nüsxə çap olunur, **Alıcı üçün** və **Mağaza üçün**, hər birində imza yerləri var. Mal və ya sənəd siyahısı uzundursa, iki səhifə olur. Bu sənəd kassa çeki deyil (`PaymentReceipt.tsx`, `PaymentReceipt.test.tsx`).
@@ -274,7 +276,7 @@ Alıcıya çatandan artıq məbləğ rədd edilir və ən çoxu nə qədər oldu
 1. **Satış > Günün yekunu** bəndini açın (bu, **Ödəniş qəbzləri** səhifəsindəki **Günün yekunu** tabıdır). Əvvəlcə bu gün göstərilir; tarixi oxlarla, tarix xanası ilə və ya **Bu gün** düyməsi ilə dəyişin.
 2. Bir anbar varsa, günün yekunu həmin anbarındır. Birdən çoxdursa, ekran bu brauzerdə sonuncu seçilən kassada açılır; heç seçilməyibsə, **Hamısı** göstərilir. **Kassa** siyahısından başqasını seçə bilərsiniz. **Hamısı** seçiləndə, bu gün üçün və `payments.out` icazəsi olanlara **Kassalarda olmalıdır (nağd)** hissəsi hər kassadakı pulu göstərir; kassaya basanda o seçilir. Bəzi anbarlarla məhdudlaşdırılmış istifadəçidə həmişə öz kassalarından biri seçilmiş olur və bütün kassaları birlikdə seçə bilmir; bir anbarı olanda ekranda **Kassa:** və onun adı yazılır.
 3. Telefonda, ekranın yuxarısında kassada olmalı pul görünürsə, pulun hesabatı bağlı olur; başlığa basıb açın. **Bu gün yazılmış pul** (başqa tarixdə **{date} tarixinə yazılmış pul**) başlığı altında nağd, kart və bank üzrə **Daxil olan**, **Alıcıya qaytarılan**, **Ləğv** və **Nəticə**, eyni rəqəmlər işçi və kassa üzrə, sonra seçilmiş tarixin yazılışları göstərilir. Həmin gün qeydə alınıb başqa tarix üçün olan yazılışlar ayrıca göstərilir və yekuna daxil deyil. Müştəri sifarişi üzrə alınan pul alındığı gün sayılır.
-4. **Avans hesabına ödənilib** bölməsi həmin tarixdə pulu qaimədə istifadə olunan sifarişləri göstərir. Bu pul alındığı gün sayıldığı üçün yekuna əlavə edilmir.
+4. **Avans hesabına ödənilib** bölməsi həmin tarixdə pulu qaimədə istifadə olunan sifarişləri göstərir. Bu pul alındığı gün sayıldığı üçün yekuna əlavə edilmir. **Hamısı** seçiləndə həmin gün qaimə ödənilmiş [köhnə proqramdakı avanslar](old-debts.md#qaiməni-avansdan-ödəmək) da göstərilir.
 
 **Bir mağazanın gününün sonu.** Bir kassa seçiləndə pulun yuxarısında daha iki hissə görünür:
 
@@ -297,7 +299,7 @@ Bir anbarı olan şirkətdə məhdudiyyəti olmayan istifadəçinin seçəcəyi 
 
 ## Sifarişlər üzrə alınmış pul
 
-`payments.read` icazəsi lazımdır. **Satış > Ödəniş qəbzləri** səhifəsində **Sifarişlər üzrə alınmış pul** tabını seçin: seçilmiş günün sonunda pul saxlanılan müştəri sifarişləri və onların cəmi göstərilir. Sifarişi açmaq üçün üzərinə klikləyin. Yalnız bəzi anbarlarda işləyirsinizsə, həmin anbarların sifarişlərini görürsünüz.
+`payments.read` icazəsi lazımdır. **Satış > Ödəniş qəbzləri** səhifəsində **Sifarişlər üzrə alınmış pul** tabını seçin: seçilmiş günün sonunda pul saxlanılan müştəri sifarişləri və onların cəmi göstərilir. Sifarişi açmaq üçün üzərinə klikləyin. Yalnız bəzi anbarlarda işləyirsinizsə, həmin anbarların sifarişlərini görürsünüz. Sifarişlərdən sonra [köhnə proqramdakı avanslar](old-debts.md#müştərilərin-başlamazdan-əvvəl-ödədiyi-avanslar) gəlir; yalnız bəzi anbarlarda işləyən istifadəçi onları görmür.
 
 ## Səhv daxil edilmiş yazılışın ləğvi
 
@@ -316,7 +318,7 @@ Anbardakından çox məhsul tələb edən təsdiqləmə rədd edilir. Mesaj məh
 
 Miqdarı azaldın və ya, anbar səhv seçilibsə, düzgününü seçin, sonra yenidən təsdiqləyin. Mal anbardadırsa, amma qalıqda yoxdursa, onu mədaxil etmək lazımdır (`inventory.write`). Bu icazəsi olmayan istifadəçiyə (məsələn, Kassirə) satış ekranı bunu anbardardan və ya administratordan xahiş etməyi yazır.
 
-0.1.16-dan sonrakı versiyada, satışı təsdiqləyə bilirsinizsə, mal əlavə edilən və ya miqdar yazılan kimi çatmayan sətir bunu məhsulun altında yazır; qalıq təsdiqləmədə yenə yoxlanılır. Qaimədə təsdiqləmə qalığa görə rədd edilsə, pəncərə açılmır: kursor ilk çatmayan sətrə keçir. Sözlər belədir: **Anbarda {available} qalıb, tələb olunan: {requested}.** və ya **Anbarda qalmayıb. Mövcud: {available}.** **Miqdarı {available} et** qalan miqdarı sətrə yazır, **Sətri sil** isə sətri çıxarır (telefonda növbəti dəyişikliyə qədər **Geri qaytar** onu qaytarır). Eyni məhsul bir neçə çatmayan sətirdə olanda birinin miqdarını azaltsanız və ya sətri silsəniz, qalanları onun indi götürdüyünü nəzərə alır. Çatmayan məhsulların heç birindən qalmayıbsa, mesaj miqdarı azaltmağı təklif etmir. Sətrin miqdarı, məhsulu və ya anbar dəyişdiriləndə altındakı sözlər silinir və yenidən yoxlanılır. Mal başqa vəziyyətdə anbarda varsa, sözlərin davamında o da yazılır; seriyalı malda isə qalanını başqa seriyadan ayrı sətirlə yazmaq təklif olunur. İlk çatmayan sətrin altında daha nə etmək olar, o da yazılır: başqa anbar seçmək və ya malı mədaxil etmək, mədaxil hüququ yoxdursa, bunu kimdən xahiş etmək.
+0.1.16-dan sonrakı versiyada, satışı təsdiqləyə bilirsinizsə, mal əlavə edilən və ya miqdar yazılan kimi çatmayan sətir bunu məhsulun altında yazır; qalıq təsdiqləmədə yenə yoxlanılır. Qaimədə təsdiqləmə qalığa görə rədd edilsə, pəncərə açılmır: kursor ilk çatmayan sətrə keçir. Sözlər belədir: **Anbarda {available} qalıb, tələb olunan: {requested}.** və ya **Anbarda qalmayıb. Mövcud: {available}.** **Miqdarı {available} et** qalan miqdarı sətrə yazır, **Sətri sil** isə sətri çıxarır (telefonda növbəti dəyişikliyə qədər **Geri qaytar** onu qaytarır). Eyni məhsulun yuxarıdakı və aşağıdakı başqa sətirlərinin götürdüyü miqdar çatmayan sətrə təklif olunmur; həmin sətirləri dəyişəndə və ya siləndə bu, dərhal nəzərə alınır. Çatmayan məhsulların heç birindən qalmayıbsa, mesaj miqdarı azaltmağı təklif etmir. Sətrin miqdarı, məhsulu və ya anbar dəyişdiriləndə altındakı sözlər silinir və yenidən yoxlanılır. Mal başqa vəziyyətdə anbarda varsa, sözlərin davamında o da yazılır; seriyalı malda isə qalanını başqa seriyadan ayrı sətirlə yazmaq təklif olunur. İlk çatmayan sətrin altında daha nə etmək olar, o da yazılır: başqa anbar seçmək və ya malı mədaxil etmək, mədaxil hüququ yoxdursa, bunu kimdən xahiş etmək.
 
 Satış qaiməsində mal **Təsdiqlə** basılan kimi yoxlanılır: çatmayan varsa, pul alınan pəncərə açılmır və ayrıca mesaj çıxmır: yuxarıdakı kimi sətrin altında yazılır. 0.1.16-da isə mesaj pəncərədə çıxır. Bu erkən yoxlamada dayandırılan satışı yoxlama yadda saxlamır: yeni satış yadda saxlanılmamış qalır. Sonra, təsdiqləmə zamanı rədd edilən satış qaralama kimi saxlanılır və ekran bunu yazır: qalığa görə rədd edilibsə, ilk çatmayan sətrin altında, başqa halda mesajda. Satış və qaytarma siyahılarının altındakı cəmlər yalnız təsdiqlənmiş sənədləri sayır.
 

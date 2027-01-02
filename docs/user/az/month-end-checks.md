@@ -36,7 +36,7 @@ Nümunədə ay dekabrdır, son gün 31 dekabr. Hesab nömrələri Azərbaycan he
 | 4 | Ayın satışının ƏDV-si | Həmin hesabat: **Cəmi**, **ƏDV** | 521, ayın krediti çıxılsın debeti |
 | 5 | Ayın nağd pulu | [Aşağıdakı hissələr](#5-və-6-pulun-hissələri) | 221, ayın debeti çıxılsın krediti |
 | 6 | Ayın bank və kart pulu | [Aşağıdakı hissələr](#5-və-6-pulun-hissələri) | 223, ayın debeti çıxılsın krediti |
-| 7 | Müştəri sifarişləri üzrə saxlanan pul, 31 dekabra | **Satış > Ödəniş qəbzləri**, **Sifarişlər üzrə alınmış pul** tabı, tarix = 31 dekabr: cəm | 543, kredit qalığı |
+| 7 | Müştərilərdən əvvəlcədən alınmış pul, 31 dekabra (sifarişlər və köhnə proqram) | **Satış > Ödəniş qəbzləri**, **Sifarişlər üzrə alınmış pul** tabı, tarix = 31 dekabr: cəm | 543, kredit qalığı |
 
 Jurnal rəqəmini **Hesabatlar > Dövriyyə-qalıq cədvəli** açıb götürün:
 
@@ -74,16 +74,16 @@ Hər yoxlama üçün bu ardıcıllıqla gedin:
 |---|---|
 | 1 | Jurnala yazılma əlavə edilməzdən əvvəl təsdiqlənmiş inventarizasiyalar ([necə izah etməli](month-end.md#köhnə-inventarizasiyalardan-yaranan-anbar-fərqini-izah-etmək)). 0.1.14-dən əvvəl keçmiş tarixlə təsdiqlənmiş və ayın sərhədindən keçən qaimə və ya kredit qaiməsi. |
 | 2 | Tarixi qaimənin tarixindən əvvəl olan və ayın sərhədindən keçən ödəniş və ya kredit qaiməsi. |
-| 3, 4 | Jurnala yazılmamış qaimə və ya kredit-nota. API ilə əks etdirilmiş yazılış: hesab kartı onu göstərir. |
+| 3, 4 | Jurnala yazılmamış qaimə və ya kredit qaiməsi. API ilə əks etdirilmiş yazılış: hesab kartı onu göstərir. |
 | 5, 6 | **Hələ jurnalda deyil** və ya **Jurnala yazılmayıb** vəziyyətli xərc, təchizatçıya ödəniş, köçürmə, sahibkarın pulu, başlanğıc pul. **Xərclər**də cəmlərin altındakı sətir belə xərclərin məbləğini yazır. Müştəri ödənişləri və qaytarılan pulda belə işarə yoxdur: **Jurnala yazılmayan əməliyyatlar** açın və siyahını hesab kartı ilə tutuşdurun. |
-| 7 | Sifariş üzrə alınmış və ya qaytarılmış, jurnala yazılmamış pul. |
+| 7 | Sifariş üzrə alınmış və ya qaytarılmış, yaxud köhnə proqramdan gətirilmiş, jurnala yazılmamış pul. |
 
 Səbəblərin tam cədvəli: [Fərq haradan yaranır](month-end.md#fərq-haradan-yaranır).
 
 ## Ayı bağlamazdan əvvəl
 
-1. **Satış > Satış sənədləri**, **Qaralama**: aya aid qaimələri və kredit-notaları təsdiqləyin.
-2. **Anbar** menyusunda qaralama mədaxil və yerdəyişmələri yoxlayın. Qaralamanın hələ sənəd tarixi yoxdur, ona görə hamısına baxın. **Ay sonu** ekranı yalnız seçilmiş ayın sonunadək son dəfə yadda saxlanılanları sayır.
+1. **Satış > Satış sənədləri**, **Qaralama**: aya aid qaimələri və kredit qaimələrini təsdiqləyin.
+2. **Anbar** menyusunda qaralama mədaxil və yerdəyişmələri yoxlayın. Mədaxil qaralamasının tarixi saxlanıldığı tarix, yerdəyişmənin tarixi son saxlanma günüdür və hər ikisi hələ dəyişə bilər, ona görə hamısına baxın. **Ay sonu** ekranı yalnız tarixi seçilmiş ayın sonunadək olanları sayır.
 3. **Jurnala yazılmayan əməliyyatlar** boş olmalıdır.
 4. Yeddi yoxlamanı bir də aparın, sonra [ayı bağlayın](month-end.md#4-ayı-bağlayın) (**Administrator**).
 
@@ -93,7 +93,7 @@ Səbəblərin tam cədvəli: [Fərq haradan yaranır](month-end.md#fərq-haradan
 |---|---|---|
 | `GET /api/reporting/month-end?month=2026-12` | 1–4-cü yoxlamalar | `ledger.read` |
 | `GET /api/payments/month-end?month=2026-12` | 5–7-ci yoxlamalar | `payments.read`, `payments.out` və `ledger.read` |
-| `GET /api/sales/invoices/drafts/count?to=2026-12-31` | Tarixi həmin günədək olan qaralama qaimə və kredit-notaların sayı | `sales.read` |
+| `GET /api/sales/invoices/drafts/count?to=2026-12-31` | Tarixi həmin günədək olan qaralama qaimə və kredit qaimələrinin sayı | `sales.read` |
 | `GET /api/inventory/documents/drafts/count` | Qaralama mədaxil və yerdəyişmələrin sayı, tarixsiz | `inventory.read` |
 
 - Hər yoxlamada `documents` (sənədlər üzrə), `journal` (jurnal üzrə), `difference` və `matches` gəlir.

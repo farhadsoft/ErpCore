@@ -56,6 +56,8 @@ function CountOwnerMoney({
   onClose: () => void
 }) {
   const tills = useRead('tills', listTills)
+  // The window takes a history entry of its own: the phone's Back closes it, not the count under it.
+  const close = useBackCloses(onClose)
   return (
     <OwnerMoneyDialog
       tillId={till.warehouseId}
@@ -63,8 +65,16 @@ function CountOwnerMoney({
       currency={till.currency}
       keys={keys}
       onChanged={tills.retry}
-      onClose={onClose}
-      lacking={{ amount, words: 'ownerMoney.unrecorded', onRecorded }}
+      onClose={close}
+      lacking={{
+        amount,
+        words: 'ownerMoney.unrecorded',
+        // Gives the window's history entry back; the window itself goes at once, so a second Enter finds nothing to save.
+        onRecorded: (record) => {
+          close()
+          onRecorded(record)
+        },
+      }}
     />
   )
 }

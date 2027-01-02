@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 using ErpCore.Infrastructure.Import;
 using ErpCore.Modules.Parties.Contracts;
 using ErpCore.SharedKernel;
@@ -10,7 +11,7 @@ namespace ErpCore.Modules.Payments.Application.DebtFile;
 /// or its label in any interface language, or what other programs usually call it. A word for a balance that can go both ways, such as
 /// "Saldo", is not taken for the debt.
 /// </summary>
-internal static class DebtFileReader
+internal static partial class DebtFileReader
 {
     public const string Customer = "customer";
 
@@ -66,7 +67,8 @@ internal static class DebtFileReader
             "Dług", "Kwota długu", "Należność",
         ]),
         Column(Number, "Number", "Nömrə", "Номер", "Numer", [
-            "Sənədin nömrəsi", "Sənəd nömrəsi", "Qaimənin nömrəsi", "Qaimə nömrəsi", "Fakturanın nömrəsi", "Document number", "Invoice number",
+            "Sənədin nömrəsi", "Sənəd nömrəsi", "Sənəd №", "Qaimənin nömrəsi", "Qaimə nömrəsi", "Qaimə №", "Fakturanın nömrəsi",
+            "Document number", "Invoice number",
             "Номер документа", "Номер накладної", "Номер накладной", "Numer dokumentu", "Numer faktury",
         ]),
         Column(DocumentDate, "Date", "Tarix", "Дата", "Data", [
@@ -181,9 +183,44 @@ internal static class DebtFileReader
     {
         ArgumentNullException.ThrowIfNull(sheet);
         ArgumentNullException.ThrowIfNull(matches);
-        return HeaderProblems(matches, role) is { Count: > 0 } problems
-            ? Result.Failure<IReadOnlyList<DebtFileRow>>(ImportHeaderProblem.Refusal(problems, sheet.HeaderRow))
-            : Result.Success<IReadOnlyList<DebtFileRow>>([.. sheet.Rows.Select(row => Read(row, matches, role))]);
+        if (HeaderProblems(matches, role) is { Count: > 0 } problems)
+        {
+            return Result.Failure<IReadOnlyList<DebtFileRow>>(ImportHeaderProblem.Refusal(problems, sheet.HeaderRow));
+        }
+
+        // Asked only where nothing is read as the field: a loaded column that is empty in a row says that the row has no such value.
+        var party = PartyColumn(role);
+        var names = matches.Any(match => match.Bound == party) ? [] : LeftOutFor(matches, party, role);
+        var numbers = matches.Any(match => match.Bound == Number) ? [] : LeftOutFor(matches, Number, role);
+        return Result.Success<IReadOnlyList<DebtFileRow>>(
+        [
+            .. sheet.Rows.Select(cells =>
+            {
+                var row = Read(cells, matches, role);
+                row.NameNotLoaded = Filled(cells, names);
+                row.NumberNotLoaded = Filled(cells, numbers);
+                return row;
+            }),
+        ]);
+    }
+
+    /// <summary>The columns nobody loads that may hold the field: those whose header says so, or else those whose header says nothing.</summary>
+    private static ImportMatch[] LeftOutFor(IReadOnlyList<ImportMatch> matches, string field, PartyRole role)
+    {
+        var leftOut = matches.Where(match => match.IsLeftOut && !match.Header.IsEmpty).ToLookup(match => ByHeader(match.Header, role).Field);
+        return [.. leftOut[field].Any() ? leftOut[field] : leftOut[null]];
+    }
+
+    /// <summary>The headers of those columns the row has a value in; null when there is none.</summary>
+    private static string[]? Filled(ImportRow cells, ImportMatch[] columns)
+    {
+        string[] headers =
+        [
+            .. columns.Where(column => !cells[column.Index].IsEmpty)
+                .Take(DebtFileRow.NamedColumns)
+                .Select(column => ImportCellRules.Typed(column.Header.Text)!),
+        ];
+        return headers.Length > 0 ? headers : null;
     }
 
     private static bool IsOfDocument(string field) => field is Number or DocumentDate or DueDate;
@@ -303,6 +340,19 @@ internal static class DebtFileReader
         return At(Amount, index, problem, cell) with { Meant = meant };
     }
 
+    /// <summary>
+    /// "1.250,00" as "1250.00": with both marks in one amount, the last one before exactly two digits, there is one reading
+    /// (decision 226). Any other text stays as it is.
+    /// </summary>
+    private static string WithoutThousands(string text)
+    {
+        var digits = text.Trim();
+        return BothMarks().IsMatch(digits) ? $"{digits[..^3].Replace(".", "", StringComparison.Ordinal).Replace(",", "", StringComparison.Ordinal)}.{digits[^2..]}" : text;
+    }
+
+    [GeneratedRegex(@"^[+-]?[1-9][0-9]{0,2}(?:(?:\.[0-9]{3})+,|(?:,[0-9]{3})+\.)[0-9]{2}\z", RegexOptions.CultureInvariant)]
+    private static partial Regex BothMarks();
+
     private static decimal AmountOf(DebtFileRow row, int index, ImportCell cell)
     {
         var problem = ImportCellRules.Unreadable(cell);
@@ -317,7 +367,7 @@ internal static class DebtFileReader
         var written = 0m;
         if (problem is null
             && (cell.Kind is not (ImportCellKind.Text or ImportCellKind.Number)
-                || !DecimalText.TryParse(ImportCellRules.DecimalPoint(cell.Text), out written)))
+                || !DecimalText.TryParse(ImportCellRules.DecimalPoint(WithoutThousands(cell.Text)), out written)))
         {
             problem = new Error("payments.opening_row_amount", "The cell does not hold an amount. Write a number, like 250.40.");
         }

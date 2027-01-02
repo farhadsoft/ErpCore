@@ -63,6 +63,11 @@ public sealed class PaymentsModule : IModule
         services.AddScoped<StartDates>();
         services.AddScoped<IOpeningService, OpeningService>();
         services.AddScoped<IOpeningDebtService, OpeningDebtService>();
+        services.AddScoped<OpeningAdvanceGiveBacks>();
+        services.AddScoped<IOpeningAdvanceGiveBacks>(provider => provider.GetRequiredService<OpeningAdvanceGiveBacks>());
+        services.AddScoped<OpeningAdvanceUses>();
+        services.AddScoped<IOpeningAdvanceUses>(provider => provider.GetRequiredService<OpeningAdvanceUses>());
+        services.AddScoped<IOpeningAdvanceService, OpeningAdvanceService>();
         services.AddScoped<IOpeningDebtImport, OpeningDebtImportService>();
         services.TryAddSingleton<ImportLock>();
         services.TryAddSingleton<ImportSlot>();
@@ -74,5 +79,5 @@ public sealed class PaymentsModule : IModule
         services.AddScoped<IJournalDueQuery, PaymentsJournalDue>();
     }
 
-    public void MapEndpoints(IEndpointRouteBuilder app) => app.MapGroup("/api/payments").MapPayments().MapPaymentsExports().MapExpenses().MapExpenseArticles().MapAdvances().MapTills().MapTillCounts().MapShopDay().MapMoneyMoves().MapSupplierPayments().MapOpeningDebts().MapOpeningDebtImport().MapCustomerDebts().MapMonthEnd();
+    public void MapEndpoints(IEndpointRouteBuilder app) => app.MapGroup("/api/payments").MapPayments().MapPaymentsExports().MapExpenses().MapExpenseArticles().MapAdvances().MapTills().MapTillCounts().MapShopDay().MapMoneyMoves().MapSupplierPayments().MapOpeningDebts().MapOpeningDebtImport().MapOpeningAdvances().MapCustomerDebts().MapMonthEnd();
 }

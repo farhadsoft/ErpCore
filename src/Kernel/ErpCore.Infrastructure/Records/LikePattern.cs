@@ -20,6 +20,15 @@ public static class LikePattern
     public static string SearchSql(string column) => $"lower(translate(normalize({column}), '{SearchFrom}', '{SearchTo}'))";
 
     /// <summary>
+    /// The same fold for a query that folds as it reads. Text of plain letters and digits alone, as every document number is, skips the
+    /// composing and the fifteen pairs, which cost most of a search over a large table. The one pair that starts from a plain letter
+    /// stays: where the database's language is Turkish or Azerbaijani, <c>lower('I')</c> is "ı". A stored column keeps
+    /// <see cref="SearchSql"/>, the expression its migration wrote.
+    /// </summary>
+    public static string FoldSql(string column) =>
+        $"CASE WHEN octet_length({column}) = length({column}) THEN lower(translate({column}, 'I', 'i')) ELSE {SearchSql(column)} END";
+
+    /// <summary>
     /// The pattern for a column folded by <see cref="Folded"/> or <see cref="SearchSql"/>: the typed text folded the same way, then
     /// matched literally. The query uses <c>LIKE</c>, both sides being in lower case already.
     /// </summary>
@@ -53,7 +62,7 @@ public static class LikePattern
     /// <summary>The typed text as <see cref="SearchSql"/> folds a column, for comparing two texts here.</summary>
     public static string SearchKey(string value) => FoldSearch(value);
 
-    /// <summary><see cref="SearchSql"/> inside a LINQ query: <c>LikePattern.Folded(party.Name)</c>. It has no meaning outside one.</summary>
+    /// <summary><see cref="FoldSql"/> inside a LINQ query: <c>LikePattern.Folded(party.Name)</c>. It has no meaning outside one.</summary>
     public static string Folded(string column) =>
         throw new InvalidOperationException("LikePattern.Folded is translated to SQL and only runs inside a query.");
 

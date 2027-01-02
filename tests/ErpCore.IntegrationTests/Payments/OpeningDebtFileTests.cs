@@ -217,6 +217,57 @@ public sealed partial class OpeningDebtFileTests(PostgresFixture postgres, Refun
         Assert.Empty(await SavedAsync(company));
     }
 
+    /// <summary>A mistyped tax ID beside a right name shows whose name it is, with the tax ID that was meant (decision 226).</summary>
+    [Theory]
+    [InlineData(Customers, "customer")]
+    [InlineData(Suppliers, "supplier")]
+    public async Task A_wrong_tax_id_names_who_has_the_rows_name(string side, string party)
+    {
+        await using var company = await CompanyAsync("file-same-name");
+        await PartyOfAsync(company, side, "Halva Sexi", TaxId(1));
+
+        var check = await company.RowsRefusedAsync(
+            side,
+            $"{party},taxId,amount\nhalva sexi,{TaxId(2)},5\nHalva Sexy,{TaxId(3)},5\n",
+            $"2|payments.{party}_not_found",
+            $"3|payments.{party}_not_found");
+
+        var error = Assert.Single(ErrorsOf(check, 2));
+        var same = Assert.Single(error.GetProperty("sameName").EnumerateArray());
+        Assert.Equal(("Halva Sexi", TaxId(1)), (Field(same, "name"), Field(same, "taxId")));
+        Assert.Equal(("taxId", TaxId(2)), (Field(error, "field"), Field(error, "typed")));
+        Assert.Contains($"Halva Sexi, tax ID {TaxId(1)}", Field(error, "message"), StringComparison.Ordinal);
+        Assert.Null(Field(error, "nearest"));
+
+        // Another name is only near, and is not called the same; the row's own name is said beside the tax ID (decision 174).
+        var unknown = Assert.Single(ErrorsOf(check, 3));
+        Assert.False(unknown.TryGetProperty("sameName", out _));
+        Assert.Contains($"There is no {party} named Halva Sexy with the tax ID {TaxId(3)}.", Field(unknown, "message"), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("", false)]
+    [InlineData("parties.read", true)]
+    public async Task The_tax_id_of_the_same_name_is_shown_only_to_who_may_read_cards(string right, bool shown)
+    {
+        await using var company = await CompanyAsync("file-same-reader");
+        await company.CreateCustomerAsync("Halva Sexi", TaxId(1));
+        var email = $"file-reader-{Guid.NewGuid():N}@example.com";
+        Assert.Equal(HttpStatusCode.Created, (await BffHarness.InviteAsync(company.Client, email, ["Warehouse"])).StatusCode);
+        await company.Handler.AcceptInvitationAsync(email);
+        await LocationScopeSetup.GrantAsync(
+            company.Handler, company.Client, email, ["payments.opening", .. right.Split(' ', StringSplitOptions.RemoveEmptyEntries)]);
+        var member = company.Handler.NewBrowser();
+        await BffHarness.LoginAsync(member, email);
+
+        var check = await SentAsync(member, Customers + "/import", $"customer,taxId,amount\nHalva Sexi,{TaxId(2)},5\n");
+
+        var error = Assert.Single(ErrorsOf(check, 2));
+        var same = Assert.Single(error.GetProperty("sameName").EnumerateArray());
+        Assert.Equal(("Halva Sexi", shown ? TaxId(1) : null), (Field(same, "name"), Field(same, "taxId")));
+        Assert.Equal(shown, Field(error, "message")!.Contains(TaxId(1), StringComparison.Ordinal));
+    }
+
     [Theory]
     [InlineData("-")]
     [InlineData(" . ")]

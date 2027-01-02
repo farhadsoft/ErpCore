@@ -3,7 +3,7 @@
  * while they are open, so a strip can go to the window of one, and leaving through "Çıx" or sign-out drops what was typed.
  */
 import { ActionKeys } from '../sales/actionKeys'
-import { dropEntry, dropPerson, keepEntry, keptEntry, type Kept, type KeptEntry } from './store'
+import { dropEntry, dropPerson, isSignedOut, keepEntry, keptEntry, markSignedOut, type Kept, type KeptEntry } from './store'
 
 /** What the form holds; `pending` is true while a request it sent has no answer. */
 export type Make = (pending: boolean) => Kept
@@ -20,6 +20,9 @@ const open = new Map<KeptForm, string | null>()
 
 const lockName = (id: string) => `erpcore.kept.${id}`
 
+/** Why a form is not kept: the device would not take it, or its person signed out in another tab. */
+export type NotKept = 'failed' | 'signedOut'
+
 export class KeptForm {
   readonly id: string
   readonly keys: ActionKeys
@@ -31,7 +34,7 @@ export class KeptForm {
   private make: Make | null = null
   private holding: Holding = { dirty: false, stored: false }
   private mounted = false
-  private refused = false
+  private refused: NotKept | null = null
   private readonly listeners = new Set<() => void>()
 
   constructor(owner: string | null, id: string | null) {
@@ -42,7 +45,7 @@ export class KeptForm {
     this.keys = new ActionKeys(entry?.keys, () => this.write())
   }
 
-  /** The device would not take the last write. */
+  /** Why the last change was not written. */
   readonly failed = () => this.refused
 
   readonly subscribe = (listener: () => void) => {
@@ -67,7 +70,7 @@ export class KeptForm {
     else this.seen = ''
     if (this.owner && this.exists) dropEntry(this.owner, this.id)
     this.exists = false
-    this.fail(false)
+    this.fail(null)
   }
 
   /** Held while the form is on screen or in a window. */
@@ -101,16 +104,18 @@ export class KeptForm {
     const kept = this.make(keys.length > 0)
     const signature = this.signature(kept)
     if (signature === this.seen) return
+    // Signed out in another tab: nothing goes back on the device, and the form says it is not kept (ERPCO-1063).
+    if (isSignedOut(this.owner)) return this.fail('signedOut')
     const entry: KeptEntry = { ...kept, v: 1, id: this.id, at: new Date().toISOString(), keys }
     const written = keepEntry(this.owner, entry)
     if (written) {
       this.seen = signature
       this.exists = true
     }
-    this.fail(!written)
+    this.fail(written ? null : 'failed')
   }
 
-  private fail(refused: boolean): void {
+  private fail(refused: NotKept | null): void {
     if (this.refused === refused) return
     this.refused = refused
     this.listeners.forEach((listener) => listener())
@@ -137,6 +142,7 @@ export function discardKept(window?: string): void {
 export function forgetKept(userId: string): void {
   discardKept()
   dropPerson(userId)
+  markSignedOut(userId)
 }
 
 /** The strip's "Delete". */

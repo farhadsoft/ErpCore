@@ -35,13 +35,15 @@ internal sealed class SalesProductUsage(
             var seen = scope.IsRestricted
                 ? orders.Where(order => order.WarehouseId != null && own.Contains(order.WarehouseId.Value))
                 : orders;
+            var unseen = !reads || (scope.IsRestricted
+                && await orders.AnyAsync(order => order.WarehouseId == null || !own.Contains(order.WarehouseId.Value), cancellationToken));
             var named = reads
                 ? await seen.OrderBy(order => order.Number)
                     .Take(ProductUse.Shown + 1)
-                    .Select(order => new ProductUseDocument(order.Number, order.OrderDate, null))
+                    .Select(order => new ProductUseDocument(order.Number, order.OrderDate, null, order.DeletionMarked))
                     .ToListAsync(cancellationToken)
                 : [];
-            uses.Add(Use(ProductUseKinds.OpenOrder, named));
+            uses.Add(Use(ProductUseKinds.OpenOrder, named, unseen));
         }
 
         var invoices = db.Invoices.AsNoTracking().Where(invoice =>
@@ -63,6 +65,6 @@ internal sealed class SalesProductUsage(
     }
 
     /// <summary>One more than are shown is read, to tell whether there are others.</summary>
-    private static ProductUse Use(string kind, List<ProductUseDocument> read) =>
-        new(kind, [.. read.Take(ProductUse.Shown)], read.Count > ProductUse.Shown);
+    private static ProductUse Use(string kind, List<ProductUseDocument> read, bool unseen = false) =>
+        new(kind, [.. read.Take(ProductUse.Shown)], read.Count > ProductUse.Shown, unseen);
 }

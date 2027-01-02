@@ -425,7 +425,7 @@ describe('the other forms (ERPCO-548)', () => {
     const count = { id: 'c-1', warehouseId: 'w-1', status: 'draft', lines: [{ productId: 'p-1', countedQuantity: '3.0000' }] }
     const api = draftApi([aysel, orxan], {
       // The warehouse read of the question (ERPCO-805): nothing there.
-      'GET /api/metadata/records/product': () => json(200, { items: [], nextCursor: null }),
+      'GET /api/inventory/stock/goods': () => json(200, []),
       'GET /api/inventory/counts/c-1': () => json(200, count),
       'PUT /api/inventory/counts/c-1/lines': () => json(200, count),
       'POST /api/inventory/counts/c-1/post': () => json(200, { ...count, status: 'posted', employeeName: 'Orxan Quliyev' }),

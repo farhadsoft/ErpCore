@@ -5,8 +5,9 @@ import { useDisplayFormat } from '../i18n/displayFormat'
 import { formatDate, formatMoney, formatTrimmedQuantity } from '../i18n/format'
 import { message } from '../i18n/locale'
 import { listInvoices, type InvoiceLine } from '../sales/api'
+import { matchesSearch } from './foldSearch'
 
-/** How many goods a row names before it counts the rest. */
+/** How many goods a row names before it counts the rest; the searched ones are named first. */
 const NAMED = 2
 
 /**
@@ -34,7 +35,10 @@ export function InvoicePicker({ onChoose, onClose }: { onChoose: (invoiceId: str
         // What can come back; an invoice of services only is told apart by those.
         const lines = invoice.lines ?? []
         const goods = lines.filter((line) => line.productKind !== 'service')
-        const named = goods.length > 0 ? goods : lines
+        const sold = goods.length > 0 ? goods : lines
+        // The goods that were searched for come first, else the reason the row is found may be among the counted ones.
+        const searched = (line: InvoiceLine) => query.trim() !== '' && matchesSearch(line.productName ?? '', query.trim())
+        const named = [...sold.filter(searched), ...sold.filter((line) => !searched(line))]
         const rest = named.length - NAMED
         return {
           id: invoice.id,

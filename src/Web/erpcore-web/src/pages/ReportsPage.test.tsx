@@ -46,6 +46,7 @@ const bodies = (reconciliation: Reconciliation, groupBy: string) => ({
   },
   receivables: {
     rows: [],
+    oldAdvances: { total: '130.00', rows: [{ customerId: '7', customerName: 'Sahil Market', amount: '130.00' }] },
     totals: { current: '0', days1To30: '0', days31To60: '0', days61To90: '0', over90: '0', creditBalance: '0', total: '0' },
     reconciliation,
   },
@@ -333,6 +334,26 @@ describe('the Reports page when the company calendar cannot be read', () => {
   })
 })
 
+describe('advances from the old program under the receivables (decision 227)', () => {
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+  })
+
+  it('lists each customer with what is left, apart from the debts', async () => {
+    stubReports()
+    open()
+    tab('reports.tab.receivables')
+
+    const table = await screen.findByRole('table', { name: az['reports.oldAdvances.title'] })
+    const rows = [...table.querySelectorAll('tbody tr')].map((row) => row.textContent!.replace(/\s/g, ' '))
+    expect(rows).toHaveLength(2)
+    expect(rows[0]).toMatch(/^Sahil Market130,00/)
+    expect(rows[1]).toMatch(new RegExp(`^${az['reports.total']}130,00`))
+    expect(screen.getByText(az['reports.oldAdvances.note'])).toBeTruthy()
+  })
+})
+
 describe('the Reports page offers only what the member may use (GH #1004)', () => {
   afterEach(() => {
     cleanup()
@@ -439,6 +460,7 @@ describe('a shop’s retail buyer in the receivables (ERPCO-512)', () => {
       ],
       totals: bodies(matching, 'customer').receivables.totals,
       reconciliation: matching,
+      oldAdvances: { total: '0.00', rows: [] },
     }
     const buyers = ['r-1', 'r-2'].map((id) => ({ id, name: id, warehouseId: id, offered: true }))
     vi.stubGlobal(
@@ -462,7 +484,7 @@ describe('a shop’s retail buyer in the receivables (ERPCO-512)', () => {
 
   // GH #1590: from a debt to the customer who owes it.
   it('opens the customer’s card from their name, for a member who may read customers', async () => {
-    const report = { rows: [customer('c-1', 'Bakı MMC', '100.00')], totals: bodies(matching, 'customer').receivables.totals }
+    const report = { rows: [customer('c-1', 'Bakı MMC', '100.00')], totals: bodies(matching, 'customer').receivables.totals, oldAdvances: { total: '0.00', rows: [] } }
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: RequestInfo | URL) => {

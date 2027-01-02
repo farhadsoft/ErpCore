@@ -109,6 +109,30 @@ describe('useRecordRefusal', () => {
     expect(result.current.fields(problem)).toEqual({ '/unit': [words] })
   })
 
+  it('says which of the named documents are marked for deletion', async () => {
+    const { result } = renderHook(() => useRecordRefusal(), { wrapper: inAz })
+    const uses = [
+      { kind: 'receipt_draft', documents: [{ date: '2026-12-30', warehouse: 'Mərkəz', marked: true }, { date: '2026-12-31', warehouse: 'Mərkəz', marked: false }], more: false, unseen: false },
+      { kind: 'order', documents: [{ number: 'SO/2026/0001', marked: true }], more: false, unseen: false },
+    ]
+    const body = JSON.stringify({ title: 'Server.', code: 'catalog.unit_in_use', errors: { '/unit': ['Server.'] }, uses })
+    const problem = await readProblem(new Response(body, { status: 400, headers: { 'Content-Type': 'application/problem+json' } }))
+    const marked = az['journal.legend.marked']
+    const list = `${az['unitUse.receipt_draft']}: 30.12.2026 (Mərkəz, ${marked}), 31.12.2026 (Mərkəz); ${az['unitUse.order']}: SO/2026/0001 (${marked})`
+
+    expect(result.current.text(problem)).toBe(`${az['unitUse.lead'].replace('{list}', list)} ${az['unitUse.removeThere']}`)
+  })
+
+  it('tells a member who sees one draft that there are others to ask about', async () => {
+    const { result } = renderHook(() => useRecordRefusal(), { wrapper: inAz })
+    const uses = [{ kind: 'receipt_draft', documents: [{ date: '2026-12-30', warehouse: 'Mərkəz', marked: false }], more: false, unseen: true }]
+    const body = JSON.stringify({ title: 'Server.', code: 'catalog.unit_in_use', errors: { '/unit': ['Server.'] }, uses })
+    const problem = await readProblem(new Response(body, { status: 400, headers: { 'Content-Type': 'application/problem+json' } }))
+    const lead = az['unitUse.lead'].replace('{list}', `${az['unitUse.receipt_draft']}: 30.12.2026 (Mərkəz)`)
+
+    expect(result.current.text(problem)).toBe(`${lead} ${az['unitUse.removeUnseen']}`)
+  })
+
   it('does not send a member to documents it names none of', async () => {
     const { result } = renderHook(() => useRecordRefusal(), { wrapper: inAz })
     const uses = [{ kind: 'transfer_draft', documents: [], more: false }]

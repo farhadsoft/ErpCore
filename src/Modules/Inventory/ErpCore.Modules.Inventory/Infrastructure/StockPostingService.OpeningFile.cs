@@ -79,6 +79,8 @@ internal sealed partial class StockPostingService
             var held = opened[pair].ToList();
             var ownHeld = value is null ? held : held.Where(opening => opening.Characteristic == value).ToList();
             var book = own.Sum(sum => sum.Book);
+            var holdsWithoutValue = moved.GetValueOrDefault((warehouse, product, null))?.Book is { } unnamed && unnamed != 0;
+            var expectsWithoutValue = expected.Contains((warehouse, product, null));
             books[key] = new OpeningBook(
                 book,
                 all.Sum(sum => sum.BookCost),
@@ -89,11 +91,13 @@ internal sealed partial class StockPostingService
                 counted.Contains(pair),
                 value is null
                     ? expected.Any(piece => (piece.Warehouse, piece.Product) == pair)
-                    : expected.Contains(key) || expected.Contains((warehouse, product, null)))
+                    : expected.Contains(key) || expectsWithoutValue)
             {
                 ProductQuantity = all.Sum(sum => sum.Book),
-                ProductOpening = Latest(held),
-                HasNoValue = value is not null && moved.GetValueOrDefault((warehouse, product, null))?.Book is { } unnamed && unnamed != 0,
+                OpeningWithoutValue = Latest([.. held.Where(opening => opening.Characteristic is null)]),
+                HasNoValue = value is not null && holdsWithoutValue,
+                HoldsWithoutValue = holdsWithoutValue,
+                ExpectsWithoutValue = expectsWithoutValue,
             };
         }
 
@@ -107,7 +111,8 @@ internal sealed partial class StockPostingService
 
     /// <summary>
     /// What the book holds at <paramref name="asOf"/> in the warehouses the file names, of products it does not name for them: the first
-    /// of them by warehouse and product code, and how many there are.
+    /// of them by warehouse and product code, and how many there are. Goods that came only from openings of that same date are left out:
+    /// one warehouse may be loaded in several files, and an earlier one has said how many there are.
     /// </summary>
     internal async Task<(IReadOnlyList<OpeningUnnamed> First, int Count)> UnnamedAsync(
         IReadOnlyList<OpeningFileRow> rows,
@@ -127,6 +132,7 @@ internal sealed partial class StockPostingService
         var books = await BooksAsync(warehouses, asked: null, openings, asOf, cancellationToken);
         var left = books
             .Where(book => book.Value.Book != 0m
+                && book.Value.MovedOtherwise
                 && !namedWhole.Contains((book.Key.Warehouse, book.Key.Product))
                 && !namedValues.Contains(book.Key))
             .ToList();
@@ -184,7 +190,7 @@ internal sealed partial class StockPostingService
 
     /// <summary>
     /// Per warehouse, product and value, what moved: the book at <paramref name="asOf"/> (the movements dated before it and every live opening),
-    /// everything, and the newest date. <paramref name="asked"/> is null for all of them.
+    /// everything, the newest date, and whether the book has a movement that is not of an opening of that very date. <paramref name="asked"/> is null for all of them.
     /// </summary>
     private async Task<Dictionary<(Guid Warehouse, Guid Product, Guid? Characteristic), OpeningSum>> BooksAsync(
         List<WarehouseId> warehouses,
@@ -194,6 +200,7 @@ internal sealed partial class StockPostingService
         CancellationToken cancellationToken)
     {
         var live = openings.Live.Keys.ToList();
+        var sameDate = openings.Live.Where(opening => opening.Value.Date == asOf).Select(opening => opening.Key).ToList();
         var ignored = openings.Cancelled;
         var start = new DateTimeOffset(asOf.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
         var movements = db.Movements.AsNoTracking()
@@ -221,12 +228,17 @@ internal sealed partial class StockPostingService
                         ? movement.TotalCost
                         : 0m),
                 LastDate = group.Max(movement => movement.MovementDate),
+                Otherwise = group.Sum(movement => !sameDate.Contains(movement.DocumentId)
+                    && (live.Contains(movement.DocumentId)
+                        || (movement.MovementDate != null ? movement.MovementDate < asOf : movement.OccurredAt < start))
+                        ? 1
+                        : 0),
             })
             .ToListAsync(cancellationToken);
 
         return sums.ToDictionary(
             sum => (sum.WarehouseId.Value, sum.ProductId, sum.CharacteristicId),
-            sum => new OpeningSum(sum.Total, sum.Book, sum.BookCost, sum.LastDate));
+            sum => new OpeningSum(sum.Total, sum.Book, sum.BookCost, sum.LastDate, sum.Otherwise > 0));
     }
 
     /// <summary>The lines of the live openings for these products, by warehouse and product.</summary>
@@ -462,7 +474,7 @@ internal sealed partial class StockPostingService
     private sealed record OpeningHeld(
         Guid DocumentId, string? Number, DateOnly Date, DateTimeOffset PostedAt, Guid? Characteristic, decimal UnitCost);
 
-    private sealed record OpeningSum(decimal Total, decimal Book, decimal BookCost, DateOnly? LastDate);
+    private sealed record OpeningSum(decimal Total, decimal Book, decimal BookCost, DateOnly? LastDate, bool MovedOtherwise);
 }
 
 /// <summary>What the documents of one opening file share.</summary>

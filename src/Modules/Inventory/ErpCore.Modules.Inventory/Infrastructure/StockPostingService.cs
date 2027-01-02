@@ -46,7 +46,8 @@ internal sealed partial class StockPostingService(
     IDbContextOutbox<InventoryDbContext> outbox,
     IIdempotencyRecorder idempotency,
     INumberSeriesService numbers,
-    StockMoveDocuments moveDocuments) : IStockService
+    StockMoveDocuments moveDocuments,
+    SupplierPaymentAccess paymentAccess) : IStockService
 {
     private const string SourceIndex = "ux_stock_movements_source_line";
 
@@ -239,7 +240,7 @@ internal sealed partial class StockPostingService(
             savepointCreated = true;
 
             var onCaller = new StockPostingService(
-                joined, options, tenant, clock, products, characteristics, profiles, closingDate, moneyStart, outbox, idempotency, numbers, moveDocuments);
+                joined, options, tenant, clock, products, characteristics, profiles, closingDate, moneyStart, outbox, idempotency, numbers, moveDocuments, paymentAccess);
             var posted = await onCaller.ValidateAsync(posting, cancellationToken) is { } invalid
                 ? Result.Failure<PostedStock>(invalid)
                 : await onCaller.ExecuteAsync(posting, count: null, numbering, asOf, tenantId, currency, timeZone, closing, cancellationToken);
@@ -801,14 +802,9 @@ internal sealed partial class StockPostingService(
         string timeZone,
         CancellationToken cancellationToken)
     {
-        if (chosen > today)
+        if (DateOutOfRange(chosen, today) is { } outside)
         {
-            return DateRefused("inventory.date_in_future", "A receipt cannot be dated after today.");
-        }
-
-        if (chosen < EarliestDate)
-        {
-            return DateRefused("inventory.date_before_floor", "A receipt cannot be dated before 1 January 2000.");
+            return outside;
         }
 
         if (chosen == today)
@@ -943,6 +939,12 @@ internal sealed partial class StockPostingService(
             refusals.ToDictionary(refusal => $"/lines/{refusal.Line}/productId", refusal => (IReadOnlyList<string>)[refusal.Message]),
             extensions);
     }
+
+    /// <summary>Why no receipt, posted or saved, can carry the date: it is after today or before 2000.</summary>
+    internal static Error? DateOutOfRange(DateOnly chosen, DateOnly today) =>
+        chosen > today ? DateRefused("inventory.date_in_future", "A receipt cannot be dated after today.")
+        : chosen < EarliestDate ? DateRefused("inventory.date_before_floor", "A receipt cannot be dated before 1 January 2000.")
+        : null;
 
     private static Error DateRefused(string code, string message) =>
         new(code, message, new Dictionary<string, IReadOnlyList<string>> { ["/documentDate"] = [message] });
@@ -1107,13 +1109,65 @@ internal sealed partial class StockPostingService(
         return Result.Success<IReadOnlyList<StockPostingLine>>(adjustments);
     }
 
-    /// <summary>One line of a count that keeps it from being posted, and what to do about it.</summary>
-    private sealed record CountFault(
-        int Line, Guid ProductId, ProductInfo? Product, string? Series, string Code, string Field, string What);
+    /// <summary>One line of a count that keeps it from being saved or posted, and what to do about it.</summary>
+    internal sealed record CountFault(
+        int Line, Guid ProductId, ProductInfo? Product, string? Series, string Code, string Field, string What,
+        string? Max = null, int? First = null)
+    {
+        public string Sentence =>
+            $"{(Product is { } product ? $"{product.Code} {product.Name}" : "A product on this count")}"
+            + $"{(Series is null ? string.Empty : $", {Series}")}: {What}";
+    }
 
     /// <summary>
-    /// The refusal of a count with faulty lines: each is named at its own field and listed in <c>lineFaults</c> (its number from 1, field and code), those
-    /// whose stock moved too. The code is that of the first fault other than moved stock.
+    /// The refusal of a count with faulty lines: <paramref name="lead"/>, then each line's sentence, which also stands at the line's
+    /// own field; <c>lineFaults</c> lists them (its number from 1, field and code). The faults come in the order of the lines.
+    /// </summary>
+    internal static Error CountRefusal(
+        string code,
+        string lead,
+        IReadOnlyList<CountFault> faults,
+        Func<CountFault, string> sentenceOf,
+        IReadOnlyDictionary<string, object?>? extensions = null)
+    {
+        var fields = new Dictionary<string, IReadOnlyList<string>>();
+        var listed = new List<Dictionary<string, object?>>();
+        var sentences = new List<string>();
+        foreach (var fault in faults)
+        {
+            var sentence = sentenceOf(fault);
+            sentences.Add(sentence);
+            fields[$"/lines/{fault.Line}/{fault.Field}"] = [sentence];
+            var entry = new Dictionary<string, object?>
+            {
+                ["line"] = fault.Line + 1,
+                ["field"] = fault.Field,
+                ["code"] = fault.Code,
+                ["productId"] = fault.ProductId,
+                ["productCode"] = fault.Product?.Code,
+                ["productName"] = fault.Product?.Name,
+                ["characteristic"] = fault.Series,
+            };
+            if (fault.Max is not null)
+            {
+                entry["max"] = fault.Max;
+            }
+
+            if (fault.First is not null)
+            {
+                entry["first"] = fault.First;
+            }
+
+            listed.Add(entry);
+        }
+
+        var all = new Dictionary<string, object?>(extensions ?? new Dictionary<string, object?>()) { ["lineFaults"] = listed };
+        return new Error(code, $"{lead} {string.Join(" ", sentences)}", fields, all);
+    }
+
+    /// <summary>
+    /// The refusal of a count that cannot be posted, its lines with moved stock among the rest. The code is that of the first fault other
+    /// than moved stock.
     /// </summary>
     private async Task<Error> CountFaultsErrorAsync(
         List<CountFault> faults,
@@ -1131,32 +1185,7 @@ internal sealed partial class StockPostingService(
             faults.Sort((left, right) => left.Line.CompareTo(right.Line));
         }
 
-        var fields = new Dictionary<string, IReadOnlyList<string>>();
-        var listed = new List<Dictionary<string, object?>>();
-        var sentences = new List<string>();
-        foreach (var fault in faults)
-        {
-            var goods = fault.Product is { } product ? $"{product.Code} {product.Name}" : "A product on this count";
-            var sentence = $"{goods}{(fault.Series is null ? string.Empty : $", {fault.Series}")}: {fault.What}";
-            sentences.Add(sentence);
-            fields[$"/lines/{fault.Line}/{fault.Field}"] = [sentence];
-            listed.Add(new Dictionary<string, object?>
-            {
-                ["line"] = fault.Line + 1,
-                ["field"] = fault.Field,
-                ["code"] = fault.Code,
-                ["productId"] = fault.ProductId,
-                ["productCode"] = fault.Product?.Code,
-                ["productName"] = fault.Product?.Name,
-                ["characteristic"] = fault.Series,
-            });
-        }
-
-        return new Error(
-            code,
-            $"The count is not posted. {string.Join(" ", sentences)}",
-            fields,
-            new Dictionary<string, object?> { ["lineFaults"] = listed });
+        return CountRefusal(code, "The count is not posted.", faults, fault => fault.Sentence);
     }
 
     /// <summary>What the header of a document can take: a receipt a supplier and their number, a receipt and an issue a comment.</summary>

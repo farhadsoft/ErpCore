@@ -16,7 +16,13 @@ export function useBackCloses(onClose: () => void): () => void {
   useEffect(() => {
     // Once per screen: React runs an effect twice in development.
     if (window.history.state?.screen !== token) window.history.pushState({ screen: token }, '')
-    const popped = () => close.current()
+    // Back from a screen above this one lands on this screen's own entry: this one stays (ERPCO-1044).
+    const popped = () => {
+      if (window.history.state?.screen === token) return
+      // The entry is gone: a save that answers after this must not step back once more.
+      leaving.current = true
+      close.current()
+    }
     window.addEventListener('popstate', popped)
     return () => window.removeEventListener('popstate', popped)
   }, [token])

@@ -111,18 +111,19 @@ API: `GET /api/payments/supplier-payments` (`from`, `to`, `supplierId`, `method`
 2. Başqa təchizatçılar üçün **+ Təchizatçı əlavə et** basın (100-ə qədər).
 3. **Yadda saxla** basın. Ya bütün sətirlər yazılır, ya heç biri.
 
-**Gözlənilən nəticə:** hər təchizatçı məbləği ilə siyahıda görünür. Rədd edilən sətir göstərilir: "Sətir 2: …".
+**Gözlənilən nəticə:** hər təchizatçı **Borc**, **Ödənilib** və **Qalıq** ilə siyahıda görünür, qalığın cəmi yuxarıdadır. Tam ödənilmiş borc sonda durur və **Tam ödənilib** yazılır. Rədd edilən sətir göstərilir: "Sətir 2: …".
 
-Geri götürmək üçün yanındakı **Ləğv et** basın, səbəbi yazın və **Ləğv et** basın. Düymə borc jurnala yazılandan sonra görünür.
+Geri götürmək üçün yanındakı **Ləğv et** basın, səbəbi yazın və **Ləğv et** basın. Düymə borc jurnala yazılandan sonra görünür, ödənişi olan borcda isə sönülüdür.
 
 - Təchizatçının bir ilkin borcu olur.
 - Yalnız aktiv təchizatçı üçün.
 - Başlanğıc tarixi bağlı dövrdədirsə, yazmaq və ləğv rədd edilir.
 - İlkin borca ödəniş gedibsə, başqa borclar onu örtsə belə, borc ləğv edilmir: əvvəl ödənişi ləğv edin.
-- Məbləğ yazıldığı kimi qalır: ödənişlərlə azalmır. İlkin borc durarkən başlanğıc tarixi dəyişdirilə bilməz.
+- **Borc** yazıldığı kimi qalır. **Ödənilib** təchizatçıya ödənişlərin ondan bağladığı məbləğdir: ilkin borc mədaxillərdən əvvəl ödənilir. **Qalıq** yerdə qalandır.
+- İlkin borc durarkən başlanğıc tarixi dəyişdirilə bilməz.
 - ƏDV ödəyicisi hələ ilkin borc yaza bilmir.
 
-Çoxlu təchizatçı üçün borcları fayldan yükləyin: həmin hissədə **Təchizatçılara borcları fayldan yüklə** basın (bəzi mağazalarla məhdud üzv görmür). Addımlar [müştəri borclarında](old-debts.md#borcları-fayldan-yükləmək) olduğu kimidir. Sətirdə **Təchizatçı** və ya **VÖEN** və **Məbləğ** olur. Təchizatçının sətirləri toplanır və hər təchizatçıya bir borc yazılır; sənəd nömrələri və tarixləri saxlanmır, sütunlar cədvəlində də bu yazılır. Sütunlar üçün seçdikləriniz müştəri borcları faylından ayrıca yadda qalır. Borcları bir neçə fayla bölsəniz, bir təchizatçının bütün sətirləri eyni faylda olmalıdır: borcu artıq yazılmış təchizatçı qəbul edilmir. Proqramda olmayan təchizatçıların sayı bir sətirdə yazılır; yanındakı **Təchizatçıları fayldan yüklə** (`parties.write` icazəsi) onları əlavə edir və borc faylı yenidən yoxlanır.
+Çoxlu təchizatçı üçün borcları fayldan yükləyin: həmin hissədə **Təchizatçılara borcları fayldan yüklə** basın (bəzi mağazalarla məhdud üzv görmür). Addımlar [müştəri borclarında](old-debts.md#borcları-fayldan-yükləmək) olduğu kimidir. Sətirdə **Təchizatçı** və ya **VÖEN** və **Məbləğ** olur. Təchizatçının sətirləri toplanır və hər təchizatçıya bir borc yazılır; sənəd nömrələri və tarixləri saxlanmır, sütunlar cədvəlində də bu yazılır. Sütunlar üçün seçdikləriniz müştəri borcları faylından ayrıca yadda qalır. Borcları bir neçə fayla bölsəniz, bir təchizatçının bütün sətirləri eyni faylda olmalıdır: borcu artıq yazılmış təchizatçı qəbul edilmir. Proqramda olmayan təchizatçıların sayı bir sətirdə yazılır; yanındakı **Təchizatçıları fayldan yüklə** (`parties.write` icazəsi) onları həmin fayldan əlavə edir (bir təchizatçının bütün sətirləri üçün bir kart) və borc faylı yenidən yoxlanır.
 
 API: `POST` və `GET /api/payments/supplier-opening-debts`, `POST …/{id}/reverse`.
 

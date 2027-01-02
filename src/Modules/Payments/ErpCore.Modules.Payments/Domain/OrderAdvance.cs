@@ -15,8 +15,9 @@ internal readonly record struct OrderAdvanceId(Guid Value) : IStronglyTypedId, I
 }
 
 /// <summary>
-/// Money taken from the buyer of a customer order before its invoice, or given back from it; <see cref="Kind"/> says which. Append-only:
-/// a row recorded by mistake is taken back by a second row of its kind that names it and carries the amount negative.
+/// Money taken from the buyer of a customer order before its invoice, or given back from it; <see cref="Kind"/> says which. Money given
+/// back from an advance of the old program (decision 227) is a row here too: it names that advance in place of an order. Append-only: a
+/// row recorded by mistake is taken back by a second row of its kind that names it and carries the amount negative.
 /// </summary>
 internal sealed class OrderAdvance : ITenantOwned
 {
@@ -28,13 +29,18 @@ internal sealed class OrderAdvance : ITenantOwned
 
     public TenantId TenantId { get; private set; }
 
-    public Guid OrderId { get; private set; }
+    /// <summary>The order the money belongs to; null when it is an old advance's.</summary>
+    public Guid? OrderId { get; private set; }
 
-    /// <summary>The order's customer. It cannot change once the order has a row here.</summary>
+    /// <summary>The old advance the money was given back from; null when it is an order's.</summary>
+    public CustomerOpeningAdvanceId? OpeningAdvanceId { get; private set; }
+
+    /// <summary>The customer of the order or the old advance. It cannot change once the order has a row here.</summary>
     public Guid CustomerId { get; private set; }
 
-    /// <summary>The order's shop, which the row belongs to whatever till the money went through. It cannot change either.</summary>
-    public Guid OrderWarehouseId { get; private set; }
+    /// <summary>The order's shop, which the row belongs to whatever till the money went through. It cannot change either. An old advance belongs to
+    /// no shop, so it is null there: such a row is no limited member's.</summary>
+    public Guid? OrderWarehouseId { get; private set; }
 
     /// <summary>One of <see cref="Contracts.AdvanceKinds"/>.</summary>
     public string Kind { get; private set; } = string.Empty;
@@ -47,10 +53,10 @@ internal sealed class OrderAdvance : ITenantOwned
 
     public string Currency { get; private set; } = string.Empty;
 
-    /// <summary>The till the money went through; a bank row keeps the order's shop.</summary>
+    /// <summary>The till the money went through; a bank row keeps the order's shop, and has none for an old advance.</summary>
     public Guid? WarehouseId { get; private set; }
 
-    /// <summary>The row this one takes back. The database holds the two to one order, kind, currency, method and amount.</summary>
+    /// <summary>The row this one takes back. The database holds the two to one order or old advance, kind, currency, method and amount.</summary>
     public OrderAdvanceId? ReversesId { get; private set; }
 
     /// <summary>Why the money was given back, or the row taken back. Free text that may name a person, so the audit trail stores no copy of it.</summary>
@@ -102,12 +108,43 @@ internal sealed class OrderAdvance : ITenantOwned
         CreatedBy = createdBy,
     };
 
+    /// <summary>Money given back from an old advance. The program never took such money, so this is the only kind of row it has.</summary>
+    public static OrderAdvance GiveBackOpening(
+        CustomerOpeningAdvance advance,
+        DateOnly date,
+        string method,
+        decimal amount,
+        Guid? till,
+        string reason,
+        Guid employeeId,
+        string employeeName,
+        DateTimeOffset now,
+        Guid createdBy) => new()
+    {
+        Id = OrderAdvanceId.New(),
+        TenantId = advance.TenantId,
+        OpeningAdvanceId = advance.Id,
+        CustomerId = advance.CustomerId,
+        Kind = Contracts.AdvanceKinds.Refund,
+        Date = date,
+        Method = method,
+        Amount = amount,
+        Currency = advance.Currency,
+        WarehouseId = till,
+        Reason = reason,
+        EmployeeId = employeeId,
+        EmployeeName = employeeName,
+        CreatedAt = now,
+        CreatedBy = createdBy,
+    };
+
     /// <summary>The row that takes this one back: the same in everything but the date, and exactly the opposite amount.</summary>
     public OrderAdvance Reverse(DateOnly date, string reason, DateTimeOffset now, Guid reversedBy) => new()
     {
         Id = OrderAdvanceId.New(),
         TenantId = TenantId,
         OrderId = OrderId,
+        OpeningAdvanceId = OpeningAdvanceId,
         CustomerId = CustomerId,
         OrderWarehouseId = OrderWarehouseId,
         Kind = Kind,

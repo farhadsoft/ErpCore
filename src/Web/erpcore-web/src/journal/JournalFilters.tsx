@@ -142,7 +142,7 @@ export function SearchField({ value, onChange }: { value: string; onChange: (val
       <label>
         {/* Above a phone's list the box says it inside itself. */}
         <span className={inScreen ? 'visually-hidden' : undefined}>{name}</span>
-        <input type="search" placeholder={inScreen ? name : undefined} value={value} onChange={(event) => onChange(event.target.value)} />
+        <input type="search" maxLength={200} placeholder={inScreen ? name : undefined} value={value} onChange={(event) => onChange(event.target.value)} />
       </label>
     </InSearchRow>
   )

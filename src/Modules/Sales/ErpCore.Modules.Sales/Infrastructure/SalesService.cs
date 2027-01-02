@@ -170,9 +170,9 @@ internal sealed partial class SalesService(
 
     public async Task<Result<IReadOnlyList<OrderView>>> ListOrdersAsync(OrderFilter filter, CancellationToken cancellationToken)
     {
-        if (SearchInvalid(filter.Query))
+        if (SearchRefusal(filter.Query) is { } refusal)
         {
-            return Result.Failure<IReadOnlyList<OrderView>>(QueryInvalid);
+            return Result.Failure<IReadOnlyList<OrderView>>(refusal);
         }
 
         var take = Math.Clamp(filter.Limit, 1, filter.MaxLimit);
@@ -251,10 +251,22 @@ internal sealed partial class SalesService(
     /// <summary>The trimmed search text, or null when there is nothing to search for.</summary>
     private static string? Search(string? query) => string.IsNullOrWhiteSpace(query) ? null : query.Trim();
 
+    /// <summary>As long as the search of a card may be. Every word of an invoice search adds its own condition to the query.</summary>
+    private const int MaxSearchText = 200;
+
+    private static readonly Error QueryTooLong = new(
+        "sales.query_invalid", $"The search text is at most {MaxSearchText} characters. Shorten it and search again.");
+
     private static readonly Error QueryInvalid = new("sales.query_invalid", "The search text cannot hold control characters.");
 
-    /// <summary>PostgreSQL text cannot hold U+0000, and no control character belongs in a search box (as in the global search).</summary>
-    private static bool SearchInvalid(string? query) => query is not null && query.Any(char.IsControl);
+    /// <summary>
+    /// Why the search text is refused, or null when it is not. The length is that of the trimmed text, which is what is searched
+    /// for. PostgreSQL text cannot hold U+0000, and no control character belongs in a search box (as in the global search).
+    /// </summary>
+    private static Error? SearchRefusal(string? query) =>
+        Search(query) is { Length: > MaxSearchText } ? QueryTooLong
+        : query is not null && query.Any(char.IsControl) ? QueryInvalid
+        : null;
 
     public async Task<Result<OrderView>> GetOrderAsync(Guid id, CancellationToken cancellationToken)
     {
@@ -777,9 +789,9 @@ internal sealed partial class SalesService(
     /// <summary>The documents the member may see that the filter matches, before the cursor and the page limit.</summary>
     private async Task<Result<IQueryable<Invoice>>> InvoicesMatchingAsync(InvoiceFilter filter, CancellationToken cancellationToken)
     {
-        if (SearchInvalid(filter.Query))
+        if (SearchRefusal(filter.Query) is { } refusal)
         {
-            return Result.Failure<IQueryable<Invoice>>(QueryInvalid);
+            return Result.Failure<IQueryable<Invoice>>(refusal);
         }
 
         var query = db.Invoices.AsNoTracking();
@@ -2054,7 +2066,9 @@ internal sealed partial class SalesService(
                 ? closed with
                 {
                     Code = "sales.credit_note_period_closed",
-                    Message = "The credit note's date is in the closed period: create a new credit note with a later date and mark this one for deletion.",
+                    Message = string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"The credit note of {invoice.IssueDate:yyyy-MM-dd} was not posted: the books are closed until {closed.Extensions?["closedUntil"]}. Ask an administrator to move the closing date back, or create a new credit note with a later date and mark this one for deletion."),
                 }
                 : closed);
         }

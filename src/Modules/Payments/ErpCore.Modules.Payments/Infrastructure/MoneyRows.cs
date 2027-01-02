@@ -82,6 +82,11 @@ internal static class MoneyRows
         db.CustomerOpeningDebts.AsNoTracking()
             .Where(row => row.ReversesDebtId == null && !db.CustomerOpeningDebts.Any(undo => undo.ReversesDebtId == row.Id));
 
+    /// <summary>The old advances of customers that are not taken back. No row of money: it is inside the opening figures.</summary>
+    public static IQueryable<CustomerOpeningAdvance> StandingOpeningAdvances(this PaymentsDbContext db) =>
+        db.CustomerOpeningAdvances.AsNoTracking()
+            .Where(row => row.ReversesId == null && !db.CustomerOpeningAdvances.Any(undo => undo.ReversesId == row.Id));
+
     /// <summary>All cash rows, undone ones and their undos included, with the amount as its table stores it.</summary>
     public static IQueryable<CashRow> CashRows(this PaymentsDbContext db) =>
         db.AllMoneyRows().Where(row => row.Method == PaymentMethods.Cash);

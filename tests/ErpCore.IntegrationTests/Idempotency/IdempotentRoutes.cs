@@ -248,6 +248,42 @@ internal static class IdempotentRoutes
                     new { reason = "Typed wrong" },
                     () => world.CountAsync($"SELECT count(*) FROM payments.customer_opening_debts WHERE tenant_id = '{world.Tenant}' AND reverses_debt_id = '{debt}'"));
             }),
+        new("opening-advances", "payments", typeof(PaymentsDbContext), "POST /api/payments/opening-advances", HttpStatusCode.Created, "rows", "payments.customer_opening_advances",
+            async world =>
+            {
+                var customer = await world.OwingFromBeforeAsync();
+                return new RouteCall(
+                    "/api/payments/opening-advances",
+                    RouteWorld.OldDebt(customer),
+                    () => world.CountAsync($"SELECT count(*) FROM payments.customer_opening_advances WHERE tenant_id = '{world.Tenant}'"));
+            }),
+        new("opening-advance-undos", "payments", typeof(PaymentsDbContext), "POST /api/payments/opening-advances/{id:guid}/reverse", HttpStatusCode.Created, "id", "payments.customer_opening_advances",
+            async world =>
+            {
+                var advance = await world.OpeningAdvanceAsync();
+                return new RouteCall(
+                    $"/api/payments/opening-advances/{advance}/reverse",
+                    new { reason = "Typed wrong" },
+                    () => world.CountAsync($"SELECT count(*) FROM payments.customer_opening_advances WHERE tenant_id = '{world.Tenant}' AND reverses_id = '{advance}'"));
+            }),
+        new("opening-advance-uses", "payments", typeof(PaymentsDbContext), "POST /api/payments/opening-advances/{id:guid}/uses", HttpStatusCode.Created, "id", "payments.advance_applications",
+            async world =>
+            {
+                var (advance, invoice) = await world.OpeningAdvanceWithInvoiceAsync();
+                return new RouteCall(
+                    $"/api/payments/opening-advances/{advance}/uses",
+                    new { invoiceId = invoice, amount = "1.00" },
+                    () => world.CountAsync($"SELECT count(*) FROM payments.advance_applications WHERE tenant_id = '{world.Tenant}' AND opening_advance_id = '{advance}'"));
+            }),
+        new("opening-advance-refunds", "payments", typeof(PaymentsDbContext), "POST /api/payments/opening-advances/{id:guid}/refunds", HttpStatusCode.Created, "id", "payments.order_advances",
+            async world =>
+            {
+                var advance = await world.OpeningAdvanceAsync();
+                return new RouteCall(
+                    $"/api/payments/opening-advances/{advance}/refunds",
+                    new { method = "bank", amount = "1.00", reason = "Customer left" },
+                    () => world.CountAsync($"SELECT count(*) FROM payments.order_advances WHERE tenant_id = '{world.Tenant}' AND opening_advance_id = '{advance}'"));
+            }),
         new("customer-payments", "payments", typeof(PaymentsDbContext), "POST /api/payments/customers/{id:guid}/payment", HttpStatusCode.Created, "rows", "payments.payments",
             async world =>
             {
@@ -827,23 +863,43 @@ internal sealed class RouteWorld(SalesHarness sales)
         new { lines = new[] { new { customerId = customer, number = "N-1", documentDate = "2026-01-15", amount = "10.00" } } };
 
     /// <summary>Such a debt, posted to the ledger; <paramref name="undone"/> takes it back at once.</summary>
-    public async Task<Guid> OpeningDebtAsync(bool undone = false)
+    public Task<Guid> OpeningDebtAsync(bool undone = false) => FromBeforeAsync("/api/payments/opening-debts", undone);
+
+    /// <summary>The same line as money the customer had paid in advance.</summary>
+    public Task<Guid> OpeningAdvanceAsync(bool undone = false) => FromBeforeAsync("/api/payments/opening-advances", undone);
+
+    /// <summary>An old advance of 10.00 and a posted invoice of the same customer that owes more.</summary>
+    public async Task<(Guid Advance, Guid Invoice)> OpeningAdvanceWithInvoiceAsync()
     {
         var customer = await OwingFromBeforeAsync();
-        var debt = Guid.Empty;
+        var advance = await FromBeforeAsync("/api/payments/opening-advances", undone: false, customer);
+
+        // The advance is typed; the invoice is posted where the company's currency and the product's VAT rate belong.
+        await MoveToAsync("PL");
+        var warehouse = await sales.CreateWarehouseAsync("ADV");
+        var service = await sales.CreateProductAsync("S-ADV", kind: "service");
+        var invoice = await sales.DraftAsync(customer, warehouse, service, 1m, 100.00m, sales.Today);
+        await sales.TrackedAsync(() => sales.PostAndReadAsync(invoice));
+        return (advance, invoice);
+    }
+
+    private async Task<Guid> FromBeforeAsync(string path, bool undone, Guid? of = null)
+    {
+        var customer = of ?? await OwingFromBeforeAsync();
+        var row = Guid.Empty;
         await sales.TrackedAsync(async () =>
         {
             var response = await BffHarness.PostJsonAsync(
-                sales.Client, "/api/payments/opening-debts", OldDebt(customer), new Dictionary<string, string> { ["Idempotency-Key"] = Guid.NewGuid().ToString("N") });
+                sales.Client, path, OldDebt(customer), new Dictionary<string, string> { ["Idempotency-Key"] = Guid.NewGuid().ToString("N") });
             Assert.True(response.StatusCode == HttpStatusCode.Created, await response.Content.ReadAsStringAsync(Ct));
-            debt = (await response.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("rows")[0].GetProperty("id").GetGuid();
+            row = (await response.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("rows")[0].GetProperty("id").GetGuid();
         });
         if (undone)
         {
-            await sales.TrackedAsync(() => PostKeyedAsync($"/api/payments/opening-debts/{debt}/reverse", new { reason = "Typed wrong" }));
+            await sales.TrackedAsync(() => PostKeyedAsync($"{path}/{row}/reverse", new { reason = "Typed wrong" }));
         }
 
-        return debt;
+        return row;
     }
 
     /// <summary>5.00 of such an order's money that its posted invoice used; <paramref name="undone"/> takes it back at once.</summary>

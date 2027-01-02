@@ -451,6 +451,13 @@
   white-space: nowrap;
 }
 
+/* "Already on line 2" points at this number (ERPCO-1133). */
+.sell-number {
+  margin-inline-end: var(--space-2);
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
 .sell-product .muted {
   display: block;
   font-size: var(--text-13);

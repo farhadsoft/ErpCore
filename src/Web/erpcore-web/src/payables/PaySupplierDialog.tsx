@@ -84,8 +84,13 @@ export function PaySupplierDialog({ supplierId, keys, onChanged, onClose }: Prop
   /** The sum was above the debt: what may be paid, and on which day when the day sets the limit. */
   const [over, setOver] = useState<{ most: string; date?: string } | null>(null)
   const [busy, setBusy] = useState(false)
+  /** The payments whose answer was lost, as they were sent. */
+  const [lost, setLost] = useState<readonly string[]>([])
   /** An answer was lost: the till may hold less than was read, for as long as this window is open. */
-  const [unsure, setUnsure] = useState(false)
+  const unsure = lost.length > 0
+  /** An answer was lost, here or in the owner's window: the tills are read again before the next question. */
+  const stale = useRef(false)
+  const gone = useRef(false)
   const [recorded, setRecorded] = useState<Recorded | null>(null)
 
   const label = (key: MessageKey) => intl.formatMessage(message(key))
@@ -113,6 +118,25 @@ export function PaySupplierDialog({ supplierId, keys, onChanged, onClose }: Prop
     return () => abort.abort()
   }, [times])
 
+  useEffect(() => {
+    gone.current = false
+    return () => {
+      gone.current = true
+    }
+  }, [])
+
+  /** The tills as they are now; null when no answer came, and then what was read before stays. */
+  async function readAgain(): Promise<readonly Till[] | null> {
+    try {
+      const { rows } = await listTills(new AbortController().signal)
+      stale.current = false
+      setTills(rows)
+      return rows
+    } catch {
+      return null
+    }
+  }
+
   const wire = amountWire(amount)
   const typed = SUM.test(wire) && !isZero(wire)
   const drawn = method === 'cash' ? tillOf(tills ?? [], till.value, till.shown) : undefined
@@ -122,7 +146,16 @@ export function PaySupplierDialog({ supplierId, keys, onChanged, onClose }: Prop
   // A member limited to shops who may not undo payments is stopped by the server (decision 193): there is nothing to ask.
   const stopped = isLimited(user) && !can(user, 'payments.reverse')
 
-  function save(event: FormEvent) {
+  const inputOf = (debtor: Payable) => ({
+    supplierId,
+    date,
+    method,
+    amount: wire,
+    owed: debtor.owed,
+    ...(till.warehouseId && { warehouseId: till.warehouseId }),
+  })
+
+  async function save(event: FormEvent) {
     event.preventDefault()
     // The money is on its way: a second Enter must not pay it again.
     if (busy || !account || reading) return
@@ -132,28 +165,36 @@ export function PaySupplierDialog({ supplierId, keys, onChanged, onClose }: Prop
       setError({ said: { text: label(typed ? 'refusal.payments.date_invalid' : 'refusal.payments.amount_invalid') } })
       return
     }
-    // A sum above the debt is refused by the server, and after a lost answer the till's figure is not to be trusted.
-    const short = rest !== null && rest.startsWith('-') && !isZero(rest) && allocate(account.debts, wire).some((part) => part.take)
-    if (short && !unsure && !stopped) {
+    // The same payment again after its answer was lost is not asked about: the server answers it without paying twice.
+    if (lost.includes(JSON.stringify(inputOf(account)))) {
+      void send()
+      return
+    }
+    let from = drawn
+    if (stale.current && method === 'cash') {
+      setBusy(true)
+      const rows = await readAgain()
+      // Closed while the tills were read: nothing is sent.
+      if (gone.current) return
+      setBusy(false)
+      if (rows) from = tillOf(rows, till.value, till.shown)
+    }
+    const after = from && less(from.balance, wire)
+    // A sum above the debt is refused by the server.
+    const short = !!after && after.startsWith('-') && !isZero(after) && allocate(account.debts, wire).some((part) => part.take)
+    if (short && !stopped) {
       setError(null)
       setAsked(true)
       setStep('ask')
       return
     }
-    void send()
+    void send(from)
   }
 
-  async function send() {
+  async function send(from = drawn) {
     if (busy || !account) return
     setStep('form')
-    const input = {
-      supplierId,
-      date,
-      method,
-      amount: wire,
-      owed: account.owed,
-      ...(till.warehouseId && { warehouseId: till.warehouseId }),
-    }
+    const input = inputOf(account)
     setError(null)
     setBusy(true)
     try {
@@ -162,7 +203,8 @@ export function PaySupplierDialog({ supplierId, keys, onChanged, onClose }: Prop
         payment,
         parts: allocate(account.debts, wire).filter((part) => part.take),
         left: less(account.owed, wire),
-        inTill: drawn ? less(drawn.balance, wire) : null,
+        // A repeat answers with the payment made before: the till read since may already be without it.
+        inTill: from && !lost.includes(JSON.stringify(input)) ? less(from.balance, wire) : null,
       })
       onChanged()
     } catch (cause) {
@@ -170,7 +212,8 @@ export function PaySupplierDialog({ supplierId, keys, onChanged, onClose }: Prop
       if (unknown) {
         // The debt is not read again: the same sum against the same debt reuses the key, so it cannot be paid twice.
         setError({ said: unknown })
-        setUnsure(true)
+        setLost((sent) => [...sent, JSON.stringify(input)])
+        stale.current = true
         onChanged()
       } else if (!(await till.refused(cause))) {
         const code = cause instanceof ProblemError ? cause.code : undefined
@@ -277,7 +320,12 @@ export function PaySupplierDialog({ supplierId, keys, onChanged, onClose }: Prop
         currency={account.currency}
         keys={keys}
         onChanged={onChanged}
-        onClose={() => setStep('form')}
+        onClose={() => {
+          // A record whose answer was lost may be in the till.
+          stale.current = true
+          setStep('form')
+          void readAgain()
+        }}
         lacking={{
           amount: opposite(rest),
           words: 'ownerMoney.short',
@@ -342,7 +390,7 @@ export function PaySupplierDialog({ supplierId, keys, onChanged, onClose }: Prop
 
   return (
     <DocumentDialog title={label('supplierPayments.pay.title')} onClose={onClose} className="supplier-pay">
-      <form noValidate onSubmit={save}>
+      <form noValidate onSubmit={(event) => void save(event)}>
         {/* After a lost answer the payment may be saved, so the line that says it is not goes away. */}
         {added && account && !unsure && (
           <p role="status" className="till-count-done">

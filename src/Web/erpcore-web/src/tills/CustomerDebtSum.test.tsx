@@ -43,6 +43,7 @@ const owes = (patch: Partial<CustomerDebt> = {}): CustomerDebt => ({
     { kind: 'opening_debt', id: 'd-1', number: 'KB-12', date: '2026-11-20', remaining: '100.00' },
     { kind: 'invoice', id: 'i-7', number: 'INV/2026/000007', date: '2026-12-03', remaining: '200.00' },
   ],
+  oldAdvance: null,
   ...patch,
 })
 
@@ -328,5 +329,27 @@ describe('the till of a taken debt', () => {
     await waitFor(async () => expect((await field(window_)).value).toBe('w-2'))
     expect(window_.textContent).toContain(az['dayTotal.lastTill'])
     expect(plain(within(window_).getByRole('button', { name: new RegExp(`^${az['debt.pay.title']}`) }))).toContain('300,00 ₼')
+  })
+})
+
+describe('what is left of the advance from the old program (decision 227)', () => {
+  it('stands under the debt and is not taken off it', async () => {
+    open(() => owes({ oldAdvance: '80.00' }))
+    const text = plain(await card())
+    expect(text).toContain('500,00')
+    expect(text).toContain(`${az['debt.card.oldAdvance']}: 80,00 ₼ (${az['debt.card.oldAdvance.note']})`)
+  })
+
+  it('is said to a customer who owes nothing', async () => {
+    open(() => owes({ total: '0.00', here: '0.00', rows: [], oldAdvance: '80.00' }))
+    const text = plain(await card())
+    expect(text).toContain(az['debt.card.none'])
+    expect(text).toContain('80,00 ₼')
+    expect(text).not.toContain(az['debt.card.oldAdvance.note'])
+  })
+
+  it.each([null, '0.00'])('is not said when the answer is %s', async (oldAdvance) => {
+    open(() => owes({ oldAdvance }))
+    expect(plain(await card())).not.toContain(az['debt.card.oldAdvance'])
   })
 })

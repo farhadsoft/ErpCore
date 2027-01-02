@@ -272,6 +272,92 @@ public sealed class StockCountCharacteristicTests(PostgresFixture postgres, Shar
     }
 
     [Fact]
+    public async Task Every_faulty_line_of_a_count_is_refused_on_save_and_named()
+    {
+        var main = await _company.CreateWarehouseAsync();
+        var plain = await _company.CreateProductAsync();
+        var series = await _company.CreateProductAsync("P-2");
+        var other = await _company.CreateProductAsync("P-3");
+        await SwitchOnAsync();
+        await TickAsync(series);
+        var old = await ValueAsync(series, "Old");
+        var deactivated = await _company.PutJsonAsync(
+            $"/api/catalog/products/{series}/characteristics/{old}", new { value = "Old", isActive = false, version = 1 });
+        Assert.Equal(HttpStatusCode.OK, deactivated.StatusCode);
+
+        // Two bad lines: a series not named, and a quantity below zero.
+        var refused = await RefusedAsync(
+            await _company.PostJsonAsync(Counts, Body(
+                main,
+                new { productId = plain, countedQuantity = "1" },
+                new { productId = series, countedQuantity = "3" },
+                new { productId = other, countedQuantity = "-1" })),
+            "inventory.characteristic_required",
+            HttpStatusCode.BadRequest);
+
+        Assert.Equal(["2|inventory.characteristic_required|P-2", "3|inventory.count_negative|P-3"], Faults(refused));
+        Assert.Equal(
+            ["/lines/1/characteristicId", "/lines/2/countedQuantity"],
+            refused.GetProperty("errors").EnumerateObject().Select(error => error.Name).Order(StringComparer.Ordinal));
+        var title = refused.GetProperty("title").GetString()!;
+        Assert.StartsWith("The count is not saved.", title, StringComparison.Ordinal);
+        Assert.Contains("Line 2, P-2 Widget: ", title, StringComparison.Ordinal);
+        Assert.Contains("Line 3, P-3 Widget: ", title, StringComparison.Ordinal);
+        Assert.Empty(await OwnerRowsAsync($"SELECT id::text FROM inventory.stock_counts WHERE tenant_id = '{Tenant}'"));
+
+        // Quantities that are no numbers are read before anything else, and are all named too.
+        var unread = await RefusedAsync(
+            await _company.PostJsonAsync(Counts, Body(
+                main,
+                new { productId = plain, countedQuantity = "x" },
+                new { productId = other, countedQuantity = "1" },
+                new { productId = series, countedQuantity = "y" })),
+            "inventory.posting_invalid",
+            HttpStatusCode.BadRequest);
+        Assert.Equal(
+            ["/lines/0/countedQuantity", "/lines/2/countedQuantity"],
+            unread.GetProperty("errors").EnumerateObject().Select(error => error.Name).Order(StringComparer.Ordinal));
+
+        // A save of a draft names them all too, of whatever kind, and changes nothing.
+        var count = (await CreatedAsync(main, new { productId = plain, countedQuantity = "7" })).GetProperty("id").GetGuid();
+        var resaved = await RefusedAsync(
+            await _company.PutJsonAsync($"{Counts}/{count}/lines", new object[]
+            {
+                new { productId = plain, countedQuantity = "1" },
+                new { productId = plain, countedQuantity = "2" },
+                new { productId = Guid.CreateVersion7(), countedQuantity = "1" },
+                new { productId = series, countedQuantity = "1", characteristic = "Old" },
+                new { productId = other, countedQuantity = "100000000000000" },
+            }),
+            "inventory.posting_invalid",
+            HttpStatusCode.BadRequest);
+
+        Assert.Equal(
+            [
+                "2|inventory.count_twice|P-1", "3|inventory.product_not_found|", "4|catalog.characteristic_inactive|P-2",
+                "5|inventory.count_too_large|P-3",
+            ],
+            Faults(resaved));
+        // What a line's sentence needs is on that line, whether or not it is the first fault.
+        var listed = resaved.GetProperty("lineFaults");
+        Assert.Equal(1, listed[0].GetProperty("first").GetInt32());
+        Assert.Equal("99999999999999.9999", listed[3].GetProperty("max").GetString());
+        Assert.Contains("on line 1", resaved.GetProperty("title").GetString()!, StringComparison.Ordinal);
+        Assert.Equal(
+            ["7.0000"],
+            await OwnerRowsAsync($"SELECT counted_quantity::text FROM inventory.stock_count_lines WHERE stock_count_id = '{count}'"));
+
+        static string[] Faults(JsonElement problem) =>
+        [
+            .. problem.GetProperty("lineFaults").EnumerateArray().Select(fault => string.Join(
+                '|',
+                fault.GetProperty("line").GetInt32(),
+                fault.GetProperty("code").GetString(),
+                fault.TryGetProperty("productCode", out var code) ? code.GetString() : null)),
+        ];
+    }
+
+    [Fact]
     public async Task Every_faulty_line_of_a_count_is_refused_at_once_and_named()
     {
         var main = await _company.CreateWarehouseAsync();

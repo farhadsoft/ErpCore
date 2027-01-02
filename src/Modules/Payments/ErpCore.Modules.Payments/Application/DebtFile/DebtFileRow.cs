@@ -7,7 +7,8 @@ namespace ErpCore.Modules.Payments.Application.DebtFile;
 /// What is wrong with a row. <c>Field</c> and <c>Column</c> say where, <c>Rows</c> names the other rows it is about, <c>Typed</c> is the
 /// start of what the cell holds, <c>Nearest</c> the one name that is close to a name nobody has (a hint, never a choice),
 /// <c>Standing</c> the sum written already, for a caller who may read it, and <c>Meant</c> what may have been meant: the tax IDs a
-/// number may be with its zeros, or the amounts to write where one mark has three digits after it.
+/// number may be with its zeros, or the amounts to write where one mark has three digits after it. <c>SameName</c> lists who has the
+/// row's name when nobody has its tax ID, and <c>NotLoaded</c> the headers of columns that may hold what the row lacks and are not loaded.
 /// </summary>
 internal sealed record DebtRowError(
     string? Field,
@@ -18,7 +19,13 @@ internal sealed record DebtRowError(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Typed = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Nearest = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Standing = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Meant = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Meant = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<SameNamedParty>? SameName = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? NotLoaded = null);
+
+/// <summary>A customer or supplier with the name a row has. The tax ID is left out where the card has none or the caller may not read cards.</summary>
+internal sealed record SameNamedParty(
+    string Name, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TaxId);
 
 internal static class DebtOutcomes
 {
@@ -37,6 +44,9 @@ internal sealed class DebtFileRow(int number)
     /// <summary>How many other rows an error names: a file of one row repeated would name every row in every row.</summary>
     public const int NamedRows = 10;
 
+    /// <summary>How many columns or parties of one name an error names.</summary>
+    public const int NamedColumns = 3;
+
     /// <summary>The row as the spreadsheet numbers it.</summary>
     public int Number { get; } = number;
 
@@ -49,6 +59,15 @@ internal sealed class DebtFileRow(int number)
 
     /// <summary>The tax IDs with zeros before the number, when somebody has each of two or more.</summary>
     public IReadOnlyList<string>? MeantTaxIds { get; set; }
+
+    /// <summary>Who has the row's name, when nobody has its tax ID.</summary>
+    public IReadOnlyList<SameNamedParty>? SameName { get; set; }
+
+    /// <summary>The columns that may hold the name and are not loaded, when no column is read as the name.</summary>
+    public IReadOnlyList<string>? NameNotLoaded { get; set; }
+
+    /// <summary>The columns that may hold the document's number and are not loaded, when no column is read as the number.</summary>
+    public IReadOnlyList<string>? NumberNotLoaded { get; set; }
 
     public decimal Amount { get; set; }
 

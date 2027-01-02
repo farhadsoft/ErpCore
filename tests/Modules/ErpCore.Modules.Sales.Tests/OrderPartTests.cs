@@ -29,6 +29,11 @@ public sealed class OrderPartTests
     public void A_lower_price_on_the_invoice_counts_as_the_invoice_priced_it() =>
         Assert.Equal(80m, Part([Ordered(10m, 10m)], [], [Billed(15m, 8m)]));
 
+    /// <summary>An order saved before the amount limit (GH #1830) does not stop an invoice that fits.</summary>
+    [Fact]
+    public void An_order_worth_more_than_the_books_hold_counts_as_the_invoice_priced_it() =>
+        Assert.Equal(20m, Part([Ordered(2m, 9_000_000_000_000_000m)], [], [Billed(3m, 10m)]));
+
     [Fact]
     public void A_discount_counts_as_a_lower_price()
     {

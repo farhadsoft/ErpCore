@@ -345,6 +345,12 @@ public sealed partial class LocationScopeTests
                 await GetsAsync($"{path}&warehouseId={b}", HttpStatusCode.Forbidden, OutOfScope);
                 await GetsAsync($"{path}&warehouseId={Guid.CreateVersion7()}", HttpStatusCode.Forbidden, OutOfScope);
             },
+            ["GET /inventory/stock/goods"] = async () =>
+            {
+                await GetsAsync($"/api/inventory/stock/goods?warehouseId={a}", HttpStatusCode.OK);
+                await GetsAsync($"/api/inventory/stock/goods?warehouseId={b}", HttpStatusCode.Forbidden, OutOfScope);
+                await GetsAsync($"/api/inventory/stock/goods?warehouseId={Guid.CreateVersion7()}", HttpStatusCode.Forbidden, OutOfScope);
+            },
             ["POST /inventory/receipts"] = async () =>
             {
                 await PostsAsync("own", "/api/inventory/receipts", Receipt(a, product, "1"), HttpStatusCode.Created);

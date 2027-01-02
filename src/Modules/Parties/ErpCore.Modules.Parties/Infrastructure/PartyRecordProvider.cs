@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using ErpCore.Infrastructure.Authorization;
 using ErpCore.Infrastructure.Import;
 using ErpCore.Infrastructure.Records;
@@ -18,7 +19,7 @@ namespace ErpCore.Modules.Parties.Infrastructure;
 /// same rows and differ only in the role they filter on, so a company that is a customer and then becomes a supplier keeps one party,
 /// one tax ID and one address book.
 /// </summary>
-internal sealed class PartyRecordProvider(
+internal sealed partial class PartyRecordProvider(
     PartiesDbContext db,
     ITenantContext tenant,
     IClock clock,
@@ -567,6 +568,8 @@ internal sealed class PartyRecordProvider(
     /// problem when two parties fit. Two rows are the same when their tax IDs are, or when one has none and name and phone are equal:
     /// saved together, both would fit that row the next time the file is loaded. A row without a tax ID that is new here and has the name
     /// and phone of a party of the other role is told of that card: it stays a card of its own, and nothing is merged (decision 225).
+    /// For the notices alone an Azerbaijani phone is the same with and without its country code: a row that is new only because a party
+    /// of this role has its phone in the other form is told of that card, before any of the other role (decision 230).
     /// </summary>
     public async Task<IReadOnlyList<RecordMatch>> FindExistingAsync(IReadOnlyList<JsonObject> rows, CancellationToken ct)
     {
@@ -584,29 +587,49 @@ internal sealed class PartyRecordProvider(
             .Select(key => key.Person!.Value)
             .Distinct()
             .ToDictionary(person => person, _ => new List<ExistingRecord>());
+        var noticed = named.Keys.Select(Dialled).ToHashSet();
         var others = new Dictionary<(string, string), OtherCard>();
+        var writtenOtherwise = new Dictionary<(string, string), OtherCard>();
+        var ownOtherwise = new Dictionary<(string, string), OtherCard>();
         if (named.Count > 0)
         {
-            // A shop's retail buyer can never get the other role, so no row is sent to its card.
+            // A shop's retail buyer can never get the other role, so no row is sent to its card. Of two cards that fit, one in use is named.
             var parties = db.Parties.AsNoTracking()
                 .Where(party => (customer ? party.IsCustomer : party.IsSupplier) || party.RetailWarehouseId == null)
+                .OrderByDescending(party => party.IsActive)
+                .ThenBy(party => party.Id)
                 .Select(party => new { party.Id, party.Name, party.Phone, party.IsActive, Here = customer ? party.IsCustomer : party.IsSupplier })
                 .AsAsyncEnumerable();
             await foreach (var party in parties.WithCancellation(ct))
             {
                 var person = PersonOf(party.Name, party.Phone);
-                if (!named.TryGetValue(person, out var found))
-                {
-                    continue;
-                }
-
                 if (!party.Here)
                 {
-                    others.TryAdd(person, new OtherCard(party.Name, person.Phone.Length > 0 ? party.Phone : null));
+                    var card = new OtherCard(party.Name, person.Phone.Length > 0 ? party.Phone : null, WrittenOtherwise: false);
+                    var dialled = Dialled(person);
+                    if (named.ContainsKey(person))
+                    {
+                        others.TryAdd(person, card);
+                    }
+
+                    // Beside the exact one: another row of the file may write the same phone in the other form.
+                    if (noticed.Contains(dialled))
+                    {
+                        writtenOtherwise.TryAdd(dialled, card with { WrittenOtherwise = true });
+                    }
                 }
                 else
                 {
-                    found.Add(new ExistingRecord(party.Id.Value, party.IsActive, MarkedForDeletion: false));
+                    if (named.TryGetValue(person, out var found))
+                    {
+                        found.Add(new ExistingRecord(party.Id.Value, party.IsActive, MarkedForDeletion: false));
+                    }
+
+                    var dialled = Dialled(person);
+                    if (noticed.Contains(dialled))
+                    {
+                        ownOtherwise.TryAdd(dialled, new OtherCard(party.Name, party.Phone, WrittenOtherwise: true));
+                    }
                 }
             }
         }
@@ -646,11 +669,18 @@ internal sealed class PartyRecordProvider(
                 ? new RecordMatch(null, Ambiguous(found.Count), same)
                 : new RecordMatch(found.FirstOrDefault(), null, same)
                 {
-                    Notes = found.Count == 0 && key.Person is { } own && others.TryGetValue(own, out var card) ? [SeparateCard(card)] : [],
+                    Notes = found.Count == 0 && key.Person is { } own ? NotesOf(own) : [],
                 });
         }
 
         return matches;
+
+        IReadOnlyList<RecordNote> NotesOf((string, string) person) =>
+            ownOtherwise.TryGetValue(Dialled(person), out var card)
+                ? [OwnCard(card)]
+                : others.TryGetValue(person, out card) || writtenOtherwise.TryGetValue(Dialled(person), out card)
+                    ? [SeparateCard(card)]
+                    : [];
 
         ILookup<(string, string), int> Rows(Func<PartyKey, (string, string)?> select) =>
             keys.Select((key, index) => (Key: select(key), index))
@@ -705,20 +735,34 @@ internal sealed class PartyRecordProvider(
             new Dictionary<string, object?> { ["existingPartyId"] = partyId });
     }
 
+    private RecordNote OwnCard(OtherCard card)
+    {
+        var role = customer ? "customer" : "supplier";
+        return CardNote(
+            "parties.own_card_phone",
+            $"\"{card.Name}\" is a {role} with the same name, and the same phone written in another form: {card.Phone}. The row has no tax ID, "
+                + $"so a separate {role} card is made. To keep one card, write the phone in the file as it is on the card and check the file again.",
+            card);
+    }
+
     private RecordNote SeparateCard(OtherCard card)
     {
         var (has, gets) = customer ? ("supplier", "customer") : ("customer", "supplier");
         var message = $"\"{card.Name}\" is a {has} with the same name and phone. The row has no tax ID, so a separate {gets} card is made. "
-            + $"To keep one card, add the {gets} role on that {has}'s card and check the file again.";
-        return new RecordNote(
+            + $"To keep one card, add the {gets} role on that {has}'s card and check the file again."
+            + (card.WrittenOtherwise ? $" Write the phone in the file as it is on the card, too: {card.Phone}." : string.Empty);
+        return CardNote("parties.separate_card", message, card);
+    }
+
+    private static RecordNote CardNote(string code, string message, OtherCard card) =>
+        new(
             new Error(
-                "parties.separate_card",
+                code,
                 message,
                 new Dictionary<string, IReadOnlyList<string>> { ["/name"] = [message] },
                 new Dictionary<string, object?> { ["card"] = card }),
             Refuses: false,
             Rows: []);
-    }
 
     private static Error Ambiguous(int count)
     {
@@ -746,8 +790,18 @@ internal sealed class PartyRecordProvider(
     private static (string Name, string Phone) PersonOf(string name, string? phone) =>
         (ImportText.Fold(name), new string([.. (phone ?? string.Empty).Where(char.IsAsciiDigit)]));
 
-    /// <summary>A card of the other role, as a row is told of it; no phone where it has none.</summary>
-    private sealed record OtherCard(string Name, string? Phone);
+    /// <summary>The person with an Azerbaijani phone as it is dialled at home: 994 50 123 45 67 is 050 123 45 67.</summary>
+    private static (string Name, string Phone) Dialled((string Name, string Phone) person) =>
+        AzerbaijaniPhone().Match(person.Phone) is { Success: true } match ? (person.Name, "0" + match.Groups[1].Value) : person;
+
+    [GeneratedRegex("^(?:00)?9940?([1-9][0-9]{8})$", RegexOptions.CultureInvariant)]
+    private static partial Regex AzerbaijaniPhone();
+
+    /// <summary>
+    /// A card of the other role, as a row is told of it; no phone where it has none. One whose phone is written otherwise than in the
+    /// row is found by the next check only when the file writes it as the card does.
+    /// </summary>
+    private sealed record OtherCard(string Name, string? Phone, bool WrittenOtherwise);
 
     private readonly record struct PartyKey(string Country, string? TaxId, (string Name, string Phone)? Person);
 }

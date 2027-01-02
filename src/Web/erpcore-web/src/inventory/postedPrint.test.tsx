@@ -82,6 +82,7 @@ beforeEach(() => {
       // The question before a count is posted reads the warehouse (ERPCO-805): it holds nothing here.
       if (pathname === '/api/metadata/records/product') return json(200, { items: [], nextCursor: null })
       if (pathname === '/api/inventory/stock') return json(200, [])
+      if (pathname === '/api/inventory/stock/goods') return json(200, [])
       if (pathname === '/api/inventory/counts/unposted-documents') return json(200, { total: 0, documents: [] })
       if (pathname === '/api/inventory/documents/d-1') {
         reads += 1

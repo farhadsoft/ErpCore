@@ -33,6 +33,7 @@ import {
   type SalesReport,
   type StockReport,
 } from '../reporting/api'
+import { OldAdvances } from '../reporting/OldAdvances'
 import { ReconciliationNotice } from '../reporting/ReconciliationNotice'
 import { ReportFrame } from '../reporting/ReportFrame'
 import { NOTHING_PICKED, ReportReference, type Picked } from '../reporting/ReportPickers'
@@ -515,6 +516,9 @@ export function ReportsPage({
             {receivablesLine('total', t('reports.total'), receivablesReport.totals, 'total')}
           </tbody>
         </table>
+      )}
+      {tab === 'receivables' && receivablesReport && receivablesReport.oldAdvances.rows.length > 0 && (
+        <OldAdvances advances={receivablesReport.oldAdvances} currency={receivablesReport.currency} />
       )}
 
       <p className="muted">

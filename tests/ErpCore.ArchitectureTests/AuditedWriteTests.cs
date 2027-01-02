@@ -53,6 +53,10 @@ public sealed partial class AuditedWriteTests
             "ExecuteSql: transaction-scoped advisory lock on the invoice being posted and paid, a lock, not a write; the payment is added through EF",
         ["src/Modules/Payments/ErpCore.Modules.Payments/Infrastructure/AdvanceService.cs"] =
             "ExecuteSql: transaction-scoped advisory locks on the customer order the money belongs to and on the invoice it is taken back from, a lock, not a write",
+        ["src/Modules/Payments/ErpCore.Modules.Payments/Infrastructure/OpeningAdvanceMoney.cs"] =
+            "ExecuteSql: transaction-scoped advisory lock on the old advances of a customer, a lock, not a write",
+        ["src/Modules/Payments/ErpCore.Modules.Payments/Infrastructure/OpeningAdvanceUses.cs"] =
+            "ExecuteSql: transaction-scoped advisory lock on the invoice an old advance pays, a lock, not a write",
         ["src/Modules/Payments/ErpCore.Modules.Payments/Infrastructure/InvoiceCash.cs"] =
             "ExecuteSql: transaction-scoped advisory lock on the customer orders whose money the invoice used, a lock, not a write",
         ["src/Modules/Payments/ErpCore.Modules.Payments/Infrastructure/ExpenseService.cs"] =

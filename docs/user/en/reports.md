@@ -135,6 +135,8 @@ This applies to every **CSV** and **XLSX** download in the app, not only to repo
 
    ![](../img/reports/04-receivables-ageing.png)
 
+   If customers still have [advances from the old program](old-debts.md#pay-an-invoice-from-the-advance) on that date, the table **Advances from the old program** under the report lists what is left of them. They are not taken off the debts above. The files carry them in the last column, **Old advance**; a customer who has an advance and owes nothing gets a line of their own.
+
 5. **CSV/XLSX download (working).** On each tab, next to **Generate** and **Print**, are **CSV** and **XLSX** links (`src/Web/erpcore-web/src/pages/ReportsPage.tsx`, requiring the `reporting.export` permission):
 
    ![](../img/reports/05-export-buttons.png)

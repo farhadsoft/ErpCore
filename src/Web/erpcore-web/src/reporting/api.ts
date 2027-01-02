@@ -134,6 +134,8 @@ export interface ReceivablesReport {
     total: string
   }
   reconciliation: Reconciliation
+  /** What is left of the advances from before ErpCore; no figure above is less for it. */
+  oldAdvances: { total: string; rows: { customerId: string; customerName: string; amount: string }[] }
 }
 
 export interface Dashboard {

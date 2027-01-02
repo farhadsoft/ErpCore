@@ -28,6 +28,14 @@ function lastDay(year: number, month: number): number {
   return new Date(Date.UTC(year, month + 1, 0)).getUTCDate()
 }
 
+/** The first day of the quarter before the one `today` is in; `''` while `today` is not known. */
+export function previousQuarterStart(today: string): string {
+  if (!today) return ''
+  // Quarters counted from year 0, so that the one before the first quarter is the last of the year before.
+  const quarter = Number(today.slice(0, 4)) * 4 + Math.floor((Number(today.slice(5, 7)) - 1) / 3) - 1
+  return iso(Math.floor(quarter / 4), (quarter % 4) * 3, 1)
+}
+
 /** `today` is the company's (`yyyy-MM-dd`); while it is not known a preset leaves both sides open. */
 export function periodRange(choice: PeriodChoice, today: string): PeriodRange {
   if (choice.kind === 'preset' && !today) return { from: null, to: null }

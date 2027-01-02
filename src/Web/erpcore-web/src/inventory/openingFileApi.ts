@@ -3,7 +3,7 @@ import { saveBlob, serverFileName } from '../download'
 import type { LeftOutRows } from '../import/LeftOut'
 import { choiceQuery, lookAtFile, type FileChoice, type ImportLook } from '../import/match'
 import { ProblemError, readProblem } from '../metadata/api'
-import { withTimeout } from './api'
+import { LOAD_TIMEOUT_MS, withTimeout } from './api'
 
 /* Opening stock from a file (ERPCO-511): the template, the check that writes nothing, and the load. */
 
@@ -68,6 +68,15 @@ export type OpeningRow = {
   /** The latest live opening that holds this product here, on a row that will be added to it. */
   priorOpening?: { date: string; documentId: string; documentNumber?: string | null }
 }
+
+/**
+ * A row to load whose series has no letter and no digit, such as "?": another program writes it where the batch is not known.
+ * It loads as written, so the screen only warns. A row refused for its series has that to say instead.
+ */
+export const isSeriesWithoutName = (row: OpeningRow) =>
+  !!row.characteristic &&
+  !/[\p{L}\p{N}]/u.test(row.characteristic) &&
+  (row.outcome === 'new' || (row.outcome === 'invalid' && !row.errors.some((error) => error.field === 'characteristic')))
 
 export type OpeningCounts = {
   total: number
@@ -209,14 +218,17 @@ export async function loadOpeningFile(
   choice?: FileChoice,
 ): Promise<OpeningLoad> {
   const query = choiceQuery(choice, new URLSearchParams({ asOf, ...(employeeId ? { employeeId } : {}) }))
-  return withTimeout(async (signal) =>
-    readAnswer<OpeningLoad>(
-      await apiFetch(`${PATH}/apply?${query}`, {
-        method: 'POST',
-        headers: { 'Content-Type': upload.type, 'Idempotency-Key': idempotencyKey },
-        body: upload.bytes,
-        signal,
-      }),
-    ),
+  return withTimeout(
+    async (signal) =>
+      readAnswer<OpeningLoad>(
+        await apiFetch(`${PATH}/apply?${query}`, {
+          method: 'POST',
+          headers: { 'Content-Type': upload.type, 'Idempotency-Key': idempotencyKey },
+          body: upload.bytes,
+          signal,
+        }),
+      ),
+    undefined,
+    LOAD_TIMEOUT_MS,
   )
 }

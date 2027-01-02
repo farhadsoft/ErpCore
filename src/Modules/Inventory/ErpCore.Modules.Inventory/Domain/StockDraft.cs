@@ -13,9 +13,9 @@ internal static class StockDraftKinds
     public static bool Contains(string? kind) => kind is StockMovementKinds.Receipt or StockMovementKinds.Transfer;
 }
 
-/// <summary>What a draft says besides its lines, checked and named by the service; <c>SavedOn</c> is the company's day of this save.</summary>
+/// <summary>What a draft says besides its lines, checked and named by the service; <c>Date</c> is the receipt's chosen date, else the company's day of this save.</summary>
 internal sealed record StockDraftHeader(
-    DateOnly SavedOn,
+    DateOnly Date,
     WarehouseId WarehouseId,
     WarehouseId? TargetWarehouseId,
     Guid? SupplierId,

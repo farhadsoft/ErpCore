@@ -51,6 +51,8 @@ public sealed record ImportTemplateTexts
 
     public required string FolderPath { get; init; }
 
+    public required string KeptBySeries { get; init; }
+
     private static readonly ImportTemplateTexts English = new()
     {
         Sheet = "Explanation",
@@ -77,6 +79,7 @@ public sealed record ImportTemplateTexts
         NotLoaded = "These fields cannot be loaded from a file: {0}.",
         Examples = "Examples",
         FolderPath = "The group's name, or its whole path with \" / \" between the names, for example Cables / Copper. A group that is not there is created.",
+        KeptBySeries = "yes is for goods only, and only when Settings > Warehouse settings > Stock by series is on.",
     };
 
     private static readonly ImportTemplateTexts Azerbaijani = new()
@@ -105,6 +108,7 @@ public sealed record ImportTemplateTexts
         NotLoaded = "Bu sahələr fayldan yüklənmir: {0}.",
         Examples = "Nümunələr",
         FolderPath = "Qrupun adı və ya tam yolu; adların arasında \" / \" yazılır, məsələn Kabellər / Mis. Olmayan qrup yaradılır.",
+        KeptBySeries = "bəli yalnız mal üçündür və yalnız Tənzimləmələr > Anbar tənzimləmələri > Məhsullarda seriya uçotu yandırılıbsa yazılır.",
     };
 
     private static readonly ImportTemplateTexts Ukrainian = new()
@@ -120,7 +124,7 @@ public sealed record ImportTemplateTexts
         Number = "Число з комою або крапкою перед дробовою частиною.",
         Money = "Сума у {0} з комою або крапкою перед дробовою частиною.",
         Date = "Дата: клітинка з датою або текст, наприклад 2026-12-31.",
-        Boolean = "yes (так) або no (ні); також 1 або 0.",
+        Boolean = "так або ні.",
         OneOf = "Одне з: {0}.",
         WhenEmpty = "Порожня клітинка означає {0}.",
         KindWhenEmpty = "Порожня клітинка означає: {0}, якщо є податковий номер, і {1}, якщо його немає.",
@@ -133,6 +137,7 @@ public sealed record ImportTemplateTexts
         NotLoaded = "Ці поля не завантажуються з файлу: {0}.",
         Examples = "Приклади",
         FolderPath = "Назва групи або повний шлях; між назвами \" / \", наприклад Кабелі / Мідні. Групу, якої немає, буде створено.",
+        KeptBySeries = "так лише для товару і лише коли ввімкнено Налаштування > Налаштування складу > Облік товарів за серіями.",
     };
 
     private static readonly ImportTemplateTexts Polish = new()
@@ -148,7 +153,7 @@ public sealed record ImportTemplateTexts
         Number = "Liczba z przecinkiem lub kropką przed częścią dziesiętną.",
         Money = "Kwota w {0} z przecinkiem lub kropką przed częścią dziesiętną.",
         Date = "Data: komórka z datą lub tekst, na przykład 2026-12-31.",
-        Boolean = "yes (tak) lub no (nie); także 1 lub 0.",
+        Boolean = "tak lub nie.",
         OneOf = "Jedna z wartości: {0}.",
         WhenEmpty = "Pusta komórka oznacza {0}.",
         KindWhenEmpty = "Pusta komórka oznacza: {0}, gdy jest NIP, i {1}, gdy go nie ma.",
@@ -161,6 +166,7 @@ public sealed record ImportTemplateTexts
         NotLoaded = "Tych pól nie można wczytać z pliku: {0}.",
         Examples = "Przykłady",
         FolderPath = "Nazwa grupy lub cała ścieżka z \" / \" między nazwami, na przykład Kable / Miedziane. Brakująca grupa zostanie utworzona.",
+        KeptBySeries = "tak tylko dla towaru i tylko gdy włączono Ustawienia > Ustawienia magazynu > Ewidencja według serii.",
     };
 
     /// <summary>The words of an interface language; English for any other.</summary>

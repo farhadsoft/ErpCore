@@ -58,18 +58,19 @@ Məhsul çoxdursa, sənədləri əl ilə yazmaq əvəzinə faylı yükləyin. `i
 3. Doldurun. `.xlsx` və ya UTF-8 `.csv` faylı qəbul edilir. Bir faylda ən çox 2000 sətir və 2 MB ola bilər. Daha çoxdursa, ondan sonra növbəti faylı yükləyin. `1.250` və ya `1,250` kimi maya dəyəri rədd edilir, çünki həm 1250, həm də 1.25 demək ola bilər: `1250` və ya `1,25` yazın. Miqdar belə yazıla bilər, XLSX-də rəqəm xanası isə saxladığı rəqəm kimi oxunur.
 4. **Tarix** yazın: mağazanın ilk günü, bütün fayl üçün eynidir. Sahə boş açılır və tarix yazılmadan fayl yoxlanılmır və yüklənmir. Bu gündən sonrakı tarix rədd edilir: "Bu, mağazanın ilk günüdür: faylı həmin gün yükləyin."
 5. **Fayl seç** basın. Fayl dərhal yoxlanılır və **heç nə yazılmır**.
-   - Proqram sütun adını tanımasa, [hansı sütun nədir](products.md#hansı-sütun-nədir) deyə soruşur; yoxlamanın üstündəki **Sütunları dəyiş** eyni cədvəli açır. Orada seçdikləriniz növbəti ilkin qalıq faylı üçün yadda qalır. Sütun adlarından yuxarıdakı başlıq və yekun sətri yüklənmir, yoxlama onları göstərir. Anbar sütunu olmayan fayl bir anbara aiddir: onu cədvəlin altında seçin. Sonra **Yoxla (sətir sayı: n)** basın.
+   - Proqram sütun adını tanımasa, [hansı sütun nədir](products.md#hansı-sütun-nədir) deyə soruşur; yoxlamanın üstündəki **Sütunları dəyiş** eyni cədvəli açır. Orada seçdikləriniz növbəti ilkin qalıq faylı üçün yadda qalır. Yalnız bir istisna var: şirkət seriya uçotu aparmayanda proqramın tanımadığı və yükləmədiyiniz sütun yadda saxlanmır, yenidən soruşulur ki, seriyalar açılandan sonra partiya sütunu itməsin. Sütun adlarından yuxarıdakı başlıq və yekun sətri yüklənmir, yoxlama onları göstərir. Anbar sütunu olmayan fayl bir anbara aiddir: onu cədvəlin altında seçin. Sonra **Yoxla (sətir sayı: n)** basın.
 6. Yoxlamanın nəticəsini oxuyun:
    - **Anbar** sütununa anbarın kodu və ya adı yazılır; kod addan üstün tutulur. Başqa söz yazılıbsa, sətir səhv sayılır və səhvdə olan kodlar göstərilir. İki anbarın eyni adı olarsa, bu da səhvdir: kodu yazın. Faylın anbar sütununda proqramın tanımadığı bir söz yazılıbsa və şirkətdə bir anbar varsa, cəmlərdən yuxarıdakı **Bütün sətirlər üçün … anbarını götür** bütün faylı faylın anbar sütunu olmadan həmin anbar üçün yenidən yoxlayır.
    - Cədvəl proqramı kodun əvvəlindəki sıfırları silibsə, sətir səhv sayılır və səbəbdə hansı kod ola biləcəyi yazılır: "Bəlkə bu koddur: 00001." Kodu faylda sıfırları ilə yazın.
    - Xülasə sətirləri sayır: yüklənəcək, artıq uçotda olan, qalıq olmayan, yazılmayacaq və səhvi olan. 4-dən çox onluq rəqəmi olan ədədlər yuvarlaqlaşdırılır, belə sətirlər də sayılır.
    - Yükləmənin yaradacağı seriya öz sətrində **yeni seriya** nişanı ilə göstərilir. Sətirlərdən yuxarıdakı qeyd yeni seriyaları məhsul kodları ilə sadalayır, yükləmədən əvvəlki sual isə onların sayını göstərir. Yazılışını yoxlayın: səhv yazılan seriya ayrıca seriya olacaq.
-   - **Anbarlar üzrə: köhnə uçotunuzla tutuşdurun** hər anbar üçün **Faylda**, **Uçotda**, **Əlavə olunacaq** və **Sonrakı hərəkət** miqdarlarını, yüklənəcək sətirləri, əlavə olunacaq maya dəyərini və artıq uçotda olan sətirləri göstərir.
+   - Nə hərfi, nə də rəqəmi olan seriya, məsələn “?”, rədd edilmir. Qeyd belə sətirlərin sayını və hansı sətirlər olduğunu göstərir. Belə yüklənsə, müxtəlif partiyalar bir seriya sayılacaq: seriyanı bilirsinizsə, onu fayla yazın və faylı yenidən seçin.
+   - **Anbarlar üzrə: köhnə uçotunuzla tutuşdurun** hər anbar üçün **Faylda**, **Uçotda**, **Əlavə olunacaq** və **Sonrakı hərəkət** miqdarlarını, yüklənəcək sətirləri, əlavə olunacaq maya dəyərini və artıq uçotda olan sətirləri göstərir. Səhv heç nə yoxdursa, sətirlər **Faylın sətirlərini göstər** düyməsinin altında yığılır. Fayl seçiləndən sonra izahat və şablon **Faylı necə doldurmalı, şablon** sətrinə yığılır.
    - **Faylın sətirləri** hər sətirlə nə olacağını göstərir: nəticə, dörd miqdar, vahidin maya dəyəri və fayldakı maya dəyəri. **Yalnız səhvi olan sətirləri göstər** və **Yalnız baxılmalı sətirləri göstər** qalanlarını gizlədir.
-   - **Uçotda var, faylda yoxdur: sayın** uçotda olub faylda adı çəkilməyən məhsulları sadalayır.
-7. Sətir həmin anbarda artıq ilkin qalığı olan məhsula əlavə edə bilər. Belə sətirdə həmin sənəd və onun tarixi göstərilir və **Yüklə** işləməzdən əvvəl **Yenidən saydım** qutusunu işarələməlisiniz. Bu, daha sonrakı tarixlə həmin siyahıdırsa, artıq satılmış mal yenidən uçota alınacaq. Tarix və ya fayl dəyişəndə işarə silinir.
+   - **Uçotda var, faylda yoxdur: sayın** uçotda olub faylda adı çəkilməyən məhsulları sadalayır. Yalnız eyni tarixli ilkin qalıqdan gələn mallar burada göstərilmir, ona görə bir anbarı bir neçə faylla yükləmək olar.
+7. Sətir həmin anbarda artıq ilkin qalığı olan məhsula əlavə edə bilər; seriya ilə uçota alınan məhsulda bu, həmin seriyaya və ya seriyasız daxil edilmiş qalığa aiddir. Belə sətirdə həmin sənəd və onun tarixi göstərilir və **Yüklə** işləməzdən əvvəl **Yenidən saydım** qutusunu işarələməlisiniz. Bu, daha sonrakı tarixlə həmin siyahıdırsa, artıq satılmış mal yenidən uçota alınacaq. Tarix və ya fayl dəyişəndə işarə silinir. Sonrakı fayl yalnız əlavə edir. Eyni tarixli əvvəlki faylda məhsul və ya seriya səhv yazılıbsa, proqram bunu göstərmir və soruşmur: həmin sənəddəki mallar satılmadan və sayılmadan sənədi ləğv edin, sonra düzəldilmiş faylı yükləyin. Düzəldilmiş fayl artıq yüklənibsə və onda həmin sənəddəki məhsullardan biri varsa, səhv sənəd yalnız yeni sənəddən sonra ləğv edilir: əvvəlcə yeni sənədi, sonra səhv sənədi ləğv edin və düzəldilmiş faylı yenidən yükləyin.
 8. **Yüklə** basın və təsdiq edin. Tarix bir aydan çox əvvələ düşürsə, pəncərə bunu yazır, amma tarixi rədd etmir: bunun mağazanın ilk günü olduğunu yoxlayın. Tarixdə və ya ondan sonra mal hərəkət edibsə, pəncərə neçə sətirdə olduğunu yazır: bu ədədlər faylın üstündə qalır. Onları qalanları ilə birlikdə saymısınızsa, tarix çox erkəndir. Nəsə əlavə olunan hər anbar üçün bir sənəd yaradılır: ya hamısı, ya heç biri. Fayldan yaradılan sənəddə 2000-ə qədər sətir ola bilər.
-9. Ekran yaradılan sənədləri nömrələri ilə göstərir. **Növbəti faylı yüklə** yenidən, boş tarixlə başlayır: həmin faylın tarixini yazın. Hələ sayılmalı olanları görmək üçün həmin faylı yenidən seçin.
+9. Ekran yaradılan sənədləri nömrələri ilə göstərir. **Növbəti faylı yüklə** yenidən başlayır. Ekranı açandan yüklənən fayllar tarixi, anbarları, sənədləri və ümumi maya dəyəri ilə sadalanır. Tarix boşdur: həmin faylın tarixini yazın və ya **Əvvəlki faylın tarixini yaz** düyməsini basın. Hələ sayılmalı olanları görmək üçün həmin faylı yenidən seçin.
 
 Dörd miqdarın mənası:
 
@@ -93,9 +94,9 @@ Hər sətirlə nə olur:
 | Yazılmayacaq: həmin tarixdə və ya ondan sonra inventarizasiya edilib | Sayın. |
 | Yazılmayacaq: daha sonrakı tarixli ilkin qalığı var | Sayın. |
 | Yazılmayacaq: uçotda maya dəyəri olmayan mal var | Mühasibə müraciət edin. |
-| **Səhv var** | Məsələn, naməlum kod və ya əlavə olunacaq sətirdə maya dəyərinin olmaması. Bir sətirdə səhv olduqca heç nə yüklənmir: faylı düzəldin və yenidən seçin. |
+| **Səhv var** | Məsələn, naməlum kod və ya əlavə olunacaq sətirdə maya dəyərinin olmaması. Bir sətirdə səhv olduqca heç nə yüklənmir: faylı düzəldin və yenidən seçin. Bir sətirdə bir neçə səhv varsa, hamısı birdən göstərilir. |
 
-Seriya uçotunda sətir bu hallarda da səhv sayılır: seriya üzrə uçota alınan məhsulda seriya yazılmayıb; seriya üzrə uçota alınmayan məhsulda seriya yazılıb; seriya söndürülüb; adı 100 simvoldan uzundur və ya sətir keçidi, görünməyən simvol var; məhsulun eyni seriyası bir anbar üçün iki dəfə yazılıb.
+Seriya uçotunda sətir bu hallarda da səhv sayılır: seriya üzrə uçota alınan məhsulda seriya yazılmayıb; seriya üzrə uçota alınmayan məhsulda seriya yazılıb; seriya söndürülüb; adı 100 simvoldan uzundur və ya sətir keçidi, görünməyən simvol var; məhsulun eyni seriyası bir anbar üçün iki dəfə yazılıb. Seriya uçotu söndürülübsə, seriya xanalarını boş saxlayın və ya **Sütunları dəyiş** düyməsi ilə həmin sütun üçün **Yüklənmir** seçin və **Yoxla (sətir sayı: n)** basın.
 
 Yazılmayan sətir başqalarını dayandırmır. `inventory.cost.read` icazəsi olmadan maya dəyəri göstərilmir.
 
@@ -103,7 +104,7 @@ Uçotdakı miqdarı fayldakına bərabər olan sətir üçün ilkin qalıq sətr
 
 İlk satışdan əvvəl yekunları yoxlayın. Bir səhv sətir bütün sənədi ləğv etmək deməkdir, məhsullarından biri hərəkət edəndən və ya inventarizasiya ediləndən sonra isə sənədi ləğv etmək olmur ([Səhv sənədi ləğv etmək](#səhv-sənədi-ləğv-etmək)).
 
-Server aydın cavab verməzsə, ekran faylın yüklənib-yüklənmədiyini bilmədiyini yazır. Faylı və tarixi dəyişmədən **Yüklə** düyməsini yenidən basın: yazılanlar ikinci dəfə əlavə edilmir.
+Böyük faylın yüklənməsi bir qədər çəkə bilər; ekran beş dəqiqəyədək gözləyir. Server aydın cavab verməzsə, ekran faylın yüklənib-yüklənmədiyini bilmədiyini yazır. Faylı və tarixi dəyişmədən **Yüklə** düyməsini yenidən basın: yazılanlar ikinci dəfə əlavə edilmir.
 
 Nəticənin köhnə proqramınızdan fərqlənə biləcəyi hallar:
 

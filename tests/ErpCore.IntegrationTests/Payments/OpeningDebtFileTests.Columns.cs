@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using ErpCore.IntegrationTests.Sales;
 using static ErpCore.IntegrationTests.Payments.DebtFileCalls;
 using static ErpCore.IntegrationTests.Payments.RefundCompany;
 
@@ -140,6 +141,75 @@ public sealed partial class OpeningDebtFileTests
                 HttpStatusCode.BadRequest, HeaderInvalid);
         }
     }
+
+    /// <summary>Other programs shorten the heading of the document's number (decision 226).</summary>
+    [Theory]
+    [InlineData(Customers, "Müştəri", "Sənəd №")]
+    [InlineData(Customers, "Müştəri", "Qaimə №")]
+    [InlineData(Suppliers, "Təchizatçı", "Sənəd №")]
+    [InlineData(Suppliers, "Təchizatçı", "Qaimə №")]
+    public async Task A_short_heading_of_the_number_is_known(string side, string party, string heading)
+    {
+        await using var company = await CompanyAsync("file-short-number");
+        await PartyOfAsync(company, side, "Good MMC", TaxId(1));
+
+        // A supplier's file does not keep the number: a heading it knows is "not_kept", any other "unknown".
+        var look = await LookAsync(company.Client, side, $"{party},Məbləğ,{heading},Tarix\nGood MMC,5,Q-17,{Old}\n");
+
+        var column = look.GetProperty("columns")[2];
+        Assert.Equal(side == Customers ? ("number", null) : (null, "not_kept"), (Field(column, "field"), Field(column, "problem")));
+    }
+
+    /// <summary>Only the customers' file: a supplier's does not keep numbers.</summary>
+    [Fact]
+    public async Task A_row_with_a_date_names_the_column_that_may_hold_its_number()
+    {
+        await using var company = await CompanyAsync("file-number-left");
+        await company.CreateCustomerAsync("Good MMC", TaxId(1));
+
+        var check = await SentAsync(
+            company.Client,
+            Customers + "/import?columns=" + Uri.EscapeDataString("3:-"),
+            $"customer,amount,Kağız,documentDate\nGood MMC,5,Q-17,{Old}\nGood MMC,6,,{Old}\n");
+
+        var named = Assert.Single(ErrorsOf(check, 2));
+        Assert.Equal("payments.opening_row_number_missing", Field(named, "code"));
+        Assert.Equal(["Kağız"], Texts(named, "notLoaded"));
+        Assert.Contains("\"Kağız\"", Field(named, "message"), StringComparison.Ordinal);
+
+        // The column holds nothing in this row, so it is not what the row lacks.
+        Assert.False(Assert.Single(ErrorsOf(check, 3)).TryGetProperty("notLoaded", out _));
+    }
+
+    [Theory]
+    [InlineData(Customers)]
+    [InlineData(Suppliers)]
+    public async Task A_row_without_a_tax_id_names_the_column_that_may_hold_its_name(string side)
+    {
+        await using var company = await CompanyAsync("file-name-left");
+        await PartyOfAsync(company, side, "Good MMC", TaxId(1));
+
+        var check = await SentAsync(
+            company.Client,
+            side + "/import?columns=" + Uri.EscapeDataString("1:-"),
+            $"Firma,taxId,amount\nGood MMC,{TaxId(1)},5\nGood MMC,,6\n,,7\nGood MMC,{TaxId(2)},8\n");
+
+        Assert.Empty(ErrorsOf(check, 2));
+        var named = Assert.Single(ErrorsOf(check, 3));
+        Assert.Equal("payments.opening_row_party_missing", Field(named, "code"));
+        Assert.Equal(["Firma"], Texts(named, "notLoaded"));
+        Assert.False(Assert.Single(ErrorsOf(check, 4)).TryGetProperty("notLoaded", out _));
+
+        // What nobody has is the tax ID, and nothing calls it a name.
+        var unknown = Assert.Single(ErrorsOf(check, 5));
+        Assert.Equal(("taxId", TaxId(2)), (Field(unknown, "field"), Field(unknown, "typed")));
+        Assert.False(unknown.TryGetProperty("sameName", out _));
+    }
+
+    private static Task<Guid> PartyOfAsync(SalesHarness company, string side, string name, string taxId) =>
+        side == Customers ? company.CreateCustomerAsync(name, taxId) : SupplierAsync(company, name, taxId);
+
+    private static string?[] Texts(JsonElement error, string name) => [.. error.GetProperty(name).EnumerateArray().Select(each => each.GetString())];
 
     private static async Task<JsonElement> HeaderRefusedAsync(HttpClient browser, string side, string file)
     {

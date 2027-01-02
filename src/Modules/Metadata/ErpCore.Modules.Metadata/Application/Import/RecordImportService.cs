@@ -37,6 +37,7 @@ internal sealed partial class RecordImportService(
         byte[] content,
         bool isCsv,
         bool apply,
+        bool repeats,
         ImportChoice choice,
         CancellationToken cancellationToken)
     {
@@ -59,7 +60,7 @@ internal sealed partial class RecordImportService(
 
         try
         {
-            return await CheckAndSaveAsync(profile, content, isCsv, apply, choice, cancellationToken);
+            return await CheckAndSaveAsync(profile, content, isCsv, apply, repeats, choice, cancellationToken);
         }
         finally
         {
@@ -147,13 +148,14 @@ internal sealed partial class RecordImportService(
         byte[] content,
         bool isCsv,
         bool apply,
+        bool repeats,
         ImportChoice choice,
         CancellationToken cancellationToken)
     {
         var progress = new Progress();
         try
         {
-            var check = await CheckAsync(profile, content, isCsv, choice, progress, cancellationToken);
+            var check = await CheckAsync(profile, content, isCsv, repeats, choice, progress, cancellationToken);
             if (check.IsFailure)
             {
                 return Result.Failure<ImportReport>(check.Error!);
@@ -197,6 +199,7 @@ internal sealed partial class RecordImportService(
         ImportProfile profile,
         byte[] content,
         bool isCsv,
+        bool repeats,
         ImportChoice said,
         Progress progress,
         CancellationToken cancellationToken)
@@ -272,8 +275,11 @@ internal sealed partial class RecordImportService(
             }
         }
 
-        return Result.Success(new CheckedFile(
-            sheet,
+        // A product has one row: only a list of documents names the same party again and again.
+        var same = repeats && profile.Entity != "product"
+            ? RepeatedParties.Find([.. rows.Select(row => (Text(row.Data, profile.Key), Text(row.Data, "name")))], matches)
+            : null;
+        List<CheckedRow?> judged =
         [
             .. rows.Select((row, index) =>
             {
@@ -283,11 +289,44 @@ internal sealed partial class RecordImportService(
                     Add(row.Errors, problem, columns.Value);
                 }
 
-                if (match.SameRows.Count > 0)
+                if (same is null && match.SameRows.Count > 0)
                 {
-                    int[] same = [.. match.SameRows.Take(NamedDuplicates).Select(other => rows[other].Row.Number)];
+                    int[] others = [.. match.SameRows.Take(NamedDuplicates).Select(other => rows[other].Row.Number)];
                     row.Errors.Add(new ImportRowError(
-                        null, null, "metadata.import_duplicate_row", $"The file holds this record more than once: rows {string.Join(", ", same)}.", Rows: same));
+                        null, null, "metadata.import_duplicate_row", $"The file holds this record more than once: rows {string.Join(", ", others)}.", Rows: others));
+                }
+
+                // Not the refusal above: each row of this file is a document, so none of them is one to delete.
+                if (same?[index].Unclear is { Count: > 0 } unclear)
+                {
+                    int[] others = [.. unclear.Take(NamedDuplicates).Select(other => rows[other].Row.Number)];
+                    row.Errors.Add(new ImportRowError(
+                        profile.Key,
+                        columns.Value.Index().First(column => column.Item?.Name == profile.Key).Index + 1,
+                        "metadata.import_tax_id_needed",
+                        $"The row has no tax ID, and rows with a tax ID have the same name: {string.Join(", ", others)}. Write the right tax ID in this row.",
+                        Rows: others));
+                }
+
+                if (same?[index].OtherNames is { Count: > 0 } renamed)
+                {
+                    int[] others = [.. renamed.Take(NamedDuplicates).Select(other => rows[other].Row.Number)];
+                    var taxId = ImportCellRules.Typed(Text(row.Data, profile.Key));
+                    string[] names =
+                    [
+                        .. renamed.Prepend(index).Select(other => Text(rows[other].Data, "name")!)
+                            .DistinctBy(ImportText.Fold)
+                            .Take(NamedDuplicates)
+                            .Select(name => ImportCellRules.Typed(name)!),
+                    ];
+                    row.Errors.Add(new ImportRowError(
+                        "name",
+                        columns.Value.Index().First(column => column.Item?.Name == "name").Index + 1,
+                        "metadata.import_two_names",
+                        $"The tax ID {taxId} has different names in the file: {string.Join("; ", names)}. Write one name in all its rows, or correct the tax ID. See rows {string.Join(", ", others)}.",
+                        Rows: others,
+                        Typed: taxId,
+                        Meant: names));
                 }
 
                 var warnings = new List<ImportRowError>();
@@ -316,6 +355,11 @@ internal sealed partial class RecordImportService(
                     : match.Joins is not null
                         ? ImportOutcomes.Role
                         : match.Existing is null ? ImportOutcomes.New : ImportOutcomes.Existing;
+                if (outcome != ImportOutcomes.Invalid && same is not null && same[index].First != index)
+                {
+                    return null;
+                }
+
                 return new CheckedRow(
                     new ImportRowReport(row.Row.Number, outcome, Text(row.Data, "name"), Text(row.Data, profile.Key), match.Existing ?? match.Joins?.Record, row.Errors)
                     {
@@ -326,9 +370,17 @@ internal sealed partial class RecordImportService(
                     row.Data,
                     row.Folder);
             }),
-        ],
-        missing,
-        choice.Remembers));
+        ];
+
+        // Counted once every row is judged: a wrong row of the party is listed by itself.
+        int? LeftOut(int first) =>
+            same?.Index().Count(other => judged[other.Index] is null && other.Item.First == first) is > 0 and var further ? further : null;
+
+        return Result.Success(new CheckedFile(
+            sheet,
+            [.. judged.Select((row, index) => row is null ? null : row with { Report = row.Report with { Repeats = LeftOut(index) } }).OfType<CheckedRow>()],
+            missing,
+            choice.Remembers));
     }
 
     /// <summary>
@@ -399,12 +451,16 @@ internal sealed partial class RecordImportService(
             var needs = digitsOf(field, data);
             if (cell.Text.Length < needs)
             {
+                // Only a number cell has lost its zeros; a text may be a digit short for any reason.
+                var number = cell.Kind == ImportCellKind.Number;
                 errors.Add(new ImportRowError(
                     field,
                     column,
-                    "metadata.import_cell_digits",
-                    $"The cell has {cell.Text.Length} digits and needs {needs}. A spreadsheet drops the zeros a number starts with: "
-                    + "format this column as text and write the whole number again.",
+                    number ? "metadata.import_cell_digits" : "metadata.import_text_digits",
+                    $"The cell has {cell.Text.Length} digits and needs {needs}. "
+                    + (number
+                        ? "A spreadsheet drops the zeros a number starts with: format this column as text and write the whole number again."
+                        : "Write the whole number, with the zeros it starts with."),
                     Typed: cell.Text,
                     Needs: needs));
             }
@@ -442,6 +498,10 @@ internal sealed partial class RecordImportService(
                     Typed = ImportCellRules.Typed(text),
                     Allowed = [.. field.Options.Select(option => option.Name)],
                 };
+            }
+            else if (field.Type == "boolean" && errors[index].Code == "metadata.record_invalid")
+            {
+                errors[index] = errors[index] with { Typed = ImportCellRules.Typed(text), Allowed = ["yes", "no"] };
             }
             else if (errors[index].Code is "catalog.vat_rate_invalid" or "catalog.vat_rate_disabled")
             {
@@ -511,7 +571,7 @@ internal sealed partial class RecordImportService(
 
             await using var scope = Scope();
             var created = await scope.ServiceProvider.GetRequiredService<RecordService>()
-                .CreateAsync(entity, (JsonObject)data.DeepClone(), cancellationToken);
+                .CreateAsync(entity, (JsonObject)data.DeepClone(), cancellationToken, file: profile);
             progress.Done.Add(created.IsSuccess
                 ? report with { Outcome = ImportOutcomes.Created }
                 : await RefusedAsync(entity, report, data, created.Error!, cancellationToken));

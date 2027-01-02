@@ -7,8 +7,8 @@ namespace ErpCore.Modules.Inventory.Application.OpeningFile;
 
 /// <summary>
 /// The columns of an opening stock file and what its cells say, before the company's stock is looked at. A header is a column's name or
-/// its label in any interface language, or what other programs usually call it. What a price column of theirs means, with VAT or
-/// without, its name does not say, so none is taken for the cost.
+/// its label in any interface language, or what other programs usually call it. A purchase price of theirs does not
+/// say whether VAT is in it, so it is asked about and not taken for the cost.
 /// </summary>
 internal static class OpeningFileReader
 {
@@ -22,6 +22,9 @@ internal static class OpeningFileReader
     public const string Quantity = "quantity";
 
     public const string UnitCost = "unitCost";
+
+    /// <summary>The refusal of a product that is a service.</summary>
+    public const string ServiceCode = "inventory.opening_row_service";
 
     /// <summary>The product's name, for the person who fills the file in. It is not read.</summary>
     public const string ProductName = "name";
@@ -50,7 +53,10 @@ internal static class OpeningFileReader
         Column(Code, "Code", "Kod", "Код", "Kod") with { Others = ImportWords.ProductCode },
 
         // Templates made before the column was renamed say "Characteristic", which is the column's own name, or one of the last two.
-        Column(Characteristic, "Series", "Seriya", "Серія", "Seria", "Характеристика", "Cecha"),
+        Column(Characteristic, "Series", "Seriya", "Серія", "Seria", "Характеристика", "Cecha") with
+        {
+            Others = ["Партия", "Серия"],
+        },
         Column(Quantity, "Quantity", "Miqdar", "Кількість", "Ilość") with
         {
             Others = ImportWords.Quantity,
@@ -58,7 +64,11 @@ internal static class OpeningFileReader
         // The template of a company that pays no VAT asks for the price paid (decision 195): those names are read too.
         Column(
             UnitCost, "Unit cost (excl. VAT)", "Maya dəyəri (ƏDV-siz)", "Собівартість (без ПДВ)", "Koszt jednostkowy (bez VAT)",
-            "Unit price (what you paid)", "Vahidin qiyməti (ödədiyiniz)", "Ціна за одиницю (яку ви сплатили)", "Cena jednostkowa (zapłacona)"),
+            "Unit price (what you paid)", "Vahidin qiyməti (ödədiyiniz)", "Ціна за одиницю (яку ви сплатили)", "Cena jednostkowa (zapłacona)") with
+        {
+            // The word Russian-language programs write over the cost itself (ERPCO-1107). A purchase price is still asked about.
+            Others = ["Себестоимость"],
+        },
         Column(ProductName, "Name", "Ad", "Назва", "Nazwa") with { Others = ImportWords.ProductName },
         Column(Unit, "Unit", "Vahid", "Одиниця", "Jednostka") with { Others = ImportWords.Unit },
     ];
@@ -111,15 +121,22 @@ internal static class OpeningFileReader
     /// What of the choices is worth keeping for the next file. A warehouse column that is left out, since one warehouse was taken for
     /// every row, is left out of this file only: a later file may hold the stock of two. A caller who may not see costs changes
     /// nothing about the cost: not which column holds it, not what a purchase price is, and a column they leave out is not remembered,
-    /// since it may be the cost.
+    /// since it may be the cost. While series are off (<paramref name="keepsSeries"/>) a series column can only be left out, so a
+    /// leave-out is kept only for a column that is known to be something else (ERPCO-1098): the rest is asked again once they are on.
     /// </summary>
-    public static IReadOnlyList<ImportRemembered> New(ImportMemory memory, ImportSheet sheet, ImportChoice said, bool seesCost)
+    public static IReadOnlyList<ImportRemembered> New(ImportMemory memory, ImportSheet sheet, ImportChoice said, bool seesCost, bool keepsSeries)
     {
         ArgumentNullException.ThrowIfNull(memory);
         ArgumentNullException.ThrowIfNull(sheet);
         var known = Complete(memory, sheet, ImportChoice.None);
         var warehouses = HeadersOf(Warehouse);
         var costs = seesCost ? [] : HeadersOf(UnitCost);
+        var other = keepsSeries
+            ? []
+            : sheet.Header.Index()
+                .Where(column => (known.Column(column.Index) ?? NamedBy(column.Item)) is not (null or ImportChoice.NotLoaded or Characteristic))
+                .Select(column => ImportRemembered.MarkOf(column.Item.Text))
+                .ToHashSet(StringComparer.Ordinal);
         var purchase = sheet.Header
             .Where(cell => ImportWords.IsPurchasePrice(ImportText.Fold(cell.Text)))
             .Select(cell => ImportRemembered.MarkOf(cell.Text))
@@ -127,7 +144,8 @@ internal static class OpeningFileReader
         return [.. memory.New(sheet, said, NamedBy, field => Takes(field) && (seesCost || field != UnitCost), keepsHidden: !seesCost)
             .Where(choice => choice.Field.Length > 0
                 || ((seesCost || (choice.Value != UnitCost && !costs.Contains(choice.Mark) && !purchase.Contains(choice.Mark)))
-                    && (choice.Value != ImportChoice.NotLoaded || !warehouses.Contains(choice.Mark))))];
+                    && (choice.Value != ImportChoice.NotLoaded
+                        || (!warehouses.Contains(choice.Mark) && (keepsSeries || other.Contains(choice.Mark))))))];
 
         HashSet<string> HeadersOf(string field) => sheet.Header.Index()
             .Where(column => (known.Column(column.Index) ?? NamedBy(column.Item)) == field)
@@ -164,6 +182,13 @@ internal static class OpeningFileReader
                 ResolveWarehouse(row, warehouses, active, byName);
             }
 
+            // True of any product, so it does not wait for the code to be right.
+            if (row.CharacteristicText is not null && !values.InUse)
+            {
+                RefuseValue(
+                    row, "inventory.opening_row_characteristic_off", "The company does not use characteristics, so this cell is left empty.");
+            }
+
             if (row.ProductCode is not { } code)
             {
                 continue;
@@ -186,10 +211,10 @@ internal static class OpeningFileReader
             else if (product.Kind == ProductKinds.Service)
             {
                 row.Errors.Add(new OpeningRowError(
-                    Code, null, "inventory.opening_row_service", "The product is a service, and a service has no stock.",
+                    Code, null, ServiceCode, "The product is a service, and a service has no stock.",
                     Typed: ImportCellRules.Typed(code)));
             }
-            else
+            else if (values.InUse)
             {
                 ResolveValue(row, product.Id, values, created);
             }
@@ -278,7 +303,7 @@ internal static class OpeningFileReader
     ];
 
     /// <summary>
-    /// The row's value. A tracked product's row with pieces names one; a row of nothing without one is about the product as a whole.
+    /// The row's value, in a company that keeps them. A tracked product's row with pieces names one; a row of nothing without one is about the product as a whole.
     /// A value that is new gets a made-up id, the same for every row that names it.
     /// </summary>
     private static void ResolveValue(
@@ -287,17 +312,15 @@ internal static class OpeningFileReader
         OpeningValues values,
         Dictionary<(Guid Product, string Key), Guid> created)
     {
-        var tracked = values.InUse && values.Tracked.Contains(product);
+        var tracked = values.Tracked.Contains(product);
         if (row.CharacteristicText is not { } text)
         {
-            if (tracked && row.Quantity != 0 && !row.Errors.Any(error => error.Field == Characteristic))
+            // A quantity that could not be read is taken for pieces.
+            var hasPieces = row.Quantity != 0 || row.Errors.Any(error => error.Field == Quantity);
+            if (tracked && hasPieces && !row.Errors.Any(error => error.Field == Characteristic))
             {
                 Refuse("inventory.opening_row_characteristic_required", "This product tracks a characteristic, so the row names its value.");
             }
-        }
-        else if (!values.InUse)
-        {
-            Refuse("inventory.opening_row_characteristic_off", "The company does not use characteristics, so this cell is left empty.");
         }
         else if (!tracked)
         {
@@ -327,9 +350,13 @@ internal static class OpeningFileReader
             }
         }
 
-        void Refuse(string code, string message) => row.Errors.Add(new OpeningRowError(
-            Characteristic, null, code, message, Typed: ImportCellRules.Typed(row.CharacteristicText)));
+        row.IsValueUnknown = tracked && row.CharacteristicId is null;
+
+        void Refuse(string code, string message) => RefuseValue(row, code, message);
     }
+
+    private static void RefuseValue(OpeningFileRow row, string code, string message) =>
+        row.Errors.Add(new OpeningRowError(Characteristic, null, code, message, Typed: ImportCellRules.Typed(row.CharacteristicText)));
 
     /// <summary>The field of every column, wrong ones included, by what was said about it and then by its header.</summary>
     public static IReadOnlyList<ImportMatch> Match(ImportSheet sheet, ImportChoice choice)
@@ -407,8 +434,8 @@ internal static class OpeningFileReader
             }
         }
 
-        // Each figure fits its column by now, but their product may not.
-        if (row.Errors.Count == 0 && row.TotalCost > StockLimits.Total)
+        // Each figure fits its column by now, and one that was refused is 0, but their product may not fit.
+        if (row.TotalCost > StockLimits.Total)
         {
             row.Errors.Add(new OpeningRowError(
                 UnitCost, null, "inventory.opening_row_range", "The quantity times the unit cost is too large to store.",

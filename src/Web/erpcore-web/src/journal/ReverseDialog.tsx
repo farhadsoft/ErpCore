@@ -10,7 +10,7 @@ import { ReverseForm } from './ReverseForm'
 
 type Props = {
   payment: Payment
-  /** The invoice, the order or the old debt the money belongs to. */
+  /** The invoice, the order, the old debt or the old advance the money belongs to. */
   document: string
   /** The money paid a sale to a shop's retail buyer, so taking it back leaves that invoice unpaid. */
   retailSale?: boolean
@@ -25,19 +25,20 @@ export function ReverseDialog({ payment, document, retailSale, keys, onReversed,
   const intl = useIntl()
   const format = useDisplayFormat()
   const refund = isGivenBack(payment)
-  const ofOrder = Boolean(payment.orderId)
+  // The server dates the undo of money paid ahead itself, on an order and on an old advance.
+  const ahead = Boolean(payment.orderId || payment.openingAdvanceId)
   const label = (key: MessageKey) => intl.formatMessage(message(key))
 
   return (
     <ReverseForm
       title={refund ? 'journal.reverse.titleRefund' : 'journal.reverse.titlePayment'}
       record={{ id: payment.id, date: payment.paymentDate }}
-      fixedDate={ofOrder}
+      fixedDate={ahead}
       action={refund ? 'journal.action.cancelRecord' : 'journal.action.reverse'}
       // Money on an old debt has no invoice, so there is nothing to give back through.
-      hint={refund || payment.openingDebtId ? 'journal.reverse.hintRefund' : ofOrder ? 'order.money.reverseHint' : 'journal.reverse.hintPayment'}
+      hint={refund || payment.openingDebtId ? 'journal.reverse.hintRefund' : ahead ? 'order.money.reverseHint' : 'journal.reverse.hintPayment'}
       personalHint="journal.reverse.hintPersonal"
-      earlierYear={refund || ofOrder ? undefined : 'journal.reverse.earlierYear'}
+      earlierYear={refund || ahead ? undefined : 'journal.reverse.earlierYear'}
       send={(input, key) => reverseEntry(payment, input, key)}
       keys={keys}
       onReversed={onReversed}

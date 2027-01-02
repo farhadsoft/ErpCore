@@ -23,7 +23,7 @@ internal static class CustomerDebtEndpoints
             .RequirePermission(PaymentsPermissions.Read)
             .ScopeFiltered()
             .WithSummary("Reads what one customer owes")
-            .WithDescription("`total` is everything left to pay: the posted invoices of every shop and the debts from before the program. `here` is what the signed-in member may take, and `rows` what it is made of, oldest first; `kind` is `invoice` or `opening_debt`. A member limited to some warehouses gets their invoices and the old debts, and of the others (another shop's, or of no shop) only their part of `total`. An overpaid invoice is not taken off the others, and order advance money that no invoice used is not counted. The retail buyer of a shop (`retailBuyer`) pays each invoice from the invoice, so nothing is added up for it: `total` and `here` are 0 and `rows` is empty.");
+            .WithDescription("`total` is everything left to pay: the posted invoices of every shop and the debts from before the program. `here` is what the signed-in member may take, and `rows` what it is made of, oldest first; `kind` is `invoice` or `opening_debt`. A member limited to some warehouses gets their invoices and the old debts, and of the others (another shop's, or of no shop) only their part of `total`. An overpaid invoice is not taken off the others, and order advance money that no invoice used is not counted. `oldAdvance` is what the customer's advances from the old program still hold: it is not taken off `total`, and it is null for a member limited to some warehouses and for a retail buyer. The retail buyer of a shop (`retailBuyer`) pays each invoice from the invoice, so nothing is added up for it: `total` and `here` are 0 and `rows` is empty.");
 
         group.MapPost("/customers/{id:guid}/payment", async (
                 Guid id,
@@ -126,6 +126,7 @@ internal static class CustomerDebtEndpoints
             date = row.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
             remaining = DecimalText.Amount(row.Remaining),
         }),
+        oldAdvance = debt.OldAdvance is { } held ? DecimalText.Amount(held) : null,
     };
 }
 

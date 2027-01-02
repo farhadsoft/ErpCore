@@ -10,6 +10,9 @@ namespace ErpCore.Modules.Inventory.Infrastructure;
 
 internal sealed partial class StockPostingService
 {
+    /// <summary>How many payments a refused cancel names; the rest are counted.</summary>
+    private const int PaymentsNamed = 20;
+
     /// <summary>
     /// Takes back the stock of a goods receipt (ERPCO-713), on the transaction in which <see cref="StockDocumentService"/> holds the
     /// company row and the lock of the receipt's header. The lock order is the plan's, as amended by the Auditor's note N4: company row
@@ -172,9 +175,7 @@ internal sealed partial class StockPostingService
 
             if (paid > 0m)
             {
-                return Result.Failure<StockPostingResult>(new Error(
-                    "inventory.cancel_paid",
-                    "Not cancelled: this debt is paid, at least in part. Reverse the payment first."));
+                return Result.Failure<StockPostingResult>(await PaidRefusalAsync(debts, payer, document.Id.Value, cancellationToken));
             }
         }
 
@@ -346,5 +347,34 @@ internal sealed partial class StockPostingService
             $"{title}: {string.Join(", ", labels)}.",
             null,
             new Dictionary<string, object?> { ["products"] = named });
+    }
+
+    /// <summary>
+    /// The refusal of a receipt whose debt is paid. It names the payments to reverse (decision 174) to who may open the list of payments to
+    /// suppliers, without amounts; anybody else is told only that the debt is paid.
+    /// </summary>
+    private async Task<Error> PaidRefusalAsync(ISupplierDebtQuery debts, Guid supplierId, Guid receiptId, CancellationToken cancellationToken)
+    {
+        const string code = "inventory.cancel_paid";
+        var payments = await paymentAccess.CanReadAsync(cancellationToken)
+            ? await debts.PaymentsToReverseAsync(supplierId, receiptId, cancellationToken)
+            : [];
+        if (payments.Count == 0)
+        {
+            return new Error(code, "Not cancelled: this debt is paid, at least in part. Reverse the payment first.");
+        }
+
+        var named = payments.Take(PaymentsNamed).ToList();
+        var words = string.Join(", ", named.Select(payment => $"{payment.Number} of {payment.Date:yyyy-MM-dd}"));
+        var more = payments.Count - named.Count;
+        return new Error(
+            code,
+            $"Not cancelled: this debt is paid, at least in part. Reverse first: {words}{(more > 0 ? $" and {more} more" : string.Empty)}.",
+            null,
+            new Dictionary<string, object?>
+            {
+                ["payments"] = named.Select(payment => new { id = payment.Id, number = payment.Number, date = $"{payment.Date:yyyy-MM-dd}" }).ToList(),
+                ["paymentCount"] = payments.Count,
+            });
     }
 }

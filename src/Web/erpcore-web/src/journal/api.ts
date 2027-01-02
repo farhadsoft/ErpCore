@@ -76,8 +76,8 @@ export type PaymentKind =
 /** The order a row of its money belongs to; empty on an invoice's row. */
 export type OrderOfMoney = { orderId?: string | null; orderNumber?: string | null; customerId?: string | null }
 
-/** The old debt a payment pays; empty on every other row. Such a row names no invoice. */
-export type DebtOfMoney = { openingDebtId?: string | null; oldNumber?: string | null; customerName?: string | null }
+/** The old debt a payment pays, or the old advance that was given back; empty on every other row. Such a row names no invoice. */
+export type DebtOfMoney = { openingDebtId?: string | null; openingAdvanceId?: string | null; oldNumber?: string | null; customerName?: string | null }
 
 export type Payment = OrderOfMoney & DebtOfMoney & {
   id: string
@@ -164,8 +164,8 @@ export type DayTotals = MoneyFigures & {
   rows: DayRow[]
   /** Entered during the day, dated another one; no total counts them. */
   otherDate: DayRow[]
-  /** What invoices used of the orders' money that day, less what was taken back; no total counts it. */
-  paidFromAdvances: { total: string; orders: OrderAmount[] }
+  /** What invoices used of the orders' money and of the old advances that day, less what was taken back; no total counts it. */
+  paidFromAdvances: { total: string; orders: OrderAmount[]; openingAdvances: HeldOpeningAdvance[] }
 }
 
 export type UnpaidRetail = {
@@ -201,8 +201,11 @@ export type SoldUnpaid = {
 export const getSoldUnpaid = (date: string, warehouseId: string, signal: AbortSignal) =>
   getJson<SoldUnpaid>(withQuery('/api/payments/day-totals/unpaid', { date, warehouseId }), signal)
 
-/** The orders that hold money at the end of a date. */
-export type HeldMoney = { date: string; currency: string; total: string; orders: OrderAmount[] }
+/** An advance a customer had paid before the company started here: it belongs to no order. */
+export type HeldOpeningAdvance = { id: string; number: string; customerId: string; amount: string }
+
+/** The orders that hold money at the end of a date, and the old advances; `total` is of both. */
+export type HeldMoney = { date: string; currency: string; total: string; orders: OrderAmount[]; openingAdvances: HeldOpeningAdvance[] }
 
 /** An empty `date` is the company's today. */
 export const getHeldMoney = (date: string, signal: AbortSignal) =>

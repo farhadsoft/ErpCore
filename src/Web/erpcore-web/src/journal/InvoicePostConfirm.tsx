@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useIntl } from 'react-intl'
 import type { ConfirmDetail } from '../components/ConfirmDialog'
+import { ClosedDateNotice } from '../documents/ClosedDateNotice'
 import { MoneyText } from '../i18n/displayFormat'
 import { useRecordSummaries } from '../metadata/useRecordNames'
 import { getInvoice, type InvoiceDetail, type InvoiceSummary } from '../sales/api'
@@ -77,7 +78,12 @@ export function InvoicePostConfirm({
               onRetry: () => setAttempt((previous) => previous + 1),
             }
       }
-      notice={named?.isVatPayer === false && <p className="muted">{intl.formatMessage({ id: 'form.noVat.total' })}</p>}
+      notice={
+        <>
+          <ClosedDateNotice date={named?.issueDate ?? row.issueDate} />
+          {named?.isVatPayer === false && <p className="muted">{intl.formatMessage({ id: 'form.noVat.total' })}</p>}
+        </>
+      }
       consequence="journal.post.confirm"
       debt={named ? debtOf?.(named) : undefined}
       onConfirm={() => named && onConfirm(named)}

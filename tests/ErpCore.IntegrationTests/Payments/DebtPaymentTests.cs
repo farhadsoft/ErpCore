@@ -269,10 +269,10 @@ public sealed class DebtPaymentTests(PostgresFixture postgres, RefundHost host) 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var lines = (await response.Content.ReadAsStringAsync(Ct)).Split(["\r\n", "\n"], StringSplitOptions.RemoveEmptyEntries);
         Assert.Equal(2, lines.Length);
-        Assert.EndsWith("Reason,Order id,Order number,Opening debt id,Old document number,Customer", lines[0], StringComparison.Ordinal);
+        Assert.EndsWith("Reason,Order id,Order number,Opening debt id,Old document number,Customer,Opening advance id", lines[0], StringComparison.Ordinal);
         var cells = lines[1].Split(',');
         Assert.Equal((dated.ToString(), string.Empty), (cells[0], cells[2]));
-        Assert.Equal([debt.ToString(), "'=1+1", "Kappa"], cells[^3..]);
+        Assert.Equal([debt.ToString(), "'=1+1", "Kappa"], cells[^4..^1]);
     }
 
     private static Task<HttpResponseMessage> PayAsync(

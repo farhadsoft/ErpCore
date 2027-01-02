@@ -70,6 +70,39 @@ public sealed partial class OpeningStockTests
     }
 
     [Fact]
+    public async Task The_next_file_of_a_warehouse_does_not_ask_to_count_what_an_earlier_one_loaded()
+    {
+        var shop = await _company.CreateWarehouseAsync("SHOP");
+        var first = await ProductAsync(_company, "A-FIRST");
+        var received = await ProductAsync(_company, "B-RECEIVED");
+        var mixed = await ProductAsync(_company, "C-MIXED");
+        var earlier = await ProductAsync(_company, "D-EARLIER");
+        await ProductAsync(_company, "E-NEXT");
+        var day = _today;
+        Assert.True((await ReceiveDatedAsync(shop, received, "1", "1", day.AddDays(-1))).IsSuccessStatusCode);
+        Assert.True((await ReceiveDatedAsync(shop, mixed, "2", "1", day.AddDays(-1))).IsSuccessStatusCode);
+        await OpenedAsync(shop, day.AddDays(-1), Line(earlier, "3", "1"));
+        await LoadedAsync(await LoadOnAsync(Header + "SHOP,A-FIRST,5,1\nSHOP,C-MIXED,6,1\n", day));
+        await IssueAsync(shop, first, "1");
+        const string Next = Header + "SHOP,E-NEXT,4,1\n";
+
+        // Only what the first file brought whole is left out, before the next file is loaded and when it is chosen again.
+        Assert.Equal(["B-RECEIVED", "C-MIXED", "D-EARLIER"], await LeftOutAsync(day));
+        await LoadedAsync(await LoadOnAsync(Next, day));
+        Assert.Equal(["B-RECEIVED", "C-MIXED", "D-EARLIER"], await LeftOutAsync(day));
+
+        // A file of another day says what there was on that day, so all of it is still to be counted.
+        Assert.Equal(["A-FIRST", "B-RECEIVED", "C-MIXED", "D-EARLIER"], await LeftOutAsync(await NextDayAsync()));
+
+        async Task<IEnumerable<string?>> LeftOutAsync(DateOnly asOf)
+        {
+            var preview = await LoadedAsync(await SendFileAsync("import", System.Text.Encoding.UTF8.GetBytes(Next), "text/csv", asOf: asOf));
+            Assert.Equal(preview.GetProperty("notInFile").GetArrayLength(), preview.GetProperty("notInFileCount").GetInt32());
+            return Texts(preview, "notInFile", "productCode");
+        }
+    }
+
+    [Fact]
     public async Task What_moved_on_the_date_or_later_stays_on_top_of_what_the_file_adds()
     {
         var shop = await _company.CreateWarehouseAsync("SHOP");

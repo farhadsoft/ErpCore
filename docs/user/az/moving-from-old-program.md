@@ -23,10 +23,10 @@ Keçmiş qaimələr, mədaxillər və ödənişlər köçmür. Onlara baxmaq ü�
 - **Kim edir:** şirkəti yaradan şəxs. O, **Administrator**dur və buradakı bütün addımları edə bilər.
 - **Ölkələr:** ilkin qalıq yalnız Azərbaycan və Ukrayna şirkətlərində işləyir. Polşa və ya Almaniyadakı şirkət məhsul əlavə edə bilir, amma qalığını hələ yükləyə bilmir, ona görə bu yol onun üçün tam deyil. Başqa ölkədəki şirkət hələ məhsul əlavə edə bilmir, ona görə bu yol onun üçün deyil.
 - **Borclar:** müştərilərin köhnə borcları yalnız Azərbaycan və ya Ukraynada olan və ƏDV ödəməyən şirkətdə işləyir. ƏDV ödəyicisi təchizatçılara borcu da daxil edə bilmir. [10-cu addıma](#10-köhnə-borclar) baxın.
-- **Müştəri avansları:** müştəri köhnə proqramda qabaqcadan pul verib, malı isə hələ almayıbsa, bunun üçün proqramda hələ ilkin yazılış yoxdur, ona görə belə avanslarınız varsa, o yaranana qədər real rəqəmlərlə işə başlamayın.
+- **Müştəri avansları:** müştəri köhnə proqramda qabaqcadan pul verib, malı isə hələ almayıbsa, onu **Müştərilərin avansları** bölməsinə yazın ([necə](old-debts.md#müştərilərin-başlamazdan-əvvəl-ödədiyi-avanslar)). Hesabları əvvəlcə mühasib təsdiqləməlidir, ona görə belə avanslarınız varsa, o vaxta qədər real rəqəmlərlə işə başlamayın.
 - **Mühasib:** ilkin qalıq, köhnə borclar və başlanğıc pul `000` hesabı ilə yazılır, bu hesab hələ mühasibin təsdiqini gözləyir. Təsdiqdən əvvəl onlarla real şirkət məlumatı daxil etməyin.
 - **Real məlumat:** əvvəlcə [real məlumatı daxil etməzdən əvvəl](before-real-data.md) səhifəsini oxuyun: öz serveriniz, kimin girişi var, ehtiyat nüsxələr və qeydiyyat.
-- **Fayllar:** `.xlsx` (birinci vərəq) və ya UTF-8 `.csv`, ən çox 2 MB. Məhsul, müştəri, təchizatçı, qalıq və borc faylları hərəsi 2 000 sətirədək olur. Qiymət faylında 5 000 məhsuladək olur. Cədvəl proqramında kodları və VÖEN-ləri mətn kimi formatlayın ki, əvvəldəki sıfırlar itməsin. Məbləğləri minlik ayırıcısı olmadan yazın: `1250` və ya `1250,40`.
+- **Fayllar:** `.xlsx` (birinci vərəq) və ya UTF-8 `.csv`, ən çox 2 MB. Məhsul, müştəri, təchizatçı, qalıq və borc faylları hərəsi 2 000 sətirədək olur. Qiymət faylında 5 000 məhsuladək və 20 000 qiymətədək olur. Cədvəl proqramında kodları və VÖEN-ləri mətn kimi formatlayın ki, əvvəldəki sıfırlar itməsin. Məbləğləri minlik ayırıcısı olmadan yazın: `1250` və ya `1250,40`.
 - **İxrac faylına yoxlamada baxın:** sütun adları ilk 10 sətirdə axtarılır, onlardan yuxarıdakı başlıq və yekun sətri yüklənmir, yoxlama isə buraxılan sətirləri göstərir. Qrupun adı ilə yazılmış aralıq cəm tanınmır: onu fayldan silin.
 - **Köhnə proqramın sütunları:** çox vaxt adlarını dəyişmək lazım deyil. ErpCore sütunu tanımayanda [hansı sütun nədir](products.md#hansı-sütun-nədir) soruşur. Lazım olmayan sütun üçün **Yüklənmir** seçin. Ona görə köhnə proqramdan bir ixrac faylı 3-cü və 4-cü addımlara yaraya bilər. Seçdikləriniz [şirkət üçün yadda qalır](products.md#hansı-sütun-nədir): eyni sütun adları olan növbəti eyni növ fayl eyni cür oxunur.
 - **Borc fayllarında** da eyni sual verilir. Məbləğ və ad və ya VÖEN lazımdır. Qalıq sütunu (**Saldo**) yalnız siz seçəndə borc kimi oxunur.
@@ -55,7 +55,7 @@ Bir neçə mağaza varsa, hər birinin öz ilk günü və öz ilkin qalığı ol
 ### 3. Məhsulları yükləyin
 
 1. **Satış > Məhsullar** açın və **Fayldan yüklə** basın.
-2. İxrac faylınızdan istifadə edin və ya **Nümunə (XLSX)** basıb doldurun. Hər sətirdə **Kod** olmalıdır.
+2. İxrac faylınızdan istifadə edin və ya **Nümunə (XLSX)** basıb doldurun. Hər sətirdə **Kod** olmalıdır. Seriya üzrə saxlanan mallar varsa, əvvəlcə **Məhsullarda seriya uçotu** seçimini yandırın (bax [Seriya üzrə uçot](series.md#şirkət-üzrə-yandırmaq)) və **Seriya üzrə uçot** sütununu indi doldurun: sonrakı fayl mövcud məhsulu dəyişmir.
 3. **Fayl seç** basın. Sütun sualları açılsa, cavab verin.
 4. Səhv sətirləri faylda düzəldin və faylı yenidən seçin.
 5. **Yüklə** basın və təsdiq edin.

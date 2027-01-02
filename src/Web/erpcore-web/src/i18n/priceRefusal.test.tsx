@@ -195,7 +195,7 @@ describe('a counter sale refusal in the app language', () => {
   const NAME = 'Nizami satışı'
 
   it('names the retail buyer, and keeps the plain sentence without a name', async () => {
-    for (const code of ['sales.retail_buyer_other_shop', 'sales.retail_buyer_not_offered', 'payments.retail_buyer_no_debt'] as const) {
+    for (const code of ['sales.retail_buyer_other_shop', 'sales.retail_buyer_not_offered', 'payments.retail_buyer_no_debt', 'payments.retail_buyer_no_advance'] as const) {
       for (const locale of ['az', 'en', 'uk', 'pl'] as const) {
         expect(await said({ code, customerName: NAME }, locale), `${code} ${locale}`).toContain(NAME)
         expect(await said({ code }, locale), `${code} ${locale}`).toBe(catalogs[locale][`refusal.${code}`])
@@ -401,5 +401,57 @@ describe('a sale refused for its earlier date (GH #889)', () => {
   it('says the plain sentence when a value is missing', async () => {
     expect(await said({ ...SHORT, onDate: undefined })).toBe(en['refusal.inventory.short_on_date'])
     expect(await said({ ...COUNTED, creditNote: undefined })).toBe(en['refusal.inventory.sold_before_count'])
+  })
+})
+
+describe('an advance from the old program (decision 227)', () => {
+  const facts = { advance: 'AV-17', customer: 'Sahil Market', invoice: 'INV/2026/000007' }
+  const BODIES = [
+    { code: 'payments.opening_advance_in_use', advance: 'AV-17', customer: 'Sahil Market', invoices: ['INV/2026/000007', 'INV/2026/000009'] },
+    { code: 'payments.opening_advance_other_customer', ...facts, invoiceCustomer: 'Tikinti MMC' },
+    { code: 'payments.opening_advance_exceeds_left', ...facts, aboveInvoice: false },
+    { code: 'payments.opening_advance_exceeds_left', ...facts, aboveInvoice: true },
+    { code: 'payments.opening_advance_exceeds_invoice', ...facts, aboveInvoice: true },
+  ]
+
+  it.each(Object.keys(catalogs) as (keyof typeof catalogs)[])('names the advance, the customer and the invoices in %s', async (locale) => {
+    for (const body of BODIES) {
+      const text = await said(body, locale)
+      const { code, ...named } = body
+      for (const value of Object.values(named).flat()) if (typeof value === 'string') expect(text, code).toContain(value)
+      expect(text).not.toMatch(/[{}]/)
+    }
+  })
+
+  it('says both faults when the amount is above what is left and above what is owed', async () => {
+    expect(await said(BODIES[3])).toContain('and more than invoice INV/2026/000007 still owes')
+    expect(await said(BODIES[2])).not.toContain('still owes')
+  })
+
+  const BACK = { code: 'payments.opening_advance_exceeds_left', advance: 'AV-17', customer: 'Sahil Market' }
+
+  it.each(Object.keys(catalogs) as (keyof typeof catalogs)[])('names the days it was given back, with the invoices it paid, in %s', async (locale) => {
+    const used = { ...BODIES[0], invoices: [] as string[], givenBackOn: ['2026-12-21', '2026-12-23'] }
+    const days = await said(used, locale, presetOf('az'))
+    for (const fact of ['AV-17', 'Sahil Market', '21.12.2026', '23.12.2026']) expect(days).toContain(fact)
+    const both = await said({ ...used, invoices: ['INV/2026/000007'] }, locale, presetOf('az'))
+    for (const fact of ['INV/2026/000007', '21.12.2026', '23.12.2026']) expect(both).toContain(fact)
+    expect(both).not.toMatch(/[{}]/)
+  })
+
+  it.each(Object.keys(catalogs) as (keyof typeof catalogs)[])('says the cash that may not be given back, alone and with the amount, in %s', async (locale) => {
+    const cash = await said({ ...BACK, code: 'payments.opening_advance_cash_right', cashRefused: true }, locale)
+    const above = await said({ ...BACK, cashRefused: false }, locale)
+    for (const text of [cash, above]) {
+      for (const fact of ['AV-17', 'Sahil Market']) expect(text).toContain(fact)
+      expect(text).not.toMatch(/[{}]/)
+    }
+    expect(above).not.toContain(cash)
+    expect(await said({ ...BACK, cashRefused: true }, locale)).toBe(`${above} ${cash}`)
+  })
+
+  it('says the plain sentence when a fact is missing', async () => {
+    for (const { code } of [...BODIES, { code: 'payments.opening_advance_cash_right' }]) expect(await said({ code })).toBe(en[`refusal.${code}` as keyof typeof en])
+    expect(await said({ code: 'payments.opening_advance_is_undo' })).toBe(en['refusal.payments.opening_advance_is_undo'])
   })
 })

@@ -28,12 +28,12 @@ export type ImportRowError = {
   /** What a cell holds that is none of its field's choices, and the values that are. */
   typed?: string | null
   allowed?: string[] | null
-  /** What to write instead of an amount that can be read two ways; `typed` holds what was written. */
+  /** What to write instead of an amount that can be read two ways, or the names one tax ID has in the file; `typed` holds what was written. */
   meant?: string[] | null
   /** How many digits a tax ID must have; `typed` holds the ones that were written. */
   needs?: number
-  /** The card of the other role that has the row's name and phone. */
-  card?: { name: string; phone?: string | null }
+  /** The card that has the row's name and phone, of the other role or of the file's own; `writtenOtherwise`: the file writes that phone in another form. */
+  card?: { name: string; phone?: string | null; writtenOtherwise?: boolean }
 }
 
 /** A check says `new`, `existing` or `invalid`; a load says `created`, `skipped` or `failed`. */
@@ -52,6 +52,8 @@ export type ImportRow = {
   existingName?: string
   /** The kind the row's new card gets, written in the file or not. */
   kind?: string
+  /** How many further rows of the file are the same party; they are not listed. */
+  repeats?: number
   errors: ImportRowError[]
   /** What to look at in a row that is loaded all the same. */
   warnings?: ImportRowError[] | null
@@ -115,8 +117,11 @@ export async function sendImportFile(
   apply: boolean,
   signal?: AbortSignal,
   choice?: FileChoice,
+  /** The file has a row per document, so rows of one party are one card. */
+  repeats = false,
 ): Promise<ImportReport> {
-  const query = choiceQuery(choice, new URLSearchParams(apply ? { apply: 'true' } : {})).toString()
+  const asked = new URLSearchParams({ ...(apply && { apply: 'true' }), ...(repeats && { repeats: 'true' }) })
+  const query = choiceQuery(choice, asked).toString()
   const response = await apiFetch(`${path(entity)}${query && `?${query}`}`, {
     method: 'POST',
     headers: { 'Content-Type': upload.type },

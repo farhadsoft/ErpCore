@@ -38,15 +38,16 @@ If the answer is lost, a repeat uses the same key and does not write the debts t
 When there are many debts, load them from an Excel (xlsx) or CSV file: up to 2,000 rows and 2 MB. You need the right `payments.opening`; a member limited to some shops cannot load.
 
 1. Open **Cash and bank > Opening money and debts**. In the block **What customers owe us** press **Load customers' debts from a file**.
-2. Press **Download the template** and fill it, or use your own file from the old program (where a column name is not known, the program asks which is which, see step 3). One row is one debt: the customer's name or tax ID, and the amount. With the old document's number and date, each document is written separately; the due date is optional. Write an amount without a thousands mark (1250 or 1250,40): a single point or comma with three digits after it, such as 1.250, is refused. Without both number and date, the row is the customer's whole debt: it gets the number "Köhnə borc" (in Ukraine "Старий борг") and the date of the day before the start date. The screen says so before anything is written.
-3. Press **Choose file**. The file is checked at once and nothing is written. The table shows every row with all its faults. A row with an empty amount or 0 is skipped, and the question before loading counts it among the rows left out. An amount below zero is not a debt the customer owes: take the row out. If you will pay this money back, enter it by hand in the block **What we owe suppliers** of the same page (the party's card needs the supplier role). If the customer paid in advance for goods still to come, do not enter it there; ask your accountant.
-   - If the program does not know a column name, it asks [which column is which](products.md#which-column-is-which); **Change columns** beside the file name opens the same table. A name or tax ID column and the amount are needed; the others may be **Not loaded**. Then press **Check (rows: n)**. What you choose is remembered for the next file of customers' debts.
+2. Press **Download the template** and fill it, or use your own file from the old program (where a column name is not known, the program asks which is which, see step 3). One row is one debt: the customer's name or tax ID, and the amount. With the old document's number and date, each document is written separately; the due date is optional. Write an amount as 1250 or 1250,40. With both marks it is read as money too, when exactly two digits follow the last one: 1.250,00. A single point or comma with three digits after it, such as 1.250, is refused. Without both number and date, the row is the customer's whole debt: it gets the number "Köhnə borc" (in Ukraine "Старий борг") and the date of the day before the start date. The screen says so before anything is written.
+3. Press **Choose file**. The file is checked at once and nothing is written. The table shows every row with all its faults. A row with an empty amount or 0 is skipped, and the question before loading counts it among the rows left out. An amount below zero is not a debt the customer owes: take the row out. If you will pay this money back, enter it by hand in the block **What we owe suppliers** of the same page (the party's card needs the supplier role). If the customer paid in advance for goods still to come, enter it in the block **Customers' advances** instead ([how](#advances-customers-paid-before-you-started)).
+   - If the program does not know a column name, it asks [which column is which](products.md#which-column-is-which); **Change columns** beside the file name opens the same table. A name or tax ID column and the amount are needed; the others may be **Not loaded**. If only the tax ID column is chosen, the screen says that no column is chosen for the name; a row without a tax ID then names the columns that are not loaded, and so does a row with a date and no number. Then press **Check (rows: n)**. What you choose is remembered for the next file of customers' debts.
    - A "Saldo" (balance) column may hold what the customer owes you and what you owe the customer, so the program does not take it for the amount by itself: if it is the amount, choose **Amount**. Debit and credit columns are not subtracted from each other.
    - A title above the column names and a total row are not loaded. The check says which rows were left out, and the question before loading says it again.
-4. If something is wrong, correct the file and choose it again. **Load** works only for a file without errors. When customers of the file are not in the program, a line says how many; **Load customers from a file** beside it (right `parties.write`) adds them, and the debt file is checked again.
+4. If something is wrong, correct the file and choose it again. **Load** works only for a file without errors. When customers of the file are not in the program, a line says how many; **Load customers from a file** beside it (right `parties.write`) adds them, and the debt file is checked again. It reads this same file, so you do not choose it again. Rows with one tax ID, or without one with the same name and phone, make one card, and only customers that are missing are added. Two different names under one tax ID are an error.
+   - When nobody has the tax ID of a row but somebody has its name, the row says whose name it is and, if you may see customers (`parties.read`), the tax ID on the card. Correct the tax ID in the file.
 5. Press **Load** and confirm.
 
-**Expected:** all debts are written, or none. The screen says how many debts were written and their total: compare it with the total in the old program. If the answer is lost, press **Load** again without changing the file: the debts are not written twice.
+**Expected:** all debts are written, or none. The screen says how many debts were written and their total: compare it with the total in the old program. A large file can take some time to load; the screen waits up to five minutes. If the answer is lost, press **Load** again without changing the file: the debts are not written twice.
 
 Debts to suppliers are loaded the same way: [Opening debts to suppliers](supplier-payments.md#opening-debts-to-suppliers).
 
@@ -54,9 +55,8 @@ Debts to suppliers are loaded the same way: [Opening debts to suppliers](supplie
 
 Each saved debt shows the customer, old document number, document date, due date, **Debt**, **Paid** and **Left**. The total of what is left is at the top.
 
-- **Overdue** appears next to the due date when the date is before the company's today and something is left. It is a mark only: nothing is added to the debt.
+- **Overdue** appears next to the due date when the date is before the company's today and something is left. A debt with no due date counts from its document date, as on the dashboard and in the receivables report. It is a mark only: nothing is added to the debt.
 - A debt that is not in the books yet says so ("Not in the journal yet" or "Posting failed") and has no button. Wait, or ask the accountant to fix the account and retry under **Reports > Posting failures**.
-- A debt with no due date is never marked **Overdue** here, but the dashboard counts it as overdue from the document date, and the receivables report ages it from that date.
 - The oldest document is first. A debt paid in full is last.
 
 ## Take a customer's whole debt as one sum
@@ -112,10 +112,51 @@ Limits:
 - The start date is in a closed period: nothing is saved or reversed. The message says to move the closing date back first.
 - The start date cannot be changed while an old debt stands.
 
+## Advances customers paid before you started
+
+An advance is money a customer had paid in the old program for goods they have not had yet. **Do not enter real advances before your accountant confirms the accounts.**
+
+The same companies and people as above can enter them. The chart also needs an account for customers' advances: a Ukrainian company sets it with its accountant first.
+
+1. Open **Cash and bank > Opening money and debts** and find the block **Customers' advances**.
+2. Press **+ Add advance**. Choose the customer and write the amount. **Old document number** and **Document date** may stay empty. A customer can have one advance without a number.
+3. Press **Save**: all lines are saved, or none, with every wrong line listed.
+
+**Expected:** the advance is in the list. The tills and the bank do not change: this money is already in the opening money. **Sales > Payment receipts**, tab **Money on orders**, lists it after the orders.
+
+To correct one, press **Reverse** beside it, write the reason and confirm. Then enter it again. It cannot be reversed while the start date is in a closed period, and the start date cannot be changed while an advance stands. An advance that has paid an invoice, or was given back in part, cannot be reversed either: undo that first. The message names the invoices and the days.
+
+### Pay an invoice from the advance
+
+You need the right to reverse payments (`payments.reverse`: Admin and Accountant) and no limit to some warehouses.
+
+1. Open a posted invoice of the same customer. While the invoice owes money and the advance has some left, the invoice says **This customer has an advance from the old program. Left:** and the amount.
+2. Press **Pay from the old advance**. If there are several advances, choose one. The amount is filled in: what is left of the advance, or what the invoice owes if that is less. You can write a smaller one.
+3. Save.
+
+**Expected:** the invoice owes that much less and shows **Paid from the old advance** with the number, the amount and the date. The tills, the bank and the day's totals do not change. The use is dated today, or later if the invoice or the last use of the advance is dated later.
+
+To undo it, press **Take back** beside that line and write the reason. The invoice owes the money again and the advance holds it again; you can use it once more, on the same invoice too. If money was given back to the customer on that invoice, undo that first.
+
+**Where you see what is left:** the columns **Left** and **Used on** in the block **Customers' advances**; the customer's debt, as **Left of the advance from the old program**; **Money on orders**; and the [receivables report](reports.md), under the table. It is never taken off the debt by itself. A member limited to some warehouses does not see it.
+
+### Give money of the advance back
+
+When the customer wants the money and not the goods. You need the right to give money back (`payments.refund`), access to this page, and no limit to some warehouses.
+
+1. Open **Cash and bank > Opening money and debts**, block **Customers' advances**. Press **Give money back** beside the advance. The button is there while the advance has money left.
+2. Choose the method, and the till if you have several. Nobody knows how the old program was paid, so cash also needs the right to reverse payments (`payments.reverse`: Admin and Accountant). Without it, give the money back by card or through the bank.
+3. Write the amount, at most what is left, and the reason. Do not write personal data in the reason.
+4. Press **Give money back**.
+
+**Expected:** **Left** is that much smaller and the advance shows **Given back** with the date, the method and the amount. The money leaves the till or the bank and counts in the day's totals. **Sales > Payment receipts** lists it as **Money returned** with **Old advance** and its number. It is dated today, or later if the advance was last used or given back on a later day.
+
+Written by mistake? Press **Reverse** beside that line and write the reason (`payments.reverse`). The advance holds the money again. If the money really went to the customer, do not reverse it.
+
 ## What it does to the books
 
 Each debt is booked on the start date: receivables against opening balances (account `000`). That account waits for the accountant's confirmation: do not enter real company data before that. See [Opening money in the accounts](posting-reference.md#opening-money). The receivables report, the dashboard and the month-end check count it. The report shows customers, not single debts.
 
 ## Sources
 
-`src/Web/erpcore-web/src/tills/OpeningDebts.tsx` and `OpeningMoney.tsx`; `src/Web/erpcore-web/src/tills/CustomerDebts.tsx`; `src/Web/erpcore-web/src/documents/PaymentDialog.tsx`; `src/Modules/Payments/ErpCore.Modules.Payments/Endpoints/OpeningDebtEndpoints.cs`; `OpeningDebtService.cs`.
+`src/Web/erpcore-web/src/tills/OpeningDebts.tsx` and `OpeningMoney.tsx`; `src/Web/erpcore-web/src/tills/CustomerDebts.tsx`; `src/Web/erpcore-web/src/documents/PaymentDialog.tsx`; `src/Modules/Payments/ErpCore.Modules.Payments/Endpoints/OpeningDebtEndpoints.cs`; `OpeningDebtService.cs`; `OpeningAdvances.tsx`; `OpeningAdvanceEndpoints.cs`; `OpeningAdvanceService.cs`; `OldAdvanceMoney.tsx`; `OldAdvanceDialog.tsx`; `OpeningAdvanceUses.cs`; `AdvanceGiveBack.tsx`; `OpeningAdvanceGiveBacks.cs`.

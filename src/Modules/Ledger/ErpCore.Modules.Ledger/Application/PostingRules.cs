@@ -119,6 +119,11 @@ internal static class PostingRules
     // Mirrored like the reversals above, so it has no rule either.
     public const string OpeningReceivableReversal = LedgerSourceTypes.OpeningReceivableReversal;
 
+    public const string OpeningAdvance = LedgerSourceTypes.OpeningAdvance;
+
+    // Mirrored like the reversals above, so it has no rule either.
+    public const string OpeningAdvanceReversal = LedgerSourceTypes.OpeningAdvanceReversal;
+
     /// <summary>The role of what the company owes customers who paid before their invoice.</summary>
     public const string CustomerAdvances = "customer_advances";
 
@@ -430,6 +435,38 @@ internal static class PostingRules
 
             lines.Add(JournalLine.DebitOf(receivables.Value, posted.Amount.Amount, posted.Amount.Currency));
             lines.Add(JournalLine.CreditOf(opening.Value, posted.Amount.Amount, posted.Amount.Currency));
+            return Result.Success();
+        });
+    }
+
+    /// <summary>
+    /// What a customer had paid in advance before the money start date: the opening balances account against what the company owes such
+    /// customers. No till and no bank: the money is inside their opening figures.
+    /// </summary>
+    public static Result<JournalPosting> For(CustomerOpeningAdvanceRecorded posted, Chart chart, Currency baseCurrency)
+    {
+        if (posted.Amount.Currency != baseCurrency)
+        {
+            return Mismatch(posted.Amount.Currency, baseCurrency);
+        }
+
+        var description = PostingTexts.OpeningAdvance(chart.Language, posted.Number);
+        return Build(posted.EntryDate, OpeningAdvance, posted.AdvanceId, description, posted.Amount.Currency, lines =>
+        {
+            var opening = chart.Resolve(OpeningBalance);
+            if (opening.IsFailure)
+            {
+                return Refuse(opening);
+            }
+
+            var advances = chart.Resolve(CustomerAdvances);
+            if (advances.IsFailure)
+            {
+                return Refuse(advances);
+            }
+
+            lines.Add(JournalLine.DebitOf(opening.Value, posted.Amount.Amount, posted.Amount.Currency));
+            lines.Add(JournalLine.CreditOf(advances.Value, posted.Amount.Amount, posted.Amount.Currency));
             return Result.Success();
         });
     }

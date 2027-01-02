@@ -175,19 +175,26 @@ export type PostingInput = {
 /** How long a posting may stay out. The server answers in well under a second; past this the answer is "unknown", not "failed". */
 export const POST_TIMEOUT_MS = 30_000
 
+/** How long the load of a whole file may stay out: 2,000 rows of opening stock take 25 s on a busy server (ERPCO-1115). */
+export const LOAD_TIMEOUT_MS = 5 * 60_000
+
 /**
- * Runs a write that must not wait forever: with no answer within `POST_TIMEOUT_MS` the request is aborted, the caller's
+ * Runs a write that must not wait forever: with no answer within `limit` the request is aborted, the caller's
  * catch sees the abort and says the outcome is unknown. A stock posting and `createCount` carry an idempotency key, so
  * their retry is safe; `setCountLines` replaces the lines and carries the count's version, so a repeat after a lost answer
  * is refused as stale instead of applied twice; posting a count has no key, which is why its caller looks the count up again
  * before it says anything (`reloadCount`).
  */
-export async function withTimeout<T>(run: (signal: AbortSignal) => Promise<T>, outer?: AbortSignal): Promise<T> {
+export async function withTimeout<T>(
+  run: (signal: AbortSignal) => Promise<T>,
+  outer?: AbortSignal,
+  limit = POST_TIMEOUT_MS,
+): Promise<T> {
   const controller = new AbortController()
   const stop = () => controller.abort()
   outer?.addEventListener('abort', stop)
   if (outer?.aborted) stop()
-  const timer = setTimeout(stop, POST_TIMEOUT_MS)
+  const timer = setTimeout(stop, limit)
   try {
     return await run(controller.signal)
   } finally {
@@ -236,14 +243,14 @@ export type DraftKind = 'receipt' | 'transfer'
 
 export const keepsDrafts = (kind: DocumentKind): kind is DraftKind => kind === 'receipt' || kind === 'transfer'
 
-/** A saved document that is not in stock yet: it has no number and no date of its own. */
+/** A saved document that is not in stock yet: it has no number. */
 export type StockDraftRow = {
   id: string
   kind: DraftKind
   warehouseId: string
   targetWarehouseId: string | null
   supplierName?: string | null
-  /** The company's date of the last save. */
+  /** The date chosen for a receipt, else the company's date of the last save. */
   savedOn: string
   ageDays: number
   /** Older than a month: the journal names its age. Nothing removes it by itself. */
@@ -297,13 +304,15 @@ export type StockDraftInput = {
   comment: string | null
   employeeId: string | null
   lines: StockDraftLineInput[]
+  /** A receipt's date; without it the server takes the company's today. */
+  documentDate?: string
 }
 
 const DRAFTS = '/api/inventory/documents/drafts'
 
 /**
- * The drafts a state filter leaves: those marked for deletion or those not, dated within the period. A draft's only date is that of
- * its last save. The list and the month end count both read through here, so they cannot disagree.
+ * The drafts a state filter leaves: those marked for deletion or those not, dated within the period. A draft's date is `savedOn`: a
+ * receipt's chosen date, and for a transfer the day of its last save. The list and the month end count both read through here, so they cannot disagree.
  */
 export const draftsWithin = (drafts: StockDraftRow[], marked: boolean, from?: string | null, to?: string | null): StockDraftRow[] =>
   drafts.filter((draft) => draft.deletionMarked === marked && (!from || draft.savedOn >= from) && (!to || draft.savedOn <= to))

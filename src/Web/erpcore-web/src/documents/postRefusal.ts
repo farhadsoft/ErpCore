@@ -7,7 +7,7 @@ import { quantityText } from '../reporting/quantityText'
 import type { InvoiceDetail } from '../sales/api'
 import { isBlankLine, unitOfLine, type Draft } from './draft'
 import { fieldFaults, lineSaid, priceItems } from './lineSaid'
-import { refusedAt, refusedLine, type Refused, type RefusedCell } from './refusedAt'
+import { refusedAt, refusedLine, stockOf, type Refused, type RefusedCell } from './refusedAt'
 
 /**
  * The next step for a short stock. A member who may not write stock cannot receive the goods, and must not be sent to another
@@ -61,10 +61,15 @@ export function shortCells(cause: unknown, sent: Draft, at: Refused | null): Ref
   const lines = sent.lines.filter((row) => !isBlankLine(row))
   // One short line carries no number of its own: it is the one the refusal points at.
   const only = !shortage.all && at && 'key' in at && at.field === 'quantity' ? sent.lines.find((row) => row.key === at.key) : undefined
-  const marks = (shortage.all ?? [shortage]).flatMap(({ line, available, requested, otherStates, characteristicId }) => {
-    const row = line === undefined ? only : lines[line]
-    const short = { available, requested, ...(otherStates?.length && { otherStates }), ...(characteristicId && { series: true }) }
-    return row ? [{ field: 'quantity' as const, key: row.key, line: sent.lines.indexOf(row) + 1, short }] : []
+  const rowOf = (line: number | undefined) => (line === undefined ? only : lines[line])
+  const all = shortage.all ?? [shortage]
+  const keys = new Set(all.flatMap(({ line }) => rowOf(line)?.key ?? []))
+  const marks = all.flatMap(({ line, available, requested, otherStates, characteristicId }) => {
+    const row = rowOf(line)
+    if (!row) return []
+    const stock = stockOf(available, sent.lines, row, keys)
+    const short = { available, requested, stock, ...(otherStates?.length && { otherStates }), ...(characteristicId && { series: true }) }
+    return [{ field: 'quantity' as const, key: row.key, line: sent.lines.indexOf(row) + 1, short }]
   })
   // In the table's order, whatever order the server listed them in: the form goes to the first one.
   return marks.sort((a, b) => a.line - b.line)
@@ -134,8 +139,9 @@ export function keptAsDraft(intl: IntlShape, said: Said, cause: unknown, kind: I
 
 /**
  * A post refused because the books are closed names its document and says both ways out (decision 224): the closing date
- * moves back, or the document's date changes. `name` is what a goods receipt is called; a sale passes none. A refusal that
- * points at the date of the money is about that, and is said as it was.
+ * moves back, or the document's date changes. A return draft cannot be changed, so its second way is a new credit note
+ * (ERPCO-1070). `name` is what a goods receipt is called; a sale and a return pass none. A refusal that points at the date of
+ * the money is about that, and is said as it was.
  */
 export function closedNamed(
   intl: IntlShape,
@@ -144,9 +150,11 @@ export function closedNamed(
   cause: unknown,
   document: { name?: string; date: string; party?: string | null },
 ): Said {
-  if (!(cause instanceof ProblemError) || cause.price?.code !== 'identity.period_closed' || Object.keys(cause.errors).some((pointer) => pointer.startsWith('/payment'))) return said
+  if (!(cause instanceof ProblemError) || Object.keys(cause.errors).some((pointer) => pointer.startsWith('/payment'))) return said
+  if (cause.price?.code !== 'identity.period_closed' && cause.price?.code !== 'sales.credit_note_period_closed') return said
   const date = formatDate(document.date, format)
-  const text = intl.formatMessage(message(document.name ? 'form.postClosed' : 'form.postClosed.sale'), {
+  const key = cause.price.code === 'sales.credit_note_period_closed' ? 'form.postClosed.return' : document.name ? 'form.postClosed' : 'form.postClosed.sale'
+  const text = intl.formatMessage(message(key), {
     document: document.name,
     of: document.party ? `${date}, ${document.party}` : date,
     closed: formatDate(cause.price.closedUntil, format),

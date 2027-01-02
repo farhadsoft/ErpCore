@@ -31,11 +31,15 @@ internal sealed class ProductRecordProvider(
     ProductGroupService groups,
     ProductArticles articles,
     ITenantAccessResolver access,
-    TenantContext caller) : IRecordProvider
+    TenantContext caller,
+    ICharacteristicSwitchQuery series) : IRecordProvider
 {
     /// <summary>The base fields the definition owns; every other submitted key is a company's custom value.</summary>
     private static readonly HashSet<string> BaseFields =
-        new(["code", "article", "group", "name", "kind", "unit", "vatRate", "isActive"], StringComparer.Ordinal);
+        new(["code", "article", "group", "name", "kind", "unit", "vatRate", "isActive", SeriesField], StringComparer.Ordinal);
+
+    /// <summary>The mark "Kept by series". Only a file carries it: the definition does not have it, so no form or API call does.</summary>
+    private const string SeriesField = "kept_by_series";
 
     /// <summary>The product's group. The list filter on it reads the group and every subgroup below it.</summary>
     private const string GroupField = "group";
@@ -71,6 +75,9 @@ internal sealed class ProductRecordProvider(
 
     /// <summary>The company's rates in force on the day of the first check: a file of rows is checked against one reading of them.</summary>
     private (DateOnly On, IReadOnlyList<VatRateDto> Rates)? _checkedRates;
+
+    /// <summary>Whether the company keeps stock by series, read once for a file of rows.</summary>
+    private bool? _seriesOn;
 
     public string Entity => "product";
 
@@ -162,6 +169,12 @@ internal sealed class ProductRecordProvider(
             return Result.Failure<RecordSnapshot>(group.Error!);
         }
 
+        var bySeries = BySeries(data) == true;
+        if (bySeries && await SeriesRefusalAsync(data, ct) is { } unkept)
+        {
+            return Result.Failure<RecordSnapshot>(unkept);
+        }
+
         // Asked before a code is assigned or anything is written; the database holds the same rule for two savings at once.
         var article = Text(data, "article");
         if (await ArticleRefusalAsync(article, except: null, ct) is { } taken)
@@ -187,6 +200,12 @@ internal sealed class ProductRecordProvider(
             if (created.IsSuccess)
             {
                 created.Value.SetCustom(MergeCustom("{}", data));
+
+                // Without the lock a marked card takes: nothing can have posted or ordered a product that is not saved yet.
+                if (bySeries && created.Value.SetCharacteristicTracking(true, clock.UtcNow, tenant.UserId) is { IsFailure: true } unmarked)
+                {
+                    return Result.Failure<Product>(unmarked.Error!);
+                }
             }
 
             return created;
@@ -372,14 +391,13 @@ internal sealed class ProductRecordProvider(
     {
         var held = string.Join("; ", uses.Select(use =>
         {
-            var named = string.Join(", ", use.Documents.Select(document =>
-                document.Number ?? string.Create(CultureInfo.InvariantCulture, $"of {document.Date:yyyy-MM-dd} ({document.Warehouse})")));
+            var named = string.Join(", ", use.Documents.Select(Named));
             var words = UseWords[use.Kind];
             return named.Length == 0 ? words : $"{words} {named}{(use.More ? " and more" : string.Empty)}";
         }));
         var what = !uses.All(use => ProductUseKinds.IsRemovable(use.Kind))
             ? "Posted documents keep their unit: create a new product for the new unit."
-            : uses.All(use => use.Documents.Count > 0)
+            : !uses.Any(use => use.Unseen)
                 ? "Remove its line there, then change the unit."
                 : "Remove its line in each of them; for those you cannot see, ask someone who can. Then change the unit.";
         var message = $"This unit cannot change. The product is on: {held}. {what}";
@@ -388,6 +406,16 @@ internal sealed class ProductRecordProvider(
             message,
             new Dictionary<string, IReadOnlyList<string>> { ["/unit"] = [message] },
             new Dictionary<string, object?> { ["uses"] = uses });
+    }
+
+    private static string Named(ProductUseDocument document)
+    {
+        var marked = document.Marked ? "marked for deletion" : null;
+        return document.Number is { } number
+            ? marked is null ? number : $"{number} ({marked})"
+            : string.Create(
+                CultureInfo.InvariantCulture,
+                $"of {document.Date:yyyy-MM-dd} ({document.Warehouse}{(marked is null ? string.Empty : $", {marked}")})");
     }
 
     private static readonly Dictionary<string, string> UseWords = new(StringComparer.Ordinal)
@@ -646,6 +674,49 @@ internal sealed class ProductRecordProvider(
     private static bool Active(JsonObject data) =>
         data["isActive"] is not JsonValue value || !value.TryGetValue<bool>(out var active) || active;
 
+    private static bool? BySeries(JsonObject data) =>
+        data[SeriesField] is JsonValue value && value.TryGetValue<bool>(out var marked) ? marked : null;
+
+    /// <summary>Why a product that a file marks "Kept by series" cannot be; the rules are the ones its card follows.</summary>
+    private async Task<Error?> SeriesRefusalAsync(JsonObject data, CancellationToken ct)
+    {
+        if (Kind(data) == ProductKind.Service)
+        {
+            return ServiceBySeries();
+        }
+
+        _seriesOn ??= await series.IsOnAsync(ct);
+        return _seriesOn == true
+            ? null
+            : Field(
+                "inventory.characteristics_off",
+                "Stock by series is off for the company. Switch it on under Settings > Warehouse settings, or leave this cell empty.",
+                $"/{SeriesField}");
+    }
+
+    private static Error ServiceBySeries() => Field(
+        "catalog.kind_tracks_characteristic",
+        "A service has no stock, so it is not kept by series. Write no in this cell, or make the product goods.",
+        $"/{SeriesField}");
+
+    /// <summary>A file never changes a product the company has, so a mark that says something else is told and not applied.</summary>
+    private static RecordNote? SeriesNote(JsonObject data, bool kept, ProductKind kind)
+    {
+        if (BySeries(data) is not { } wanted || wanted == kept)
+        {
+            return null;
+        }
+
+        // The card of a service has no such mark, so its row is not sent there.
+        if (wanted && kind == ProductKind.Service)
+        {
+            return new RecordNote(ServiceBySeries(), Refuses: false, []);
+        }
+
+        var message = $"The product is {(kept ? "kept" : "not kept")} by series, and a file does not change that. Change it on the product's card.";
+        return new RecordNote(Field("catalog.series_mark_unchanged", message, $"/{SeriesField}"), Refuses: false, []);
+    }
+
     private static ProductKind Kind(JsonObject data) =>
         Text(data, "kind") == ProductKinds.Service ? ProductKind.Service : ProductKind.Goods;
 
@@ -719,6 +790,11 @@ internal sealed class ProductRecordProvider(
             problems.Add(Field("catalog.vat_rate_no_default", "The company has no default VAT rate; write the rate in the row.", "/vatRate"));
         }
 
+        if (BySeries(row) == true && await SeriesRefusalAsync(row, ct) is { } unkept)
+        {
+            problems.Add(unkept);
+        }
+
         var draft = Product.Create(
             tenant.Current ?? throw new InvalidOperationException("A product row is checked inside a company."),
             Text(row, "code") ?? string.Empty,
@@ -754,7 +830,7 @@ internal sealed class ProductRecordProvider(
         string[] wanted = [.. codes.OfType<string>().Distinct(StringComparer.Ordinal)];
         var stored = await db.Products.AsNoTracking()
             .Where(product => wanted.Contains(product.Code))
-            .Select(product => new { product.Code, product.Id, product.IsActive, product.DeletionMarked })
+            .Select(product => new { product.Code, product.Id, product.IsActive, product.DeletionMarked, product.HasCharacteristics, product.Kind })
             .ToDictionaryAsync(product => product.Code, StringComparer.Ordinal, ct);
         var byCode = codes.Select((code, index) => (code, index))
             .Where(row => row.code is not null)
@@ -773,6 +849,11 @@ internal sealed class ProductRecordProvider(
                             : null,
                         null,
                         [.. byCode[code].Where(other => other != index)]);
+                if (code is not null && stored.TryGetValue(code, out var held) && SeriesNote(rows[index], held.HasCharacteristics, held.Kind) is { } unchanged)
+                {
+                    return match with { Notes = [unchanged] };
+                }
+
                 return notes.TryGetValue(index, out var said) ? match with { Notes = said } : match;
             }),
         ];

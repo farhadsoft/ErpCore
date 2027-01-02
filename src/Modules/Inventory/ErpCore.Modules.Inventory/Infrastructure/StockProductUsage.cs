@@ -25,14 +25,17 @@ internal sealed class StockProductUsage(
     {
         var reads = await AuthorizationSetup.HasPermissionAsync(access, caller, InventoryPermissions.Read, cancellationToken);
         var scope = await dataScope.GetAsync(cancellationToken);
+        var own = scope.Warehouses();
         var uses = new List<ProductUse>();
 
         var countLines = db.CountLines.AsNoTracking().Where(line => line.ProductId == productId);
         if (await countLines.AnyAsync(line => db.Counts.Any(count => count.Id == line.StockCountId && count.Status == StockCountStatus.Draft), cancellationToken))
         {
+            var holding = db.Counts.AsNoTracking()
+                .Where(count => count.Status == StockCountStatus.Draft && countLines.Any(line => line.StockCountId == count.Id));
+            var unseen = !reads || (scope.IsRestricted && await holding.AnyAsync(count => !own.Contains(count.WarehouseId), cancellationToken));
             var drafts = reads
-                ? await db.Counts.AsNoTracking().Seen(scope)
-                    .Where(count => count.Status == StockCountStatus.Draft && countLines.Any(line => line.StockCountId == count.Id))
+                ? await holding.Seen(scope)
                     .OrderBy(count => count.CreatedAt)
                     .Take(ProductUse.Shown + 1)
                     .Select(count => new { count.CreatedAt, count.WarehouseId })
@@ -41,7 +44,7 @@ internal sealed class StockProductUsage(
             var zone = (await profiles.GetCurrentAsync(cancellationToken))?.TimeZone ?? CompanyTime.Utc;
             var names = await WarehouseNamesAsync([.. drafts.Select(count => count.WarehouseId)], cancellationToken);
             uses.Add(Use(ProductUseKinds.CountDraft, [.. drafts.Select(count =>
-                new ProductUseDocument(null, CompanyTime.Today(count.CreatedAt, zone), names.GetValueOrDefault(count.WarehouseId)))]));
+                new ProductUseDocument(null, CompanyTime.Today(count.CreatedAt, zone), names.GetValueOrDefault(count.WarehouseId)))], unseen));
         }
 
         var draftLines = db.DraftLines.AsNoTracking().Where(line => line.ProductId == productId);
@@ -54,24 +57,26 @@ internal sealed class StockProductUsage(
                 .Distinct()
                 .ToListAsync(cancellationToken);
             // A draft is its source warehouse's alone, as in the drafts list: a member of a transfer's target cannot open it.
-            var own = scope.Warehouses();
-            var opened = db.Documents.IgnoreQueryFilters().AsNoTracking().Where(document => !scope.IsRestricted || own.Contains(document.WarehouseId));
             foreach (var kind in kinds.Order(StringComparer.Ordinal))
             {
+                var holding = db.Documents.IgnoreQueryFilters().AsNoTracking()
+                    .Where(document => document.Kind == kind && draftLines.Any(line => line.DocumentId == document.Id));
+                var unseen = !reads || (scope.IsRestricted && await holding.AnyAsync(document => !own.Contains(document.WarehouseId), cancellationToken));
                 var drafts = reads
-                    ? await opened
-                        .Where(document => document.Kind == kind && draftLines.Any(line => line.DocumentId == document.Id))
+                    ? await holding
+                        .Where(document => !scope.IsRestricted || own.Contains(document.WarehouseId))
                         .OrderBy(document => document.DocumentDate)
                         .ThenBy(document => document.CreatedAt)
                         .Take(ProductUse.Shown + 1)
-                        .Select(document => new { document.DocumentDate, document.WarehouseId })
+                        .Select(document => new { document.DocumentDate, document.WarehouseId, document.DeletionMarked })
                         .ToListAsync(cancellationToken)
                     : [];
                 var names = await WarehouseNamesAsync([.. drafts.Select(document => document.WarehouseId)], cancellationToken);
                 uses.Add(Use(
                     kind == StockMovementKinds.Transfer ? ProductUseKinds.TransferDraft : ProductUseKinds.ReceiptDraft,
                     [.. drafts.Select(document =>
-                        new ProductUseDocument(null, document.DocumentDate, names.GetValueOrDefault(document.WarehouseId)))]));
+                        new ProductUseDocument(null, document.DocumentDate, names.GetValueOrDefault(document.WarehouseId), document.DeletionMarked))],
+                    unseen));
             }
         }
 
@@ -126,8 +131,8 @@ internal sealed class StockProductUsage(
     }
 
     /// <summary>One more than are shown is read, to tell whether there are others.</summary>
-    private static ProductUse Use(string kind, List<ProductUseDocument> read) =>
-        new(kind, [.. read.Take(ProductUse.Shown)], read.Count > ProductUse.Shown);
+    private static ProductUse Use(string kind, List<ProductUseDocument> read, bool unseen = false) =>
+        new(kind, [.. read.Take(ProductUse.Shown)], read.Count > ProductUse.Shown, unseen);
 
     private async Task<Dictionary<WarehouseId, string>> WarehouseNamesAsync(List<WarehouseId> ids, CancellationToken cancellationToken) =>
         ids.Count == 0

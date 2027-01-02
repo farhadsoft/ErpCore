@@ -65,12 +65,15 @@ internal static class OrderPart
             {
                 var sold = Gross(piece.Quantity, line.Sold.UnitPrice, line.Sold.DiscountPercent, line, policy, currency);
                 var ordered = Gross(piece.Quantity, piece.Line.UnitPrice, piece.Line.DiscountPercent, line, policy, currency);
-                if (sold.IsFailure || ordered.IsFailure)
+
+                // An order saved before the limit may be worth more than the books hold; the invoice, which fits, is then the lower.
+                var beyond = ordered.Error?.Code == VatCalculator.AmountTooLarge;
+                if (sold.IsFailure || (ordered.IsFailure && !beyond))
                 {
                     return Result.Failure<IReadOnlyDictionary<int, LinePart>>((sold.Error ?? ordered.Error)!);
                 }
 
-                part += Math.Min(sold.Value, ordered.Value);
+                part += beyond ? sold.Value : Math.Min(sold.Value, ordered.Value);
             }
 
             parts[pieces.Key] = new LinePart(Math.Min(part, line.Gross), quantity);

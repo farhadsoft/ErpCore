@@ -8,7 +8,8 @@ namespace ErpCore.IntegrationTests.Inventory;
 
 /// <summary>
 /// The two reads of the stock screen (GH #893): the quantity on hand of a list of products, <c>GET /api/inventory/stock</c>, and the
-/// product behind a whole barcode, <c>GET /api/catalog/barcodes</c>. The company is shared by the class: every Fact makes its own
+/// product behind a whole barcode, <c>GET /api/catalog/barcodes</c>; and the goods of a stock count (ERPCO-1138),
+/// <c>GET /api/inventory/stock/goods</c>. The company is shared by the class: every Fact makes its own
 /// products and warehouses and asks only for them, and the one that allows negative stock takes nothing away from the others.
 /// </summary>
 public sealed class StockLookupTests(PostgresFixture postgres, PermissionMatrixTests.SharedHost host)
@@ -81,6 +82,39 @@ public sealed class StockLookupTests(PostgresFixture postgres, PermissionMatrixT
         (Guid, Guid, decimal)[] all = [(cable, main, 10m), (cable, shop, 2.5m), (plug, main, 7m), (plug, shop, 1m)];
         Assert.Equal(Sorted(all), (await StockAsync(Admin, null, plug, cable)).Select(Row));
         Assert.Equal(Sorted([(cable, shop, 2.5m), (plug, shop, 1m)]), (await StockAsync(Admin, shop, plug, cable)).Select(Row));
+    }
+
+    /// <summary>ERPCO-1138: more than the hundred products one page of the old reads took, in one answer.</summary>
+    [Fact]
+    public async Task The_goods_of_a_warehouse_are_all_that_lies_there_with_names_and_no_cost()
+    {
+        var (main, shop) = (await WarehouseAsync(), await WarehouseAsync());
+        var (gone, elsewhere, never) = (await ProductAsync(), await ProductAsync(), await ProductAsync());
+        var held = new List<Guid>();
+        for (var index = 0; index < 101; index++)
+        {
+            held.Add(await ProductAsync());
+        }
+
+        await PostedAsync("/api/inventory/receipts", new
+        {
+            warehouseId = main,
+            lines = held.Append(gone).Select(product => new { productId = product, quantity = "2.5", unitCost = "7.3137" }).ToArray(),
+        });
+        await PostAsync("receipts", shop, elsewhere, "4", "1");
+        await PostAsync("issues", main, gone, "2.5");
+        var code = await SwitchOffAsync(held[0]);
+
+        var rows = await ListAsync(Admin, $"/api/inventory/stock/goods?warehouseId={main}");
+
+        Assert.Equal(held.Order(), rows.Select(row => row.GetProperty("productId").GetGuid()).Order());
+        Assert.DoesNotContain(never, rows.Select(row => row.GetProperty("productId").GetGuid()));
+        var off = Assert.Single(rows, row => row.GetProperty("productId").GetGuid() == held[0]);
+        Assert.Equal(["productId", "code", "name", "unit", "quantity"], off.EnumerateObject().Select(field => field.Name));
+        Assert.Equal(
+            (code, "Widget", "C62", "2.5"),
+            (off.GetProperty("code").GetString(), off.GetProperty("name").GetString(), off.GetProperty("unit").GetString(),
+                off.GetProperty("quantity").GetString()!.TrimEnd('0')));
     }
 
     [Fact]
@@ -182,6 +216,18 @@ public sealed class StockLookupTests(PostgresFixture postgres, PermissionMatrixT
 
     private async Task PostAsync(string kind, Guid warehouse, Guid product, string quantity, string? unitCost = null) =>
         await PostedAsync($"/api/inventory/{kind}", new { warehouseId = warehouse, lines = new[] { new { productId = product, quantity, unitCost } } });
+
+    /// <summary>Switches the product off and gives its code.</summary>
+    private async Task<string> SwitchOffAsync(Guid product)
+    {
+        var path = $"/api/metadata/records/product/{product}";
+        var record = await Admin.GetFromJsonAsync<JsonElement>(path, Ct);
+        var data = record.GetProperty("data").Deserialize<Dictionary<string, object?>>()!;
+        data["isActive"] = false;
+        using var saved = await BffHarness.PutJsonAsync(Admin, path, new { version = record.GetProperty("version").GetInt64(), data });
+        Assert.True(saved.IsSuccessStatusCode, await saved.Content.ReadAsStringAsync(Ct));
+        return record.GetProperty("data").GetProperty("code").GetString()!;
+    }
 
     private Task<Guid> WarehouseAsync()
     {

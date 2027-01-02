@@ -989,7 +989,8 @@ internal sealed class PaymentsService(
             await NamedAsync(
                 NewestFirst(paidOther, givenBackOther, await advances.EnteredForOtherDaysAsync(day, start, end, warehouseId, scope, cancellationToken)),
                 cancellationToken),
-            await advances.UsedOnAsync(day, warehouseId, cancellationToken)));
+            await advances.UsedOnAsync(day, warehouseId, cancellationToken),
+            await advances.OpeningUsedOnAsync(day, warehouseId, scope, cancellationToken)));
     }
 
     public async Task<Result<HeldMoney>> HeldAsync(string? date, CancellationToken cancellationToken)
@@ -1000,12 +1001,17 @@ internal sealed class PaymentsService(
         }
 
         var asked = AskedDay(date, profile, clock.UtcNow);
-        return asked.IsFailure
-            ? Result.Failure<HeldMoney>(asked.Error!)
-            : Result.Success(new HeldMoney(
-                asked.Value,
-                profile.BaseCurrency.Code,
-                await advances.HeldAsync(asked.Value, await dataScope.GetAsync(cancellationToken), cancellationToken)));
+        if (asked.IsFailure)
+        {
+            return Result.Failure<HeldMoney>(asked.Error!);
+        }
+
+        var scope = await dataScope.GetAsync(cancellationToken);
+        return Result.Success(new HeldMoney(
+            asked.Value,
+            profile.BaseCurrency.Code,
+            await advances.HeldAsync(asked.Value, scope, cancellationToken),
+            await advances.OpeningHeldAsync(asked.Value, scope, cancellationToken)));
     }
 
     /// <summary>The date a day's figures are asked for: the company's today when none is named. The bound also keeps the day after from running past the calendar.</summary>
@@ -1248,7 +1254,7 @@ internal sealed class PaymentsService(
         return Result.Success(view);
     }
 
-    private static Error InvoiceNotFound(Guid invoiceId) => new(
+    internal static Error InvoiceNotFound(Guid invoiceId) => new(
         "payments.invoice_not_found",
         $"No posted invoice has the id {invoiceId}.");
 
@@ -1278,22 +1284,42 @@ internal sealed class PaymentsService(
             ? await SeesInvoiceAsync(invoiceId, cancellationToken)
             : await SeesAsync(payment.WarehouseId, cancellationToken);
 
-    /// <summary>Puts on each payment of an old debt its old number and customer, read in one batch.</summary>
+    /// <summary>
+    /// Puts on each payment of an old debt, and on money given back from an old advance, the old number and the customer, read in one batch.
+    /// A row whose advance was left out for a limited member stays without both.
+    /// </summary>
     private async Task<IReadOnlyList<PaymentView>> NamedAsync(IReadOnlyList<PaymentView> rows, CancellationToken cancellationToken)
     {
         var ids = rows.Select(row => row.OpeningDebtId).OfType<Guid>().Distinct().Select(id => new CustomerOpeningDebtId(id)).ToList();
-        if (ids.Count == 0)
+        var advanceIds = rows.Select(row => row.OpeningAdvanceId).OfType<Guid>().Distinct().Select(id => new CustomerOpeningAdvanceId(id)).ToList();
+        if (ids.Count == 0 && advanceIds.Count == 0)
         {
             return rows;
         }
 
-        var debts = await db.CustomerOpeningDebts.AsNoTracking()
-            .Where(debt => ids.Contains(debt.Id))
-            .ToListAsync(cancellationToken);
-        var names = await parties.GetNamesAsync([.. debts.Select(debt => debt.CustomerId).Distinct()], cancellationToken);
-        var byId = debts.ToDictionary(debt => debt.Id.Value);
-        return [.. rows.Select(row => row.OpeningDebtId is { } id ? WithDebt(row, byId[id], names) : row)];
+        var debts = ids.Count == 0
+            ? []
+            : await db.CustomerOpeningDebts.AsNoTracking().Where(debt => ids.Contains(debt.Id)).ToListAsync(cancellationToken);
+        var oldAdvances = advanceIds.Count == 0
+            ? []
+            : await db.CustomerOpeningAdvances.AsNoTracking().Where(advance => advanceIds.Contains(advance.Id)).ToListAsync(cancellationToken);
+        var names = await parties.GetNamesAsync(
+            [.. debts.Select(debt => debt.CustomerId).Concat(oldAdvances.Select(advance => advance.CustomerId)).Distinct()], cancellationToken);
+        var debtsById = debts.ToDictionary(debt => debt.Id.Value);
+        var advancesById = oldAdvances.ToDictionary(advance => advance.Id.Value);
+        return
+        [
+            .. rows.Select(row => row.OpeningDebtId is { } debt ? WithDebt(row, debtsById[debt], names)
+                : row.OpeningAdvanceId is { } advance ? WithAdvance(row, advancesById[advance], names)
+                : row),
+        ];
     }
+
+    private static PaymentView WithAdvance(PaymentView row, CustomerOpeningAdvance advance, IReadOnlyDictionary<Guid, string> names) => row with
+    {
+        OldNumber = advance.OldNumber,
+        CustomerName = names.GetValueOrDefault(advance.CustomerId, advance.CustomerId.ToString()),
+    };
 
     private static PaymentView WithDebt(PaymentView row, CustomerOpeningDebt debt, IReadOnlyDictionary<Guid, string> names) => row with
     {

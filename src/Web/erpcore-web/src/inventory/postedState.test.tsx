@@ -94,6 +94,7 @@ function stubApi(answers: Record<string, Answer>) {
       // The question before a count is posted reads the warehouse (ERPCO-805): it holds nothing here.
       if (route === 'GET /api/metadata/records/product') return Promise.resolve(json(200, { items: [], nextCursor: null }))
       if (route === 'GET /api/inventory/stock') return Promise.resolve(json(200, []))
+      if (route === 'GET /api/inventory/stock/goods') return Promise.resolve(json(200, []))
       const answer = answers[route]
       if (!answer) return Promise.resolve(json(404, { title: 'Not stubbed' }))
       return Promise.resolve(answer())
@@ -111,6 +112,7 @@ function silentUntilAborted(calls: string[]) {
       // The warehouse read of the question (ERPCO-805): nothing there.
       if (String(input).includes('/api/metadata/records/product?')) return Promise.resolve(json(200, { items: [], nextCursor: null }))
       if (String(input).includes('/api/inventory/stock?')) return Promise.resolve(json(200, []))
+      if (String(input).includes('/api/inventory/stock/goods?')) return Promise.resolve(json(200, []))
       calls.push(`${init?.method ?? 'GET'}`)
       return new Promise<Response>((_resolve, reject) =>
         init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))),
@@ -420,6 +422,7 @@ describe('the count form (GH #772)', () => {
         // The warehouse read of the question (ERPCO-805): nothing there.
         if (route === 'GET /api/metadata/records/product') return Promise.resolve(json(200, { items: [], nextCursor: null }))
         if (route === 'GET /api/inventory/stock') return Promise.resolve(json(200, []))
+        if (route === 'GET /api/inventory/stock/goods') return Promise.resolve(json(200, []))
         calls.push(route)
         if (route === `POST ${COUNTS}`) return Promise.resolve(json(201, draftCount))
         if (route === `POST ${COUNTS}/c-1/post`) return postAnswer(init?.signal)

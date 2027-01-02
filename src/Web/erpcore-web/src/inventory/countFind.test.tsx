@@ -3,6 +3,9 @@ import { IntlProvider } from 'react-intl'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { isEmployeeList, OWN_EMPLOYEES } from '../employees/testing'
 import az from '../locales/az.json'
+import en from '../locales/en.json'
+import pl from '../locales/pl.json'
+import uk from '../locales/uk.json'
 import { resetUnsavedChanges } from '../unsaved'
 import { CountForm } from './CountForm'
 
@@ -27,8 +30,12 @@ vi.mock('../documents/WarehouseSelect', () => ({
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 
-const product = (id: string, name: string, code: string) => ({ id, version: 1, data: { name, code, unit: 'C62' } })
-const stock = (productId: string, quantity: string) => ({ productId, warehouseId: 'w-1', quantity })
+// The Artikul is not searched (GH #1933); tea carries one so that a search by it would be seen.
+const NAMES: Record<string, { name: string; code: string; article?: string }> = {
+  'p-coffee': { name: 'Qəhvə', code: 'QH-1' },
+  'p-tea': { name: 'Çay', code: 'CY-2', article: 'ZV-7' },
+}
+const stock = (productId: string, quantity: string) => ({ productId, ...NAMES[productId], unit: 'C62', quantity })
 
 type Line = { productId: string; countedQuantity: string }
 
@@ -44,10 +51,7 @@ function stubApi(held = [stock('p-coffee', '12.0000'), stock('p-tea', '5.0000')]
       const method = init?.method ?? 'GET'
       if (isEmployeeList(input)) return json(200, OWN_EMPLOYEES)
       if (pathname === '/api/inventory/counts/unposted-documents') return json(200, { total: 0, documents: [] })
-      if (pathname === '/api/metadata/records/product') {
-        return json(200, { items: [product('p-coffee', 'Qəhvə', 'QH-1'), product('p-tea', 'Çay', 'CY-2')], nextCursor: null })
-      }
-      if (pathname === '/api/inventory/stock') return json(200, held)
+      if (pathname === '/api/inventory/stock/goods') return json(200, held)
       if (pathname.endsWith('/post') && refuses.post) return json(409, refuses.post)
       if (method !== 'GET' && refuses.save) return json(422, refuses.save)
       if (method !== 'GET') {
@@ -98,7 +102,7 @@ async function filled(goods = ['Çay', 'Qəhvə']) {
 }
 
 describe('finding goods in a stock count (ERPCO-947)', () => {
-  it('finds by name without the letters of Azerbaijani and by article, and says how many are shown', async () => {
+  it('finds by name without the letters of Azerbaijani and by code, and says how many are shown', async () => {
     stubApi()
     await filled()
 
@@ -116,6 +120,21 @@ describe('finding goods in a stock count (ERPCO-947)', () => {
     find('')
     expect(names()).toEqual(['Çay', 'Qəhvə'])
     expect(screen.queryByText(shown(2, 2))).toBeNull()
+  })
+
+  it('says it searches by name or code, and does not search the Artikul field (GH #1933)', async () => {
+    stubApi()
+    await filled()
+
+    expect(az['count.find']).toContain('ad və ya kod')
+    expect(en['count.find']).toContain('name or code')
+    expect(uk['count.find']).toContain('назва або код')
+    expect(pl['count.find']).toContain('nazwa lub kod')
+
+    find('cy-2')
+    expect(names()).toEqual(['Çay'])
+    find('zv-7')
+    expect(rows()).toHaveLength(0)
   })
 
   it('only hides rows: what was typed stays and is saved', async () => {

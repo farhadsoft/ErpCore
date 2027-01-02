@@ -13,6 +13,8 @@ const IMPORT = '/api/catalog/price-setting/import'
 export type PriceFileRowError = {
   /** The column's place in the file, counted from 1; none where the fault is the whole row's. */
   column?: number | null
+  /** What the file's own header of that column says; left out for a column without one. */
+  header?: string | null
   code: string
   message: string
   /** The rows that repeat one another. */
@@ -23,10 +25,21 @@ export type PriceFileRowError = {
   meant?: string[] | null
 }
 
-/** A bad row: its number in the file and everything wrong with it. */
-export type PriceFileRow = { row: number; errors: PriceFileRowError[] }
+/** A bad row: its number in the file, the product it is about and everything wrong with it. */
+export type PriceFileRow = { row: number; productCode?: string | null; productName?: string | null; errors: PriceFileRowError[] }
 
-type RefusalBody = { columns?: unknown; limit?: unknown; max?: unknown; counts?: unknown; rows?: unknown }
+/** A file over one document, and what of it one file may hold; `rowsPerFile` is left out where fewer rows would not help. */
+export type PriceFileSize = {
+  rows: number
+  lists: number
+  prices: number
+  maxPrices: number
+  maxLists: number
+  rowsPerFile?: number
+  listsPerFile: number
+}
+
+type RefusalBody = { columns?: unknown; limit?: unknown; max?: unknown; counts?: unknown; rows?: unknown; size?: unknown }
 
 /** A refused file, with what its problem body says about the file: `ProblemError` carries nothing else of a body. */
 export class PriceFileRefusal extends ProblemError {
@@ -36,6 +49,7 @@ export class PriceFileRefusal extends ProblemError {
   /** The bad rows the server names, the first 100 of `invalid`. */
   readonly rows: PriceFileRow[]
   readonly invalid: number
+  readonly size: PriceFileSize | null
 
   constructor(problem: ProblemError, body: RefusalBody | null) {
     super(problem.status, problem.message, problem.code, problem.errors, undefined, {}, undefined, problem.traceId)
@@ -44,6 +58,7 @@ export class PriceFileRefusal extends ProblemError {
     this.rows = Array.isArray(body?.rows) ? (body.rows as PriceFileRow[]) : []
     const counted = (body?.counts as { invalid?: unknown } | undefined)?.invalid
     this.invalid = typeof counted === 'number' ? counted : this.rows.length
+    this.size = body?.size ? (body.size as PriceFileSize) : null
   }
 }
 
@@ -70,9 +85,18 @@ export function lookPriceFile(upload: { bytes: ArrayBuffer; type: string }, lang
   return lookAtFile(`${IMPORT}/columns`, upload, choiceQuery(choice, new URLSearchParams({ language })))
 }
 
+/** The template of a large catalogue comes in parts, each of which loads back as one document (ERPCO-1118). */
+export type PriceFileParts = { products: number; rowsPerFile: number; files: number }
+
+export async function countPriceParts(signal?: AbortSignal): Promise<PriceFileParts> {
+  const response = await apiFetch(`${PRICE_FILE}/parts`, { signal })
+  if (!response.ok) throw await readProblem(response)
+  return (await response.json()) as PriceFileParts
+}
+
 /** Today's prices as a workbook: the file to fill in, so the load's template. */
-export async function downloadPriceTemplate(): Promise<void> {
-  const response = await apiFetch(`${PRICE_FILE}?format=xlsx`)
+export async function downloadPriceTemplate(part?: number): Promise<void> {
+  const response = await apiFetch(`${PRICE_FILE}?format=xlsx${part ? `&part=${part}` : ''}`)
   if (!response.ok) throw await readProblem(response)
   saveBlob(await response.blob(), serverFileName(response.headers.get('Content-Disposition')) ?? 'prices.xlsx')
 }

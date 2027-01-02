@@ -3,6 +3,9 @@ import { IntlProvider } from 'react-intl'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { InWindows } from '../documents/testingWindows'
 import az from '../locales/az.json'
+import en from '../locales/en.json'
+import pl from '../locales/pl.json'
+import uk from '../locales/uk.json'
 import { resetUnsavedChanges } from '../unsaved'
 import { StockDocuments } from './StockDocuments'
 
@@ -80,7 +83,7 @@ type Sent = { path: string; query: string; body: string; type: string | null; ke
 let sent: Sent[] = []
 let today = TODAY
 let check: () => Response
-let apply: () => Response
+let apply: (signal: AbortSignal) => Response | Promise<Response>
 /** What the server reads the columns as. */
 let look: () => Response
 /** The company's warehouses as the list answers them, and what making one and reading the next code answer. */
@@ -135,7 +138,7 @@ beforeEach(() => {
           type: headers.get('Content-Type'),
           key: headers.get('Idempotency-Key'),
         })
-        return pathname === APPLY ? apply() : check()
+        return pathname === APPLY ? apply(init.signal!) : check()
       }
       if (pathname === '/api/sales/vat-status') return json(200, { isVatPayer: vatPayer })
       if (pathname === '/api/inventory/settings') return json(200, { useCharacteristics })
@@ -155,6 +158,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+  vi.useRealTimers()
   vi.unstubAllGlobals()
 })
 
@@ -185,7 +189,17 @@ async function open(date: string | null = '2025-03-01') {
 const choose = (name = 'stock.csv', content = CSV) =>
   fireEvent.change(screen.getByLabelText(az['openingFile.choose']), { target: { files: [new File([content], name)] } })
 
-const checked = () => screen.findByRole('table', { name: az['openingFile.rows'] })
+/** The button that unfolds the rows of a file with nothing wrong in it. */
+const showRows = () => screen.queryByRole('button', { name: new RegExp(`^${az['openingFile.rows.show'].split('{')[0]}`) })
+const rowsTable = () => screen.queryByRole('table', { name: az['openingFile.rows'] })
+
+/** The checked file with its rows on screen, unfolded where nothing is wrong. */
+async function checked() {
+  await waitFor(() => expect(rowsTable() ?? showRows()).toBeTruthy())
+  const fold = showRows()
+  if (fold) fireEvent.click(fold)
+  return screen.getByRole('table', { name: az['openingFile.rows'] })
+}
 
 async function chooseAndLoad() {
   choose()
@@ -481,6 +495,43 @@ describe('opening stock from a file', () => {
     ])
   })
 
+  const withoutName = (count: string, series: string, rows: string) =>
+    az['openingFile.seriesWithoutName'].replace('{series}', series).replace('{count}', count).replace('{rows}', rows)
+
+  it('warns of series without a letter or a digit, with their count and rows, and still loads', async () => {
+    const rows = await fileOf([
+      ofSeries(2, 'L-2409'),
+      ofSeries(3, '?', { newCharacteristic: true }),
+      // The series is there from an earlier file.
+      ofSeries(4, '- -', { productCode: 'DT-2' }),
+      ofSeries(5, '7'),
+      ofSeries(6, 'Ş'),
+      ofSeries(7, '?', { outcome: 'existing', toAdd: '0' }),
+      { ...newRow, row: 8 },
+    ])
+
+    expect(exact(document.body)).toContain(withoutName('2', '?', '3, 4'))
+    expect(off()).toBe(false)
+    fireEvent.click(screen.getByRole('checkbox', { name: az['openingFile.onlyLook'] }))
+    expect([...rows.querySelectorAll('tbody tr')].map((row) => row.querySelector('td')!.textContent)).toEqual(['3', '4'])
+  })
+
+  it('counts such a series on a row refused for something else, and not on one refused for its series', async () => {
+    const wrong = (field: string, code: string) => ({ outcome: 'invalid', errors: [{ field, code, message: 'No.' }] })
+    await fileOf([
+      ofSeries(2, '?', wrong('unitCost', 'inventory.opening_row_cost')),
+      ofSeries(3, '?', wrong('characteristic', 'inventory.opening_row_characteristic_off')),
+    ])
+
+    expect(exact(document.body)).toContain(withoutName('1', '?', '2'))
+  })
+
+  it('says nothing of it when every series has a letter or a digit', async () => {
+    await fileOf([ofSeries(2, 'L-2409'), { ...newRow, row: 3 }])
+
+    expect(exact(document.body)).not.toContain(az['openingFile.seriesWithoutName'].split('{series}')[0])
+  })
+
   it('says nothing about new series when the load creates none', async () => {
     check = () => json(200, preview({ rows: [ofSeries(2, 'L-2409')] }))
     await open()
@@ -551,6 +602,23 @@ describe('opening stock from a file', () => {
     await checked()
 
     expect(intro()).toContain(az['openingFile.intro.series'])
+  })
+
+  it('names Change columns and Not loaded as the way out where series are off (ERPCO-1124)', async () => {
+    permissions = ['inventory.opening', 'inventory.read']
+    const error = { code: 'inventory.opening_row_characteristic_off', field: 'characteristic', message: 'server words' }
+    check = () =>
+      json(200, preview({ counts: counts({ new: 0, invalid: 1 }), rows: [ofSeries(2, 'L-1', { outcome: 'invalid', errors: [error] })] }))
+    await open()
+    choose()
+    await checked()
+
+    expect(document.body.textContent).toContain(az['openingFile.error.seriesOff'])
+    expect(button(az['columnMatch.change'])).toBeTruthy()
+    for (const words of [az, en, uk, pl]) {
+      expect(words['openingFile.error.seriesOff']).toContain(words['columnMatch.change'])
+      expect(words['openingFile.error.seriesOff']).toContain(words['columnMatch.notLoaded'])
+    }
   })
 
   it('does not take a series written by a company that has none for one kept by series', async () => {
@@ -857,6 +925,39 @@ describe('opening stock from a file', () => {
     expect(new Set(applied().map((request) => request.key)).size).toBe(1)
   })
 
+  /** A load the server has not answered: it ends when `answer` is called, or when the screen gives the request up. */
+  async function loadWithNoAnswerYet() {
+    let answer = () => {}
+    apply = (signal) =>
+      new Promise<Response>((resolve, reject) => {
+        signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')))
+        answer = () => resolve(json(200, loaded))
+      })
+    await open()
+    choose()
+    await checked()
+    // Before the load starts, so its time limit runs on the test's clock.
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    confirmLoad()
+    return () => act(async () => answer())
+  }
+
+  it('waits minutes for a load and shows no error over one that worked (ERPCO-1115)', async () => {
+    const answer = await loadWithNoAnswerYet()
+    await act(() => vi.advanceTimersByTimeAsync(4 * 60_000))
+    expect(screen.queryByRole('alert')).toBeNull()
+
+    await answer()
+    await screen.findByText(az['openingFile.done'])
+  })
+
+  it('gives a load up after five minutes and says the outcome is unknown', async () => {
+    await loadWithNoAnswerYet()
+    await act(() => vi.advanceTimersByTimeAsync(5 * 60_000 + 1))
+
+    expect(screen.getByRole('alert').textContent).toContain('Serverdən aydın cavab gəlmədi')
+  })
+
   it('takes a new key for another date and for another file, even with no answer to the last load', async () => {
     apply = () => json(503, { title: 'Down' })
     const unanswered = async (count: number) => {
@@ -898,6 +999,83 @@ describe('opening stock from a file', () => {
 
     expect(off()).toBe(true)
     expect(checks()).toBe(before)
+  })
+
+  /* ERPCO-1101: seven files one after another, and the screen between them was the blank first one. */
+  it('lists the files loaded in this visit on the next file’s screen, with their total', async () => {
+    await open()
+    await chooseAndLoad()
+    await screen.findByText(az['openingFile.done'])
+    press(az['openingFile.another'])
+    const so = (files: number) =>
+      az['openingFile.earlier'].replace('{files}', String(files)).replace('{documents}', String(files))
+    const summary = () => plain(document.querySelector('.opening-earlier summary') as HTMLElement)
+    expect(summary()).toContain(so(1))
+    expect(summary()).toContain('200,00')
+    const row = within(screen.getByRole('table', { name: az['openingFile.earlier.table'] })).getAllByRole('row')[1]
+    for (const part of ['stock.csv', '01.03.2025', 'MAIN', '200,00']) expect(plain(row)).toContain(part)
+
+    fireEvent.change(dateBox(), { target: { value: '2025-03-01' } })
+    choose('other.csv')
+    await checked()
+    confirmLoad()
+    await screen.findByText(az['openingFile.done'])
+    press(az['openingFile.another'])
+    expect(summary()).toContain(so(2))
+    expect(summary()).toContain('400,00')
+  })
+
+  it('lists no file that added nothing', async () => {
+    apply = () => json(200, { ...loaded, documents: [], totalCost: '0.00' })
+    await open()
+    await chooseAndLoad()
+    await screen.findByText(az['openingFile.doneNone'])
+    press(az['openingFile.another'])
+    expect(document.querySelector('.opening-earlier')).toBeNull()
+  })
+
+  // The date box still starts empty (GH #1196): the last file's date is one press away, never already there.
+  it('puts the last file’s date in only when asked', async () => {
+    await open()
+    await chooseAndLoad()
+    await screen.findByText(az['openingFile.done'])
+    press(az['openingFile.another'])
+    expect(dateBox().value).toBe('')
+
+    press(az['openingFile.date.last'].replace('{date}', '01.03.2025'))
+    expect(dateBox().value).toBe('2025-03-01')
+    expect(screen.queryByRole('button', { name: /01\.03\.2025/ })).toBeNull()
+  })
+
+  it('folds the rows of a file with nothing wrong, under the warehouse totals', async () => {
+    await open()
+    choose()
+    await screen.findByRole('table', { name: az['openingFile.warehouses'] })
+    expect(rowsTable()).toBeNull()
+
+    fireEvent.click(showRows()!)
+    expect(rowsTable()).toBeTruthy()
+  })
+
+  it('shows the rows at once when one of them is not booked', async () => {
+    check = () => json(200, preview({ rows: [{ ...newRow, outcome: 'not_received' }] }))
+    await open()
+    choose()
+    await screen.findByRole('table', { name: az['openingFile.warehouses'] })
+    expect(rowsTable()).toBeTruthy()
+    expect(showRows()).toBeNull()
+  })
+
+  it('folds the help and the earlier files once a file is chosen, so the check is near the button', async () => {
+    await open()
+    await chooseAndLoad()
+    await screen.findByText(az['openingFile.done'])
+    press(az['openingFile.another'])
+    const folds = () => [...document.querySelectorAll('details.opening-help')].map((fold) => (fold as HTMLDetailsElement).open)
+    expect(folds()).toEqual([true, true])
+
+    choose('other.csv')
+    await waitFor(() => expect(folds()).toEqual([false, false]))
   })
 
   it('takes a new key after a refusal', async () => {

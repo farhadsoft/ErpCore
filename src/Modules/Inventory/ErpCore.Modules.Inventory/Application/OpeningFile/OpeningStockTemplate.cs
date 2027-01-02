@@ -144,7 +144,7 @@ internal sealed record OpeningTemplateWords
     /// <summary>The names of <see cref="UnitCodes"/> in their order, as the product form calls them.</summary>
     public required string Units { get; init; }
 
-    private static readonly string[] UnitCodes = ["C62", "KGM", "GRM", "LTR", "MTR", "MTK", "HUR", "DAY", "SET", "KMT"];
+    private static readonly string[] UnitCodes = ["C62", "KGM", "GRM", "LTR", "MTR", "MTK", "HUR", "DAY", "SET", "KMT", "XBX", "XPK", "XRO"];
 
     /// <summary>The unit as a person reads it; a code with no name is written as it is.</summary>
     public string UnitName(string code)
@@ -168,7 +168,7 @@ internal sealed record OpeningTemplateWords
         Once = "Write a product once for each warehouse. The date is chosen on the screen and is the same for the whole file.",
         OncePerValue = "Write a product once for each warehouse and series. The date is chosen on the screen and is the same for the whole file.",
         Again = "The same file can be loaded again: only what a row has more than the book is added. A row with less than the book is not loaded: count it.",
-        Units = "Piece|Kilogram|Gram|Litre|Metre|Square metre|Hour|Day|Set|Kilometre",
+        Units = "Piece|Kilogram|Gram|Litre|Metre|Square metre|Hour|Day|Set|Kilometre|Box|Pack|Roll",
     };
 
     private static readonly OpeningTemplateWords Azerbaijani = new()
@@ -186,7 +186,7 @@ internal sealed record OpeningTemplateWords
         Once = "Hər malı hər anbar üçün bir dəfə yazın. Tarix ekranda seçilir və bütün fayl üçün eynidir.",
         OncePerValue = "Hər malı hər anbar və hər seriya üçün bir dəfə yazın. Tarix ekranda seçilir və bütün fayl üçün eynidir.",
         Again = "Eyni faylı yenidən yükləmək olar: sətirdə qeydiyyatdakından artıq olan miqdar əlavə edilir. Qeydiyyatdakından az olan sətir yüklənmir: onu sayın.",
-        Units = "Ədəd|Kiloqram|Qram|Litr|Metr|Kvadrat metr|Saat|Gün|Dəst|Kilometr",
+        Units = "Ədəd|Kiloqram|Qram|Litr|Metr|Kvadrat metr|Saat|Gün|Dəst|Kilometr|Qutu|Paket|Rulon",
     };
 
     private static readonly OpeningTemplateWords Ukrainian = new()
@@ -204,7 +204,7 @@ internal sealed record OpeningTemplateWords
         Once = "Пишіть товар один раз для кожного складу. Дата вибирається на екрані й однакова для всього файлу.",
         OncePerValue = "Пишіть товар один раз для кожного складу й серії. Дата вибирається на екрані й однакова для всього файлу.",
         Again = "Той самий файл можна завантажити ще раз: додається лише те, чого в рядку більше, ніж в обліку. Рядок, де менше, ніж в обліку, не завантажується: порахуйте товар.",
-        Units = "Штука|Кілограм|Грам|Літр|Метр|Квадратний метр|Година|День|Набір|Кілометр",
+        Units = "Штука|Кілограм|Грам|Літр|Метр|Квадратний метр|Година|День|Набір|Кілометр|Коробка|Упаковка|Рулон",
     };
 
     private static readonly OpeningTemplateWords Polish = new()
@@ -222,7 +222,7 @@ internal sealed record OpeningTemplateWords
         Once = "Wpisz produkt raz dla każdego magazynu. Datę wybiera się na ekranie i jest ona wspólna dla całego pliku.",
         OncePerValue = "Wpisz produkt raz dla każdego magazynu i serii. Datę wybiera się na ekranie i jest ona wspólna dla całego pliku.",
         Again = "Ten sam plik można wczytać ponownie: dodawane jest tylko to, czego w wierszu jest więcej niż w ewidencji. Wiersz z mniejszą ilością nie jest wczytywany: policz towar.",
-        Units = "Sztuka|Kilogram|Gram|Litr|Metr|Metr kwadratowy|Godzina|Dzień|Zestaw|Kilometr",
+        Units = "Sztuka|Kilogram|Gram|Litr|Metr|Metr kwadratowy|Godzina|Dzień|Zestaw|Kilometr|Pudełko|Opakowanie|Rolka",
     };
 
     public static OpeningTemplateWords For(string language) => language switch

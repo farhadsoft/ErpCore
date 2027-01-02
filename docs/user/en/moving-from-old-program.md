@@ -23,10 +23,10 @@ Past invoices, receipts and payments do not move. Keep the old program, or a cop
 - **Who:** the person who creates the company. That person is the **Admin** and can do every step here.
 - **Countries:** opening stock works only for a company in Azerbaijan or Ukraine. A company in Poland or Germany can add products, but cannot load its stock yet, so this path is not complete for it. A company in any other country cannot add products yet, so this path is not for it.
 - **Debts:** customers' old debts work only for a company in Azerbaijan or Ukraine that does not pay VAT. A VAT payer cannot enter debts to suppliers either. See [step 10](#10-old-debts).
-- **Customers' advances:** the program has no opening entry yet for money that a customer paid in advance, in your old program, for goods still to come, so if you have such advances, do not start on real figures until it has one.
+- **Customers' advances:** money that a customer paid in advance, in your old program, for goods still to come is entered in the block **Customers' advances** ([how](old-debts.md#advances-customers-paid-before-you-started)). Your accountant has to confirm its accounts first, so if you have such advances, do not start on real figures before that.
 - **Accountant:** opening stock, old debts and opening money are booked against account `000`, which still waits for the accountant's confirmation. Do not enter real company data with them before that.
 - **Real data:** read [before you enter real data](before-real-data.md) first: your own server, who has access, backups and registration.
-- **Files:** `.xlsx` (the first sheet) or UTF-8 `.csv`, at most 2 MB. Products, customers, suppliers, stock and debt files hold up to 2,000 rows each. A price file holds up to 5,000 products. In a spreadsheet, format codes and tax IDs as text, so that leading zeros stay. Write amounts without a thousands mark: `1250` or `1250,40`.
+- **Files:** `.xlsx` (the first sheet) or UTF-8 `.csv`, at most 2 MB. Products, customers, suppliers, stock and debt files hold up to 2,000 rows each. A price file holds up to 5,000 products and 20,000 prices. In a spreadsheet, format codes and tax IDs as text, so that leading zeros stay. Write amounts without a thousands mark: `1250` or `1250,40`.
 - **Look at your export in the check:** the column names are looked for in the first 10 rows, a title above them and a total row are not loaded, and the check shows which rows were left out. A subtotal with the name of a group is not recognised: delete it from the file.
 - **Your old program's columns:** you often do not have to rename them. Where ErpCore does not know a column, it asks [which column is which](products.md#which-column-is-which). Choose **Not loaded** for a column you do not need. So one export from the old program can serve steps 3 and 4. What you choose is [remembered for the company](products.md#which-column-is-which): the next file of the same kind with the same column names is read the same way.
 - **The debt files** ask the same question. The amount and a name or tax ID are needed. A balance column (**Saldo**) is read as the debt only when you choose it.
@@ -55,7 +55,7 @@ With several shops, each has its own first day and its own opening stock. See [s
 ### 3. Load the products
 
 1. Open **Sales > Products** and press **Load from file**.
-2. Use your export, or press **Template (XLSX)** and fill it. Every row needs a **Code**.
+2. Use your export, or press **Template (XLSX)** and fill it. Every row needs a **Code**. Goods kept by series: switch **Stock by series** on first (see [Stock by series](series.md#switch-it-on-for-the-company)) and fill in the column **Kept by series** now, because a later file does not change a product that is there.
 3. Press **Choose file**. Answer the column questions if they open.
 4. Correct every **Bad** row in the file and choose it again.
 5. Press **Load** and confirm.

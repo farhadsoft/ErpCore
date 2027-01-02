@@ -160,8 +160,8 @@ public sealed class BarcodesTests
 public sealed class UnitsOfMeasureTests
 {
     [Fact]
-    public void The_list_is_the_ten_recommendation_20_codes() =>
-        Assert.Equal(["C62", "KGM", "GRM", "LTR", "MTR", "MTK", "HUR", "DAY", "SET", "KMT"], UnitsOfMeasure.Codes);
+    public void The_list_is_every_unit_code_in_the_order_of_the_form() =>
+        Assert.Equal(["C62", "KGM", "GRM", "LTR", "MTR", "MTK", "HUR", "DAY", "SET", "KMT", "XBX", "XPK", "XRO"], UnitsOfMeasure.Codes);
 
     [Fact]
     public void A_code_outside_the_list_is_refused()

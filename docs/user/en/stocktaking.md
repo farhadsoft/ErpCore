@@ -49,11 +49,13 @@ After counting, enter the figures as below.
 
 ## Count stock
 
+**Not ready yet:** count a shop when it is closed or nothing moves in it. A count typed while the shop sells can book differences that are not there. The program does not warn of it yet.
+
 1. Open **Warehouse > Stocktaking**.
 2. Press **Create** and choose the warehouse. It cannot be changed afterwards.
 3. Add a line for each product (its code stands under it, its unit beside the box) and enter the **Counted quantity** (zero or more, at most 4 decimals). A negative number is refused: the screen names the line and says "Enter 0 or a positive number with at most 4 decimals.", and the API answers "A counted quantity is zero or more." In the quantity box, **Enter** or **↓** goes to the quantity of the next line, and **↑** to the one before. You can also type a product or warehouse: while you type, **Enter** takes the highlighted row of the list, and if you leave the box instead, only a whole name or code is taken ([stock documents](stock-documents.md#receipt-issue-and-transfer)).
 
-   **Find a product in a long list.** Once the list has two or more products, a search box stands above it. Type a part of the name or of the article, with or without the letters of Azerbaijani: only the matching lines stay, and the screen says how many of the products are shown. The other lines are only hidden: what you typed stays and is saved. A line without a product is always shown. **Escape** empties the box, and so does **Save** when a line cannot be saved. For goods that are not in the list, press **+ Add line**; on a phone it is **+ Add goods**, under the list.
+   **Find a product in a long list.** Once the list has two or more products, a search box stands above it. Type a part of the name or of the code, with or without the letters of Azerbaijani: only the matching lines stay, and the screen says how many of the products are shown. The other lines are only hidden: what you typed stays and is saved. A line without a product is always shown. **Escape** empties the box, and so does **Save** when a line cannot be saved. For goods that are not in the list, press **+ Add line**; on a phone it is **+ Add goods**, under the list.
 
 4. Press **Save** to keep a draft. If **Save** fails because the connection dropped, look in the list before you try again: a draft may already be there. Pressing **Save** again without changing anything does not make a second draft.
 5. Press **Post** or **Post and close** and confirm with "Yes" (Enter does not confirm). The question says how many lines were counted, match and differ, and lists only the lines that differ.
@@ -78,7 +80,7 @@ The question before posting says only how many there are. It is a warning: you c
 The program keeps the book quantity of each product from the moment the product is first saved on the draft. Correcting the number of a line later does not change it. If the stock has changed since (a sale, a receipt, a transfer), posting is refused, nothing is written and the lines are marked. Count the product again, enter the quantity and press **Counted again** on that line. Drafts saved before this update have no kept quantity, so they have to be counted again too.
 
 - Save right after counting. A number counted on paper and typed in after a sale cannot be caught by the program.
-- If you sell while you count, count shelf by shelf and post each count at once.
+- While you count, do not sell, receive or move the products on this count, and post each count at once.
 - If the count was changed in another window, saving is refused: close the window and open the count again.
 
 A service product has no stock, so it cannot be counted. A count offers only goods. A draft that already has a service on it is refused at posting: "The document was not posted: A service has no stock. Remove its line or choose a product that is not a service." Nothing is posted and the count stays a draft. Remove the line and post again. A support reference in brackets may follow. A count posted before PR #446 is not corrected by it.

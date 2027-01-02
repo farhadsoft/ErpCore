@@ -73,9 +73,9 @@ public sealed class OrderAdvanceListTests(PostgresFixture postgres, RefundHost h
         Assert.Empty(await RowsAsync($"/api/payments/payments?invoiceId={invoice}"));
 
         var file = await FileAsync("format=csv");
-        Assert.EndsWith(",Order id,Order number,Opening debt id,Old document number,Customer", file[0], StringComparison.Ordinal);
+        Assert.EndsWith(",Order id,Order number,Opening debt id,Old document number,Customer,Opening advance id", file[0], StringComparison.Ordinal);
         Assert.Equal(4, file.Length);
-        Assert.All(file[1..], line => Assert.EndsWith($",{order},{number},,,", line, StringComparison.Ordinal));
+        Assert.All(file[1..], line => Assert.EndsWith($",{order},{number},,,,", line, StringComparison.Ordinal));
     }
 
     [Fact]

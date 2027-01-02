@@ -28,7 +28,7 @@ export type Choice = { id: string; label: string }
 
 export const NONE: Choice = { id: '', label: '' }
 
-/** What a save stores of the form. The date is not among it: a draft keeps none. */
+/** What a save stores of the form, besides a receipt's date: the form tracks that itself. */
 export type StockFields = {
   warehouse: Choice
   target: Choice
@@ -87,5 +87,6 @@ export function holds(stored: StockDraft, sent: StockDraftInput): boolean {
         line.characteristic ?? null,
       ]),
     ])
+  if (sent.documentDate && stored.savedOn !== sent.documentDate) return false
   return !stored.lines.some((line) => line.costTyped && line.unitCost == null) && said(stored) === said(sent)
 }

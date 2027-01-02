@@ -172,7 +172,7 @@ internal static class SupplierPaymentEndpoints
             .RequirePermission(InventoryPermissions.CostRead)
             .ScopeRefused()
             .WithSummary("Lists the opening debts to suppliers")
-            .WithDescription("What the company owed on its start date, as it was typed: `amount` does not go down with payments. A reversed debt and the row that reversed it are not listed; the journal shows both entries.");
+            .WithDescription("What the company owed on its start date. `amount` stays as it was typed; `paid` is what the payments to that supplier have closed of this debt, which is the first a payment closes, and `remaining` is the rest of it. A reversed debt and the row that reversed it are not listed; the journal shows both entries.");
 
         group.MapPost("/supplier-opening-debts", async (
                 SupplierOpeningDebtsBody body,
@@ -315,6 +315,20 @@ internal static class SupplierPaymentEndpoints
         currency = debt.Currency,
         reversesId = debt.ReversesId,
         books = debt.Books,
+    };
+
+    private static object Response(SupplierOpeningDebtListed row) => new
+    {
+        id = row.Debt.Id,
+        supplierId = row.Debt.SupplierId,
+        supplierName = row.Debt.SupplierName,
+        entryDate = Text(row.Debt.EntryDate),
+        amount = DecimalText.Amount(row.Debt.Amount),
+        paid = DecimalText.Amount(row.Paid),
+        remaining = DecimalText.Amount(row.Debt.Amount - row.Paid),
+        currency = row.Debt.Currency,
+        reversesId = row.Debt.ReversesId,
+        books = row.Debt.Books,
     };
 
     private static string? Text(DateOnly? date) => date?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);

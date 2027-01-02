@@ -70,6 +70,10 @@ internal static class PostingTexts
     public static string OpeningDebt(string language, string number) =>
         Cut(Az(language) ? $"İlkin borc {number}" : $"Opening debt {number}");
 
+    /// <summary>An advance from before the money start date; it names the old document, never the customer.</summary>
+    public static string OpeningAdvance(string language, string number) =>
+        Cut(Az(language) ? $"Müştərinin ilkin avansı, {number}" : $"Opening advance of a customer, {number}");
+
     private static string Settlement(string language, string word, string method, string? invoiceNumber)
     {
         var how = method switch

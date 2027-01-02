@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using ErpCore.IntegrationTests.Auth;
 using ErpCore.IntegrationTests.Payments;
 using ErpCore.IntegrationTests.Sales;
 using static ErpCore.IntegrationTests.Payments.SupplierPaymentCalls;
@@ -46,6 +47,112 @@ public sealed class ReceiptCancelPaidTests(PostgresFixture postgres, RefundHost 
         Assert.Equal("40.00", row.GetProperty("totalCost").GetProperty("amount").GetString());
         Assert.NotEqual(JsonValueKind.Null, row.GetProperty("cancelledAt").ValueKind);
     }
+
+    [Fact]
+    public async Task The_refusal_names_the_payments_to_reverse_without_amounts_and_once_they_are_reversed_the_receipt_is_cancelled()
+    {
+        await using var company = SalesHarness.OnHost(host.Harness, "cancel-names", "AZ", "AZN", taxId: "1400057421");
+        await company.InitializeAsync();
+        await company.StopVatAsync("2026-01-01");
+        await company.StartedAsync(DateOnly.ParseExact(company.TodayPlus(-10), "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
+        var (shop, product, supplier) = (await company.CreateWarehouseAsync(), await company.CreateProductAsync(vatRate: "18"), await company.SupplierAsync());
+        var first = await company.BoughtAsync(shop, product, supplier, "60.00", company.TodayPlus(-3));
+        var second = await company.BoughtAsync(shop, product, supplier, "40.00", company.TodayPlus(-3));
+
+        // Another supplier's payment and one already taken back stand on the newest day, and neither is named.
+        var other = await company.SupplierAsync("Beta MMC");
+        await company.BoughtAsync(shop, product, other, "5.00", company.TodayPlus(-3));
+        await company.PaidSupplierAsync(other, "5.00", "5.00");
+        var oldest = await company.PaidSupplierAsync(supplier, "50.00", "100.00", date: company.TodayPlus(-2));
+        var middle = await company.PaidSupplierAsync(supplier, "15.00", "50.00", date: company.TodayPlus(-1));
+        var newest = await company.PaidSupplierAsync(supplier, "20.00", "35.00", date: company.TodayPlus(-1));
+        await UndoneAsync(company, await company.PaidSupplierAsync(supplier, "1.00", "15.00"));
+
+        // 85 is paid and the older receipt takes 60: the newest payment alone leaves 65, so the one before it is named too.
+        var refused = await ProblemAsync(CancelAsync(company.Client, second), HttpStatusCode.Conflict, "inventory.cancel_paid");
+        var payments = refused.GetProperty("payments").EnumerateArray().ToList();
+        Assert.Equal([newest, middle], payments.Select(payment => payment.GetProperty("id").GetGuid()));
+        Assert.Equal(2, refused.GetProperty("paymentCount").GetInt32());
+        Assert.All(payments, payment =>
+        {
+            Assert.Equal(["id", "number", "date"], payment.EnumerateObject().Select(fact => fact.Name));
+            Assert.Equal(company.TodayPlus(-1), payment.GetProperty("date").GetString());
+        });
+        var listed = JsonDocument.Parse(await company.Client.GetStringAsync(SupplierPayments, Ct)).RootElement.GetProperty("rows").EnumerateArray()
+            .ToDictionary(row => row.GetProperty("id").GetGuid(), row => row.GetProperty("number").GetString());
+        Assert.Equal([listed[newest], listed[middle]], payments.Select(payment => payment.GetProperty("number").GetString()));
+
+        // Every payment reaches the older receipt.
+        var all = await ProblemAsync(CancelAsync(company.Client, first), HttpStatusCode.Conflict, "inventory.cancel_paid");
+        Assert.Equal([newest, middle, oldest], all.GetProperty("payments").EnumerateArray().Select(payment => payment.GetProperty("id").GetGuid()));
+
+        await UndoneAsync(company, newest);
+        await UndoneAsync(company, middle);
+        var cancelled = await CancelAsync(company.Client, second);
+        Assert.True(cancelled.StatusCode == HttpStatusCode.OK, await cancelled.Content.ReadAsStringAsync(Ct));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Only_a_member_who_may_open_the_payments_to_suppliers_is_told_which_one(bool mayOpen)
+    {
+        await using var company = SalesHarness.OnHost(host.Harness, mayOpen ? "cancel-may" : "cancel-maynot", "AZ", "AZN", taxId: "1400057421");
+        await company.InitializeAsync();
+        await company.StopVatAsync("2026-01-01");
+        await company.StartedAsync(DateOnly.ParseExact(company.TodayPlus(-10), "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
+        var (shop, product, supplier) = (await company.CreateWarehouseAsync(), await company.CreateProductAsync(vatRate: "18"), await company.SupplierAsync());
+        var receipt = await company.BoughtAsync(shop, product, supplier, "60.00", company.TodayPlus(-2));
+        var payment = await company.PaidSupplierAsync(supplier, "60.00", "60.00");
+        var member = await LocationScopeSetup.MemberAsync(host.Harness, company.Client, "Sales");
+        string[] rights = ["inventory.receipt.cancel", .. mayOpen ? ["payments.out"] : Array.Empty<string>()];
+        await LocationScopeSetup.GrantAsync(host.Harness, company.Client, member.Email, rights, "Sales");
+
+        var refused = await ProblemAsync(CancelAsync(member.Browser, receipt), HttpStatusCode.Conflict, "inventory.cancel_paid");
+
+        Assert.Equal(mayOpen, refused.TryGetProperty("payments", out var payments));
+        Assert.Equal(mayOpen, refused.TryGetProperty("paymentCount", out _));
+        if (mayOpen)
+        {
+            Assert.Equal(payment, Assert.Single(payments.EnumerateArray()).GetProperty("id").GetGuid());
+        }
+        else
+        {
+            Assert.DoesNotContain("TO/", refused.GetRawText(), StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public async Task The_refusal_names_at_most_twenty_payments_and_counts_them_all()
+    {
+        await using var company = SalesHarness.OnHost(host.Harness, "cancel-many", "AZ", "AZN", taxId: "1400057421");
+        await company.InitializeAsync();
+        await company.StopVatAsync("2026-01-01");
+        await company.StartedAsync(DateOnly.ParseExact(company.TodayPlus(-10), "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
+        var (shop, product, supplier) = (await company.CreateWarehouseAsync(), await company.CreateProductAsync(vatRate: "18"), await company.SupplierAsync());
+        var receipt = await company.BoughtAsync(shop, product, supplier, "21.00", company.TodayPlus(-2));
+        var paid = new List<Guid>();
+        for (var owed = 21; owed > 0; owed--)
+        {
+            paid.Add(await company.PaidSupplierAsync(supplier, "1.00", $"{owed}.00"));
+        }
+
+        var refused = await ProblemAsync(CancelAsync(company.Client, receipt), HttpStatusCode.Conflict, "inventory.cancel_paid");
+
+        // The oldest is the one left out.
+        Assert.Equal(
+            paid.Skip(1).Reverse(),
+            refused.GetProperty("payments").EnumerateArray().Select(payment => payment.GetProperty("id").GetGuid()));
+        Assert.Equal(21, refused.GetProperty("paymentCount").GetInt32());
+        Assert.EndsWith(" and 1 more.", refused.GetProperty("title").GetString(), StringComparison.Ordinal);
+    }
+
+    private static Task<HttpResponseMessage> CancelAsync(HttpClient browser, Guid receipt) =>
+        SendAsync(browser, $"/api/inventory/receipts/{receipt}/cancel", new { reason = "Wrong supplier" });
+
+    private static Task<Guid> UndoneAsync(SalesHarness company, Guid payment) => MoneyMoveCalls.BookedAsync(
+        company,
+        () => SendAsync(company.Client, $"{SupplierPayments}/{payment}/reverse", new { date = company.Today, reason = "Typed wrong" }));
 
     [Fact]
     public async Task Right_after_the_cancel_the_receipt_is_gone_from_what_the_supplier_is_owed_and_a_payment_on_it_is_refused()

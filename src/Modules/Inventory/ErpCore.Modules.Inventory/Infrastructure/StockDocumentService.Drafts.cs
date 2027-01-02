@@ -357,6 +357,7 @@ internal sealed partial class StockDocumentService
 
         var faults = new List<DraftFault>();
         await CheckDraftHeaderAsync(input, kind, faults, cancellationToken);
+        await CheckDraftDateAsync(input, kind, company.Today, faults, cancellationToken);
         await CheckDraftLinesAsync(input, kind, faults, cancellationToken);
 
         var supplier = await SupplierNameAsync(
@@ -376,7 +377,7 @@ internal sealed partial class StockDocumentService
         return employee.IsFailure
             ? Result.Failure<StockDraftHeader>(employee.Error!)
             : Result.Success(new StockDraftHeader(
-                company.Today,
+                input.DocumentDate ?? company.Today,
                 new WarehouseId(input.WarehouseId),
                 input.TargetWarehouseId is { } target ? new WarehouseId(target) : null,
                 input.SupplierId,
@@ -385,6 +386,32 @@ internal sealed partial class StockDocumentService
                 input.Comment,
                 employee.Value.Id,
                 employee.Value.Name));
+    }
+
+    /// <summary>The date a draft is saved with, held to what a posting would take (ERPCO-1071, decision 94).</summary>
+    private async Task CheckDraftDateAsync(
+        StockDraftInput input, string kind, DateOnly today, List<DraftFault> faults, CancellationToken cancellationToken)
+    {
+        if (input.DocumentDate is not { } chosen)
+        {
+            return;
+        }
+
+        const string Field = "/documentDate";
+        void Fault(Error error) => faults.Add(new DraftFault(Field, "date", error.Message, error.Code));
+
+        if (kind != StockMovementKinds.Receipt)
+        {
+            faults.Add(new DraftFault(Field, "date", "Only a receipt takes a date."));
+        }
+        else if (StockPostingService.DateOutOfRange(chosen, today) is { } outside)
+        {
+            Fault(outside);
+        }
+        else if ((await dataScope.GetAsync(cancellationToken)).DateRefusal(chosen, today, "inventory.date_not_today", Field) is { } notToday)
+        {
+            Fault(notToday);
+        }
     }
 
     private async Task CheckDraftHeaderAsync(

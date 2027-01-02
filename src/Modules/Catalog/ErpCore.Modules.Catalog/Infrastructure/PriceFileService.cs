@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using ErpCore.Infrastructure.Export;
 using ErpCore.Infrastructure.Import;
 using ErpCore.Infrastructure.Tenancy;
@@ -38,22 +39,47 @@ internal sealed partial class PriceFileService(
     /// <summary>How many of the rows of one product a row names.</summary>
     private const int NamedDuplicates = 10;
 
-    public async Task<PriceFileDownload> DownloadAsync(CancellationToken cancellationToken)
+    public async Task<PriceFileParts> PartsAsync(CancellationToken cancellationToken) =>
+        await PartsAsync((await ListsAsync(cancellationToken)).Count, cancellationToken);
+
+    public async Task<Result<PriceFileDownload>> DownloadAsync(int? part, CancellationToken cancellationToken)
     {
         var today = await profiles.TodayAsync(clock, cancellationToken);
         var lists = await ListsAsync(cancellationToken);
         var listIds = lists.Select(list => new PriceListId(list.Id)).ToArray();
-        // A product marked for deletion is left out: a document that names one cannot be posted.
-        var products = await db.Products.AsNoTracking()
-            .Where(product => !product.DeletionMarked)
-            .OrderBy(product => product.Code)
-            .ThenBy(product => product.Id)
+        var listed = Priceable().OrderBy(product => product.Code).ThenBy(product => product.Id);
+        var (skip, take, suffix) = (0, ExportLimits.Rows, string.Empty);
+        if (part is { } asked)
+        {
+            var parts = await PartsAsync(lists.Count, cancellationToken);
+            if (asked < 1 || asked > parts.Files)
+            {
+                var message = $"There is no file {asked}: the products take {parts.Files} file(s) of at most {parts.RowsPerFile} rows.";
+                return Result.Failure<PriceFileDownload>(new Error(
+                    "catalog.price_file.part",
+                    message,
+                    new Dictionary<string, IReadOnlyList<string>> { ["/part"] = [message] },
+                    new Dictionary<string, object?> { ["part"] = asked, ["files"] = parts.Files }));
+            }
+
+            (skip, take, suffix) = ((asked - 1) * parts.RowsPerFile, parts.RowsPerFile, parts.Files > 1 ? $"-{asked}" : string.Empty);
+        }
+
+        var products = await listed
             .Select(product => new { product.Id, product.Code, product.Name })
-            .Take(ExportLimits.Rows)
+            .Skip(skip)
+            .Take(take)
             .ToListAsync(cancellationToken);
+        var items = db.PriceListItems.AsNoTracking()
+            .Where(item => listIds.Contains(item.PriceListId) && item.ValidFrom <= today);
+        if (part is not null)
+        {
+            var ids = products.Select(product => product.Id).ToArray();
+            items = items.Where(item => ids.Contains(item.ProductId));
+        }
+
         // (list, product, date) is unique, so the latest date names exactly one row per list and product.
-        var prices = (await db.PriceListItems.AsNoTracking()
-                .Where(item => listIds.Contains(item.PriceListId) && item.ValidFrom <= today)
+        var prices = (await items
                 .GroupBy(item => new { item.PriceListId, item.ProductId })
                 .Select(items => items.OrderByDescending(item => item.ValidFrom).First())
                 .ToListAsync(cancellationToken))
@@ -76,8 +102,20 @@ internal sealed partial class PriceFileService(
                     : ExportCell.Of(string.Empty)),
             ]),
         ];
-        return new PriceFileDownload(today, new ExportTable("Prices", $"prices-{today:yyyy-MM-dd}", columns, rows, null));
+        return Result.Success(new PriceFileDownload(
+            today, new ExportTable("Prices", $"prices-{today:yyyy-MM-dd}{suffix}", columns, rows, null)));
     }
+
+    /// <summary>A product marked for deletion is left out of the file: a document that names one cannot be posted.</summary>
+    private IQueryable<Product> Priceable() => db.Products.AsNoTracking().Where(product => !product.DeletionMarked);
+
+    /// <summary>One file holds what one document does: so many rows, and so many prices with every cell filled (ERPCO-1118).</summary>
+    private async Task<PriceFileParts> PartsAsync(int lists, CancellationToken cancellationToken) =>
+        new(
+            await Priceable().CountAsync(cancellationToken),
+            Math.Min(
+                PriceSettingService.MaxLines,
+                PriceSettingService.MaxCells / Math.Clamp(lists, 1, PriceSettingService.MaxLists)));
 
     public async Task<Result<PriceFileLoad>> LoadAsync(
         byte[] content, bool isCsv, ImportChoice choice, CancellationToken cancellationToken)
@@ -96,6 +134,10 @@ internal sealed partial class PriceFileService(
 
         var lists = await ListsAsync(cancellationToken);
         var seesCost = await cost.CanReadAsync(cancellationToken);
+        // Never answered: only kept out of what the company remembers.
+        var hiddenCosts = seesCost
+            ? null
+            : await db.PriceLists.AsNoTracking().OnlyCost().Select(list => list.Name).ToListAsync(cancellationToken);
         var memory = await memories.ReadAsync(ImportKinds.Prices, cancellationToken);
         var read = Opened(content, isCsv, choice, lists, memory, sheet =>
         {
@@ -104,7 +146,7 @@ internal sealed partial class PriceFileService(
             return parsed.IsSuccess
                 ? Result.Success((
                     File: parsed.Value with { Remembered = completed.Remembers },
-                    New: PriceFileReader.New(memory, sheet, choice, lists, seesCost)))
+                    New: PriceFileReader.New(memory, sheet, choice, lists, hiddenCosts)))
                 : Result.Failure<(PriceFile File, IReadOnlyList<ImportRemembered> New)>(parsed.Error!);
         });
         if (read.IsFailure)
@@ -121,6 +163,7 @@ internal sealed partial class PriceFileService(
         }
 
         var products = await ResolveAsync(file.Rows, cancellationToken);
+        var size = PriceFileSize.Over(file.Rows);
         var bad = file.Rows.Where(row => row.Errors.Count > 0).ToList();
         if (bad.Count > 0)
         {
@@ -134,11 +177,26 @@ internal sealed partial class PriceFileService(
                         .Select(row => new
                         {
                             row = row.Number,
+                            productCode = ImportCellRules.Typed(row.Code),
+                            productName = row.Name,
                             outcome = "invalid",
                             errors = seesCost ? row.Errors : [.. row.Errors.Select(error => error.WithoutCost())],
                         })
                         .ToList(),
+                    // Said with the rows, so a large file is not corrected first and refused for its size after that.
+                    ["size"] = size,
                 }));
+        }
+
+        if (size is not null)
+        {
+            return Result.Failure<PriceFileLoad>(new Error(
+                "catalog.price_file.too_large",
+                $"The file has {size.Prices} prices in {size.Lists} price columns and {size.Rows} rows; one document holds at most "
+                + $"{size.MaxPrices} prices and {size.MaxLists} price columns, so nothing was loaded. Split the file: "
+                + (size.RowsPerFile is { } fit ? $"at most {fit} rows, or " : string.Empty)
+                + $"at most {size.ListsPerFile} price columns, in each file.",
+                Extensions: new Dictionary<string, object?> { ["size"] = size }));
         }
 
         // Only the columns that hold a price: a download has every price type, and a document takes at most twenty.
@@ -230,7 +288,7 @@ internal sealed partial class PriceFileService(
         var asked = codes.Concat(codes.Where(code => code.StartsWith('\'')).Select(code => code[1..])).Distinct().ToArray();
         var found = await db.Products.AsNoTracking()
             .Where(product => asked.Contains(product.Code))
-            .Select(product => new { product.Id, product.Code, product.DeletionMarked })
+            .Select(product => new { product.Id, product.Code, product.Name, product.DeletionMarked })
             .ToListAsync(cancellationToken);
         var exact = found.ToDictionary(product => product.Code, StringComparer.Ordinal);
         var guarded = found
@@ -263,8 +321,11 @@ internal sealed partial class PriceFileService(
                     null, "catalog.price_file.product_unknown", "The company has no product with this code.",
                     Typed: ImportCellRules.Typed(code),
                     Meant: ImportLostZeros.Meant(code, zeroed.Contains)));
+                continue;
             }
-            else if (product.DeletionMarked)
+
+            row.Name = product.Name;
+            if (product.DeletionMarked)
             {
                 row.Errors.Add(new PriceFileRowError(
                     null, "catalog.price_file.product_marked", "The product is marked for deletion.",
@@ -315,5 +376,38 @@ internal sealed partial class PriceFileService(
     {
         [LoggerMessage(Level = LogLevel.Information, Message = "An uploaded price file could not be read: {ExceptionType}")]
         public static partial void Unreadable(ILogger logger, string exceptionType);
+    }
+}
+
+/// <summary>
+/// How large a file is that one price document cannot hold, and how much of it one file may hold (ERPCO-1102): <c>RowsPerFile</c>
+/// rows with the same price columns, or all its rows with <c>ListsPerFile</c> of them. Fewer rows do not help where the columns
+/// alone are too many.
+/// </summary>
+internal sealed record PriceFileSize(
+    int Rows,
+    int Lists,
+    int Prices,
+    int MaxPrices,
+    int MaxLists,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? RowsPerFile,
+    int ListsPerFile)
+{
+    public static PriceFileSize? Over(IReadOnlyList<PriceFileRow> rows)
+    {
+        var lists = rows.SelectMany(row => row.PriceCells).Distinct().Count();
+        var prices = rows.Sum(row => row.PriceCells.Count);
+        const int maxPrices = PriceSettingService.MaxCells;
+        const int maxLists = PriceSettingService.MaxLists;
+        return prices <= maxPrices && lists <= maxLists
+            ? null
+            : new PriceFileSize(
+                rows.Count,
+                lists,
+                prices,
+                maxPrices,
+                maxLists,
+                lists <= maxLists ? maxPrices / lists : null,
+                Math.Min(maxLists, maxPrices / rows.Count));
     }
 }

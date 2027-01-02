@@ -3,6 +3,7 @@ import { getJson, withQuery } from '../journal/api'
 import type { PeriodRange } from '../journal/period'
 import type { JournalPage } from '../journal/useJournal'
 import { readProblem } from '../metadata/api'
+import type { PaymentMethod } from '../sales/payments'
 
 /* The cash in the tills, and the money the company started with (`/api/payments`). Every amount is a decimal string. */
 
@@ -162,6 +163,56 @@ export const recordOpeningDebts = (lines: OpeningDebtInput[], key: string) =>
 
 export const reverseOpeningDebt = (id: string, reason: string, key: string) =>
   send<OpeningDebt>('POST', `/api/payments/opening-debts/${id}/reverse`, { reason }, key)
+
+/** Money of an old advance that an invoice was paid with, and that was not taken back. */
+export type OpeningAdvanceUse = { id: string; invoiceId: string; invoiceNumber: string; date: string; amount: string }
+
+/** Money of an old advance that was given back to the customer, and whose giving back stands. */
+export type OpeningAdvanceGiveBack = { id: string; date: string; method: PaymentMethod; amount: string; warehouseId: string | null }
+
+/** What a customer had paid in advance before the company started here, for goods not yet delivered. */
+export type OpeningAdvance = {
+  id: string
+  customerId: string
+  customerName: string
+  /** The old document's number, or the words the server puts where the old books have none. */
+  number: string
+  documentDate: string
+  /** The day it is booked on: the start date. */
+  entryDate: string
+  amount: string
+  /** The amount less its uses. */
+  left: string
+  uses: OpeningAdvanceUse[]
+  /** Left out by a server older than this page. */
+  giveBacks?: OpeningAdvanceGiveBack[]
+  currency: string
+  books: 'posted' | 'pending' | 'failed'
+}
+
+export type OpeningAdvanceInput = { customerId: string; amount: string; number?: string; documentDate?: string }
+
+/** The advances that are not taken back, the oldest document first. */
+export const readOpeningAdvances = (signal?: AbortSignal, customerId?: string) =>
+  getJson<{ rows: OpeningAdvance[] }>(withQuery('/api/payments/opening-advances', { customerId }), signal)
+
+/** Gives money of the advance back to its customer. The server dates it; its undo is `reverseAdvance`. */
+export const giveBackOpeningAdvance = (
+  id: string,
+  input: { method: PaymentMethod; amount: string; reason: string; warehouseId?: string },
+  key: string,
+) => send<{ id: string }>('POST', `/api/payments/opening-advances/${encodeURIComponent(id)}/refunds`, input, key)
+
+/** Pays a posted invoice of the advance's own customer. No till and no bank changes; the server dates it. */
+export const payFromOpeningAdvance = (id: string, input: { invoiceId: string; amount: string }, key: string) =>
+  send<{ id: string }>('POST', `/api/payments/opening-advances/${encodeURIComponent(id)}/uses`, input, key)
+
+/** All the lines or none. */
+export const recordOpeningAdvances = (lines: OpeningAdvanceInput[], key: string) =>
+  send<{ rows: OpeningAdvance[] }>('POST', '/api/payments/opening-advances', { lines }, key)
+
+export const reverseOpeningAdvance = (id: string, reason: string, key: string) =>
+  send<OpeningAdvance>('POST', `/api/payments/opening-advances/${id}/reverse`, { reason }, key)
 
 /** Money is moved between the tills and the bank; a card is not a place of its own here. */
 export type MoveMethod = 'cash' | 'bank'

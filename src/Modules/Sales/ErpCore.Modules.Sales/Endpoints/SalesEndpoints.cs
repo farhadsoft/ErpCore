@@ -48,7 +48,7 @@ internal static class SalesEndpoints
             .RequirePermission(SalesPermissions.Read)
             .ScopeFiltered()
             .WithSummary("Lists the sales orders of the company, newest first")
-            .WithDescription("`from` and `to` (yyyy-MM-dd, inclusive) bound the order date; `q` matches the customer name; `status` is `draft` (not marked for deletion), `invoiced` or `marked`; pass the last id of a page as `cursor`. Each order says what is `sold`, `moved` and, with `payments.read`, `paid`, as the read of one order does.");
+            .WithDescription("`from` and `to` (yyyy-MM-dd, inclusive) bound the order date; `q` (at most 200 characters) matches the customer name; `status` is `draft` (not marked for deletion), `invoiced` or `marked`; pass the last id of a page as `cursor`. Each order says what is `sold`, `moved` and, with `payments.read`, `paid`, as the read of one order does.");
 
         group.MapGet("/orders/transferable", async (int? limit, Guid? cursor, ISalesService sales, CancellationToken cancellationToken) =>
                 Results.Ok((await sales.ListTransferableOrdersAsync(limit ?? 50, cursor, cancellationToken)).Select(SalesWire.Response)))
@@ -242,7 +242,7 @@ internal static class SalesEndpoints
             .RequirePermission(SalesPermissions.Read)
             .ScopeFiltered()
             .WithSummary("Lists the invoices and credit notes of the company, newest first")
-            .WithDescription("`status` is `draft` (not marked for deletion), `posted` or `marked`; `from` and `to` (yyyy-MM-dd, inclusive) bound the issue date; `q` matches the number, the printed buyer name, the customer name, the current name of a product on a line or, when it is an amount (`21`, `1 250,40`), the total; `warehouseId` is the issuing warehouse; `correctsInvoiceId` keeps the credit notes of that one invoice (the document structure); pass the last id of a page as `cursor`.");
+            .WithDescription("`status` is `draft` (not marked for deletion), `posted` or `marked`; `from` and `to` (yyyy-MM-dd, inclusive) bound the issue date; `q` (at most 200 characters) matches the number, the printed buyer name, the customer name, the current name of a product on a line or, when it is an amount (`21`, `1 250,40`), the total; `warehouseId` is the issuing warehouse; `correctsInvoiceId` keeps the credit notes of that one invoice (the document structure); pass the last id of a page as `cursor`.");
 
         group.MapGet("/invoices/drafts/count", async (DateOnly? to, ISalesService sales, CancellationToken cancellationToken) =>
             {

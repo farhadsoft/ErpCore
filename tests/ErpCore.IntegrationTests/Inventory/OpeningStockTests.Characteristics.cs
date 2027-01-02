@@ -56,8 +56,44 @@ public sealed partial class OpeningStockTests
             "3|inventory.opening_row_characteristic_required",
             "4|inventory.opening_row_characteristic_not_tracked");
 
+        // A row without its value and without a cost says both, in the check and in the refused load (decision 174).
+        const string NoValueNoCost = ValueHeader + "MAIN,P-1,,3,\n";
+        string[] both = ["inventory.opening_row_characteristic_required", "inventory.opening_row_cost"];
+        var shown = (await LoadedAsync(await CheckFileAsync(NoValueNoCost))).GetProperty("rows")[0];
+        Assert.Equal(both, Texts(shown, "errors", "code"));
+        using var load = await ApplyFileAsync(NoValueNoCost);
+        using var refused = JsonDocument.Parse(await load.Content.ReadAsStringAsync(Ct));
+        Assert.Equal(both, Texts(refused.RootElement.GetProperty("rows")[0], "errors", "code"));
+
         Assert.Empty(await ValuesAsync());
         await AssertNothingPostedAsync(_company);
+    }
+
+    /// <summary>Pieces of another value say nothing about the one the row leaves out, so its missing cost does not wait (decision 174).</summary>
+    [Fact]
+    public async Task A_row_without_its_value_says_its_missing_cost_beside_another_value_s_pieces()
+    {
+        await _company.CreateWarehouseAsync();
+        await KeepValuesAsync(await ProductAsync(_company, "P-1"));
+        await LoadedAsync(await ApplyFileAsync(ValueHeader + "MAIN,P-1,Ag,10,10\n"));
+
+        var row = (await LoadedAsync(await CheckFileAsync(ValueHeader + "MAIN,P-1,,3,\n"))).GetProperty("rows")[0];
+
+        Assert.Equal(["inventory.opening_row_characteristic_required", "inventory.opening_row_cost"], Texts(row, "errors", "code"));
+    }
+
+    /// <summary>Beside pieces without a value no value is booked, whichever the row will name, so it needs no cost.</summary>
+    [Fact]
+    public async Task A_row_without_its_value_needs_no_cost_beside_pieces_that_have_none()
+    {
+        await _company.CreateWarehouseAsync();
+        var product = await ProductAsync(_company, "P-1");
+        await LoadedAsync(await ApplyFileAsync(Header + "MAIN,P-1,10,10\n"));
+        await KeepValuesAsync(product);
+
+        var row = (await LoadedAsync(await CheckFileAsync(ValueHeader + "MAIN,P-1,,3,\n"))).GetProperty("rows")[0];
+
+        Assert.Equal(["inventory.opening_row_characteristic_required"], Texts(row, "errors", "code"));
     }
 
     [Fact]
@@ -93,10 +129,10 @@ public sealed partial class OpeningStockTests
         Assert.Equal(["new", "new"], Texts(preview, "rows", "outcome"));
         Assert.Equal([3m, 2m], Figures(preview, "toAdd"));
 
-        // Ag was loaded before; the new value is asked about too, since its product was.
-        Assert.Equal(
-            [first, first],
-            preview.GetProperty("rows").EnumerateArray().Select(row => row.GetProperty("priorOpening").GetProperty("documentId").GetGuid()));
+        // Ag was loaded before; Boz never was, so there is nothing of it to count again.
+        var rows = preview.GetProperty("rows");
+        Assert.Equal(first, rows[0].GetProperty("priorOpening").GetProperty("documentId").GetGuid());
+        Assert.False(rows[1].TryGetProperty("priorOpening", out _));
         Assert.Equal(1, preview.GetProperty("notInFileCount").GetInt32());
         var left = Assert.Single(preview.GetProperty("notInFile").EnumerateArray());
         Assert.Equal(
@@ -106,6 +142,45 @@ public sealed partial class OpeningStockTests
         await LoadedAsync(await LoadOnAsync(File, later));
 
         Assert.Equal(["-|0", "Ag|8", "Boz|2", "Qara|3"], await ValuePartsAsync(product));
+    }
+
+    [Fact]
+    public async Task The_next_file_of_a_day_adds_another_value_of_a_product_and_asks_nothing()
+    {
+        await _company.CreateWarehouseAsync();
+        var product = await ProductAsync(_company, "P-1");
+        await KeepValuesAsync(product);
+        await LoadedAsync(await ApplyFileAsync(ValueHeader + "MAIN,P-1,Ag,5,10\n"));
+        const string Next = ValueHeader + "MAIN,P-1,Qara,3,10\n";
+
+        var preview = await LoadedAsync(await CheckFileAsync(Next));
+
+        Assert.Equal(["new"], Texts(preview, "rows", "outcome"));
+        Assert.False(preview.GetProperty("rows")[0].TryGetProperty("priorOpening", out _));
+        Assert.Equal(0, preview.GetProperty("notInFileCount").GetInt32());
+
+        await LoadedAsync(await ApplyFileAsync(Next));
+
+        Assert.Equal(["-|0", "Ag|5", "Qara|3"], await ValuePartsAsync(product));
+    }
+
+    [Fact]
+    public async Task A_value_of_a_product_opened_without_one_names_that_opening()
+    {
+        var main = await _company.CreateWarehouseAsync();
+        var product = await ProductAsync(_company, "P-1");
+        var loaded = await LoadedAsync(await ApplyFileAsync(Header + "MAIN,P-1,5,10\n"));
+        var first = loaded.GetProperty("documents")[0].GetProperty("id").GetGuid();
+        await IssueAsync(main, product, "5");
+        await KeepValuesAsync(product);
+        var later = await NextDayAsync();
+
+        var preview = await LoadedAsync(await SendFileAsync(
+            "import", System.Text.Encoding.UTF8.GetBytes(ValueHeader + "MAIN,P-1,Ag,5,10\n"), "text/csv", asOf: later));
+
+        // The five that were sold may have been these.
+        Assert.Equal(["new"], Texts(preview, "rows", "outcome"));
+        Assert.Equal(first, preview.GetProperty("rows")[0].GetProperty("priorOpening").GetProperty("documentId").GetGuid());
     }
 
     [Fact]

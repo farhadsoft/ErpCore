@@ -81,7 +81,7 @@ internal sealed class StockDocument : ITenantOwned
 
     public string? Number { get; private set; }
 
-    /// <summary>The company's date of posting, or the one chosen for a receipt; of a draft, the company's day it was last saved.</summary>
+    /// <summary>The company's date of posting, or the one chosen for a receipt; a draft without a chosen date has the company's day it was last saved.</summary>
     public DateOnly DocumentDate { get; private set; }
 
     public WarehouseId WarehouseId { get; private set; }
@@ -272,7 +272,7 @@ internal sealed class StockDocument : ITenantOwned
 
     private void Take(StockDraftHeader header)
     {
-        DocumentDate = header.SavedOn;
+        DocumentDate = header.Date;
         WarehouseId = header.WarehouseId;
         TargetWarehouseId = header.TargetWarehouseId;
         SupplierId = header.SupplierId;

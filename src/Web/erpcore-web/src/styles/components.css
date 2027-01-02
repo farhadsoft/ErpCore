@@ -2314,6 +2314,28 @@ fieldset.form-body {
   flex-basis: 100%;
 }
 
+.series-field [role='option'] {
+  color: var(--ink);
+}
+
+/* Holds less than the line asks for: dimmed, never hidden. */
+.series-field [role='option'][data-short] {
+  color: var(--ink-3);
+}
+
+.series-taken {
+  display: block;
+  font-size: var(--text-13);
+}
+
+/* What is left of the chosen series, and the other lines that name it. */
+.series-left {
+  display: flex;
+  flex-basis: 100%;
+  flex-wrap: wrap;
+  gap: 0 var(--space-2);
+}
+
 .series-text {
   display: block;
   font-size: var(--text-13);
@@ -3148,12 +3170,14 @@ td .line-stock {
 .header-pick {
   margin: 0 0 var(--space-2);
   border: 1px solid var(--rule);
+  background: var(--surface);
   overflow-x: auto;
   font-size: var(--text-13);
 }
 
-.header-pick p {
-  margin: var(--space-2);
+.header-pick-hint {
+  margin: var(--space-2) 0;
+  font-size: var(--text-13);
 }
 
 .header-pick td {
@@ -3162,6 +3186,13 @@ td .line-stock {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* The buttons and row numbers stay while the file's columns scroll sideways. */
+.header-pick td:first-child {
+  position: sticky;
+  inset-inline-start: 0;
+  background: var(--surface);
 }
 
 .header-pick label {
@@ -3181,6 +3212,12 @@ td .line-stock {
 
 .check.total-rows {
   margin: var(--space-3) 0;
+}
+
+/* A part of a screen folded into its heading line (ERPCO-1101). */
+.opening-help > summary {
+  cursor: pointer;
+  padding-block: var(--space-3);
 }
 
 .left-out {
@@ -3917,7 +3954,8 @@ td .line-stock {
   margin-block-start: var(--space-4);
 }
 
-.opening-debts .opening-heading {
+.opening-debts .opening-heading,
+.opening-suppliers .opening-heading {
   max-inline-size: none;
 }
 
@@ -3956,6 +3994,31 @@ td .line-stock {
 /* Taking money and reversing are two different actions: they do not touch each other. */
 .opening-debts td > .journal-button + .journal-button {
   margin-inline-start: var(--space-2);
+}
+
+/* The invoices an old advance paid: one line each, with the button that takes the money back. */
+.advance-uses {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.advance-uses li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+}
+
+.advance-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+}
+
+/* What is left of an old advance stands on a line of its own under the debt, which it does not lower. */
+.customer-debt-advance {
+  flex-basis: 100%;
 }
 
 /* The old debts on a customer's card: what is left stands at the end of the title line. */

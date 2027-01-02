@@ -11,7 +11,7 @@ import { useRecordSummaries } from '../metadata/useRecordNames'
 import type { ActionKeys } from '../sales/actionKeys'
 import { listWarehouses, type WarehouseName } from '../sales/api'
 import { getOrder, invoiceOrder, type OrderDetail, type OrderInvoice, type OrderLine, type SellLine } from '../sales/orders'
-import { NO_SERIES, type SeriesValue } from '../series/series'
+import { NO_SERIES, takenElsewhere, type SeriesValue } from '../series/series'
 import { SeriesField } from '../series/SeriesField'
 import { useSeries } from '../series/useSeries'
 import { getCompany } from '../settings/api'
@@ -368,7 +368,7 @@ export function InvoiceFromOrderDialog({ order, keys, onOpenInvoice, onReread, o
         return
       }
     }
-    // The window shows no line numbers, so the goods name each line, and a click goes to it (decision 174).
+    // The goods name each line, and a click goes to it (decision 174).
     const several = priceLines(cause)
     if (several) {
       setRefusedLines(new Set(pointed))
@@ -384,7 +384,7 @@ export function InvoiceFromOrderDialog({ order, keys, onOpenInvoice, onReread, o
     setRefusedLines(new Set(pointed))
     setListed(cause.shortage?.all?.map((short) => (short.line === undefined ? undefined : sent[short.line]?.orderLineId)) ?? [])
     const said = reason(cause)
-    // The server counts lines of the request; the window shows no numbers, so the goods name the line (decision 174).
+    // The server counts lines of the request, which are not the window's, so the goods name the line (decision 174).
     const refusedRow = lines.find((shown) => shown.id === line)
     // Several short lines are listed, each naming its own goods.
     failed(
@@ -507,7 +507,7 @@ export function InvoiceFromOrderDialog({ order, keys, onOpenInvoice, onReread, o
                 <th scope="col">{t('order.sell.col.now')}</th>
               </tr>
             </thead>
-            {lines.map((line) => {
+            {lines.map((line, position) => {
               const ticked = line.sellable && !cleared.has(line.id)
               const was = changed?.was[line.id]
               const note = wrong[line.id]
@@ -534,6 +534,7 @@ export function InvoiceFromOrderDialog({ order, keys, onOpenInvoice, onReread, o
                       )}
                     </td>
                     <td className="sell-product">
+                      <span className="sell-number">{position + 1}.</span>
                       <span>{nameOf(line)}</span>
                       {code && <span className="muted">{code}</span>}
                       {line.sellable && book.get(line.productId) && (
@@ -543,6 +544,16 @@ export function InvoiceFromOrderDialog({ order, keys, onOpenInvoice, onReread, o
                           warehouseId={warehouseId}
                           unit={line.unitCode ?? undefined}
                           value={seriesOf(line)}
+                          needed={sell(line)}
+                          // An unticked line takes nothing.
+                          taken={takenElsewhere(
+                            lines.map((one) => ({
+                              productId: one.productId,
+                              seriesId: one.sellable && !cleared.has(one.id) ? seriesOf(one).id : undefined,
+                              quantity: sell(one),
+                            })),
+                            position,
+                          )}
                           ariaLabel={`${t('series.label')}: ${nameOf(line)}`}
                           disabled={busy}
                           note={ticked && unchosen.has(line.id) && !seriesOf(line).id ? t('series.missing') : null}

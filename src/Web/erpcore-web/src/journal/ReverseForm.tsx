@@ -30,6 +30,8 @@ const STALE = [
   'payments.opening_debt_reversed',
   'payments.opening_debt_not_booked',
   'payments.opening_debt_has_payments',
+  'payments.opening_advance_not_found',
+  'payments.opening_advance_in_use',
   'payments.advance_not_found',
   'payments.move_not_found',
   'payments.supplier_payment_not_found',

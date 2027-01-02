@@ -13,6 +13,8 @@ export type PriceRow = {
   /** `''` until a product is chosen. */
   productId: string
   name: string
+  /** The product's code, which the search over the lines also finds. */
+  code?: string
   unit: string
   /** The new price per price type, as typed; an empty or missing one changes nothing. */
   cells: Record<string, string>
@@ -34,6 +36,7 @@ export function rowsOf(document: PriceDocument, newKey: () => string): PriceRow[
     key: newKey(),
     productId: line.productId,
     name: line.name || line.code,
+    code: line.code,
     unit: line.unitCode,
     cells: Object.fromEntries(line.cells.map((cell) => [cell.priceListId, cell.newUnitPrice ?? ''])),
   }))
@@ -82,6 +85,7 @@ export function addProducts(rows: PriceRow[], products: FillProduct[], newKey: (
       key: newKey(),
       productId: product.productId,
       name: product.name || product.code,
+      code: product.code,
       unit: product.unitCode,
       cells: {},
     }))

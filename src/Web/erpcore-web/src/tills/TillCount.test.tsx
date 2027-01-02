@@ -234,6 +234,7 @@ describe('counting a till the program has below zero', () => {
     await waitFor(() => expect(within(owner).getByLabelText<HTMLInputElement>(az['payment.date']).value).toBe(TODAY))
     expect(within(owner).getByLabelText<HTMLInputElement>(az['payment.amount']).value).toBe('')
     fireEvent.click(within(owner).getByRole('button', { name: /^Yazılmamış: 255,00/ }))
+    const returned = new Promise((resolve) => window.addEventListener('popstate', resolve, { once: true }))
     fireEvent.submit(owner.querySelector('form')!)
 
     await screen.findByText(/^Sahibkarın pulu qeydə alındı: 255,00/, { exact: false })
@@ -243,6 +244,56 @@ describe('counting a till the program has below zero', () => {
     expect(sent).toHaveLength(2)
     expect(screen.queryByRole('button', { name: az['supplierPayments.pay.ask.owner'] })).toBeNull()
     await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText(az['tillCount.reason'])))
+    // The window gave its history entry back: one Back now leaves the count.
+    await returned
+    window.history.back()
+    await waitFor(() => expect(screen.queryByText('Gənclik · 25.12.2026')).toBeNull())
+  })
+
+  it('keeps the count when the phone Back closed the window before its save was answered', async () => {
+    let answer = () => {}
+    const late = new Promise<Response>((resolve) => (answer = () => resolve(json(ownerMoney('1', { amount: '255.00' }), 201))))
+    const { sent } = serveCounts((write) =>
+      // The stub's fetch is async, so a promise here is the answer that has not come yet.
+      write.path.endsWith('/owner-money') ? (late as unknown as Response) : json(below(), 201),
+    )
+    open('payments.write')
+    await startCounting()
+    compare('0')
+    await screen.findByText(az['tillCount.unrecorded'])
+    fireEvent.click(button(az['supplierPayments.pay.ask.owner']))
+    const owner = await screen.findByRole('dialog', { name: az['ownerMoney.title'] })
+    await waitFor(() => expect(within(owner).getByLabelText<HTMLInputElement>(az['payment.date']).value).toBe(TODAY))
+    fireEvent.click(within(owner).getByRole('button', { name: /^Yazılmamış: 255,00/ }))
+    fireEvent.submit(owner.querySelector('form')!)
+    await waitFor(() => expect(sent).toHaveLength(2))
+    window.history.back()
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+
+    const stepped = vi.spyOn(window.history, 'back')
+    answer()
+    await screen.findByText(/^Sahibkarın pulu qeydə alındı: 255,00/, { exact: false })
+    expect(stepped).not.toHaveBeenCalled()
+    stepped.mockRestore()
+    expect(screen.getByText('Gənclik · 25.12.2026')).toBeTruthy()
+  })
+
+  it("closes only the owner's window on the phone's Back, and the count on the next one", async () => {
+    serveCounts(() => json(below(), 201))
+    open('payments.write')
+    await startCounting()
+    compare('0')
+    await screen.findByText(az['tillCount.unrecorded'])
+    fireEvent.click(button(az['supplierPayments.pay.ask.owner']))
+    await screen.findByRole('dialog', { name: az['ownerMoney.title'] })
+
+    window.history.back()
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(screen.getByText('Gənclik · 25.12.2026')).toBeTruthy()
+    expect(screen.getByLabelText(az['tillCount.reason'])).toBeTruthy()
+
+    window.history.back()
+    await waitFor(() => expect(screen.queryByText('Gənclik · 25.12.2026')).toBeNull())
   })
 
   it('tells a member without the right to say so to the manager, and offers no button', async () => {

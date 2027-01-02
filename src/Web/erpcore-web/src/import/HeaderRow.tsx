@@ -38,36 +38,39 @@ export function HeaderRow({
         </button>
       </p>
       {open && (
-        <div className="header-pick">
-          <p className="muted">{text('columnMatch.header.hint')}</p>
-          <table aria-label={text('columnMatch.header.pick')}>
-            <tbody>
-              {look.firstRows.map(({ row, cells }) => (
-                <tr key={row} className={row === chosen ? 'chosen' : row < chosen ? 'above' : undefined}>
-                  <td>
-                    <label>
-                      <input
-                        type="radio"
-                        name={group}
-                        aria-label={[text('columnMatch.header.number', { row }), ...cells.filter(Boolean)].join(' ')}
-                        checked={row === chosen}
-                        // An empty row names no column.
-                        disabled={disabled || !cells.some(Boolean)}
-                        onChange={() => onPick(row)}
-                      />
-                      {row}
-                    </label>
-                  </td>
-                  {Array.from({ length: width }, (_, index) => (
-                    <td key={index} title={cells[index] ?? undefined}>
-                      {cells[index]}
+        <>
+          {/* Outside the box that scrolls sideways: on a phone a swipe must not take the sentence away. */}
+          <p className="muted header-pick-hint">{text('columnMatch.header.hint')}</p>
+          <div className="header-pick">
+            <table aria-label={text('columnMatch.header.pick')}>
+              <tbody>
+                {look.firstRows.map(({ row, cells }) => (
+                  <tr key={row} className={row === chosen ? 'chosen' : row < chosen ? 'above' : undefined}>
+                    <td>
+                      <label>
+                        <input
+                          type="radio"
+                          name={group}
+                          aria-label={[text('columnMatch.header.number', { row }), ...cells.filter(Boolean)].join(' ')}
+                          checked={row === chosen}
+                          // An empty row names no column.
+                          disabled={disabled || !cells.some(Boolean)}
+                          onChange={() => onPick(row)}
+                        />
+                        {row}
+                      </label>
                     </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+                    {Array.from({ length: width }, (_, index) => (
+                      <td key={index} title={cells[index] ?? undefined}>
+                        {cells[index]}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
       )}
       {failed && (
         <p role="alert" className="error">

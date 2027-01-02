@@ -44,6 +44,9 @@ type Chosen = ImportUpload & { name: string; match?: Match }
 const hasUnknownWord = (report: ImportReport) =>
   report.rows.some((row) => row.errors.some((error) => error.typed && error.allowed?.length))
 
+/** How many rows of the file were read: those of one party are answered as one. */
+const rowsRead = (report: ImportReport) => report.rows.reduce((sum, row) => sum + 1 + (row.repeats ?? 0), 0)
+
 type Step =
   | { at: 'choose'; name?: string; refusal?: unknown; fault?: MessageKey }
   | { at: 'checking'; name: string }
@@ -99,12 +102,15 @@ export function RecordImport({
   entity,
   definition,
   back = 'import.back',
+  debtFile,
   onClose,
 }: {
   entity: ImportEntity
   definition: EntityDefinition
   /** Where the button after a load leads. */
   back?: MessageKey
+  /** The file of debts this was opened from: it is checked at once, and rows of one party are one card (decision 226). */
+  debtFile?: ImportUpload & { name: string }
   /** `wrote` says the list may have new records. */
   onClose: (wrote: boolean) => void
 }) {
@@ -112,19 +118,19 @@ export function RecordImport({
   const format = useDisplayFormat()
   const { shown: onScreen } = useWindowState()
   const { refused } = useImportText(entity, definition)
-  const [step, setStep] = useState<Step>({ at: 'choose' })
+  const [step, setStep] = useState<Step>(debtFile ? { at: 'checking', name: debtFile.name } : { at: 'choose' })
   const [asking, setAsking] = useState(false)
   const [templateFailure, setTemplateFailure] = useState<unknown>(null)
   const wrote = useRef(false)
   const checking = useRef<AbortController | null>(null)
   const picker = useRef<HTMLInputElement>(null)
   const loading = step.at === 'loading'
+  const repeats = debtFile !== undefined
   const matchText = useColumnMatchText()
   const language = intl.locale.split('-')[0]
 
   // Closing the app or the company while rows are being written would hide how far it came.
   useUnsavedChanges(loading)
-  useEffect(() => () => checking.current?.abort(), [])
 
   const text = (key: MessageKey, values?: Record<string, string | number>) => intl.formatMessage(message(key), values)
   const number = (value: number) => formatQuantity(String(value), format)
@@ -136,13 +142,17 @@ export function RecordImport({
       .catch(() => null)
 
   async function check(file: Chosen) {
+    setStep({ at: 'checking', name: file.name })
+    await read(file)
+  }
+
+  async function read(file: Chosen) {
     checking.current?.abort()
     const abort = new AbortController()
     checking.current = abort
-    setStep({ at: 'checking', name: file.name })
     const { match } = file
     try {
-      const report = await sendImportFile(entity, file, false, abort.signal, match && choiceOf(match))
+      const report = await sendImportFile(entity, file, false, abort.signal, match && choiceOf(match), repeats)
       // Words nothing explains are asked once; after that the rows say which are left.
       if (!match && hasUnknownWord(report)) {
         const found = await look(file, abort.signal)
@@ -170,6 +180,14 @@ export function RecordImport({
       setStep({ at: 'choose', name: file.name, refusal: cause })
     }
   }
+
+  useEffect(() => {
+    // Only the file goes on: what was said about its columns was said of debts.
+    if (debtFile) void read({ name: debtFile.name, type: debtFile.type, bytes: debtFile.bytes })
+    return () => checking.current?.abort()
+    // The file it was opened with is checked once.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   /** From the checked file back to its columns. */
   async function changeColumns(file: Chosen, report: ImportReport) {
@@ -212,7 +230,7 @@ export function RecordImport({
     setAsking(false)
     setStep({ at: 'loading', file, report })
     try {
-      const done = await sendImportFile(entity, file, true, undefined, file.match && choiceOf(file.match))
+      const done = await sendImportFile(entity, file, true, undefined, file.match && choiceOf(file.match), repeats)
       wrote.current = true
       setStep({ at: 'done', name: file.name, report: done })
     } catch (cause) {
@@ -396,7 +414,7 @@ export function RecordImport({
 
                 {(step.at === 'preview' || step.at === 'loading') && (
                   <>
-                    {fileLine(step.file.name, step.report.rows.length)}
+                    {fileLine(step.file.name, rowsRead(step.report))}
                     {step.at === 'loading' && (
                       <p role="status" className="import-busy">
                         {text('import.loading')}
@@ -409,7 +427,7 @@ export function RecordImport({
                       {warned > 0 && (
                         <p role="status" className="import-warned">
                           <WarningIcon />
-                          {text('import.banner.warned', { count: number(warned) })}
+                          {text(entity === 'product' ? 'import.banner.warned' : 'import.banner.warnedParty', { count: number(warned) })}
                         </p>
                       )}
                     </ImportTable>
@@ -419,7 +437,7 @@ export function RecordImport({
                 {step.at === 'done' && (
                   <>
                     <h3>{text('import.done')}</h3>
-                    {fileLine(step.name, step.report.rows.length)}
+                    {fileLine(step.name, rowsRead(step.report))}
                     <ImportTable entity={entity} definition={definition} report={step.report} loaded>
                       {debtsElsewhere}
                       <LeftOut headerRow={step.report.headerRow} totals={step.report.totals} remembered={step.report.remembered} />
@@ -492,7 +510,7 @@ export function RecordImport({
             [text('import.detail.role'), joining > 0 ? number(joining) : null],
             [text('import.detail.skip'), number(step.report.counts.existing ?? 0)],
             [text('import.detail.leftOut'), leftOutCount(step.report) > 0 ? number(leftOutCount(step.report)) : null],
-            [text('import.detail.warned'), warned > 0 ? number(warned) : null],
+            [text(entity === 'product' ? 'import.detail.warned' : 'import.detail.warnedParty'), warned > 0 ? number(warned) : null],
           ]}
           message={text(joining > 0 ? 'import.confirm.onlyRole' : 'import.confirm.unchanged')}
           confirmLabel={text('journal.confirm.yes')}

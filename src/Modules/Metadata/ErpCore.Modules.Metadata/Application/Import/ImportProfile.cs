@@ -28,6 +28,12 @@ internal sealed record ImportProfile(
     public IReadOnlyDictionary<string, IReadOnlyDictionary<string, IReadOnlyList<string>>> ChoiceWords { get; init; } =
         new Dictionary<string, IReadOnlyDictionary<string, IReadOnlyList<string>>>();
 
+    /// <summary>
+    /// Fields only a file has, as a definition writes them: the record's own form and API keep them elsewhere. A name holds an
+    /// underscore and no <c>x_</c> in front, so that it is never the name of a company's own field.
+    /// </summary>
+    public IReadOnlyList<JsonObject> FileOnly { get; init; } = [];
+
     /// <summary>The largest upload; <see cref="Limits"/> bounds what it unpacks to.</summary>
     public const int MaxBytes = 2 * 1024 * 1024;
 
@@ -37,6 +43,9 @@ internal sealed record ImportProfile(
         CellLength: 1_000,
         ZipEntries: 200,
         UnpackedBytes: 5 * 1024 * 1024);
+
+    /// <summary>The product's mark "Kept by series" (ERPCO-1099); its card sets it through a route of its own.</summary>
+    public const string KeptBySeries = "kept_by_series";
 
     private static readonly ImportProfile Product = new(
         "product",
@@ -60,7 +69,29 @@ internal sealed record ImportProfile(
                 "Grupa towarowa", "Nazwa grupy", "Kategoria",
             ],
             ["unit"] = ImportWords.Unit,
+            [KeptBySeries] =
+            [
+                "Seriya uçotu", "Seriya ilə uçot", "Seriyalar üzrə uçot", "Series tracking", "Tracked by series", "Batch tracking",
+                "Облік по серіях", "Ведеться за серіями", "Учет по сериям", "Учёт по сериям", "Ведется по сериям",
+                "Ewidencja według serii", "Według serii",
+            ],
         },
+        FileOnly =
+        [
+            new JsonObject
+            {
+                ["name"] = KeptBySeries,
+                ["type"] = "boolean",
+                ["label"] = new JsonObject
+                {
+                    ["en"] = "Kept by series",
+                    ["az"] = "Seriya üzrə uçot",
+                    ["uk"] = "Облік за серіями",
+                    ["pl"] = "Prowadzony według serii",
+                    ["de"] = "Nach Serien geführt",
+                },
+            },
+        ],
         ChoiceWords = new Dictionary<string, IReadOnlyDictionary<string, IReadOnlyList<string>>>(StringComparer.Ordinal)
         {
             ["unit"] = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal)
@@ -75,6 +106,9 @@ internal sealed record ImportProfile(
                 ["DAY"] = ["дн", "dn"],
                 ["SET"] = ["dəst", "dest", "komplekt", "kompl", "компл", "комплект", "kpl"],
                 ["KMT"] = ["km", "км", "километр"],
+                ["XBX"] = ["box", "qutu", "qut", "bx", "boxes", "кор", "короб", "pud"],
+                ["XPK"] = ["pack", "paket", "pck", "pkt", "pk", "packet", "package", "уп", "упак", "упаков", "пачка", "пакет", "op", "opak"],
+                ["XRO"] = ["roll", "rolls", "rul", "rulon", "рул", "рулон", "rol", "rolka"],
             },
         },
     };
@@ -143,7 +177,7 @@ internal sealed record ImportProfile(
         _ => null,
     };
 
-    /// <summary>A copy of <paramref name="definition"/> in which every <see cref="Needed"/> field is required.</summary>
+    /// <summary>A copy of <paramref name="definition"/> in which every <see cref="Needed"/> field is required, with the <see cref="FileOnly"/> ones last.</summary>
     public JsonObject Require(JsonObject definition)
     {
         ArgumentNullException.ThrowIfNull(definition);
@@ -151,6 +185,11 @@ internal sealed record ImportProfile(
         foreach (var field in copy["fields"]!.AsArray().OfType<JsonObject>().Where(field => Needed.Contains(field["name"]!.GetValue<string>())))
         {
             field["required"] = true;
+        }
+
+        foreach (var field in FileOnly)
+        {
+            copy["fields"]!.AsArray().Add(field.DeepClone());
         }
 
         return copy;

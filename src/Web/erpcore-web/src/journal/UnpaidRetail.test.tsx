@@ -44,14 +44,14 @@ function api(unpaid: object = ONE, failures = 0) {
           people: [],
           rows: [],
           otherDate: [],
-          paidFromAdvances: { total: '0.00', orders: [] },
+          paidFromAdvances: { total: '0.00', orders: [], openingAdvances: [] },
         })
       if (url.pathname === '/api/inventory/warehouses')
         return json([
           { id: 'w-1', name: 'Gənclik', isActive: true },
           { id: 'w-2', name: 'Nizami', isActive: true },
         ])
-      if (url.pathname === '/api/reporting/receivables') return json({ rows: [], totals: zero })
+      if (url.pathname === '/api/reporting/receivables') return json({ rows: [], totals: zero, oldAdvances: { total: '0.00', rows: [] } })
       return json({})
     }),
   )

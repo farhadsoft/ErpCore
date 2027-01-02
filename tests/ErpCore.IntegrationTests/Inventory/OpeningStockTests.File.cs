@@ -121,6 +121,19 @@ public sealed partial class OpeningStockTests
         Assert.Equal("total 1, new 1, existing 0, empty 0, invalid 0, rounded 1, notBooked 0", Counts(reloaded));
     }
 
+    /// <summary>A wrong row is compared with the book too: pieces that are there already need no cost.</summary>
+    [Fact]
+    public async Task A_wrong_row_is_not_told_to_have_a_cost_for_pieces_the_book_holds()
+    {
+        await _company.CreateWarehouseAsync();
+        await ProductAsync(_company, "P-1");
+        await LoadedAsync(await ApplyFileAsync(Header + "MAIN,P-1,5,10\n"));
+
+        var row = (await LoadedAsync(await CheckFileAsync(Header + "MAIN,P-1,5,\nMAIN,P-1,5,10\n"))).GetProperty("rows")[0];
+
+        Assert.Equal(["metadata.import_duplicate_row"], Texts(row, "errors", "code"));
+    }
+
     /// <summary>What happened on the file's date or later is not in the book it is compared with.</summary>
     [Fact]
     public async Task A_file_loaded_again_after_sales_is_compared_with_the_start_of_its_day()
@@ -435,6 +448,22 @@ public sealed partial class OpeningStockTests
         Assert.Equal(["MAIN|1|50.00"], preview.GetProperty("warehouses").EnumerateArray().Select(Summary));
         var load = await LoadedAsync(await SendFileAsync("import/apply", corrected, "text/csv"));
         Assert.Equal(["MAIN|1|50.00"], load.GetProperty("documents").EnumerateArray().Select(Summary));
+    }
+
+    /// <summary>A batch column left out before series were on is asked about again, not silently dropped (ERPCO-1098).</summary>
+    [Fact]
+    public async Task A_column_left_out_while_series_were_off_is_asked_about_again()
+    {
+        await _company.CreateWarehouseAsync();
+        await ProductAsync(_company, "P-1");
+        var file = Encoding.UTF8.GetBytes("Anbar,Kod,Qalıq,Maya dəyəri (ƏDV-siz),Lot\nMAIN,P-1,5,10,L-1\n");
+        await LoadedAsync(await SendFileAsync("import", file, "text/csv", more: "&columns=5:-"));
+        Assert.Equal(HttpStatusCode.OK, (await _company.PutJsonAsync(
+            "/api/inventory/settings", new { allowNegativeStock = false, useCharacteristics = true })).StatusCode);
+
+        var next = await (await SendFileAsync("import", file, "text/csv")).Content.ReadAsStringAsync(Ct);
+
+        Assert.Contains("metadata.import_header_invalid", next, StringComparison.Ordinal);
     }
 
     /// <summary>The stock report of another program (ERPCO-995): the total is not stock, and the rows keep the file's own numbers.</summary>

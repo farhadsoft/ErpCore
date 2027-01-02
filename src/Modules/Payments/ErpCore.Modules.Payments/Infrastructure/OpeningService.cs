@@ -49,7 +49,7 @@ internal sealed class OpeningService(
 
     private static readonly Error StartInUse = new(
         "payments.start_date_in_use",
-        "Opening money, old debts of customers or opening debts to suppliers rely on this date. Reverse them first.");
+        "Opening money, old debts or old advances of customers, or opening debts to suppliers rely on this date. Reverse them first.");
 
     private static readonly Error NotInTheBooks = new(
         "payments.original_not_booked",
@@ -120,9 +120,10 @@ internal sealed class OpeningService(
         }
 
         // The bank and the cash of no shop are dated the company's day; a till only not before it.
-        // An old debt of a customer and an opening debt to a supplier are dated the company's day itself, so they hold the date in both directions.
+        // An old debt or advance of a customer and an opening debt to a supplier are dated the company's day itself, so they hold the date in both directions.
         if (await db.StandingOpenings().AnyAsync(opening => opening.WarehouseId == null || opening.Date < start, cancellationToken)
             || await db.StandingDebts().AnyAsync(cancellationToken)
+            || await db.StandingOpeningAdvances().AnyAsync(cancellationToken)
             || await db.StandingSupplierDebts().AnyAsync(cancellationToken))
         {
             return Result.Failure<DateOnly>(StartInUse);

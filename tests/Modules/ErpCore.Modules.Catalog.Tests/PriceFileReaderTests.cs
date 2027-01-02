@@ -21,11 +21,14 @@ public sealed class PriceFileReaderTests
     [InlineData("Alış qiyməti", false, 0)]
     [InlineData("Alış qiyməti", true, 1)]
     [InlineData("Etiket", false, 1)]
+    [InlineData("Tədarük", false, 0)]
+    [InlineData("TƏDARÜK ", false, 0)]
+    [InlineData("Tədarük", true, 1)]
     public void A_caller_without_the_cost_right_does_not_say_what_a_purchase_price_is(string header, bool seesCost, int kept)
     {
         var sheet = ImportFileReader.ReadCsv(Encoding.UTF8.GetBytes($"Kod,{header}\nP-1,5\n"), PriceFileReader.Limits).Value;
 
-        var choices = PriceFileReader.New(ImportMemory.Empty, sheet, ImportChoice.Parse("2:Ad", null).Value, [], seesCost);
+        var choices = PriceFileReader.New(ImportMemory.Empty, sheet, ImportChoice.Parse("2:Ad", null).Value, [], seesCost ? null : ["Tədarük"]);
 
         Assert.Equal(kept, choices.Count);
     }

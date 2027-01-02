@@ -96,6 +96,22 @@ public sealed class ImportFieldsTests
         Assert.Equal("Vahid", fields.HeaderOf(Field(fields, "unit"), "az"));
     }
 
+    /// <summary>The mark is no field of a product's definition, so the record API goes on refusing it; only a file has the column.</summary>
+    [Fact]
+    public void A_product_file_has_the_series_mark_as_its_last_column_and_the_definition_has_not()
+    {
+        var definition = BaseDefinitions.Find("product")!.Node;
+        var fields = Product();
+
+        Assert.DoesNotContain(definition["fields"]!.AsArray(), field => (string?)field!["name"] == ImportProfile.KeptBySeries);
+        Assert.Equal(ImportProfile.KeptBySeries, fields.Loadable.Last().Name);
+        Assert.False(fields.RowNeeds(fields.Loadable.Last()));
+        Assert.Equal(
+            ["code", "name", ImportProfile.KeptBySeries],
+            Bound(fields, "Kod", "Ad", "Seriya üzrə uçot"));
+        Assert.Equal(["code", "name", ImportProfile.KeptBySeries], Bound(fields, "Код", "Назва", "Учет по сериям"));
+    }
+
     /// <summary>No word means two columns, or two units.</summary>
     [Theory]
     [InlineData("product")]
@@ -104,7 +120,7 @@ public sealed class ImportFieldsTests
     public void Every_word_of_another_program_means_one_thing(string entity)
     {
         var profile = ImportProfile.Find(entity)!;
-        var fields = new ImportFields((JsonObject)BaseDefinitions.Find(entity)!.Node.DeepClone(), profile);
+        var fields = new ImportFields(profile.Require((JsonObject)BaseDefinitions.Find(entity)!.Node), profile);
         ImportName[] names = [.. fields.All.Select(field => new ImportName(field.Name, field.Labels) { Others = profile.ColumnWords.GetValueOrDefault(field.Name) ?? [] })];
 
         Assert.All(names, name => Assert.All(name.Others, word => Assert.Equal([name.Name], ImportName.Find(word, names))));
@@ -205,6 +221,13 @@ public sealed class ImportFieldsTests
     [InlineData("Bəli", true)]
     [InlineData("YES", true)]
     [InlineData("1", true)]
+    [InlineData("BƏLİ", true)]
+    [InlineData("Так", true)]
+    [InlineData("tak", true)]
+    [InlineData("да", true)]
+    [InlineData("ні", false)]
+    [InlineData("Nie", false)]
+    [InlineData("нет", false)]
     [InlineData("xeyr", false)]
     [InlineData("0", false)]
     public void Yes_and_no_are_read(string typed, bool expected) => Assert.Equal(expected, (bool?)Read("boolean", typed).Value);
@@ -230,7 +253,36 @@ public sealed class ImportFieldsTests
     // An hour in Ukrainian and a year in Russian; a gram and a Polish quintal.
     [InlineData("год", "год")]
     [InlineData("q", "q")]
-    [InlineData("qutu", "qutu")]
+    [InlineData("qutu", "XBX")]
+    [InlineData("Qutu.", "XBX")]
+    [InlineData("box", "XBX")]
+    [InlineData("кор.", "XBX")]
+    [InlineData("коробка", "XBX")]
+    [InlineData("paket", "XPK")]
+    [InlineData("PAKET", "XPK")]
+    [InlineData("pack", "XPK")]
+    [InlineData("уп.", "XPK")]
+    [InlineData("упаковка", "XPK")]
+    [InlineData("упаков", "XPK")]
+    [InlineData("упаков.", "XPK")]
+    [InlineData("рул.", "XRO")]
+    [InlineData("рулон", "XRO")]
+    [InlineData("rulon", "XRO")]
+    [InlineData("Roll", "XRO")]
+    [InlineData("rolka", "XRO")]
+    [InlineData("opakowanie", "XPK")]
+    // The short words an invoice prints are read back.
+    [InlineData("pud.", "XBX")]
+    [InlineData("opak.", "XPK")]
+    [InlineData("Pck.", "XPK")]
+    // A dot after the whole word does no harm.
+    [InlineData("Box.", "XBX")]
+    [InlineData("Paket.", "XPK")]
+    [InlineData("Pack.", "XPK")]
+    [InlineData("xbx", "XBX")]
+    // A carton and a crate have codes of their own, so they are not guessed to be a box.
+    [InlineData("karton", "karton")]
+    [InlineData("ящик", "ящик")]
     [InlineData(".", ".")]
     public void A_choice_is_its_value_or_its_label(string typed, string expected) =>
         Assert.Equal(expected, (string?)ImportCells.Read(Field(Product(), "unit"), new ImportCell(ImportCellKind.Text, typed), Manat).Value);

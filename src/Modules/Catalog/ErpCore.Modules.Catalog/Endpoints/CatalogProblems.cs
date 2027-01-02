@@ -28,7 +28,7 @@ internal static class CatalogProblems
                 or "catalog.price_setting.price_changed_later" or "catalog.price_setting.already_set" or "catalog.price_setting.in_use" or "numbering.format_stale" or "catalog.code_series_exhausted"
                 or "metadata.import_running" or "metadata.import_busy" => StatusCodes.Status409Conflict,
             "catalog.vat_default_must_be_enabled" or "catalog.price_setting.invalid" or "catalog.price_date_past" or "catalog.group_cycle" or "catalog.group_too_deep"
-                or "catalog.characteristics_not_tracked" or "catalog.kind_tracks_characteristic" or "catalog.price_file.no_prices" or "metadata.import_rows_invalid"
+                or "catalog.characteristics_not_tracked" or "catalog.kind_tracks_characteristic" or "catalog.price_file.no_prices" or "catalog.price_file.too_large" or "metadata.import_rows_invalid"
                 or "numbering.prefix_invalid" or "numbering.digits_invalid" or "numbering.start_invalid" or "numbering.code_series_disabled"
                 => StatusCodes.Status422UnprocessableEntity,
             "catalog.price_setting.cost_forbidden" => StatusCodes.Status403Forbidden,

@@ -3,6 +3,7 @@ import { useIntl } from 'react-intl'
 import { SoonButton } from '../components/Soon'
 import { useShellKey } from '../components/shellKeys'
 import { message } from '../i18n/locale'
+import type { NotKept } from '../kept/keptForm'
 import { StateIcon, type RowState } from '../journal/StatusMark'
 
 /** The title line of a document form: what it is, its date and state, and whether it holds unsaved changes. */
@@ -24,8 +25,8 @@ export function DocumentHeading({
   saved?: string
   /** A line under the title, such as the money held on an order. */
   note?: ReactNode
-  /** What the device keeps of unsaved work, for the forms that are kept: 'failed' when it would not. */
-  kept?: 'kept' | 'failed' | null
+  /** What the device keeps of unsaved work, for the forms that are kept: or why it does not. */
+  kept?: 'kept' | NotKept | null
 }) {
   const intl = useIntl()
   return (
@@ -40,12 +41,12 @@ export function DocumentHeading({
           {status.text}
         </span>
       )}
-      {unsaved && kept !== 'failed' && <span className="muted">{intl.formatMessage(message(kept ? 'kept.status' : 'form.unsaved'))}</span>}
+      {unsaved && (!kept || kept === 'kept') && <span className="muted">{intl.formatMessage(message(kept ? 'kept.status' : 'form.unsaved'))}</span>}
       {!unsaved && saved && <span className="muted">{saved}</span>}
       {note && <p className="document-note">{note}</p>}
-      {kept === 'failed' && (
+      {kept && kept !== 'kept' && (
         <p role="alert" className="state-banner document-note">
-          {intl.formatMessage(message('kept.failed'))}
+          {intl.formatMessage(message(kept === 'signedOut' ? 'kept.signedOut' : 'kept.failed'))}
         </p>
       )}
     </div>

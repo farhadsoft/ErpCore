@@ -281,6 +281,40 @@ describe('products and customers from a file', () => {
     expect((await bodyRows())[0]).toContain(words['import.row.typed'].replace('{value}', '18%'))
   })
 
+  it('names the series column and says what to do about a cell it cannot take (ERPCO-1099)', async () => {
+    const wrong = (code: string, more: object = {}) => [{ field: 'kept_by_series', column: 3, code, message: 'English.', ...more }]
+    const rules = { rules: [{ rule: 'type_invalid' }], typed: 'hə', allowed: ['yes', 'no'] }
+    check = () =>
+      json(200, answer(false, [
+        row(2, 'invalid', { errors: wrong('inventory.characteristics_off') }),
+        row(3, 'invalid', { errors: wrong('catalog.kind_tracks_characteristic') }),
+        row(4, 'invalid', { errors: wrong('metadata.record_invalid', rules) }),
+      ]))
+    await open()
+    choose()
+
+    const shown = await bodyRows()
+    expect(shown.every((each) => each.includes(words['series.mark']))).toBe(true)
+    expect(shown[0]).toContain(words['import.row.seriesOff'])
+    expect(shown[1]).toContain(words['import.row.seriesService'])
+    expect(shown[2]).toContain(words['import.row.typed'].replace('{value}', 'hə'))
+    expect(shown[2]).toContain(words['import.row.allowed'].replace('{values}', 'Bəli, Xeyr'))
+  })
+
+  it('says that the series mark of a product that is there stays, and does not call it a repeated article (ERPCO-1099)', async () => {
+    const warnings = [{ field: 'kept_by_series', column: 3, code: 'catalog.series_mark_unchanged', message: 'English.' }]
+    const existing = { id: 'p-9', isActive: true, markedForDeletion: false }
+    check = () => json(200, answer(false, [row(2, 'new'), row(3, 'existing', { existing, warnings })]))
+    await open()
+    choose()
+
+    const shown = await bodyRows()
+    expect(shown[1]).toContain(words['series.mark'])
+    expect(shown[1]).toContain(words['import.row.seriesUnchanged'])
+    expect(screen.queryByText(starts('import.banner.warned'))).toBeNull()
+    expect(off()).toBe(false)
+  })
+
   it('checks the chosen file and shows bad rows first, then new, then existing, each with its reason', async () => {
     check = () => json(200, answer(false, mixed))
     await open()
@@ -551,12 +585,15 @@ describe('products and customers from a file', () => {
 
   it('says how many digits a tax ID has and needs (ERPCO-1065)', async () => {
     const short = { field: 'taxId', column: 2, code: 'metadata.import_cell_digits', message: 'Short.', typed: '123456789', needs: 10 }
-    check = () => json(200, answer(false, [row(2, 'invalid', { key: '123456789', errors: [short] })]))
+    const text = { ...short, code: 'metadata.import_text_digits' }
+    check = () => json(200, answer(false, [row(2, 'invalid', { key: '123456789', errors: [short] }), row(3, 'invalid', { key: '123456789', errors: [text] })]))
     await open('supplier')
     choose()
-    const said = (await bodyRows())[0]
-    expect(said).toContain('123456789VÖEN: VÖEN-də 9 rəqəm var, 10 rəqəm olmalıdır.')
+    const [said, saidOfText] = await bodyRows()
+    expect(said).toContain('123456789VÖEN: VÖEN-də 9 rəqəm var, 10 rəqəm olmalıdır. Cədvəl proqramı')
     expect(said).not.toContain('Faylda yazılıb')
+    expect(saidOfText).toContain('123456789VÖEN: VÖEN-də 9 rəqəm var, 10 rəqəm olmalıdır. Nömrəni əvvəlindəki sıfırlarla birlikdə tam yazın.')
+    expect(saidOfText).not.toContain('Cədvəl proqramı')
   })
 
   it('names the card of the other role before and after the load (ERPCO-1065)', async () => {
@@ -582,6 +619,59 @@ describe('products and customers from a file', () => {
     await open('customer')
     choose()
     expect((await bodyRows())[0]).toContain('Bu ad və telefonla təchizatçı var: Veli Əliyev, 050 111 22 33. Sətirdə VÖEN yoxdur, ona görə ayrıca müştəri kartı')
+  })
+
+  it.each(['customer', 'supplier'] as const)('counts the warned rows of a %s file in party words, not product words (ERPCO-1086)', async (entity) => {
+    const warnings = [{ code: 'parties.separate_card', message: 'Separate.', card: { name: 'Veli', phone: null } }]
+    check = () => json(200, answer(false, [row(2, 'new', { key: null, warnings })]))
+    await open(entity)
+    choose()
+    await table()
+    expect(screen.getByText('VÖEN-i və ya adı təkrarlanan sətirlər: 1. Yükləməzdən əvvəl onlara baxın.')).toBeTruthy()
+    fireEvent.click(load())
+    const asked = screen.getByRole('alertdialog').textContent
+    expect(asked).toContain('VÖEN-i və ya adı təkrarlanan sətirlər1')
+    expect(asked).not.toContain('Artikul')
+  })
+
+  it('says to write the phone as on the card when the file writes it otherwise (ERPCO-1086)', async () => {
+    const warned = (writtenOtherwise: boolean) => ({
+      warnings: [{ code: 'parties.separate_card', message: 'Separate.', card: { name: 'Veli', phone: '055 444 55 66', writtenOtherwise } }],
+    })
+    const rows = (outcome: string) => [row(2, outcome, { key: null, ...warned(true) }), row(3, outcome, { key: null, ...warned(false) })]
+    check = () => json(200, answer(false, rows('new')))
+    apply = () => json(200, answer(true, rows('created')))
+    await open('supplier')
+    choose()
+    const before = await bodyRows()
+    expect(before[0]).toContain('faylı yenidən yoxlayın. Faylda telefonu da kartdakı kimi yazın: 055 444 55 66.')
+    expect(before[1]).not.toContain('Faylda telefonu da')
+    confirm()
+
+    await screen.findByRole('button', { name: words['import.back'] })
+    expect((await bodyRows())[0]).not.toContain('Faylda telefonu da')
+  })
+
+  it.each([
+    ['customer', 'müştəri'],
+    ['supplier', 'təchizatçı'],
+  ] as const)('names a %s of the file’s own role whose phone is written otherwise, before and after the load (ERPCO-1090)', async (entity, role) => {
+    const warnings = [{ code: 'parties.own_card_phone', message: 'Own.', card: { name: 'Veli', phone: '055 444 55 66', writtenOtherwise: true } }]
+    check = () => json(200, answer(false, [row(2, 'new', { key: null, warnings })]))
+    apply = () => json(200, answer(true, [row(2, 'created', { key: null, warnings })]))
+    await open(entity)
+    choose()
+    const found = `Bu adla ${role} artıq var, telefonu isə başqa cür yazılıb: Veli, 055 444 55 66. Sətirdə VÖEN yoxdur, ona görə ayrıca ${role} kartı`
+    const [before] = await bodyRows()
+    expect(before).toContain(`${found} yaradılacaq. Bu, eyni tərəfdaşdırsa, faylda telefonu kartdakı kimi yazın və faylı yenidən yoxlayın.`)
+    expect(before).not.toContain('rolunu əlavə edin')
+    expect(off()).toBe(false)
+    confirm()
+
+    await screen.findByRole('button', { name: words['import.back'] })
+    const [after] = await bodyRows()
+    expect(after).toContain(`${found} yaradıldı.`)
+    expect(after).not.toContain('kartdakı kimi yazın')
   })
 
   it('names a supplier the company has by its tax ID or by its name', async () => {
@@ -817,6 +907,27 @@ describe('matching the columns of a file', () => {
     expect((await bodyRows())[0]).toContain('Sətirlərdən yalnız birini saxlayın, qalanlarını fayldan silin.')
   })
 
+  it('says which names one tax ID has, and how many rows are one party (decision 226)', async () => {
+    const names = { field: 'name', column: 1, code: 'metadata.import_two_names', message: 'Two.', typed: '1234567890', meant: ['Alfa', 'Beta'] }
+    const unclear = { field: 'taxId', column: 2, code: 'metadata.import_tax_id_needed', message: 'Needed.', rows: [2, 4] }
+    check = () =>
+      json(200, answer(false, [row(2, 'invalid', { errors: [{ ...names, rows: [4] }] }), row(3, 'new', { repeats: 2 }), row(4, 'invalid', { errors: [{ ...names, rows: [2] }] }), row(7, 'invalid', { errors: [unclear] })]))
+    await open('supplier')
+    choose()
+
+    const said = await bodyRows()
+    const [two, four, needed, repeated] = said
+    for (const each of [two, four]) {
+      expect(each).toContain('Faylda VÖEN 1234567890 üçün fərqli adlar var: Alfa; Beta (sətirlər: 2, 4).')
+      expect(each).not.toContain('Faylda yazılıb')
+    }
+    // The file has a row per document: nothing says to delete one.
+    expect(needed).toContain('Sətirdə VÖEN yoxdur, eyni ad isə VÖEN-i olan sətirlərdə də var: 2, 4. Bu sətirdə düzgün VÖEN-i yazın.')
+    expect(needed).not.toContain('silin')
+    expect(repeated).toContain('Bu təchizatçı faylda daha 2 sətirdə var.')
+    expect(repeated).not.toContain('kart yaradılır')
+  })
+
   it('asks about headers it does not know, and sends the answer with the check and the load', async () => {
     check = () => (sent.at(-1)!.query.includes('columns=') ? json(200, answer(false, clean)) : unknownHeaders())
     look = () =>
@@ -975,6 +1086,9 @@ describe('matching the columns of a file', () => {
     expect(radios()).toEqual([])
     pick('Ad', 'code')
     fireEvent.click(screen.getByRole('button', { name: words['columnMatch.header.other'] }))
+    // The sentence stays in sight on a phone: it is not inside the box that scrolls sideways (ERPCO-1083).
+    expect(screen.getByText(words['columnMatch.header.hint']).closest('.header-pick')).toBeNull()
+    expect(screen.getByRole('table', { name: words['columnMatch.header.pick'] }).closest('.header-pick')).not.toBeNull()
     expect(radios().map((radio) => [radio.checked, radio.disabled])).toEqual([
       [false, false],
       [false, true],

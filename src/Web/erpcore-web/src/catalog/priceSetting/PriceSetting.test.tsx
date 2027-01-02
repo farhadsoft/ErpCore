@@ -562,6 +562,33 @@ describe('the price setting screen (GH #775 PR D)', () => {
     expect(postButton().getAttribute('aria-disabled')).not.toBe('true')
   })
 
+  it.each([
+    ['posting', '/post', json({ code: 'catalog.price_date_past' }, 422)],
+    ['the check before posting', '/check', json({ ...NOTHING_ODD, faults: [{ kind: 'date_past', date: TODAY }] })],
+  ])('reads the company date again when %s refuses the date as past, and offers the new day (ERPCO-1045)', async (_, route, refusal) => {
+    let today = TODAY
+    stubServer(
+      (request) => {
+        if (request.path === '/api/identity/company/calendar') return json({ today })
+        if (request.path.endsWith(route)) return refusal.clone()
+        return undefined
+      },
+      document('draft', { documentDate: TODAY }),
+    )
+    showInWindow()
+    await waitFor(() => expect(postButton().getAttribute('aria-disabled')).not.toBe('true'))
+
+    // Midnight passes with the window left in front.
+    today = '2026-12-25'
+    fireEvent.click(postButton())
+    if (route === '/post') fireEvent.click(await screen.findByRole('button', { name: az['journal.confirm.yes'] }))
+
+    expect(await screen.findByText(az['priceSetting.date.refused'].replace('{date}', '25.12.2026'))).toBeTruthy()
+    fireEvent.click(button(az['priceSetting.date.today']))
+    expect(screen.getByDisplayValue('2026-12-25')).toBeTruthy()
+    expect(queryButton(az['priceSetting.date.today'])).toBeNull()
+  })
+
   it('reads the current prices again when the window is returned to', async () => {
     const sent = stubServer(undefined, document('draft'))
     const comeBack = showInWindow()
@@ -1061,5 +1088,257 @@ describe('posting says what is wrong and what looks odd (decisions 171 and 174)'
       .replace('{more, plural, =0 {} other { və daha # məhsul}}', '')
       .replace('{number}', 'PRS/2026/0007')
     await waitFor(() => expect(link.parentElement!.textContent).toBe(expected))
+  })
+})
+
+describe('the price documents list opens with no end date (ERPCO-1089)', () => {
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+  })
+
+  it.each([
+    ['on the last day of a year', '2026-12-31', '2026-07-01', ['2027-01-01', '2026-12-15'], ['01.01.2027', '15.12.2026']],
+    ['in the first days of a year', '2027-01-02', '2026-10-01', ['2027-01-03', '2026-12-15'], ['03.01.2027', '15.12.2026']],
+  ])('keeps tomorrow and December on it %s', async (_, today, from, dates, shown) => {
+    // The server's own filter: a document outside the bounds asked for is not answered.
+    const sent = stubServer(({ method, path, search }) => {
+      if (path === '/api/identity/company/calendar') return json({ today })
+      if (method !== 'GET' || path !== '/api/catalog/price-setting/documents') return undefined
+      const [start, end] = [search.get('from'), search.get('to')]
+      return json(
+        dates
+          .filter((date) => (!start || date >= start) && (!end || date <= end))
+          .map((documentDate, n) => ({
+            id: `d-${n}`,
+            number: `PRS/2026/000${n + 1}`,
+            documentDate,
+            status: 'posted',
+            comment: null,
+            createdBy: 'u-1',
+            listCount: 1,
+            productCount: 1,
+          })),
+      )
+    })
+    show()
+    const lists = () => sent.filter((request) => request.path === '/api/catalog/price-setting/documents')
+
+    await waitFor(() => expect(Object.fromEntries(lists().at(-1)!.search)).toEqual({ from }))
+    for (const date of shown) expect(await screen.findByText(date)).toBeTruthy()
+  })
+})
+
+describe('a large draft is drawn a page at a time (ERPCO-1119)', () => {
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+    resetUnsavedChanges()
+  })
+
+  const lines = (count: number) =>
+    Array.from({ length: count }, (_, index) => ({
+      productId: `p-${index + 1}`,
+      code: `SKU-${index + 1}`,
+      name: index === 119 ? 'Şəfəq yağı' : `Mal ${index + 1}`,
+      unitCode: 'PCS',
+      cells: [{ priceListId: 'retail', newUnitPrice: '12' }],
+    }))
+  const large = (count = 150) => document('draft', { lines: lines(count) })
+
+  async function open(stored: PriceDocument, answer?: (sent: Sent) => Response | undefined) {
+    const sent = stubServer(answer, stored)
+    show('d-1')
+    await screen.findByRole('toolbar', { name: az['journal.toolbar'] })
+    await waitFor(() => expect(drawn().length).toBeGreaterThan(0))
+    return sent
+  }
+
+  /** The document's row numbers as drawn. */
+  const drawn = () => Array.from(window.document.querySelectorAll('td[data-card="index"]'), (td) => Number(td.textContent))
+  const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, index) => from + index)
+  const next = () => fireEvent.click(screen.getAllByRole('button', { name: az['records.pager.next'] })[0]!)
+  const previous = () => fireEvent.click(screen.getAllByRole('button', { name: az['records.pager.previous'] })[0]!)
+  const searchBox = () => screen.getByRole<HTMLInputElement>('searchbox', { name: az['priceSetting.find'] })
+  const search = (typed: string) => fireEvent.change(searchBox(), { target: { value: typed } })
+  const saved = (sent: Sent[]) =>
+    (sent.find((request) => request.method === 'PUT')!.body as { lines: { productId: string; cells: { newUnitPrice: string }[] }[] }).lines
+  const onPhone = () =>
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === 'screen and (max-width: 600px)',
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }))
+
+  it('tells a fault on a page not shown by its row and product before that page opens', async () => {
+    const sent = await open(large())
+    next()
+    fireEvent.change(cell('Satış', 130), { target: { value: '1,23456' } })
+    previous()
+
+    fireEvent.click(button(az['record.save']))
+
+    expect(within(screen.getByRole('alert')).getByRole('listitem').textContent).toBe(
+      'Sətir 130, Mal 130: Satış qiyməti «1,23456» düzgün deyil. 0 və ya daha böyük, ən çox 4 onluq rəqəmli qiymət yazın.',
+    )
+    // The list names the row while its page is still the other one.
+    expect(drawn()).toEqual(range(1, 100))
+    expect(sent.some((request) => request.method === 'PUT')).toBe(false)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sətir 130, Mal 130:' }))
+
+    await waitFor(() => expect(window.document.activeElement).toBe(cell('Satış', 130)))
+    expect(drawn()).toEqual(range(101, 150))
+  })
+
+  it('empties the search and opens the page of a fault the search hides', async () => {
+    await open(large(), (request) =>
+      request.path.endsWith('/check')
+        ? json({
+            ...NOTHING_ODD,
+            faults: [
+              {
+                kind: 'already_set',
+                message: 'English text',
+                row: 130,
+                productId: 'p-130',
+                productCode: 'SKU-130',
+                productName: 'Mal 130',
+                priceListId: 'retail',
+                priceListName: 'Satış',
+                date: TODAY,
+                price: '12',
+                setPrice: '9.5',
+                documentId: 'd-9',
+                documentNumber: 'PRS/2026/0009',
+                fix: 'line',
+              },
+            ],
+          })
+        : undefined,
+    )
+    search('SKU-7')
+
+    fireEvent.click(postButton())
+    const where = await screen.findByRole('button', { name: 'Sətir 130, Mal 130 (SKU-130):' })
+    expect(drawn()).not.toContain(130)
+    fireEvent.click(where)
+
+    await waitFor(() => expect(window.document.activeElement).toBe(cell('Satış', 130)))
+    expect(searchBox().value).toBe('')
+    expect(drawn()).toEqual(range(101, 150))
+  })
+
+  it('saves every line, the ones the search hides among them', async () => {
+    const sent = await open(large())
+    search('SKU-149')
+    expect(drawn()).toEqual([149])
+    fireEvent.change(cell('Satış', 149), { target: { value: '15' } })
+
+    fireEvent.click(button(az['record.save']))
+
+    await waitFor(() => expect(sent.some((request) => request.method === 'PUT')).toBe(true))
+    expect(saved(sent).map((line) => line.productId)).toEqual(range(1, 150).map((n) => `p-${n}`))
+    expect(saved(sent).map((line) => line.cells[0]!.newUnitPrice)).toEqual(range(1, 150).map((n) => (n === 149 ? '15' : '12')))
+  })
+
+  it('draws 100 lines on a computer, numbered as in the document', async () => {
+    await open(large())
+    expect(drawn()).toEqual(range(1, 100))
+    expect(screen.getAllByText('1–100 / 150')).toHaveLength(2)
+
+    next()
+
+    expect(drawn()).toEqual(range(101, 150))
+    expect(screen.getAllByText('101–150 / 150')).toHaveLength(2)
+  })
+
+  it('draws 50 lines on a phone, and keeps the count and saving at the foot', async () => {
+    onPhone()
+    await open(large())
+
+    expect(drawn()).toEqual(range(1, 50))
+    expect(screen.getAllByText('1–50 / 150')).toHaveLength(1)
+    const foot = window.document.querySelector<HTMLElement>('.document-primary')!
+    expect(foot.textContent).toContain('150')
+    expect(within(foot).getByRole('button', { name: new RegExp(`^${escape(az['priceSetting.postClose'])}`) })).toBeTruthy()
+    expect(within(foot).getByRole('button', { name: new RegExp(`^${escape(az['record.save'])}`) })).toBeTruthy()
+    expect(foot.contains(postButton())).toBe(false)
+  })
+
+  it('draws no pages for a short draft', async () => {
+    await open(large(100))
+
+    expect(drawn()).toEqual(range(1, 100))
+    expect(screen.queryByRole('button', { name: az['records.pager.next'] })).toBeNull()
+  })
+
+  it('finds goods by name without Azerbaijani letters and by article, and says how many', async () => {
+    await open(large())
+
+    search('sefeq')
+    expect(drawn()).toEqual([120])
+    expect(screen.getByRole('status').textContent).toContain('Göstərilən mal: 1 / 150')
+
+    search('SKU-14')
+    expect(drawn()).toEqual([14, ...range(140, 149)])
+
+    fireEvent.keyDown(searchBox(), { key: 'Escape' })
+    expect(drawn()).toEqual(range(1, 100))
+  })
+
+  it('keeps a line given its product during a search in view after Save', async () => {
+    const [first, second] = lines(2)
+    const chosen = { ...first!, productId: 'p-1', code: 'p-1', name: 'Süd 1 L' }
+    const stored = document('draft', { lines: [{ ...first!, productId: 'p-7', name: 'Çörək' }, second!] })
+    const sent = await open(stored, (request) =>
+      request.method === 'PUT' ? json({ ...stored, version: 2, lines: [...stored.lines, chosen] }) : undefined,
+    )
+    fireEvent.keyDown(cell('Satış', 1), { key: 'Insert' })
+    search('corek')
+    fireEvent.click(screen.getByRole('button', { name: az['priceSetting.product.row'].replace('{n}', '3') }))
+    expect(drawn()).toEqual([1, 3])
+
+    fireEvent.click(button(az['record.save']))
+
+    await waitFor(() => expect(sent.some((request) => request.method === 'PUT')).toBe(true))
+    await waitFor(() => expect(screen.queryByText(az['form.unsaved'])).toBeNull())
+    expect(drawn()).toEqual([1, 3])
+  })
+
+  it('goes with Enter and the arrows from one page to the next in the same column', async () => {
+    await open(large())
+    cell('Satış', 100).focus()
+
+    fireEvent.keyDown(cell('Satış', 100), { key: 'Enter' })
+    await waitFor(() => expect(window.document.activeElement).toBe(cell('Satış', 101)))
+    expect(drawn()).toEqual(range(101, 150))
+
+    fireEvent.keyDown(cell('Satış', 101), { key: 'ArrowUp' })
+    await waitFor(() => expect(window.document.activeElement).toBe(cell('Satış', 100)))
+  })
+
+  it('adds a line with Ins on the last page, with nothing hidden', async () => {
+    await open(large())
+    search('SKU-7')
+
+    fireEvent.keyDown(cell('Satış', 7), { key: 'Insert' })
+
+    await waitFor(() => expect(drawn()).toEqual(range(101, 151)))
+    expect(searchBox().value).toBe('')
+    // The first field of the new line; the product's own box is a stand-in button here.
+    expect(window.document.activeElement).toBe(cell('Satış', 151))
+  })
+
+  it('never deletes a line that is not drawn', async () => {
+    const sent = await open(large())
+    cell('Satış', 1).focus()
+    next()
+
+    fireEvent.click(window.document.querySelector<HTMLButtonElement>('.line-toolbar [aria-keyshortcuts="Delete"]')!)
+    fireEvent.click(button(az['record.save']))
+
+    await waitFor(() => expect(sent.some((request) => request.method === 'PUT')).toBe(true))
+    expect(saved(sent).map((line) => line.productId)).toEqual(range(1, 150).filter((n) => n !== 101).map((n) => `p-${n}`))
   })
 })

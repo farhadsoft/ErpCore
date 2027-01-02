@@ -61,7 +61,7 @@ const AZ_ROLES = {
   vat_output: '521',
   cash: '221',
   bank: '223',
-  customer_advances: '542',
+  customer_advances: '543',
 }
 
 let roles = roleList(AZ_ROLES)
@@ -114,6 +114,8 @@ let asked: URL[] = []
 // The count of draft returns reads the same address as their list, so it is answered until a test follows a link.
 let following = false
 let draftReturns = 1
+// No sales draft is dated up to this day.
+let noSalesDraftUpTo = ''
 
 const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
 
@@ -147,6 +149,7 @@ describe('Month end (ERPCO-952)', () => {
     roles = roleList(AZ_ROLES)
     following = false
     draftReturns = 1
+    noSalesDraftUpTo = ''
     localStorage.clear()
     sessionStorage.clear()
     resetUnsavedChanges()
@@ -159,6 +162,10 @@ describe('Month end (ERPCO-952)', () => {
       vi.fn(async (input: RequestInfo | URL) => {
         const url = new URL(String(input), 'http://localhost')
         asked.push(url)
+        if (noSalesDraftUpTo && url.searchParams.get('to') === noSalesDraftUpTo) {
+          if (url.pathname === '/api/sales/invoices/drafts/count') return json({ count: 0 })
+          if (url.searchParams.get('kind') === 'credit_note') return json([])
+        }
         if (!following && url.pathname === '/api/sales/invoices' && url.searchParams.get('kind') === 'credit_note') {
           const read = Number(url.searchParams.get('cursor')?.slice(3) ?? 0)
           return json(Array.from({ length: Math.min(50, draftReturns - read) }, (_, i) => ({ id: `cn-${read + i + 1}` })))
@@ -221,6 +228,70 @@ describe('Month end (ERPCO-952)', () => {
     ] as const)
       expect(beforeClosing(`${name} (${n})`)()).toBeTruthy()
     expect(await within(page()).findByRole('button', { name: 'Jurnala yazılmayan əməliyyatlar: 1' })).toBeTruthy()
+  })
+
+  /* A closed month keeps drafts that can no longer be posted with their date (ERPCO-1072, ERPCO-1073). */
+  const remedy = (date: string, ...kinds: ('invoice' | 'creditNote' | 'stock')[]) =>
+    [
+      az['monthEnd.closedDrafts'].replace('{date}', date),
+      ...kinds.map((kind) => az[`monthEnd.closedDrafts.${kind}`]),
+      az['monthEnd.closedDrafts.reopen'],
+    ].join(' ')
+  const closedSaid = () => page().querySelector('.month-end-closed')?.textContent
+  const closedOn = async (closedUntil: string | null, run: () => Promise<void>) => {
+    const calendar = ANSWERS['/api/identity/company/calendar']
+    ANSWERS['/api/identity/company/calendar'] = { timeZone: 'Asia/Baku', today: '2026-12-23', closedUntil }
+    try {
+      await run()
+    } finally {
+      ANSWERS['/api/identity/company/calendar'] = calendar
+    }
+  }
+
+  it('says what to do with each kind of draft of the closed days, in that month and in the month after it', async () => {
+    await openMonthEnd()
+
+    // December is open: it is not called a closed period, and only the earlier days are.
+    const state = page().querySelector('.month-end-state')!.textContent
+    expect(state).toContain('Bu ay açıqdır. 30.11.2026 daxil olmaqla əvvəlki günlər bağlıdır.')
+    // November's drafts are still in December's lists: said here as well.
+    await waitFor(() => expect(closedSaid()).toBe(remedy('30.11.2026', 'invoice', 'creditNote', 'stock')))
+    expect(requests('/api/sales/invoices/drafts/count')).toContainEqual({ to: '2026-11-30' })
+
+    fireEvent.click(screen.getByRole('button', { name: az['monthEnd.previous'] }))
+    await waitFor(() => expect(closedSaid()).toBe(remedy('30.11.2026', 'invoice', 'creditNote', 'stock')))
+  })
+
+  it('counts a part-closed month only up to its closing day', async () => {
+    // The sales drafts are dated after 05.12; a receipt and a transfer are not.
+    noSalesDraftUpTo = '2026-12-05'
+    await closedOn('2026-12-05', async () => {
+      await openMonthEnd()
+      await within(page()).findByText('Qaralama satış sənədləri: 4')
+      await waitFor(() => expect(closedSaid()).toBe(remedy('05.12.2026', 'stock')))
+    })
+  })
+
+  it('says nothing about closed drafts when nothing is closed', async () => {
+    await closedOn(null, async () => {
+      await openMonthEnd()
+      await within(page()).findByText('Qaralama anbar sənədləri: 3')
+      await within(page()).findByText('Qaralama satış sənədləri: 4')
+      expect(closedSaid()).toBeUndefined()
+    })
+  })
+
+  it('names only the kinds of draft that are there in a closed month', async () => {
+    const usual = ANSWERS['/api/sales/invoices/drafts/count']
+    ANSWERS['/api/sales/invoices/drafts/count'] = { count: 0 }
+    draftReturns = 0
+    try {
+      await openMonthEnd()
+      fireEvent.click(screen.getByRole('button', { name: az['monthEnd.previous'] }))
+      await waitFor(() => expect(closedSaid()).toBe(remedy('30.11.2026', 'stock')))
+    } finally {
+      ANSWERS['/api/sales/invoices/drafts/count'] = usual
+    }
   })
 
   it('counts the draft returns past the first page of their list', async () => {
@@ -438,7 +509,10 @@ describe('Month end (ERPCO-952)', () => {
     try {
       await openMonthEnd()
       expect(await within(page()).findByText('Başa çatmamış inventarizasiya: 1')).toBeTruthy()
-      expect(requests('/api/inventory/counts')).toEqual([{ status: 'draft', to: '2026-12-31' }])
+      // The month's own, and those of the closed days.
+      expect(requests('/api/inventory/counts')).toHaveLength(2)
+      expect(requests('/api/inventory/counts')).toContainEqual({ status: 'draft', to: '2026-12-31' })
+      expect(requests('/api/inventory/counts')).toContainEqual({ status: 'draft', to: '2026-11-30' })
 
       fireEvent.click(screen.getByRole('button', { name: az['monthEnd.previous'] }))
       await screen.findByText(az['monthEnd.byDocuments'], { selector: 'th' })
@@ -497,12 +571,15 @@ describe('Month end (ERPCO-952)', () => {
     ['the stock value', inRow(1, /Anbarın dəyəri/), '/api/reporting/stock', { asOf: '2026-11-30' }],
     ['receivables', inRow(2, /Debitor borcları/), '/api/reporting/receivables', { asOf: '2026-11-30' }],
     ['the sales', inRow(3, /Satış, ƏDV-siz/), '/api/reporting/sales', november],
-    ['the money on orders', inRow(7, /Sifarişlər üzrə/), '/api/payments/advances/held', { date: '2026-11-30' }],
+    ['the money on orders', inRow(7, /Müştərilərdən əvvəlcədən/), '/api/payments/advances/held', { date: '2026-11-30' }],
     ['the receipts', inRow(5, az['nav.item.paymentReceipts']), '/api/payments/payments', november],
     ['the expenses', inRow(5, az['nav.item.expenses']), '/api/payments/expenses', november],
     ['the supplier payments', inRow(6, az['nav.item.supplierPayments']), '/api/payments/supplier-payments', november],
     ['the transfers', inRow(5, az['monthEnd.moves']), '/api/payments/transfers', november],
-    ['a closing balance', inRow(1, '205 hesabı, son qalıq'), '/api/ledger/accounts/205/entries', { to: '2026-11-30' }],
+    // A balance's link opens that month alone: the card carries what came before as its opening balance (ERPCO-1051).
+    ['the stock balance', inRow(1, '205 hesabı, son qalıq'), '/api/ledger/accounts/205/entries', november],
+    ['the receivables balance', inRow(2, '211 hesabı, son qalıq'), '/api/ledger/accounts/211/entries', november],
+    ['the order money balance', inRow(7, '543 hesabı, son qalıq'), '/api/ledger/accounts/543/entries', november],
     ['a turnover', inRow(3, '601 hesabı, dövriyyə'), '/api/ledger/accounts/601/entries', november],
     ['the draft invoices', beforeClosing(new RegExp(`^${az['nav.item.salesDocuments']}`)), '/api/sales/invoices', { kind: 'invoice', status: 'draft', to: '2026-11-30' }],
     ['the draft returns', beforeClosing(new RegExp(`^${az['nav.item.returns']}`)), '/api/sales/invoices', { kind: 'credit_note', status: 'draft', to: '2026-11-30' }],

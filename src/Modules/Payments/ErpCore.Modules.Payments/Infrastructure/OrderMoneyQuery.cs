@@ -29,14 +29,21 @@ internal sealed class OrderMoneyQuery(PaymentsDbContext db) : IOrderMoneyQuery
         Guid[] invoices = [.. invoiceIds];
 
         var advances = await db.OrderAdvances.AsNoTracking()
-            .Where(row => orders.Contains(row.OrderId))
-            .GroupBy(row => new { row.OrderId, row.Kind })
+            .Where(row => row.OrderId != null && orders.Contains(row.OrderId.Value))
+            .GroupBy(row => new { OrderId = row.OrderId!.Value, row.Kind })
             .Select(group => new { group.Key.OrderId, group.Key.Kind, Amount = group.Sum(row => row.Amount) })
             .ToListAsync(cancellationToken);
         var applied = await db.AdvanceApplications.AsNoTracking()
-            .Where(row => orders.Contains(row.OrderId))
-            .GroupBy(row => new { row.OrderId, row.InvoiceId })
+            .Where(row => row.OrderId != null && orders.Contains(row.OrderId.Value))
+            .GroupBy(row => new { OrderId = row.OrderId!.Value, row.InvoiceId })
             .Select(group => new { group.Key.OrderId, group.Key.InvoiceId, Amount = group.Sum(row => row.Amount) })
+            .ToListAsync(cancellationToken);
+
+        // An old advance pays an invoice of the order without being the order's money.
+        var opening = await db.AdvanceApplications.AsNoTracking()
+            .Where(row => row.OpeningAdvanceId != null && invoices.Contains(row.InvoiceId))
+            .GroupBy(row => row.InvoiceId)
+            .Select(group => new { InvoiceId = group.Key, Amount = group.Sum(row => row.Amount) })
             .ToListAsync(cancellationToken);
         var payments = await db.Payments.AsNoTracking()
             .Where(payment => payment.InvoiceId != null && invoices.Contains(payment.InvoiceId.Value))
@@ -57,6 +64,7 @@ internal sealed class OrderMoneyQuery(PaymentsDbContext db) : IOrderMoneyQuery
         var paid = payments
             .Select(row => (row.InvoiceId, row.Amount))
             .Concat(applied.Select(row => (row.InvoiceId, row.Amount)))
+            .Concat(opening.Select(row => (row.InvoiceId, row.Amount)))
             .Concat(refunds.Select(row => (row.InvoiceId, Amount: -row.Amount)))
             .GroupBy(row => row.InvoiceId)
             .ToDictionary(group => group.Key, group => group.Sum(row => row.Amount));

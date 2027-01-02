@@ -28,6 +28,7 @@ public sealed class OpeningFileTests
     // What other programs call the columns (ERPCO-957).
     [InlineData("Anbar kodu,Malın kodu,Qalıq,Maya dəyəri (ƏDV-siz),Malın adı")]
     [InlineData("Код склада,Код товара,Остаток,unitCost,Наименование")]
+    [InlineData("Склад,Код,Остаток,Себестоимость,Наименование")]
     public void A_header_is_read_in_every_interface_language(string header)
     {
         var row = Assert.Single(Rows($"{header}\nMAIN,P-1,5,\"10,5\",Cable"));
@@ -51,7 +52,10 @@ public sealed class OpeningFileTests
     [InlineData("Characteristic")]
     [InlineData("Характеристика")]
     [InlineData("Cecha")]
-    public void A_file_made_from_an_earlier_template_is_still_read(string header) =>
+    // What other programs call it (ERPCO-1107).
+    [InlineData("Партия")]
+    [InlineData("Серия")]
+    public void A_series_column_of_an_earlier_template_or_another_program_is_read(string header) =>
         Assert.Equal("Ag", Assert.Single(Rows($"warehouse,code,{header},quantity,unitCost\nMAIN,P-1,Ag,5,10")).CharacteristicText);
 
     /// <summary>A code is only looked up, so digits will do; a series is stored as it is written, so a number is refused there.</summary>
@@ -114,6 +118,18 @@ public sealed class OpeningFileTests
         Assert.Equal([.. codes.Select(_ => 1234.5678m), 0m], rows.Select(row => row.UnitCost));
         // A cost of nothing is left to type, not written.
         Assert.Null(rows[^1].TypedUnitCost);
+    }
+
+    [Theory]
+    [InlineData("en", "Box", "Pack", "Roll")]
+    [InlineData("az", "Qutu", "Paket", "Rulon")]
+    [InlineData("uk", "Коробка", "Упаковка", "Рулон")]
+    [InlineData("pl", "Pudełko", "Opakowanie", "Rolka")]
+    public void The_template_calls_a_box_a_pack_and_a_roll_as_the_product_form_does(string language, string box, string pack, string roll)
+    {
+        var words = OpeningTemplateWords.For(language);
+
+        Assert.Equal((box, pack, roll, "XYZ"), (words.UnitName("XBX"), words.UnitName("XPK"), words.UnitName("XRO"), words.UnitName("XYZ")));
     }
 
     [Fact]
@@ -320,6 +336,91 @@ public sealed class OpeningFileTests
         Assert.Equal((outcome, code), (row.Outcome, row.Errors.SingleOrDefault()?.Code));
     }
 
+    /// <summary>Every fault of a row is said at once (decision 174): a missing cost does not wait until the rest is put right.</summary>
+    [Theory]
+    [InlineData("MAIN,NONE,5,0", "inventory.opening_row_product|inventory.opening_row_cost")]
+    [InlineData("NONE,P-1,5,", "inventory.opening_row_warehouse|inventory.opening_row_cost")]
+    [InlineData("NONE,NONE,5,", "inventory.opening_row_warehouse|inventory.opening_row_product|inventory.opening_row_cost")]
+    [InlineData("MAIN,P-2,abc,", "inventory.opening_row_number|inventory.opening_row_cost")]
+    [InlineData("MAIN,NONE,5,abc", "inventory.opening_row_number|inventory.opening_row_product")]
+    [InlineData("MAIN,NONE,0,0", "inventory.opening_row_product")]
+    [InlineData("MAIN,NONE,5,10", "inventory.opening_row_product")]
+    [InlineData("MAIN,WORK,5,0", "inventory.opening_row_service")]
+    [InlineData("NONE,P-1,99999999999999,99999999999999", "inventory.opening_row_range|inventory.opening_row_warehouse")]
+    public void A_wrong_row_says_every_fault_at_once(string line, string codes)
+    {
+        var row = Assert.Single(OpeningFileCheck.Run(Rows($"{Header}\n{line}"), NoBooks));
+
+        Assert.Equal((OpeningOutcomes.Invalid, codes), (row.Outcome, string.Join('|', row.Errors.Select(error => error.Code))));
+    }
+
+    /// <summary>What the book holds already needs no cost, so a row that is wrong otherwise is not told to have one.</summary>
+    [Theory]
+    [InlineData("5", "metadata.import_duplicate_row")]
+    [InlineData("6", "metadata.import_duplicate_row|inventory.opening_row_cost")]
+    [InlineData("abc", "inventory.opening_row_number|metadata.import_duplicate_row")]
+    public void A_wrong_row_needs_a_cost_only_for_pieces_the_book_does_not_hold(string quantity, string codes)
+    {
+        var rows = OpeningFileCheck.Run(
+            Rows($"{Header}\nMAIN,P-1,{quantity},\nMAIN,P-1,5,10"),
+            new OpeningStockState(new Dictionary<(Guid, Guid, Guid?), OpeningBook> { [(Main.Id, Goods.Id, null)] = Held(5m, 50m) }));
+
+        Assert.Equal(codes, string.Join('|', rows[0].Errors.Select(error => error.Code)));
+    }
+
+    /// <summary>
+    /// The book holds 10 pieces of another series. A row that names no series it can read may be about a new one, so its missing cost is
+    /// said at once; of a product that was counted no series is booked, and a row of nothing adds nothing.
+    /// </summary>
+    [Theory]
+    [InlineData(",3,", false, "inventory.opening_row_characteristic_required|inventory.opening_row_cost")]
+    [InlineData(",10,", false, "inventory.opening_row_characteristic_required|inventory.opening_row_cost")]
+    [InlineData("BAD,3,", false, "inventory.characteristic_invalid|inventory.opening_row_cost")]
+    [InlineData(",abc,", false, "inventory.opening_row_number|inventory.opening_row_characteristic_required|inventory.opening_row_cost")]
+    [InlineData(",3,10", false, "inventory.opening_row_characteristic_required")]
+    [InlineData(",3,", true, "inventory.opening_row_characteristic_required")]
+    [InlineData("BAD,0,", false, "inventory.characteristic_invalid")]
+    public void A_row_without_a_series_that_can_be_read_says_its_missing_cost_too(string cells, bool isCounted, string codes)
+    {
+        var values = new OpeningValues(
+            InUse: true,
+            new HashSet<Guid> { Goods.Id },
+            new Dictionary<(Guid Product, string Text), Result<CharacteristicMatch>>
+            {
+                [(Goods.Id, "BAD")] = Result.Failure<CharacteristicMatch>(new Error("inventory.characteristic_invalid", "Not a name.")),
+            });
+        var book = Held(10m, 100m) with { IsCounted = isCounted };
+
+        var row = Assert.Single(OpeningFileCheck.Run(
+            Rows($"warehouse,code,characteristic,quantity,unitCost\nMAIN,P-1,{cells}", values),
+            new OpeningStockState(new Dictionary<(Guid, Guid, Guid?), OpeningBook> { [(Main.Id, Goods.Id, null)] = book })));
+
+        Assert.Equal((OpeningOutcomes.Invalid, codes), (row.Outcome, string.Join('|', row.Errors.Select(error => error.Code))));
+    }
+
+    /// <summary>Pieces without a series, held or on their way, stop every series of the product, a new one too.</summary>
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void The_book_of_a_new_series_keeps_what_pieces_without_one_say(bool holds, bool expects)
+    {
+        var book = (Held(10m, 100m) with { HoldsWithoutValue = holds, ExpectsWithoutValue = expects }).OfNewValue();
+
+        Assert.Equal((0m, holds, expects), (book.Quantity, book.HasNoValue, book.IsNotReceived));
+    }
+
+    [Fact]
+    public void A_series_in_a_company_without_them_is_said_beside_an_unknown_code()
+    {
+        var row = Assert.Single(OpeningFileCheck.Run(Rows($"{Header},characteristic\nMAIN,NONE,5,,L-1"), NoBooks));
+
+        Assert.Equal(
+            ["inventory.opening_row_characteristic_off", "inventory.opening_row_product", "inventory.opening_row_cost"],
+            row.Errors.Select(error => error.Code));
+    }
+
+    private static OpeningStockState NoBooks => new(new Dictionary<(Guid, Guid, Guid?), OpeningBook>());
+
     [Fact]
     public void Only_what_the_file_has_more_than_the_book_is_added()
     {
@@ -433,9 +534,32 @@ public sealed class OpeningFileTests
         var sheet = ImportFileReader.ReadCsv(Encoding.UTF8.GetBytes($"{header},Kod,Qeyd\nDepo,P-1,x\n"), OpeningFileReader.Limits).Value;
         var memory = isRemembered ? new ImportMemory([new ImportRemembered(string.Empty, ImportRemembered.MarkOf(header), "warehouse")]) : ImportMemory.Empty;
 
-        var kept = OpeningFileReader.New(memory, sheet, ImportChoice.Parse("1:-,3:-", null).Value, seesCost: true);
+        var kept = OpeningFileReader.New(memory, sheet, ImportChoice.Parse("1:-,3:-", null).Value, seesCost: true, keepsSeries: true);
 
         Assert.Equal([$"{ImportRemembered.MarkOf("qeyd")} -"], kept.Select(choice => $"{choice.Mark} {choice.Value}"));
+    }
+
+    /// <summary>
+    /// While series are off a series column can only be left out (ERPCO-1098). Kept, that would drop the batches of the next file after
+    /// series are switched on; a column whose header says it is something else was left out on purpose.
+    /// </summary>
+    [Theory]
+    [InlineData("Lot", false, false)]
+    [InlineData("Партия", false, false)]
+    [InlineData("Seriya", false, false)]
+    [InlineData("Lot", true, true)]
+    [InlineData("Партия", true, true)]
+    [InlineData("Seriya", true, true)]
+    [InlineData("Ad", false, true)]
+    public void A_column_left_out_while_series_are_off_is_not_remembered(string header, bool keepsSeries, bool isRemembered)
+    {
+        var sheet = ImportFileReader.ReadCsv(Encoding.UTF8.GetBytes($"Anbar,Kod,Qalıq,{header}\nDepo,P-1,5,x\n"), OpeningFileReader.Limits).Value;
+
+        var kept = OpeningFileReader.New(ImportMemory.Empty, sheet, ImportChoice.Parse("4:-", null).Value, seesCost: true, keepsSeries);
+
+        Assert.Equal(
+            isRemembered ? [$"{ImportRemembered.MarkOf(header)} -"] : [],
+            kept.Select(choice => $"{choice.Mark} {choice.Value}"));
     }
 
     /// <summary>Who may not see costs settles their own file, not what the cost column is for everybody after them (ERPCO-996).</summary>
@@ -457,8 +581,8 @@ public sealed class OpeningFileTests
 
         Assert.Equal(
             expected.Length == 0 ? "" : $"{ImportRemembered.MarkOf(expected.Split(' ')[0])} {expected.Split(' ')[1]}",
-            string.Join(' ', OpeningFileReader.New(memory, sheet, choice, seesCost: false).Select(kept => $"{kept.Mark} {kept.Value}")));
-        Assert.Contains(OpeningFileReader.New(memory, sheet, choice, seesCost: true), kept => kept.Mark == ImportRemembered.MarkOf(header));
+            string.Join(' ', OpeningFileReader.New(memory, sheet, choice, seesCost: false, keepsSeries: true).Select(kept => $"{kept.Mark} {kept.Value}")));
+        Assert.Contains(OpeningFileReader.New(memory, sheet, choice, seesCost: true, keepsSeries: true), kept => kept.Mark == ImportRemembered.MarkOf(header));
     }
 
     /// <summary>A file that also has a column named as the cost does not open the remembered one to them.</summary>
@@ -469,8 +593,8 @@ public sealed class OpeningFileTests
         var memory = new ImportMemory([new ImportRemembered(string.Empty, ImportRemembered.MarkOf("Xqiy"), "unitCost")]);
         var choice = ImportChoice.Parse("4:characteristic", null).Value;
 
-        Assert.Empty(OpeningFileReader.New(memory, sheet, choice, seesCost: false));
-        Assert.Single(OpeningFileReader.New(memory, sheet, choice, seesCost: true));
+        Assert.Empty(OpeningFileReader.New(memory, sheet, choice, seesCost: false, keepsSeries: true));
+        Assert.Single(OpeningFileReader.New(memory, sheet, choice, seesCost: true, keepsSeries: true));
     }
 
     [Theory]
@@ -564,7 +688,7 @@ public sealed class OpeningFileTests
     private static OpeningBook Held(decimal quantity, decimal cost) =>
         OpeningBook.Nothing with { Quantity = quantity, ProductQuantity = quantity, Cost = cost };
 
-    private static IReadOnlyList<OpeningFileRow> Rows(string csv)
+    private static IReadOnlyList<OpeningFileRow> Rows(string csv, OpeningValues? values = null)
     {
         var rows = Read(csv).Value;
         OpeningFileReader.Resolve(
@@ -575,7 +699,8 @@ public sealed class OpeningFileTests
                 ["CLOSED"] = new(Guid.CreateVersion7(), "CLOSED", "Closed", IsActive: false),
             },
             new[] { Goods, Product("P-2"), Product("OLD", isActive: false), Product("WORK", ProductKinds.Service) }
-                .ToDictionary(product => product.Code));
+                .ToDictionary(product => product.Code),
+            values);
         return rows;
     }
 

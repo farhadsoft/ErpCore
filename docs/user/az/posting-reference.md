@@ -116,6 +116,34 @@ Alıcının köhnə borcuna ödəniş də eyni hesablara yazılır; onun mətni 
 
 Gəlir hesabına yox, ilkin qalıqlar hesabına qarşı yazılır. Səhvən daxil edilmiş borc eyni hesablar və məbləğlə, debet və kredit yerləri dəyişdirilməklə, ilkin yazılışın tarixi ilə geri alınır. Jurnal hər iki yazılışın əllə storno edilməsinə icazə vermir.
 
+## Alıcının əvvəlki avansı
+
+Şirkət ErpCore-da pulu uçota almağa başlamazdan əvvəl alıcının ödədiyi, malını isə hələ almadığı məbləğ. O, **Pul vəsaitləri > Başlanğıc pul və borclar** ekranında ([köhnə avanslar](old-debts.md#müştərilərin-başlamazdan-əvvəl-ödədiyi-avanslar)) və ya API ilə (`POST /api/payments/opening-advances`) daxil edilir. Onu köhnə borcları yaza bilən şirkətlər yazır. Yazılışın tarixi: **pul uçotunun başlanğıc tarixi**. Təsvir: Azərbaycanda `Müştərinin ilkin avansı, {köhnə sənədin nömrəsi}`, digər ölkələrdə `Opening advance of a customer, {köhnə sənədin nömrəsi}`.
+
+| Debet | Kredit | Məbləğ |
+|---|---|---|
+| 000 | | Əvvəlcədən ödənilmiş məbləğ |
+| | 543 | Eyni məbləğ |
+
+Yazılışda kassa və bank hesabı yoxdur: bu pul artıq başlanğıc pulun içindədir. Səhvən daxil edilmiş avans eyni hesablar və məbləğlə, debet və kredit yerləri dəyişdirilməklə, ilkin yazılışın tarixi ilə geri alınır.
+
+[Avansdan ödənilən qaimə](old-debts.md#qaiməni-avansdan-ödəmək) (`POST /api/payments/opening-advances/{id}/uses`) pulu istifadə günü avansdan borca keçirir:
+
+| Əməliyyat | Debet | Kredit | Məbləğ |
+|---|---|---|---|
+| **Qaimədə istifadə** | 543 | 211 | İstifadə olunan məbləğ |
+| **Qaimədən geri alınma** | 211 | 543 | İstifadə olunmuş məbləğ |
+
+[Müştəriyə qaytarılan avans](old-debts.md#avansın-pulunu-qaytarmaq) (`POST /api/payments/opening-advances/{id}/refunds`) müştəri sifarişi üzrə pulun qaytarılması kimi, eyni təsvirlə yazılır:
+
+| Əməliyyat | Debet | Kredit | Məbləğ |
+|---|---|---|---|
+| **Qaytarılma, nağd** | 543 | 221 | Qaytarılan məbləğ |
+| **Qaytarılma, kart və ya bank** | 543 | 223 | Qaytarılan məbləğ |
+| **Bunun ləğvi** | 221 və ya 223 | 543 | İlkin məbləğ |
+
+Ukrayna planında `customer_advances` rolunun hesabı yoxdur: əvvəlcə onu mühasiblə birlikdə təyin edin. Mühasib bu hesabları hələ təsdiqləməyib.
+
 ## Xərc
 
 **Pul vəsaitləri > Xərclər** bəndində yazılır ([xərclər](expenses.md)). Tarix: **xərcin tarixi**. Təsvir: Azərbaycanda `Xərc {nömrə} (icarə)`, digər ölkələrdə `Expense {nömrə} (rent)`, mötərizədə kateqoriyanın adı; şirkətin əlavə etdiyi maddə `expense_other` roluna yazılır və `other` sözü ilə göstərilir; şərh jurnala yazılmır.

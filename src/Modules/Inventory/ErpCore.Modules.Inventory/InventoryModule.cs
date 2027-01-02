@@ -32,6 +32,7 @@ public sealed class InventoryModule : IModule
 
         // One posting service, published as the contract Sales uses and as the concrete type the count path needs.
         services.AddScoped<StockMoveDocuments>();
+        services.AddScoped<SupplierPaymentAccess>();
         services.AddScoped<StockPostingService>();
         services.AddScoped<IStockService>(provider => provider.GetRequiredService<StockPostingService>());
         services.AddScoped<IStockDocumentService, StockDocumentService>();

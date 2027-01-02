@@ -1,6 +1,7 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { IntlProvider } from 'react-intl'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ScreenLinkContext, type FixScreen } from '../components/screenLinks'
 import { json } from '../expenses/testing'
 import az from '../locales/az.json'
 import { resetUnsavedChanges } from '../unsaved'
@@ -85,7 +86,7 @@ type Sent = { path: string; query: string; body: string; type: string | null; ke
 let sent: Sent[] = []
 let reads: string[] = []
 let check: () => Response
-let apply: () => Response
+let apply: (signal: AbortSignal) => Response | Promise<Response>
 let look: () => Response
 let country = 'AZ'
 /** The debts to suppliers already saved. */
@@ -119,20 +120,23 @@ beforeEach(() => {
         key: headers.get('Idempotency-Key'),
       })
       if (pathname.endsWith('/columns')) return look()
-      return pathname.endsWith('/apply') ? apply() : check()
+      return pathname.endsWith('/apply') ? apply(init.signal!) : check()
     }),
   )
 })
 
 afterEach(() => {
+  vi.useRealTimers()
   cleanup()
   vi.unstubAllGlobals()
 })
 
-const show = () =>
+const show = (screenLink: (screen: FixScreen) => (() => void) | null = () => null) =>
   render(
     <IntlProvider locale="az" messages={az} defaultLocale="en">
-      <OpeningMoney />
+      <ScreenLinkContext.Provider value={screenLink}>
+        <OpeningMoney />
+      </ScreenLinkContext.Provider>
     </IntlProvider>,
   )
 const plain = (element: Element) => element.textContent!.replace(/\s+/g, ' ').trim()
@@ -246,6 +250,36 @@ describe('old debts of customers from a file', () => {
     expect(off()).toBe(true)
   })
 
+  it('names who has the name beside a wrong tax ID, and the columns that may hold what a row lacks (decision 226)', async () => {
+    const bad = (row: number, error: object) => ({ ...newRow, row, outcome: 'invalid', customerName: null, errors: [{ message: 'x', ...error }] })
+    const unknown = { field: 'taxId', code: 'payments.supplier_not_found', typed: '300456789' }
+    check = () =>
+      json(
+        preview({
+          counts: counts({ rows: 6, toSave: 0, invalid: 6 }),
+          rows: [
+            bad(2, { ...unknown, sameName: [{ name: 'Şəki Halva Sexi', taxId: '1600456786' }] }),
+            bad(3, { ...unknown, sameName: [{ name: 'Şəki Halva Sexi' }] }),
+            bad(4, unknown),
+            bad(5, { field: 'supplier', code: 'payments.opening_row_party_missing', notLoaded: ['Firma'] }),
+            bad(6, { field: 'number', code: 'payments.opening_row_number_missing', notLoaded: ['Kağız', 'Qeyd'] }),
+            { ...bad(7, unknown), name: null },
+          ],
+        }),
+      )
+    show()
+    const file = await openScreen('supplier')
+    choose()
+    const said = within(await within(file).findByRole('table')).getAllByRole('row').slice(1).map(plain)
+    expect(said[0]).toContain('VÖEN 300456789 ilə “Bahar MMC” adlı təchizatçı yoxdur. Eyni adlı: Şəki Halva Sexi, VÖEN 1600456786. Sətirdə VÖEN-i düzəldin.')
+    expect(said[1]).toContain('Eyni adlı: Şəki Halva Sexi. Sətirdə')
+    expect(said[2]).toContain('VÖEN 300456789 ilə “Bahar MMC” adlı təchizatçı yoxdur. Əvvəlcə təchizatçıları yükləyin və ya sətri düzəldin.')
+    expect(said[3]).toContain('Yüklənməyən sütunlar: Firma. «Sütunları dəyiş»')
+    expect(said[4]).toContain('Sətirdə tarix var, nömrə yoxdur. Yüklənməyən sütunlar: Kağız, Qeyd.')
+    // A row without a name has only its tax ID to say (ERPCO-1054).
+    expect(said[5]).toContain('VÖEN 300456789 ilə təchizatçı yoxdur. Əvvəlcə təchizatçıları')
+  })
+
   it('says what to write for an amount with one mark and three digits', async () => {
     const error = { field: 'amount', code: 'payments.opening_row_amount_mark', message: 'x' }
     const bad = (row: number, typed: string, meant: string[]) => ({
@@ -289,6 +323,41 @@ describe('old debts of customers from a file', () => {
     expect(await screen.findByRole('button', { name: az['journal.retry'] })).toBeTruthy()
   })
 
+  it('says to open the period when the start date is in a closed one, leads there and may be asked again (ERPCO-1085)', async () => {
+    check = () => json({ title: 'x', status: 400, code: 'identity.period_closed', closedUntil: '2026-12-30' }, 400)
+    const opened = vi.fn()
+    show((asked) => () => opened(asked))
+    const file = await openScreen()
+    choose()
+
+    const said = await screen.findByRole('alert')
+    expect(plain(said)).toContain(
+      'Fayl yoxlanılmadı: Köhnə borc başlanğıc tarixi (01.12.2026) ilə yazılır, dövr isə 30.12.2026 tarixinədək bağlıdır. ' +
+        'Tənzimləmələr > Şirkət bölməsində dövrü açın (bunu administrator edir), sonra yenidən cəhd edin. ' +
+        'Yükləmədən sonra dövrü yenidən bağlayın.',
+    )
+    expect(plain(said)).not.toContain('Daha sonrakı tarix seçin')
+    fireEvent.click(within(said).getByRole('button', { name: az['problem.openCompanySettings'] }))
+    expect(opened).toHaveBeenCalledWith('settings.company')
+
+    // The period is opened: the same file is checked again, without choosing it anew.
+    check = () => json(preview())
+    fireEvent.click(within(said).getByRole('button', { name: az['journal.retry'] }))
+    await within(file).findByRole('table')
+    expect(sent.map(({ path, body }) => [path, body])).toEqual([[CUSTOMERS, CSV], [CUSTOMERS, CSV]])
+  })
+
+  it('says the same when the period was closed between the check and the load (ERPCO-1085)', async () => {
+    apply = () => json({ title: 'x', status: 400, code: 'identity.period_closed', closedUntil: '2026-12-30' }, 400)
+    show((asked) => () => void asked)
+    const file = await openScreen()
+    choose()
+    await load()
+    await waitFor(() => expect(plain(file)).toContain('dövr isə 30.12.2026 tarixinədək bağlıdır'))
+    expect(plain(file)).not.toContain('Daha sonrakı tarix seçin')
+    expect(within(file).getByRole('button', { name: az['problem.openCompanySettings'] })).toBeTruthy()
+  })
+
   it('says that nothing was written when the books changed during the load', async () => {
     apply = () => json({ title: 'x', status: 409, code: 'payments.opening_file_books_changed' }, 409)
     show()
@@ -309,6 +378,40 @@ describe('old debts of customers from a file', () => {
     await load()
     await waitFor(() => expect(sent).toHaveLength(3))
     expect(sent[2].key).toBe(sent[1].key)
+  })
+
+  /** A load the server has not answered: it ends when `answer` is called, or when the screen gives the request up. */
+  async function loadWithNoAnswerYet() {
+    let answer = () => {}
+    apply = (signal) =>
+      new Promise<Response>((resolve, reject) => {
+        signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')))
+        answer = () => resolve(json({ entryDate: '2026-12-01', currency: 'AZN', counts: counts({ filled: 1 }) }))
+      })
+    show()
+    const file = await openScreen()
+    choose()
+    await waitFor(() => expect(off()).toBe(false))
+    // Before the load starts, so its time limit runs on the test's clock.
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    await load()
+    return { file, answer: () => act(async () => answer()) }
+  }
+
+  it('waits minutes for a load and shows no error over one that worked (ERPCO-1123)', async () => {
+    const { file, answer } = await loadWithNoAnswerYet()
+    await act(() => vi.advanceTimersByTimeAsync(4 * 60_000))
+    expect(within(file).queryByRole('alert')).toBeNull()
+
+    await answer()
+    await within(file).findByText(/^Yazılan borc: 1\./)
+  })
+
+  it('gives a load up after five minutes and says the outcome is unknown', async () => {
+    const { file } = await loadWithNoAnswerYet()
+    await act(() => vi.advanceTimersByTimeAsync(5 * 60_000 + 1))
+
+    expect(plain(file)).toContain('Borcların yazılıb-yazılmadığı məlum deyil.')
   })
 })
 
@@ -352,8 +455,8 @@ describe('the words of the screen of a debt file (ERPCO-1068)', () => {
 
     expect(said).toContain(`${az['nav.section.cash']} > ${az['nav.item.openingMoney']}, «${block}» bölməsi`)
     expect(said).toContain(role)
-    // Money paid ahead for goods is not a debt to enter by hand.
-    if (side === 'customer') expect(said).toContain('ora yazmayın')
+    // Money paid ahead for goods is no debt: it has a block of its own.
+    if (side === 'customer') expect(said).toContain(`ora yox, həmin ekranın «${az['opening.advance.title']}» bölməsinə yazın`)
   })
 
   it('does not send a supplier file to the block of customers where the company has none', async () => {
@@ -371,6 +474,44 @@ describe('the words of the screen of a debt file (ERPCO-1068)', () => {
     expect(said).toContain('bu ekranda daxil etmək olmur')
     expect(said).not.toContain(az['opening.debt.title'])
   })
+
+  it.each(['PL', 'AZ'])('does not send a supplier file to a block the role cannot see, in %s (ERPCO-1074)', async (code) => {
+    country = code
+    session.permissions = ALL.filter((permission) => permission !== 'payments.read')
+    const error = { field: 'amount', code: 'payments.opening_row_negative', message: 'x', typed: '-50' }
+    const rows = [{ ...newRow, outcome: 'invalid', amount: '0.00', errors: [error] }]
+    check = () => json(preview({ counts: counts({ toSave: 0, invalid: 1 }), suppliers: [], rows }))
+    show()
+    const file = await openScreen('supplier')
+    choose()
+    const table = await within(file).findByRole('table', { name: az['openingFile.rows'] })
+    const said = plain(within(table).getAllByRole('row')[1])
+
+    expect(said).toContain('bu ekranda daxil etmək olmur')
+    expect(said).not.toContain(az['opening.debt.title'])
+  })
+
+  it.each(['inventory.cost.read', 'payments.out'])(
+    'does not send a customer file to the block of suppliers without %s (ERPCO-1109)',
+    async (missing) => {
+      session.permissions = ALL.filter((permission) => permission !== missing)
+      const error = { field: 'amount', code: 'payments.opening_row_negative', message: 'x', typed: '-50' }
+      const rows = [{ ...newRow, outcome: 'invalid', amount: '0.00', errors: [error] }]
+      check = () => json(preview({ counts: counts({ toSave: 0, invalid: 1 }), rows }))
+      show()
+      const file = await openScreen('customer')
+      choose()
+      const table = await within(file).findByRole('table', { name: az['openingFile.rows'] })
+      const said = plain(within(table).getAllByRole('row')[1])
+
+      // The page is hidden behind the file, so hidden headings are looked at too.
+      expect(screen.queryByRole('heading', { name: az['opening.suppliers'], hidden: true })).toBeNull()
+      expect(said).not.toContain(az['opening.suppliers'])
+      expect(said).toContain('administratorunuzdan xahiş edin')
+      // Money paid ahead for goods is still not a debt to enter.
+      expect(said).toContain('mühasibinizdən soruşun')
+    },
+  )
 })
 
 describe('old debts to suppliers from a file', () => {
@@ -401,7 +542,7 @@ describe('old debts to suppliers from a file', () => {
   })
 
   it('has the button of the file above the list of debts, as for customers (ERPCO-1068)', async () => {
-    owed = [{ id: 'd-1', supplierId: 's-1', supplierName: 'Alfa MMC', entryDate: '2026-12-01', amount: '40.00', currency: 'AZN', books: 'posted' }]
+    owed = [{ id: 'd-1', supplierId: 's-1', supplierName: 'Alfa MMC', entryDate: '2026-12-01', amount: '40.00', paid: '0.00', remaining: '40.00', currency: 'AZN', books: 'posted' }]
     show()
     const section = (await screen.findByRole('heading', { name: az['opening.suppliers'] })).closest('section')!
     const saved = await within(section).findByText('Alfa MMC')
@@ -472,6 +613,10 @@ describe('the columns of a file of old debts', () => {
     pick('Ad', 'taxId')
     expect(screen.queryByText(az['debtFile.match.party.customer'])).toBeNull()
     expect(checkButton().disabled).toBe(false)
+    // Tax IDs alone will do, and the screen says that no name is chosen (decision 226).
+    expect(screen.getByText(az['debtFile.match.noName.customer'])).toBeTruthy()
+    pick('Ad', 'customer')
+    expect(screen.queryByText(az['debtFile.match.noName.customer'])).toBeNull()
   })
 
   it('opens the columns of a checked file, and loads nothing until they are checked again', async () => {
@@ -525,7 +670,10 @@ describe('customers and suppliers of the file the program does not have (ERPCO-9
   const missing = (code: string) => () =>
     json(preview({ counts: counts({ rows: 3, toSave: 0, invalid: 3 }), rows: [unknown(2, 'İnci', code), unknown(3, 'inci', code), unknown(4, 'Araz', code)] }))
 
+  const records: { query: string; body: string }[] = []
+
   beforeEach(() => {
+    records.length = 0
     const rest = globalThis.fetch
     vi.stubGlobal(
       'fetch',
@@ -533,6 +681,7 @@ describe('customers and suppliers of the file the program does not have (ERPCO-9
         const { pathname } = new URL(String(input), window.location.origin)
         if (pathname.startsWith('/api/metadata/entities/')) return json({ name: pathname.split('/').pop(), label: {}, fields: [] })
         if (pathname.startsWith('/api/metadata/records/')) {
+          records.push({ query: new URL(String(input), window.location.origin).searchParams.toString(), body: new TextDecoder().decode(init?.body as ArrayBuffer) })
           const applied = String(input).includes('apply=true')
           const outcome = applied ? 'created' : 'new'
           return json({ applied, counts: { [outcome]: 1, total: 1 }, rows: [{ number: 2, outcome, name: 'İnci', errors: [] }] })
@@ -556,11 +705,15 @@ describe('customers and suppliers of the file the program does not have (ERPCO-9
     check = () => json(preview())
     fireEvent.click(link)
     const dialog = await screen.findByRole('dialog', { name: az[`import.title.${side}`] })
-    fireEvent.change(within(dialog).getByLabelText(az['import.choose']), { target: { files: [new File(['Ad\nİnci\n'], 'adlar.csv')] } })
     fireEvent.click(await within(dialog).findByRole('button', { name: 'Yüklə (1)' }))
     fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: az['journal.confirm.yes'] }))
     expect(sent).toHaveLength(1)
     fireEvent.click(await screen.findByRole('button', { name: az['debtFile.backToDebts'] }))
+    // The debt file itself is read, without being chosen again, and its rows of one party are one card (decision 226).
+    expect(records).toEqual([
+      { query: 'repeats=true', body: CSV },
+      { query: 'apply=true&repeats=true', body: CSV },
+    ])
 
     await waitFor(() => expect(sent.map((each) => [each.path, each.body])).toEqual([[path, CSV], [path, CSV]]))
     await waitFor(() => expect(screen.queryByText(line, { exact: false })).toBeNull())

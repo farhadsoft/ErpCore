@@ -41,6 +41,7 @@ beforeEach(() => {
       // The question before a count is posted reads the warehouse (ERPCO-805): it holds nothing here.
       if (String(input).includes('/api/metadata/records/product?')) return json({ items: [], nextCursor: null })
       if (String(input).includes('/api/inventory/stock?')) return json([])
+      if (String(input).includes('/api/inventory/stock/goods?')) return json([])
       return json(String(input).includes('/counts/') ? stored : [])
     }),
   )

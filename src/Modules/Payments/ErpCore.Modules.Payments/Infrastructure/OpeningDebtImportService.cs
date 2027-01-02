@@ -183,7 +183,9 @@ internal sealed partial class OpeningDebtImportService(
         // A check writes on its rows, so each takes its own.
         DebtFileRow[] rows = [.. parsed.Select(row => row.Copy())];
         var owing = DebtFileCheck.Owing(rows);
-        DebtFileCheck.Resolve(owing, await MatchAsync(role, owing, terms.Country, cancellationToken), role);
+        var matches = await MatchAsync(role, owing, terms.Country, cancellationToken);
+        await NameSameAsync(role, owing, matches, await HasAsync(PartiesPermissions.Read), cancellationToken);
+        DebtFileCheck.Resolve(owing, matches, role);
         Guid[] named = [.. owing.Select(row => row.PartyId).OfType<Guid>().Distinct()];
         if (customer)
         {
@@ -243,6 +245,35 @@ internal sealed partial class OpeningDebtImportService(
         }
 
         return matches;
+    }
+
+    /// <summary>For a row whose tax ID nobody has: who has exactly its name, so a mistyped tax ID shows beside the right one.</summary>
+    private async Task NameSameAsync(
+        PartyRole role, List<DebtFileRow> rows, IReadOnlyList<PartyMatch> matches, bool readsCards, CancellationToken cancellationToken)
+    {
+        DebtFileRow[] unknown =
+        [
+            .. rows.Zip(matches)
+                .Where(row => row.Second.Found.Count == 0 && row.First is { TaxId: not null, Name: not null })
+                .Select(row => row.First),
+        ];
+        if (unknown.Length == 0)
+        {
+            return;
+        }
+
+        var named = await parties.MatchAsync(role, [.. unknown.Select(row => new PartyDescription(null, row.Name))], cancellationToken);
+        foreach (var (row, match) in unknown.Zip(named))
+        {
+            SameNamedParty[] same =
+            [
+                .. match.Found.Where(party => !party.IsRetailBuyer)
+                    .OrderByDescending(party => party.IsActive)
+                    .Take(DebtFileRow.NamedColumns)
+                    .Select(party => new SameNamedParty(party.Name, readsCards ? party.TaxId : null)),
+            ];
+            row.SameName = same.Length > 0 ? same : null;
+        }
     }
 
     /// <summary>The rows of the file, once every column of it is settled; what was chosen for the columns is then kept for the next file.</summary>

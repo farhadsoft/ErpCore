@@ -12,4 +12,14 @@ public interface ISupplierDebtQuery
     /// on a connection of its own: ask before the caller writes anything that changes the answer.
     /// </summary>
     Task<decimal?> PaidPartOfReceiptAsync(Guid supplierId, Guid receiptDocumentId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The payments to take back before nothing of a posted receipt is paid, newest first and no more than it takes; empty when nothing of
+    /// it is paid or it is not one of this supplier's debts. It holds under the same lock as <see cref="PaidPartOfReceiptAsync"/>. The
+    /// caller shows them only to who has <see cref="PaymentsPermissions.Out"/>.
+    /// </summary>
+    Task<IReadOnlyList<SupplierPaymentName>> PaymentsToReverseAsync(Guid supplierId, Guid receiptDocumentId, CancellationToken cancellationToken);
 }
+
+/// <summary>A payment to a supplier as a refusal names it; the amount is left out on purpose.</summary>
+public sealed record SupplierPaymentName(Guid Id, string Number, DateOnly Date);

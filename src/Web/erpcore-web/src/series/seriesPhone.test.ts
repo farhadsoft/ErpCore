@@ -10,7 +10,10 @@ const phone = mediaBlock(
 
 describe('the series box on a phone', () => {
   it('draws a row of the list 56 px high', () => {
-    expect(phone).toMatch(/\.series-field \[role='option'\] \{\s*display: flex;\s*align-items: center;\s*min-height: 48px;/)
+    // A column, so that "already on line 2" stands under the series' name (ERPCO-1133).
+    expect(phone).toMatch(
+      /\.series-field \[role='option'\] \{\s*display: flex;\s*flex-direction: column;\s*justify-content: center;\s*min-height: 48px;/,
+    )
   })
 
   it('puts the word above a box of the full width', () => {

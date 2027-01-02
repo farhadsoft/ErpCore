@@ -116,6 +116,33 @@ describe('Qaytarmalar: Yarat', () => {
     expect(row.cells[3].textContent).toBe('Şəkər ×2, Yağ ×2+2 mal')
   })
 
+  it('names the goods that were searched for first, so the reason a row is found is in sight (ERPCO-1084)', async () => {
+    const sold = ['Şəkər', 'Yağ', 'Un', 'Düyü uzun 5 kq'].map((productName, at) => ({ ...goods, id: `l-${at}`, productName, quantity: '2.000' }))
+    const api: ReturnType<typeof stubApi> = stubApi({
+      [`GET ${LIST}`]: () =>
+        json(200, api.calls.at(-1)?.query.get('kind') === 'invoice' ? [{ ...invoiceRow, lines: sold }] : [creditRow]),
+    })
+    wrap(
+      <InWindows>
+        <SalesDocuments kind="credit_note" />
+      </InWindows>,
+    )
+    await screen.findByText('CN/2026/000001')
+    fireEvent.click(create())
+
+    const picker = await screen.findByRole('dialog')
+    await within(picker).findByText('INV/2026/000001')
+    const named = () => within(picker).getByText('INV/2026/000001').closest('tr')!.cells[3].textContent
+    const type = (value: string) => fireEvent.change(within(picker).getByRole('textbox', { name: az['select.search'] }), { target: { value } })
+
+    // Typed without the letters of Azerbaijani, the words in any order: the server finds it so (decisions 179 and 221).
+    type('5 duyu')
+    await waitFor(() => expect(named()).toBe('Düyü uzun 5 kq ×2, Şəkər ×2+2 mal'), { timeout: 3000 })
+    // Found by the customer, no goods match: the invoice's own order stands.
+    type('Demo')
+    await waitFor(() => expect(named()).toBe('Şəkər ×2, Yağ ×2+2 mal'), { timeout: 3000 })
+  })
+
   it('saves the credit note from the chosen invoice and opens it', async () => {
     const api = server()
     wrap(

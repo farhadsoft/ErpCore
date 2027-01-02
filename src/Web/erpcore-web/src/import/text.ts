@@ -16,6 +16,9 @@ import { ImportRefusal, type HeaderProblem, type ImportEntity, type ImportRow, t
 const ROW_ERRORS: Record<string, MessageKey> = {
   'catalog.article_invalid': 'import.row.article',
   'catalog.vat_rate_no_default': 'import.row.noDefaultRate',
+  'catalog.kind_tracks_characteristic': 'import.row.seriesService',
+  'catalog.series_mark_unchanged': 'import.row.seriesUnchanged',
+  'inventory.characteristics_off': 'import.row.seriesOff',
   'parties.exists_as_supplier': 'import.row.existsAsSupplier',
   'parties.exists_as_customer': 'import.row.existsAsCustomer',
   'parties.match_ambiguous': 'import.row.matchAmbiguous',
@@ -56,6 +59,12 @@ const HEADERS: Record<string, MessageKey> = {
 /** One reason of a row: the column it is about, where it is about one, and what is wrong. */
 export type Reason = { column: string | null; text: string; warning?: true }
 
+/* Fields only a file has, so the definition does not name them: the card has a switch of its own for each. */
+const FILE_ONLY: Record<string, MessageKey> = { kept_by_series: 'series.mark' }
+
+/* What a yes-or-no cell may hold; the file is read in every language of the app. */
+const YES_NO: Record<string, MessageKey> = { yes: 'journal.confirm.yes', no: 'journal.confirm.no' }
+
 /* A VAT rate is no list of the definition, so the server says what was written and the screen says which rates there are. */
 const RATE_ERRORS = new Set(['catalog.vat_rate_invalid', 'catalog.vat_rate_disabled'])
 
@@ -69,13 +78,14 @@ export function useImportText(entity: ImportEntity, definition: EntityDefinition
   /** The field's label, as the list and the template name it. */
   const columnName = (field: string) => {
     const found = definition.fields.find((candidate) => candidate.name === field)
-    return found ? pick(found.label, locale) : field
+    if (found) return pick(found.label, locale)
+    return Object.hasOwn(FILE_ONLY, field) ? text(FILE_ONLY[field]) : field
   }
 
   /** What the cell holds and what it may hold, for a value that is none of its field's choices. */
   function choices(error: ImportRowError): string[] {
     // A tax ID with too few digits stands in its own column of the row, and the sentence counts its digits.
-    const typed = error.typed && !error.needs ? [text('import.row.typed', { value: error.typed })] : []
+    const typed = error.typed && !error.needs && error.code !== 'metadata.import_two_names' ? [text('import.row.typed', { value: error.typed })] : []
     // A rate is written by its code, never by its name on the screen.
     const rate = RATE_ERRORS.has(error.code)
     const allowed = rate ? rateCodes : (error.allowed ?? [])
@@ -83,7 +93,8 @@ export function useImportText(entity: ImportEntity, definition: EntityDefinition
     const options = rate ? [] : (definition.fields.find((field) => field.name === error.field)?.options ?? [])
     const names = allowed.map((value) => {
       const option = options.find((candidate) => candidate.value === value)
-      return option ? pick(option.label, locale) : value
+      if (option) return pick(option.label, locale)
+      return !rate && options.length === 0 && Object.hasOwn(YES_NO, value) ? text(YES_NO[value]) : value
     })
     return [...typed, text('import.row.allowed', { values: names.join(', ') })]
   }
@@ -94,6 +105,16 @@ export function useImportText(entity: ImportEntity, definition: EntityDefinition
     if (error.code === 'metadata.import_duplicate_row') {
       const others = (error.rows ?? []).filter((row) => row !== own)
       return text(`import.row.duplicate.${entity}`, { rows: (others.length > 0 ? others : (error.rows ?? [])).join(', ') })
+    }
+    if (error.code === 'metadata.import_tax_id_needed') {
+      return text('import.row.taxIdNeeded', { rows: (error.rows ?? []).join(', ') })
+    }
+    if (error.code === 'metadata.import_two_names') {
+      return text('import.row.twoNames', {
+        taxId: error.typed ?? '',
+        names: (error.meant ?? []).join('; '),
+        rows: [own, ...(error.rows ?? [])].sort((a, b) => a - b).join(', '),
+      })
     }
     if (error.code === 'metadata.import_amount_mark') {
       // The words of a money box of a form, with the fraction in the company's decimal mark.
@@ -106,12 +127,21 @@ export function useImportText(entity: ImportEntity, definition: EntityDefinition
     if (error.code === 'metadata.import_cell_digits' && error.typed && error.needs) {
       return text('import.row.digits', { has: error.typed.length, needs: error.needs })
     }
+    if (error.code === 'metadata.import_text_digits' && error.typed && error.needs) {
+      return text('import.row.digitsText', { has: error.typed.length, needs: error.needs })
+    }
     if (error.code === 'parties.separate_card' && error.card && entity !== 'product') {
-      const { name, phone } = error.card
+      const { name, phone, writtenOtherwise } = error.card
       const found = phone
         ? text(`import.row.otherCard.${entity}`, { name, phone })
         : text(`import.row.otherCardNoPhone.${entity}`, { name })
-      return `${found} ${text(`import.row.${loaded ? 'separateMade' : 'separate'}.${entity}`)}`
+      const said = `${found} ${text(`import.row.${loaded ? 'separateMade' : 'separate'}.${entity}`)}`
+      // Cards are told apart by the phone as it is written, so the role alone would not keep one card.
+      return !loaded && phone && writtenOtherwise ? `${said} ${text('import.row.phoneAsCard', { phone })}` : said
+    }
+    if (error.code === 'parties.own_card_phone' && error.card?.phone && entity !== 'product') {
+      const { name, phone } = error.card
+      return `${text(`import.row.ownCard.${entity}`, { name, phone })} ${text(`import.row.${loaded ? 'separateMade' : 'ownSeparate'}.${entity}`)}`
     }
     if (error.code === 'metadata.record_invalid') {
       const worded = (error.rules ?? []).map(({ rule, max, precision }) => {
@@ -154,7 +184,14 @@ export function useImportText(entity: ImportEntity, definition: EntityDefinition
 
   /** Why a row is bad, or why it is left as it is, and what to look at in one that is loaded. */
   function reasons(row: ImportRow): Reason[] {
-    const warnings = (row.warnings ?? []).map((error) => reason(error, row.number, true, row.outcome === 'created'))
+    const repeats: Reason[] =
+      row.repeats && entity !== 'product'
+        ? [{ column: null, text: intl.formatMessage(message(`import.row.repeats.${entity}`), { count: row.repeats }) }]
+        : []
+    const warnings = [
+      ...repeats,
+      ...(row.warnings ?? []).map((error) => reason(error, row.number, true, row.outcome === 'created')),
+    ]
     if (row.errors.length > 0) return [...row.errors.map((error) => reason(error, row.number)), ...warnings]
 
     if (!row.existing) return warnings

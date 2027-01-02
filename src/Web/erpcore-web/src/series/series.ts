@@ -1,4 +1,5 @@
 import { addDecimals } from '../journal/decimal'
+import { normalizeDecimal } from '../metadata/fields'
 import type { Series, SeriesQuantity, TotalQuantity } from './api'
 
 /** A product kept by series: its series, and what of them is on hand where the member may read it. */
@@ -31,14 +32,46 @@ export const seriesKey = (name: string) =>
     return capital.length === letter.length ? capital : letter
   }).join('')
 
+/** What the list is searched by: the same, with spaces and dashes left out, as a name is seldom typed with them. */
+export const searchKey = (name: string) => seriesKey(name).replace(/[\s\p{Pd}\u2212]/gu, '')
+
 export const isZero = (value: string) => !/[1-9]/.test(value)
 
-const isAbove = (value: string) => !value.startsWith('-') && !isZero(value)
+export const isAbove = (value: string) => !value.startsWith('-') && !isZero(value)
 
 const negated = (value: string) => (value.startsWith('-') ? value.slice(1) : `-${value}`)
 
 /** `a - b` of two wire decimals. */
 export const difference = (a: string, b: string) => addDecimals([a, negated(b)]) ?? '0'
+
+/** What another line of the document takes of a series: its number as on screen and its quantity, as typed. */
+export type Taken = { seriesId: string; line: number; quantity: string }
+
+/** The other lines of line `at`'s product that name a series. */
+export function takenElsewhere(
+  lines: readonly { productId: string; seriesId: string | undefined; quantity: string }[],
+  at: number,
+): Taken[] {
+  const product = lines[at]?.productId
+  return lines.flatMap((line, index) =>
+    index !== at && line.productId === product && line.seriesId
+      ? [{ seriesId: line.seriesId, line: index + 1, quantity: line.quantity }]
+      : [],
+  )
+}
+
+/** A typed quantity as a decimal string, `'0'` while it is none. */
+const typedAmount = (quantity: string) => addDecimals([normalizeDecimal(quantity.trim()).replace(/\.$/, '')]) ?? '0'
+
+/**
+ * Whether a series that holds `held` has less than a line asks for, once the other lines have taken theirs. A line that asks
+ * for nothing yet is short of nothing.
+ */
+export function holdsTooLittle(held: string, seriesId: string, needed: string, taken: readonly Taken[]): boolean {
+  const asked = typedAmount(needed)
+  const others = taken.filter((one) => one.seriesId === seriesId).map((one) => negated(typedAmount(one.quantity)))
+  return isAbove(asked) && isAbove(difference(asked, addDecimals([held, ...others]) ?? held))
+}
 
 /** What one series has in one warehouse, `'0'` for nothing; null when stock cannot be read or no warehouse is chosen. */
 export function quantityOf(series: ProductSeries, seriesId: string, warehouseId: string): string | null {

@@ -68,7 +68,9 @@ export function stubApi(answers: Record<string, () => Response | Promise<Respons
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      if (String(input).endsWith('/company/calendar')) return new Response(JSON.stringify({ timeZone: 'Asia/Baku', today: new Date().toISOString().slice(0, 10) }))
+      // A test about the closed period answers the calendar itself.
+      const calendar = answers['GET /api/identity/company/calendar']
+      if (String(input).endsWith('/company/calendar')) return calendar ? calendar() : new Response(JSON.stringify({ timeZone: 'Asia/Baku', today: new Date().toISOString().slice(0, 10) }))
       const url = new URL(String(input), window.location.origin)
       const method = init?.method ?? 'GET'
       calls.push({

@@ -8,7 +8,7 @@ import en from '../locales/en.json'
 import pl from '../locales/pl.json'
 import uk from '../locales/uk.json'
 import { resetUnsavedChanges } from '../unsaved'
-import { unitName, unitNameKey } from './unitName'
+import { shortUnitName, unitName, unitNameKey } from './unitName'
 
 // An admin is signed in: what each right offers is documents/rights.test.tsx.
 vi.mock('../auth/AuthProvider', () => ({ useAuth: () => ({ user: { userId: 'u-1', tenantId: 't-a', permissions: ['*'] } }) }))
@@ -21,12 +21,12 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-const CODES = ['C62', 'KGM', 'GRM', 'LTR', 'MTR', 'MTK', 'HUR', 'DAY', 'SET', 'KMT']
+const CODES = ['C62', 'KGM', 'GRM', 'LTR', 'MTR', 'MTK', 'HUR', 'DAY', 'SET', 'KMT', 'XBX', 'XPK', 'XRO']
 const catalogs = { az, en, uk, pl }
 
 describe('unitName', () => {
   for (const [locale, messages] of Object.entries(catalogs)) {
-    it(`names all ten units in ${locale}`, () => {
+    it(`names every unit in ${locale}`, () => {
       const intl = createIntl({ locale, messages })
       expect(CODES.map((code) => unitName(intl, code))).toEqual(CODES.map((code) => (messages as Record<string, string>)[`unit.${code}`]))
       for (const code of CODES) expect(unitName(intl, code)).not.toBe(code)
@@ -36,6 +36,16 @@ describe('unitName', () => {
   it('says Ədəd, Piece, Sztuka and Штука for C62', () => {
     const names = Object.entries(catalogs).map(([locale, messages]) => unitName(createIntl({ locale, messages }), 'C62'))
     expect(names).toEqual(['Ədəd', 'Piece', 'Штука', 'Sztuka'])
+  })
+
+  it('says box, pack and roll in every language, in full and in short', () => {
+    const intls = Object.entries(catalogs).map(([locale, messages]) => createIntl({ locale, messages }))
+    expect(intls.map((intl) => unitName(intl, 'XBX'))).toEqual(['Qutu', 'Box', 'Коробка', 'Pudełko'])
+    expect(intls.map((intl) => unitName(intl, 'XPK'))).toEqual(['Paket', 'Pack', 'Упаковка', 'Opakowanie'])
+    expect(intls.map((intl) => shortUnitName(intl, 'XBX'))).toEqual(['qutu', 'box', 'кор.', 'pud.'])
+    expect(intls.map((intl) => shortUnitName(intl, 'XPK'))).toEqual(['paket', 'pack', 'уп.', 'opak.'])
+    expect(intls.map((intl) => unitName(intl, 'XRO'))).toEqual(['Rulon', 'Roll', 'Рулон', 'Rolka'])
+    expect(intls.map((intl) => shortUnitName(intl, 'XRO'))).toEqual(['rulon', 'roll', 'рул.', 'rol.'])
   })
 
   it('leaves a code with no name as it is, whatever the object holds', () => {

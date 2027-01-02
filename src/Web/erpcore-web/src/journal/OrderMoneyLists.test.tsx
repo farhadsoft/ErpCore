@@ -33,7 +33,7 @@ const order = (n: number, amount: string) => ({
   customerId: `c-${n}`,
   amount,
 })
-const HELD = { currency: 'AZN', total: '270.00', orders: [order(1, '255.00'), order(5, '15.00')] }
+const HELD = { currency: 'AZN', total: '270.00', orders: [order(1, '255.00'), order(5, '15.00')], openingAdvances: [] as object[] }
 const DAY = {
   currency: 'AZN',
   cash: zero,
@@ -42,7 +42,7 @@ const DAY = {
   people: [],
   rows: [] as object[],
   otherDate: [],
-  paidFromAdvances: { total: '108.00', orders: [order(3, '180.00'), order(4, '-72.00')] },
+  paidFromAdvances: { total: '108.00', orders: [order(3, '180.00'), order(4, '-72.00')], openingAdvances: [] },
 }
 const advance = (extra: object = {}) => ({
   id: 'a-1',
@@ -120,6 +120,28 @@ describe('money on orders', () => {
     expect(screen.queryByText(az['held.ownShops'])).toBeNull()
   })
 
+  it('lists the advances from the old program after the orders, also on their own', async () => {
+    const openingAdvances = [
+      { id: 'a-1', number: 'AV-17', customerId: 'c-3', amount: '30.00' },
+      { id: 'a-2', number: 'Köhnə avans', customerId: 'c-9', amount: '20.00' },
+    ]
+    const old = [
+      [`AV-17 ${az['held.oldAdvance']}`, 'Alıcı MMC', '30,00 ₼'],
+      [`Köhnə avans ${az['held.oldAdvance']}`, '—', '20,00 ₼'],
+    ]
+    api({ held: { ...HELD, total: '320.00', openingAdvances } })
+    show('dayTotal.tabHeld')
+    const table = await held()
+    expect(lines(table).slice(2)).toEqual([...old, ['Cəmi', '320,00 ₼']])
+    // An old advance belongs to no order, so there is nothing to open.
+    expect(within(table).queryByRole('button', { name: /AV-17/ })).toBeNull()
+    cleanup()
+
+    api({ held: { currency: 'AZN', total: '50.00', orders: [], openingAdvances } })
+    show('dayTotal.tabHeld')
+    expect(lines(await held())).toEqual([...old, ['Cəmi', '50,00 ₼']])
+  })
+
   it('asks for another day and keeps it over a look at the entries', async () => {
     const server = api()
     show('dayTotal.tabHeld')
@@ -157,7 +179,7 @@ describe('money on orders', () => {
   })
 
   it('says that no order holds money, without a table', async () => {
-    api({ held: { currency: 'AZN', total: '0.00', orders: [] } })
+    api({ held: { currency: 'AZN', total: '0.00', orders: [], openingAdvances: [] } })
     show('dayTotal.tabHeld')
     await screen.findByText(az['held.empty'])
     expect(screen.queryByRole('table')).toBeNull()
@@ -187,8 +209,19 @@ describe('advances in the day total and the entries', () => {
     expect(openItem).toHaveBeenCalledWith('sales', 'sales.orders', 'o-3')
   })
 
+  it('lists the old advances used that day after the orders, also when no order was', async () => {
+    const old = { id: 'v-1', number: 'AV-17', customerId: 'c-3', amount: '50.00' }
+    api({ day: { ...DAY, paidFromAdvances: { total: '50.00', orders: [], openingAdvances: [old] } } })
+    show('dayTotal.tab')
+    const shown = lines(await paid())
+    expect(shown.map((line) => [line[0], line.at(-1)])).toEqual([
+      [`AV-17 ${az['held.oldAdvance']}`, '50,00 ₼'],
+      ['Cəmi', '50,00 ₼'],
+    ])
+  })
+
   it('has no such table on a day when no advance was used', async () => {
-    api({ day: { ...DAY, paidFromAdvances: { total: '0.00', orders: [] } } })
+    api({ day: { ...DAY, paidFromAdvances: { total: '0.00', orders: [], openingAdvances: [] } } })
     show('dayTotal.tab')
     await screen.findByText(az['dayTotal.empty'])
     expect(screen.queryByText(az['dayTotal.advances.title'])).toBeNull()
@@ -206,6 +239,32 @@ describe('advances in the day total and the entries', () => {
       [az['journal.entry.advance'], 'Sifariş ZAM/2026/0006', 'Tikinti MMC'],
       [az['journal.entry.refund'], 'Sifariş ZAM/2026/0006', '—'],
     ])
+    expect(server.asked.filter((path) => path.startsWith('/api/sales/invoices'))).toEqual([])
+  })
+
+  it('names the old advance and its customer on money given back from it, without asking the catalog', async () => {
+    const back = advance({
+      id: 'b-1',
+      kind: 'advance_refund',
+      amount: '-40.00',
+      orderId: null,
+      orderNumber: null,
+      openingAdvanceId: 'oa-1',
+      oldNumber: 'AV-17',
+      customerName: 'Sahil Market',
+      paymentDate: TODAY,
+      date: TODAY,
+      createdAt: '2026-12-25T13:15:00',
+    })
+    const named = az['journal.oldAdvance'].replace('{number}', 'AV-17')
+    const server = api({ list: [back], day: { ...DAY, rows: [back] } })
+    show()
+    await screen.findByText(named)
+    expect(lines(document.querySelector('table')!)[0].slice(1, 4)).toEqual([named, 'Sahil Market', az['journal.entry.refund']])
+    fireEvent.click(screen.getByRole('tab', { name: az['dayTotal.tab'] }))
+    const table = await screen.findByRole('table', { name: /tarixli yazılışlar/ })
+    expect(lines(table)[0].slice(1, 4)).toEqual([az['journal.entry.refund'], named, 'Sahil Market'])
+    expect(names.asked.flat()).not.toContain('c-6')
     expect(server.asked.filter((path) => path.startsWith('/api/sales/invoices'))).toEqual([])
   })
 

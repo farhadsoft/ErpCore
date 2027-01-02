@@ -226,7 +226,7 @@ export function DayTotal({ userId, recorders, choice, onChoose, onOpenOrder, onC
         </p>
         {journal.loading && <Skeleton />}
         {loaded && <Figures loaded={loaded} who={who} tillName={tillName} allTills={!warehouseId} />}
-        {loaded && loaded.totals.paidFromAdvances.orders.length > 0 && (
+        {loaded && loaded.totals.paidFromAdvances.orders.length + loaded.totals.paidFromAdvances.openingAdvances.length > 0 && (
           <>
             <h3 className="day-heading">{t('dayTotal.advances.title')}</h3>
             <p className="day-note day-aside">{t('dayTotal.advances.note')}</p>
@@ -234,6 +234,7 @@ export function DayTotal({ userId, recorders, choice, onChoose, onOpenOrder, onC
               name={t('dayTotal.advances.title')}
               amountLabel="journal.column.amount"
               orders={loaded.totals.paidFromAdvances.orders}
+              oldAdvances={loaded.totals.paidFromAdvances.openingAdvances}
               total={loaded.totals.paidFromAdvances.total}
               currency={loaded.totals.currency}
               onOpenOrder={onOpenOrder}

@@ -330,6 +330,95 @@ public sealed class ProductUnitChangeTests(PostgresFixture postgres, SharedHost 
         Assert.DoesNotContain("draft transfer of", told, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("count_draft")]
+    [InlineData("receipt_draft")]
+    [InlineData("transfer_draft")]
+    [InlineData("order")]
+    [InlineData("order", false)]
+    public async Task A_limited_member_who_sees_one_document_is_told_at_once_that_there_are_others(string kind, bool otherHasWarehouse = true)
+    {
+        var own = await _sales.CreateWarehouseAsync("OWN");
+        var other = await _sales.CreateWarehouseAsync("OTH");
+        var product = await _sales.CreateProductAsync();
+        var customer = await _sales.CreateCustomerAsync();
+        using var member = await MemberWithAsync(own, "catalog.read", "catalog.write", "inventory.read", "sales.read");
+        Task<Guid> HoldAsync(Guid? warehouse, Guid target) => kind switch
+        {
+            "count_draft" => CreatedAsync(
+                "/api/inventory/counts", new { warehouseId = warehouse, lines = new[] { new { productId = product, countedQuantity = "2" } } }),
+            "receipt_draft" => CreatedAsync(
+                "/api/inventory/documents/drafts",
+                new { kind = "receipt", warehouseId = warehouse, lines = new[] { new { productId = product, quantity = "2" } } }),
+            "transfer_draft" => CreatedAsync(
+                "/api/inventory/documents/drafts",
+                new { kind = "transfer", warehouseId = warehouse, targetWarehouseId = target, lines = new[] { new { productId = product, quantity = "2" } } }),
+            _ => CreatedAsync(
+                "/api/sales/orders",
+                new
+                {
+                    customerId = customer,
+                    orderDate = "2026-11-28",
+                    warehouseId = warehouse,
+                    lines = new[] { new { productId = product, quantity = "2", unitPrice = "20.00", discountPercent = "0" } },
+                }),
+        };
+
+        await HoldAsync(own, other);
+        Assert.EndsWith(
+            "Remove its line there, then change the unit.",
+            await TitleAsync(await SaveAsync(product, "KGM", browser: member)),
+            StringComparison.Ordinal);
+
+        // An order without a warehouse is no limited member's to see either.
+        await HoldAsync(otherHasWarehouse ? other : null, own);
+
+        var refused = await SaveAsync(product, "KGM", browser: member);
+        using var problem = JsonDocument.Parse(await refused.Content.ReadAsStringAsync(Ct));
+        Assert.DoesNotContain("Warehouse OTH", problem.RootElement.GetRawText(), StringComparison.Ordinal);
+        Assert.EndsWith(
+            "for those you cannot see, ask someone who can. Then change the unit.",
+            problem.RootElement.GetProperty("title").GetString(),
+            StringComparison.Ordinal);
+        var use = Assert.Single(problem.RootElement.GetProperty("uses").EnumerateArray());
+        Assert.Equal(kind, use.GetProperty("kind").GetString());
+        Assert.Single(use.GetProperty("documents").EnumerateArray());
+        Assert.True(use.GetProperty("unseen").GetBoolean());
+
+        // Who sees both is sent to both.
+        Assert.EndsWith("Remove its line there, then change the unit.", await TitleAsync(await SaveAsync(product, "KGM")), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_document_marked_for_deletion_is_named_as_marked()
+    {
+        var warehouse = await _sales.CreateWarehouseAsync();
+        var customer = await _sales.CreateCustomerAsync();
+        var product = await _sales.CreateProductAsync();
+        var draft = await CreatedAsync(
+            "/api/inventory/documents/drafts",
+            new { kind = "receipt", warehouseId = warehouse, lines = new[] { new { productId = product, quantity = "2" } } });
+        var order = await CreatedAsync(
+            "/api/sales/orders",
+            new
+            {
+                customerId = customer,
+                orderDate = "2026-11-28",
+                lines = new[] { new { productId = product, quantity = "2", unitPrice = "20.00", discountPercent = "0" } },
+            });
+        Assert.DoesNotContain("marked for deletion", await TitleAsync(await SaveAsync(product, "KGM")), StringComparison.Ordinal);
+
+        foreach (var path in new[] { $"/api/inventory/documents/drafts/{draft}", $"/api/sales/orders/{order}" })
+        {
+            var marked = await _sales.PostJsonAsync($"{path}/mark-for-deletion", new { });
+            Assert.True(marked.IsSuccessStatusCode, await marked.Content.ReadAsStringAsync(Ct));
+        }
+
+        Assert.Matches(
+            @"draft goods receipt of \S+ \([^()]+, marked for deletion\); open sales order \S+ \(marked for deletion\)\.",
+            await TitleAsync(await SaveAsync(product, "KGM")));
+    }
+
     [Fact]
     public async Task Movements_without_a_numbered_document_do_not_crowd_out_the_numbered_ones()
     {
@@ -363,6 +452,13 @@ public sealed class ProductUnitChangeTests(PostgresFixture postgres, SharedHost 
 
         Assert.Contains("stock document ", told, StringComparison.Ordinal);
         Assert.EndsWith("create a new product for the new unit.", told, StringComparison.Ordinal);
+    }
+
+    private async Task<Guid> CreatedAsync(string path, object body)
+    {
+        var created = await _sales.PostJsonAsync(path, body);
+        Assert.True(created.StatusCode == HttpStatusCode.Created, await created.Content.ReadAsStringAsync(Ct));
+        return (await created.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetGuid();
     }
 
     private static async Task<string> TitleAsync(HttpResponseMessage refused)

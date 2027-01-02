@@ -89,7 +89,7 @@ public static class RecordSql
         {
             var folded = columns?.Folded is { } stored && stored.TryGetValue(field, out var column)
                 ? column
-                : LikePattern.SearchSql(Expression(field));
+                : $"({LikePattern.FoldSql(Expression(field))})";
             return $"{folded} LIKE ALL (@{patterns})";
         }
 

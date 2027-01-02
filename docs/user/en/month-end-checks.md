@@ -36,7 +36,7 @@ In the examples the month is December and its last day is 31 December. Account n
 | 4 | VAT on the month's sales | The same report: **Total**, **VAT** | 521, credit minus debit of the month |
 | 5 | Cash of the month | [The parts below](#5-and-6-the-parts-of-the-money) | 221, debit minus credit of the month |
 | 6 | Bank and card money of the month | [The parts below](#5-and-6-the-parts-of-the-money) | 223, debit minus credit of the month |
-| 7 | Money held on customer orders on 31 December | **Sales > Payment receipts**, tab **Money on orders**, date = 31 December: total | 543, credit balance |
+| 7 | Money customers paid in advance on 31 December (orders and the old program) | **Sales > Payment receipts**, tab **Money on orders**, date = 31 December: total | 543, credit balance |
 
 Take the journal figure from **Reports > Trial balance**:
 
@@ -76,14 +76,14 @@ For every check, go in this order:
 | 2 | A payment or credit note dated before its invoice, across the month's boundary. |
 | 3, 4 | An invoice or credit note not in the journal. An entry reversed through the API: the account card shows it. |
 | 5, 6 | An expense, payment to a supplier, move of money, owner's money or opening money marked **Not in the journal yet** or **Posting failed**. In **Expenses** the line under the totals says how much such expenses are. Customers' payments and money given back have no such mark: open **Posting failures** and compare the list with the account card. |
-| 7 | Money taken or given back on an order that is not in the journal. |
+| 7 | Money taken or given back on an order, or an advance from the old program, that is not in the journal. |
 
 The full table of causes: [Where a difference comes from](month-end.md#where-a-difference-comes-from).
 
 ## Before you close the month
 
 1. **Sales > Sales documents**, **Draft**: post the invoices and credit notes of the month.
-2. In the **Warehouse** menu, look at the draft goods receipts and transfers. A draft has no document date yet, so look at all of them. The **Month end** screen counts only those last saved by the end of the chosen month.
+2. In the **Warehouse** menu, look at the draft goods receipts and transfers. A receipt draft has the date it was saved with, a transfer draft the day it was last saved, and either can still change, so look at all of them. The **Month end** screen counts only those dated by the end of the chosen month.
 3. **Posting failures** must be empty.
 4. Do the seven checks once more, then [close the month](month-end.md#4-close-the-month) (**Admin**).
 

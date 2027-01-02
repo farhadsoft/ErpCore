@@ -2,7 +2,7 @@ import { useEffect, useEffectEvent, useId, useRef, useState } from 'react'
 import { FormattedMessage, useIntl } from 'react-intl'
 import { ForbiddenError } from '../auth/apiFetch'
 import { useAuth } from '../auth/AuthProvider'
-import { can, onlyWarehouse, ownWarehouses } from '../auth/session'
+import { can, isLimited, onlyWarehouse, ownWarehouses } from '../auth/session'
 import { useDocumentName, useDocumentWindow } from '../components/documentWindows'
 import { useWindowState } from '../components/windowContext'
 import { withTrace } from './withTrace'
@@ -73,7 +73,15 @@ import { FillingNotes } from '../documents/FillingNotes'
 import { closedNamed } from '../documents/postRefusal'
 import { useEmployeeChoice } from '../employees/useEmployeeChoice'
 import { listWarehouses, type WarehouseName } from '../sales/api'
-import { named, NO_SERIES, seriesBody, seriesFault, seriesKey, type ProductSeries } from '../series/series'
+import {
+  named,
+  NO_SERIES,
+  seriesBody,
+  seriesFault,
+  seriesKey,
+  takenElsewhere,
+  type ProductSeries,
+} from '../series/series'
 import { SeriesField } from '../series/SeriesField'
 import { useSeries } from '../series/useSeries'
 import { useVatWords } from '../sales/useVatWords'
@@ -331,6 +339,7 @@ function PostingEditor({
   const { keys } = keeping.form
   // `busy` only shows on the next render; a second click on the confirm button can arrive before it.
   const sending = useRef(false)
+  const dateBox = useRef<HTMLInputElement>(null)
   // "Post and close" was confirmed: the window goes once the post is recorded, and stays to show any other answer.
   const closing = useRef(false)
   // "Close" was pressed on a filled document: ask before it is dropped.
@@ -357,8 +366,11 @@ function PostingEditor({
   const commented = receipt || kind === 'issue'
   // The list of suppliers needs a right of its own; without it the receipt is posted without a supplier.
   const picksSupplier = receipt && can(user, 'parties.read')
+  // A saved receipt keeps its date (ERPCO-1071). A member limited to shops writes a receipt on today's date only (decision 94).
+  const keptDate = receipt && !isLimited(user) ? (draft?.savedOn ?? null) : null
+  const dated = typedDate ?? keptDate
   // Only a receipt has a date to choose; empty while the server has not said what today is.
-  const chosenDate = receipt ? (typedDate ?? today) : ''
+  const chosenDate = receipt ? (dated ?? today) : ''
   const ownDay = useOwnDayOnly(today)
   const farBack = chosenDate !== '' && today !== '' && daysBetween(chosenDate, today) > FAR_BACK_DAYS
   // A receipt and opening stock take the cost as typed; the others leave at the average.
@@ -372,7 +384,8 @@ function PostingEditor({
     comment.trim() !== '' ||
     lines.some((line) => line.productId || line.quantity.trim() || line.unitCost.trim())
   const content = contentOf({ warehouse, target, supplier, supplierNumber, comment, lines })
-  const changed = draft ? content !== savedContent || picked : filled
+  const redated = receipt && typedDate !== null && typedDate !== draft?.savedOn
+  const changed = draft ? content !== savedContent || picked || redated : filled
   const savable = keepsDrafts(kind)
   // A draft can be opened with the right to read stock; changing and posting it takes the right to write.
   const viewOnly = draft !== null && !can(user, 'inventory.write')
@@ -466,8 +479,8 @@ function PostingEditor({
       ...seriesBody(book.get(line.productId), line.series),
     })),
     sourceKey,
-    // Only a date the user chose is sent: an untouched one is the server's today, also when midnight passed with the form open.
-    ...(receipt && typedDate ? { documentDate: typedDate } : {}),
+    // Only a chosen or a saved date is sent: an untouched one is the server's today, also when midnight passed with the form open.
+    ...(receipt && dated ? { documentDate: dated } : {}),
     ...(supplier.id ? { supplierId: supplier.id } : {}),
     ...(supplierNumber.trim() ? { supplierDocumentNumber: supplierNumber.trim() } : {}),
     ...(comment.trim() ? { comment: comment.trim() } : {}),
@@ -724,6 +737,7 @@ function PostingEditor({
     supplierDocumentNumber: supplierNumber.trim() || null,
     comment: comment.trim() || null,
     employeeId: employee.employeeId ?? null,
+    ...(receipt && dated ? { documentDate: dated } : {}),
     lines: saved.map((line) => ({
       // The id makes the server keep a cost this user may not see, so it goes only with such a line.
       ...(line.costKept && line.id ? { id: line.id } : {}),
@@ -762,6 +776,8 @@ function PostingEditor({
     setPicked(false)
     if (next.employeeId) choice.keep({ id: next.employeeId, name: next.employeeName ?? '' })
     setDraft(next)
+    // A date box left empty now shows the date the server gave.
+    if (typedDate === '') setTypedDate(null)
     setSavedContent(content)
     // Each save gives the lines new ids, in the order they were sent.
     const ids = new Map(saved.map((line, index) => [line.key, next.lines[index]?.id]))
@@ -848,7 +864,7 @@ function PostingEditor({
     const body = {
       version: stored.version,
       ...(employee.employeeId ? { employeeId: employee.employeeId } : {}),
-      ...(receipt && typedDate ? { documentDate: typedDate } : {}),
+      ...(receipt && dated ? { documentDate: dated } : {}),
     }
     return keys.run(JSON.stringify({ id: stored.id, ...body }), (key) => postStockDraft(stored.id, body, key))
   }
@@ -936,6 +952,8 @@ function PostingEditor({
   const locked = busy || end !== null || viewOnly
   const posted = end === 'posted'
   const recorded = posted || end === 'recorded'
+  // Decision 229: a draft's date of another day is kept, said, and changed by the user alone.
+  const otherDay = end === null && !viewOnly && today !== '' && keptDate !== today && chosenDate === keptDate ? keptDate : null
   // While the document is being entered only; a refusal reads again, as the stock may be what it is about.
   const stockOf = useLineStock(
     lines.map((line) => line.productId),
@@ -1275,6 +1293,22 @@ function PostingEditor({
       </FillingNotes>
 
       {/* Locked while a request is out, so what is on screen stays what was sent. */}
+      {otherDay && (
+        <p className="state-banner kept-date">
+          {intl.formatMessage(message('stockDraft.savedDate'), { date: formatDate(otherDay, format) })}
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              setError(null)
+              setTypedDate(today)
+              dateBox.current?.focus()
+            }}
+          >
+            {text('stockDraft.useToday')}
+          </button>
+        </p>
+      )}
       <fieldset className="form-body" disabled={locked}>
         <div className="document-fields">
           {/* The server gives both when it posts, so until then there is no box for either. */}
@@ -1313,6 +1347,7 @@ function PostingEditor({
             <label>
               {text('journal.column.date')}
               <input
+                ref={dateBox}
                 type="date"
                 value={chosenDate}
                 min={EARLIEST_DATE}
@@ -1323,7 +1358,6 @@ function PostingEditor({
                   setTypedDate(event.target.value)
                 }}
               />
-              {draft && typedDate && typedDate !== today && <small className="muted">{text('stockDraft.dateNote')}</small>}
             </label>
           ) : (
             !recorded && <PendingField label={text('journal.column.date')} />
@@ -1497,6 +1531,21 @@ function PostingEditor({
                         ariaLabel={atLine('series.label', n)}
                         disabled={locked}
                         note={seriesNote(line, series)}
+                        // A series' stock counts New goods only, so a line of another state is measured against none of it.
+                        needed={line.stateId ? undefined : line.quantity}
+                        taken={
+                          seriesMode === 'pick' && !line.stateId
+                            ? takenElsewhere(
+                                lines.map((one) => ({
+                                  productId: one.productId,
+                                  seriesId: one.stateId ? undefined : one.series.id,
+                                  quantity: one.quantity,
+                                })),
+                                index,
+                              )
+                            : undefined
+                        }
+                        leftHidden={end !== null || viewOnly || !!line.stateId}
                         onChange={(value) => editLine(line.key, { series: value })}
                       />
                     )}

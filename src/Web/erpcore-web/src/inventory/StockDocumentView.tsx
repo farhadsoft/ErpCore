@@ -245,6 +245,7 @@ function Posted({
             document={document}
             products={products}
             warehouse={warehouses.find((warehouse) => warehouse.id === document.warehouseId)?.name}
+            openItem={openItem}
             onChange={onChange}
           />
         )}

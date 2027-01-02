@@ -75,7 +75,7 @@ function api({ sold = SOLD, owed = OWED, shops = 2, till = () => json(TILL), emp
             people: [],
             rows: [],
             otherDate: [],
-            paidFromAdvances: { total: '0.00', orders: [] },
+            paidFromAdvances: { total: '0.00', orders: [], openingAdvances: [] },
           })
         case '/api/payments/day-totals/till':
           return till()

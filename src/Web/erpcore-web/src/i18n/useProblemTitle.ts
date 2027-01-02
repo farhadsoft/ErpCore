@@ -18,7 +18,7 @@ import { plainReason } from './plainReason'
 const CODE_KEYS = ['refusal', 'record.refusal'] as const
 
 /** A sentence and what it lists, one item each. */
-type Listed = { text: string; items: string[] }
+type Listed = { text: string; items: string[]; next?: string }
 
 /**
  * A refusal in the app language, found by the problem's stable `code`, so the sentence never depends on a server string. The
@@ -74,6 +74,18 @@ function useTranslatedProblem(): (problem: ProblemError, unit?: string | null, c
 
     if (code === 'inventory.warehouse_has_open_transfers' && openTransfers) {
       return intl.formatMessage(message('refusalFacts.inventory.warehouse_has_open_transfers'), { documents: openTransfers.join(', ') })
+    }
+
+    if (problem.paidBy) {
+      const { payments, count } = problem.paidBy
+      const more = count - payments.length
+      return {
+        text: intl.formatMessage(message('refusalFacts.inventory.cancel_paid'), { count }),
+        items: payments.map(({ number, date }) =>
+          intl.formatMessage(message('refusalFacts.inventory.cancel_paid.payment'), { number, date: formatDate(date, format) }),
+        ),
+        ...(more > 0 ? { next: intl.formatMessage(message('refusalFacts.inventory.cancel_paid.more'), { count: more }) } : {}),
+      }
     }
 
     if (refused) {
@@ -233,6 +245,7 @@ function useTranslatedProblem(): (problem: ProblemError, unit?: string | null, c
           })
         case 'identity.period_closed':
         case 'inventory.cancel_period_closed':
+        case 'sales.credit_note_period_closed':
           return intl.formatMessage(message(`refusalFacts.${price.code}`), { date: formatDate(price.closedUntil, format) })
         case 'payments.till_not_enough':
           return intl.formatMessage(
@@ -271,6 +284,7 @@ function useTranslatedProblem(): (problem: ProblemError, unit?: string | null, c
         case 'sales.retail_buyer_other_shop':
         case 'sales.retail_buyer_not_offered':
         case 'payments.retail_buyer_no_debt':
+        case 'payments.retail_buyer_no_advance':
           return intl.formatMessage(message(`refusalFacts.${price.code}`), { name: price.customerName })
         case 'sales.invoice_customer_off':
           return intl.formatMessage(message('refusalFacts.sales.invoice_customer_off'), {
@@ -310,6 +324,64 @@ function useTranslatedProblem(): (problem: ProblemError, unit?: string | null, c
             message(price.fraction ? 'refusalFacts.payments.amount_mark' : 'refusalFacts.payments.amount_mark.whole'),
             { typed: price.typed, whole: price.whole, fraction: price.fraction ? formatQuantity(price.fraction, format) : '' },
           )
+        case 'payments.opening_advance_in_use': {
+          // The invoices it paid and the days it was given back: both stand in the way, so both are said.
+          const { advance, customer, invoices, givenBackOn = [] } = price
+          if (invoices.length + givenBackOn.length === 0) return intl.formatMessage(message('refusal.payments.opening_advance_in_use'))
+          return [
+            invoices.length > 0 &&
+              intl.formatMessage(message('refusalFacts.payments.opening_advance_in_use'), {
+                advance,
+                customer,
+                invoices: invoices.join(', '),
+                count: invoices.length,
+              }),
+            givenBackOn.length > 0 &&
+              intl.formatMessage(message('refusalFacts.payments.opening_advance_in_use.givenBack'), {
+                advance,
+                customer,
+                dates: givenBackOn.map((date) => formatDate(date, format)).join(', '),
+              }),
+          ]
+            .filter(Boolean)
+            .join(' ')
+        }
+        case 'payments.opening_advance_other_customer':
+          return intl.formatMessage(message('refusalFacts.payments.opening_advance_other_customer'), {
+            advance: price.advance,
+            customer: price.customer,
+            invoice: price.invoice,
+            invoiceCustomer: price.invoiceCustomer,
+          })
+        case 'payments.opening_advance_cash_right':
+          return intl.formatMessage(message('refusalFacts.payments.opening_advance_cash_right'), {
+            advance: price.advance,
+            customer: price.customer,
+          })
+        case 'payments.opening_advance_exceeds_left': {
+          const { advance, customer, invoice } = price
+          if (invoice === undefined) {
+            // Money given back: the cash it may not be given in is said with the amount.
+            const above = intl.formatMessage(message('refusalFacts.payments.opening_advance_exceeds_left.back'), { advance, customer })
+            return price.cashRefused
+              ? `${above} ${intl.formatMessage(message('refusalFacts.payments.opening_advance_cash_right'), { advance, customer })}`
+              : above
+          }
+          return intl.formatMessage(
+            message(
+              price.aboveInvoice
+                ? 'refusalFacts.payments.opening_advance_exceeds_left.both'
+                : 'refusalFacts.payments.opening_advance_exceeds_left',
+            ),
+            { advance, customer, invoice },
+          )
+        }
+        case 'payments.opening_advance_exceeds_invoice':
+          return intl.formatMessage(message('refusalFacts.payments.opening_advance_exceeds_invoice'), {
+            advance: price.advance,
+            customer: price.customer,
+            invoice: price.invoice,
+          })
         case 'payments.cash_above_taken':
           return intl.formatMessage(
             message(/^0+(\.0+)?$/.test(price.most) ? 'refusalFacts.payments.cash_above_taken.none' : 'refusalFacts.payments.cash_above_taken'),
@@ -394,7 +466,7 @@ export function useProblemTitle(): (problem: ProblemError) => string {
   const translated = useTranslatedProblem()
   return (problem) => {
     const said = translated(problem)
-    if (said !== null) return (typeof said === 'string' ? said : [said.text, ...said.items].join(' ')) + referenceOf(problem)
+    if (said !== null) return (typeof said === 'string' ? said : [said.text, ...said.items, ...(said.next ? [said.next] : [])].join(' ')) + referenceOf(problem)
     // A 5xx without a code is the framework's: its title can be an exception's name.
     if (problem.status >= 500 && problem.code === undefined) return intl.formatMessage(message('problem.generic')) + referenceOf(problem)
     return untranslated(problem, []) + referenceOf(problem, true)

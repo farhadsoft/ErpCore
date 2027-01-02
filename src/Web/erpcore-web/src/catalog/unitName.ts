@@ -1,7 +1,7 @@
 import type { IntlShape } from 'react-intl'
 import { message, type MessageKey } from '../i18n/locale'
 
-/** The names of the units the server offers (UN/ECE Recommendation 20 codes). */
+/** The names of the units the server offers (UN/ECE Recommendation 20 codes, a box, a pack and a roll from Recommendation 21). */
 const UNIT_NAMES: Readonly<Record<string, MessageKey>> = {
   C62: 'unit.C62',
   KGM: 'unit.KGM',
@@ -13,6 +13,9 @@ const UNIT_NAMES: Readonly<Record<string, MessageKey>> = {
   DAY: 'unit.DAY',
   SET: 'unit.SET',
   KMT: 'unit.KMT',
+  XBX: 'unit.XBX',
+  XPK: 'unit.XPK',
+  XRO: 'unit.XRO',
 }
 
 /** The message key of a unit's name, or null for a code with no name here. */

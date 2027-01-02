@@ -65,11 +65,15 @@ export function fakeSeries(options: Options = {}) {
       // Every warehouse, as for a member who is not limited to some.
       if (path === '/api/inventory/stock/characteristics') return json(200, options.stock ?? STOCK)
       // Unless a test says otherwise, all the stock is in series.
-      if (path === '/api/inventory/stock') {
-        const inSeries = (options.stock ?? STOCK).map(({ productId, warehouseId, quantity }) => ({ productId, warehouseId, quantity }))
-        return json(200, options.total ?? inSeries)
+      const inSeries = (options.stock ?? STOCK).map(({ productId, warehouseId, quantity }) => ({ productId, warehouseId, quantity }))
+      const total = options.total ?? inSeries
+      if (path === '/api/inventory/stock') return json(200, total)
+      // What lies in one warehouse, for a count: the same stock with the product's name.
+      if (path === '/api/inventory/stock/goods') {
+        const here = total.filter((row) => row.warehouseId === url.searchParams.get('warehouseId'))
+        return json(200, here.map((row) => ({ ...row, code: 'VL', name: 'Voile', unit: 'MTR' })))
       }
-      // The warehouse read of a count's question (ERPCO-805) starts with the products.
+      // The names of a saved document's goods.
       if (path === '/api/metadata/records/product') {
         return json(200, { items: [{ id: VOILE, version: 1, data: { code: 'VL', name: 'Voile', unit: 'MTR' } }], nextCursor: null })
       }

@@ -58,18 +58,19 @@ For many products, load a file instead of typing the documents. It needs the per
 3. Fill it in. An `.xlsx` or a UTF-8 `.csv` file is accepted. A file holds at most 2,000 rows and 2 MB. If you have more, load the next file after it. A unit cost such as `1.250` or `1,250` is refused, because it can mean 1250 or 1.25: write `1250` or `1,25`. A quantity may be written so, and a number cell in XLSX is read as the number it holds.
 4. Type the **Date**: the shop's first day, the same for the whole file. The field starts empty, and nothing is checked or loaded without it. A date after today is refused: "This is the shop's first day: load the file on that day."
 5. Press **Choose file**. The file is checked at once and **nothing is written**.
-   - If the program does not know a column name, it asks [which column is which](products.md#which-column-is-which); **Change columns** above the check opens the same table. What you choose there is remembered for the next opening stock file. A title above the column names and a total row are not loaded, and the check names them. A file without a warehouse column is about one warehouse: choose it under the table. Then press **Check (rows: n)**.
+   - If the program does not know a column name, it asks [which column is which](products.md#which-column-is-which); **Change columns** above the check opens the same table. What you choose there is remembered for the next opening stock file, except that while the company does not keep series, a column the program does not know and you leave out is not remembered: it is asked again, so that a batch column is not lost once series are switched on. A title above the column names and a total row are not loaded, and the check names them. A file without a warehouse column is about one warehouse: choose it under the table. Then press **Check (rows: n)**.
 6. Read the check:
    - The **Warehouse** column takes the code of a warehouse or its name; a code wins over a name. Any other word is an error on the row, and the error names the codes there are. A name that two warehouses have is an error too: write the code. Where the file writes one unknown word in the warehouse column and the company has one warehouse, **Use … for all rows** above the totals checks the whole file again for that warehouse, without the file's warehouse column.
    - If a spreadsheet dropped the zeros a code starts with, the row is an error and the reason names the code it may be: "It may be this code: 00001." Write the code with its zeros in the file.
    - A summary counts the rows: to load, in the book already, with no stock, not booked and with errors. Numbers with more than 4 decimals are rounded, and those rows are counted too.
    - A series the load would create is marked **new series** on its row. A note above the rows names the new series with their product codes, and the question before loading counts them. Check the spelling: a mistyped one becomes a separate series.
-   - **By warehouse: compare with your old records** shows, for each warehouse, the quantities **In the file**, **In the book**, **Will be added** and **Moved since**, the lines to load, the cost to add and the lines already in the book.
+   - A series without any letter or digit, such as “?”, is not refused. A note says how many rows have one and which rows they are. Loaded so, different batches count as one series: if you know the series, write it in the file and choose the file again.
+   - **By warehouse: compare with your old records** shows, for each warehouse, the quantities **In the file**, **In the book**, **Will be added** and **Moved since**, the lines to load, the cost to add and the lines already in the book. When nothing is wrong, the rows are folded under **Show the rows of the file**. Once a file is chosen, the help and the template fold into **How to fill the file, and the template**.
    - **Rows of the file** says what happens to each row: its result, the four quantities, the unit cost and the cost in the file. **Show only rows with errors** and **Show only rows to look at** hide the rest.
-   - **In the book, not in the file: count it** lists the products the book holds that the file does not name.
-7. A row can add to a product that already has opening stock in that warehouse. It names that document and its date, and you must tick **I counted again** before **Load** works. If this is the same paper with a later date, goods already sold would be booked again. Another date or file clears the tick.
+   - **In the book, not in the file: count it** lists the products the book holds that the file does not name. Goods that came only from opening stock of the same date are not listed, so one warehouse can be loaded in several files.
+7. A row can add to a product that already has opening stock in that warehouse; for a product kept by series, to the same series or to stock entered without one. It names that document and its date, and you must tick **I counted again** before **Load** works. If this is the same paper with a later date, goods already sold would be booked again. Another date or file clears the tick. A later file only adds. If an earlier file of the same date had a wrong product or series, the next one neither lists it nor asks: cancel that document before any of its goods are sold or counted, then load the corrected file. If the corrected file is already loaded and holds any product of that document, the wrong document can be cancelled only after the newer one: cancel the newer document, then the wrong one, and load the corrected file again.
 8. Press **Load** and confirm. If the date is more than a month back, the window says so; it does not refuse it. Check that it is the shop's first day. If goods moved on the date or after it, the window says for how many rows: those pieces stay on top of the file. If you counted them with the rest, the date is too early. One document is made for each warehouse that gets something, all of them or none. A document made from a file can have up to 2,000 lines.
-9. The screen lists the documents made, each with its number. **Load the next file** starts again, with an empty date: type the date of that file. To see what is still to count, choose the same file again.
+9. The screen lists the documents made, each with its number. **Load the next file** starts again. The files loaded since you opened the screen are listed with their date, warehouses, documents and total cost. The date is empty: type the date of that file, or press **Use the last file’s date**. To see what is still to count, choose the same file again.
 
 What the four quantities mean:
 
@@ -93,9 +94,9 @@ What happens to each row:
 | Not booked: counted on or after the date | Count it. |
 | Not booked: it has opening stock of a later date | Count it. |
 | Not booked: the book holds pieces without a cost | Ask the accountant. |
-| **Not right** (an error) | For example an unknown code, or no cost on a row that would be added. Nothing is loaded while any row has an error: correct the file and choose it again. |
+| **Not right** (an error) | For example an unknown code, or no cost on a row that would be added. Nothing is loaded while any row has an error: correct the file and choose it again. A row with several errors names all of them at once. |
 
-With stock by series a row is also **Not right** when a product kept by series has no series, a series is written for a product that is not, the series is switched off, its name is longer than 100 characters or holds a line break or hidden characters, or the same series of a product stands twice for one warehouse.
+With stock by series a row is also **Not right** when a product kept by series has no series, a series is written for a product that is not, the series is switched off, its name is longer than 100 characters or holds a line break or hidden characters, or the same series of a product stands twice for one warehouse. With series switched off, empty the series cells, or press **Change columns**, choose **Not loaded** for that column and press **Check (rows: n)**.
 
 A row that is not booked does not stop the others. Without the permission `inventory.cost.read` no cost is shown.
 
@@ -103,7 +104,7 @@ A row whose book already equals the file gets no opening line. A receipt dated b
 
 Check the totals before the first sale. One wrong row means cancelling the whole document, and a document cannot be cancelled once one of its products has been moved or counted (see [Cancel a wrong document](#cancel-a-wrong-document)).
 
-If the server gives no clear answer, the screen says the file may or may not have been loaded. Press **Load** again without changing the file or the date: what was saved is not added twice.
+A large file can take some time to load; the screen waits up to five minutes. If the server gives no clear answer, the screen says the file may or may not have been loaded. Press **Load** again without changing the file or the date: what was saved is not added twice.
 
 Where the result may differ from your old system:
 

@@ -60,17 +60,27 @@ export function OrderMoneyReverse({ order, row, keys, onReversed, onClose }: Pro
 }
 
 type TakeBackProps = {
-  use: AdvanceApplication
+  use: Pick<AdvanceApplication, 'id' | 'date' | 'amount'>
   currency: string
   /** Null for an invoice whose number the member may not see. */
   invoiceNumber: string | null
   keys: ActionKeys
+  /** Where the money goes back to; the order, unless said otherwise. */
+  hint?: MessageKey
   onTakenBack: () => void
   onClose: (stale: boolean) => void
 }
 
-/** "Take money back from the invoice": the reason only. The money is then held on the order again. */
-export function OrderMoneyTakeBack({ use, currency, invoiceNumber, keys, onTakenBack, onClose }: TakeBackProps) {
+/** "Take money back from the invoice": the reason only. The money is then held on the order, or on the old advance, again. */
+export function OrderMoneyTakeBack({
+  use,
+  currency,
+  invoiceNumber,
+  keys,
+  hint = 'order.money.takeBack.note',
+  onTakenBack,
+  onClose,
+}: TakeBackProps) {
   const intl = useIntl()
   const format = useDisplayFormat()
   const label = (key: MessageKey) => intl.formatMessage(message(key))
@@ -81,7 +91,7 @@ export function OrderMoneyTakeBack({ use, currency, invoiceNumber, keys, onTaken
       action="order.money.takeBack"
       record={use}
       undated={{}}
-      hint="order.money.takeBack.note"
+      hint={hint}
       ledgerNote={false}
       personalHint="journal.reverse.hintPersonal"
       send={({ reason }, key) => takeBackAdvance(use.id, { reason }, key)}

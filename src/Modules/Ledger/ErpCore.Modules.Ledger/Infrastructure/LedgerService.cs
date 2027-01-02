@@ -523,6 +523,8 @@ internal sealed partial class LedgerService(
             PostingRules.AdvanceUnapply => await RetryAdvanceUnapplyAsync(failure.Payload, currency, cancellationToken),
             PostingRules.OpeningReceivable => await RetryOpeningDebtAsync(failure.Payload, currency, cancellationToken),
             PostingRules.OpeningReceivableReversal => await RetryOpeningDebtReversalAsync(failure.Payload, currency, cancellationToken),
+            PostingRules.OpeningAdvance => await RetryOpeningAdvanceAsync(failure.Payload, currency, cancellationToken),
+            PostingRules.OpeningAdvanceReversal => await RetryOpeningAdvanceReversalAsync(failure.Payload, currency, cancellationToken),
             PostingRules.OpeningPayable => await RetrySupplierOpeningDebtAsync(failure.Payload, currency, cancellationToken),
             PostingRules.OpeningPayableReversal => await RetrySupplierOpeningDebtReversalAsync(failure.Payload, currency, cancellationToken),
             _ => Result.Failure(new Error("ledger.source_unknown", $"No retry exists for '{failure.SourceType}'.")),
@@ -779,6 +781,20 @@ internal sealed partial class LedgerService(
         var message = LedgerPayload.Deserialize<CustomerOpeningDebtReversed>(payload, currency)
             ?? throw new InvalidOperationException("A stored old debt reversal payload is not readable.");
         return await posting.PostOpeningDebtReversalAsync(message, cancellationToken);
+    }
+
+    private async Task<Result> RetryOpeningAdvanceAsync(string payload, Currency currency, CancellationToken cancellationToken)
+    {
+        var message = LedgerPayload.Deserialize<CustomerOpeningAdvanceRecorded>(payload, currency)
+            ?? throw new InvalidOperationException("A stored old advance payload is not readable.");
+        return await posting.PostAsync(message, PostingRules.OpeningAdvance, message.AdvanceId, PostingRules.For, cancellationToken);
+    }
+
+    private async Task<Result> RetryOpeningAdvanceReversalAsync(string payload, Currency currency, CancellationToken cancellationToken)
+    {
+        var message = LedgerPayload.Deserialize<CustomerOpeningAdvanceReversed>(payload, currency)
+            ?? throw new InvalidOperationException("A stored old advance reversal payload is not readable.");
+        return await posting.PostOpeningAdvanceReversalAsync(message, cancellationToken);
     }
 
     private async Task<Result> RetrySupplierPaymentAsync(string payload, Currency currency, CancellationToken cancellationToken)

@@ -10,8 +10,14 @@ namespace ErpCore.Modules.Catalog.Application;
 /// </summary>
 internal interface IPriceFileService
 {
-    /// <summary>One row per product: code, name and today's price in each price type the caller may see.</summary>
-    Task<PriceFileDownload> DownloadAsync(CancellationToken cancellationToken);
+    /// <summary>
+    /// One row per product: code, name and today's price in each price type the caller may see. Without <paramref name="part"/> every
+    /// product; with it, from 1, the products of one file that loads back as one document (ERPCO-1118).
+    /// </summary>
+    Task<Result<PriceFileDownload>> DownloadAsync(int? part, CancellationToken cancellationToken);
+
+    /// <summary>How many products the file has, and in how many parts they load back.</summary>
+    Task<PriceFileParts> PartsAsync(CancellationToken cancellationToken);
 
     /// <summary>One draft holding exactly the file's prices, or a refusal that saves nothing.</summary>
     Task<Result<PriceFileLoad>> LoadAsync(byte[] content, bool isCsv, ImportChoice choice, CancellationToken cancellationToken);
@@ -21,6 +27,13 @@ internal interface IPriceFileService
 }
 
 internal sealed record PriceFileDownload(DateOnly On, ExportTable Table);
+
+/// <summary>The answer of the route the screen asks before it offers the template.</summary>
+internal sealed record PriceFileParts(int Products, int RowsPerFile)
+{
+    /// <summary>One file at least: a company without products gets the headers.</summary>
+    public int Files => Math.Max(1, (Products + RowsPerFile - 1) / RowsPerFile);
+}
 
 /// <summary>The draft a load made, with how many products and prices it holds.</summary>
 internal sealed record PriceFileLoad(Guid Id, int Products, int Prices, int HeaderRow, IReadOnlyList<ImportTotalRow> Totals, bool Remembered);

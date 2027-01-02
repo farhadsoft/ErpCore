@@ -39,14 +39,20 @@ public sealed class TenantTablesTests(PostgresFixture postgres) : IClassFixture<
         ["numbering.number_series.year"] = 2026,
         ["numbering.series_formats.digits"] = (short)5,
         ["numbering.series_formats.year_part"] = (short)0,
-        // A debt is older than the day it is booked on, which today's date for both is not.
+        // A use names one source, an order or an old advance, and both columns are nullable (ck_advance_applications_source).
+        ["payments.advance_applications.order_id"] = new Guid("0193f0a0-0000-7000-8000-000000001076"),
+        // A debt or an advance is older than the day it is booked on, which today's date for both is not.
         ["payments.customer_opening_debts.document_date"] = new DateOnly(2000, 1, 1),
+        ["payments.customer_opening_advances.document_date"] = new DateOnly(2000, 1, 1),
         ["payments.expense_articles.code"] = "other",
         ["payments.money_openings.method"] = "cash",
         ["payments.money_out.category"] = "other",
         ["payments.money_out.kind"] = "expense",
         ["payments.money_out.method"] = "cash",
         ["payments.order_advances.kind"] = "received",
+        // Its money is of an order here, so it names the order and the order's shop (ck_order_advances_source, ck_order_advances_shop).
+        ["payments.order_advances.order_id"] = new Guid("0193f0a0-0000-7000-8000-000000001076"),
+        ["payments.order_advances.order_warehouse_id"] = new Guid("0193f0a0-0000-7000-8000-000000001077"),
         ["payments.order_advances.method"] = "cash",
         // A payment names one target, an invoice or an old debt, and both columns are nullable (ck_payments_target).
         ["payments.payments.invoice_id"] = new Guid("0193f0a0-0000-7000-8000-000000000683"),

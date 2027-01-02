@@ -26,6 +26,7 @@ export type KeptEntry = Kept & {
 }
 
 const PREFIX = 'erpcore.kept.'
+const SIGNED_OUT = 'erpcore.signedOut.'
 const DAYS = 30
 const listeners = new Set<() => void>()
 const changed = () => listeners.forEach((listener) => listener())
@@ -116,6 +117,34 @@ export function dropPerson(userId: string): void {
     return
   }
   changed()
+}
+
+/**
+ * Sign-out leaves this mark for the other tabs (ERPCO-1063): a form still open in one of them must not write what this person
+ * typed back. The next load of the app with the same person signed in takes it away.
+ */
+export function markSignedOut(userId: string): void {
+  try {
+    localStorage.setItem(SIGNED_OUT + userId, '1')
+  } catch {
+    // A device that refuses this refuses the forms' writes too.
+  }
+}
+
+export function markSignedIn(userId: string): void {
+  try {
+    localStorage.removeItem(SIGNED_OUT + userId)
+  } catch {
+    // Blocked storage holds no mark.
+  }
+}
+
+export function isSignedOut(owner: string): boolean {
+  try {
+    return localStorage.getItem(SIGNED_OUT + owner.split('.')[0]) !== null
+  } catch {
+    return false
+  }
 }
 
 /**

@@ -31,7 +31,7 @@ internal sealed class ReceivableQuery(PaymentsDbContext db, ISalesInvoiceQuery i
             .Where(payment => payment.ReversesPaymentId == null && !db.Payments.Any(undo => undo.ReversesPaymentId == payment.Id))
             .MaxAsync(payment => (DateOnly?)payment.PaymentDate, cancellationToken);
 
-        // Advance money of the order that the invoice used pays it like a payment does.
+        // Advance money that the invoice used, of its order or of an old advance, pays it like a payment does.
         var applications = db.AdvanceApplications.AsNoTracking().Where(row => row.InvoiceId == invoiceId);
         received += await applications.SumAsync(row => row.Amount, cancellationToken);
         var lastApplication = await applications
@@ -63,7 +63,7 @@ internal sealed class ReceivableQuery(PaymentsDbContext db, ISalesInvoiceQuery i
     }
 
     /// <summary>
-    /// What is paid on each of these invoices today, as <see cref="GetAsync"/> counts it (payments and the order's money used, less
+    /// What is paid on each of these invoices today, as <see cref="GetAsync"/> counts it (payments and the advance money used, less
     /// refunds), in one batch. An invoice with no such row is absent.
     /// </summary>
     internal async Task<IReadOnlyDictionary<Guid, decimal>> PaidAsync(
@@ -157,6 +157,14 @@ internal sealed class ReceivableQuery(PaymentsDbContext db, ISalesInvoiceQuery i
                 debt.Amount)),
         ];
     }
+
+    public async Task<IReadOnlyList<OpeningAdvancesHeld>> OpeningAdvancesAsync(DateOnly asOf, CancellationToken cancellationToken) =>
+    [
+        .. (await OpeningAdvanceMoney.ListAsync(db, null, asOf, cancellationToken))
+            .GroupBy(row => row.Advance.CustomerId)
+            .Select(customer => new OpeningAdvancesHeld(customer.Key, customer.Sum(row => row.Left)))
+            .Where(customer => customer.Amount != 0m),
+    ];
 
     public async Task<ReceivableTotals> TotalsAsOfAsync(DateOnly asOf, CancellationToken cancellationToken)
     {

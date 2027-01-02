@@ -33,7 +33,9 @@ type Call = { method: string; path: string; init?: RequestInit }
 function stubApi(answers: Record<string, () => Response | Promise<Response>>, warehouses = shops) {
   const calls: Call[] = []
   const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-    if (String(input).endsWith('/company/calendar')) return json(200, { timeZone: 'Asia/Baku', today: today() })
+    // A test about the closed period answers the calendar itself.
+    const calendar = answers['GET /api/identity/company/calendar']
+    if (String(input).endsWith('/company/calendar')) return calendar ? calendar() : json(200, { timeZone: 'Asia/Baku', today: today() })
     const url = new URL(String(input), 'http://localhost')
     const method = init?.method ?? 'GET'
     calls.push({ method, path: url.pathname, init })
@@ -184,6 +186,16 @@ describe('posting a retail invoice', () => {
     await waitFor(() => expect(api.posts()).toHaveLength(1))
     expect(bodyOf(api.posts()[0])).toEqual({ version: 3, payment: { method: 'cash', amount: '23.60', date: today() } })
     expect(window_).toBeTruthy()
+  })
+
+  it('says in the payment window that a draft dated in the closed period will be refused (ERPCO-1072)', async () => {
+    stubApi({
+      'GET /api/sales/invoices/i-1': () => json(200, retail()),
+      'GET /api/identity/company/calendar': () => json(200, { timeZone: 'Asia/Baku', today: today(), closedUntil: '2026-12-05' }),
+    })
+    await pressPost()
+    const { window_ } = await paymentWindow()
+    await waitFor(() => expect(within(window_).getByRole('alert').textContent).toContain('Dövr 05.12.2026 tarixinədək bağlıdır'))
   })
 
   it('offers the receipt of the money taken with the sale', async () => {

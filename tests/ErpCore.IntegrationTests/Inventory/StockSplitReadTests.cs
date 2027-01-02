@@ -103,6 +103,14 @@ public sealed class StockSplitReadTests(PostgresFixture postgres, SharedHost hos
         AssertNoSplit(Looked(lookup, stated, second), "5");
         AssertNoSplit(Looked(lookup, plain, main), "5");
 
+        // The goods of a count are the same rows: the other warehouse's, and its parts, stay out.
+        var goods = (await ReadAsync($"/api/inventory/stock/goods?warehouseId={main}")).EnumerateArray().ToList();
+        JsonElement Held(Guid product) => Assert.Single(goods, row => row.GetProperty("productId").GetGuid() == product);
+        Assert.Equal(3, goods.Count);
+        AssertSplit(Held(series), "8", "8", "Ag|New|4|True", "Cu|New|4|True");
+        AssertSplit(Held(stated), "8", "7", "-|New|7|True", "-|Defective|1|False");
+        AssertNoSplit(Held(plain), "5");
+
         var file = await _company.Client.GetStringAsync("/api/reporting/stock/export?format=csv&split=true", Ct);
         Assert.Contains("Of which", file, StringComparison.Ordinal);
         Assert.Contains("Defective", file, StringComparison.Ordinal);

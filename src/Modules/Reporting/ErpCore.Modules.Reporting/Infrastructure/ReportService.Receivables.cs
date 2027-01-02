@@ -62,7 +62,11 @@ internal sealed partial class ReportService
             }
         }
 
-        var names = await parties.GetNamesAsync([.. customers.Keys], cancellationToken);
+        // Beside the debts and in no sum of them: another account of the ledger, checked by the month end.
+        var advances = (await receivables.OpeningAdvancesAsync(query.AsOf, cancellationToken))
+            .Where(advance => query.CustomerId is not { } asked || advance.CustomerId == asked)
+            .ToList();
+        var names = await parties.GetNamesAsync([.. customers.Keys.Union(advances.Select(advance => advance.CustomerId))], cancellationToken);
         var rows = customers
             .Select(customer => customer.Value.Row(customer.Key, names.GetValueOrDefault(customer.Key, customer.Key.ToString())))
             .OrderBy(row => row.CustomerId.ToString("N"), StringComparer.Ordinal)
@@ -95,7 +99,14 @@ internal sealed partial class ReportService
             page.Rows,
             page.NextCursor,
             totals,
-            reconciliation));
+            reconciliation,
+            [
+                .. advances
+                    .Select(advance => new OldAdvancesRow(
+                        advance.CustomerId, names.GetValueOrDefault(advance.CustomerId, advance.CustomerId.ToString()), advance.Amount))
+                    .OrderBy(advance => advance.CustomerName, StringComparer.Ordinal)
+                    .ThenBy(advance => advance.CustomerId),
+            ]));
 
         // Each reads the ledger's marks for its own rows and lets go of them when it ends. False: a row is in another currency.
         async Task<bool> DocumentsAsync()

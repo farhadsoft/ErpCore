@@ -29,6 +29,8 @@ internal sealed record PaymentTake(
 /// <paramref name="Total"/> is everything the customer has left to pay, of every shop and from before the program.
 /// <paramref name="Here"/> is what this member may take, and <paramref name="Rows"/> what it is made of, oldest first. Of the invoices not taken
 /// here (another shop's, or of no shop) only their part of the total is told: no number, id or shop. A shop's retail buyer is not added up: all is 0 and empty.
+/// <paramref name="OldAdvance"/> is what the customer's advances from the old program still hold, never taken off the total; null for a
+/// member limited to some shops, because they belong to none.
 /// </summary>
 internal sealed record CustomerDebt(
     Guid CustomerId,
@@ -37,7 +39,8 @@ internal sealed record CustomerDebt(
     decimal Total,
     decimal Here,
     bool RetailBuyer,
-    IReadOnlyList<CustomerDebtRow> Rows);
+    IReadOnlyList<CustomerDebtRow> Rows,
+    decimal? OldAdvance = null);
 
 /// <summary>One thing still owed: an invoice (<c>invoice</c>) or a debt from before the program (<c>opening_debt</c>).</summary>
 internal sealed record CustomerDebtRow(string Kind, Guid Id, string Number, DateOnly Date, decimal Remaining);

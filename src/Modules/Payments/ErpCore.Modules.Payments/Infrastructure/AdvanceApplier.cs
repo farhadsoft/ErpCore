@@ -93,12 +93,16 @@ internal sealed class AdvanceApplier(
             actor));
     }
 
-    /// <summary>The audit entry of a use or its taking back: it names the order and neither an amount nor the reason.</summary>
+    /// <summary>The audit entry of a use or its taking back: it names the order or the old advance, and neither an amount nor the reason.</summary>
     internal static AuditRecord Entry(AdvanceApplication row, string action, ITenantContext tenant, IClock clock) => new(
         nameof(AdvanceApplication),
         row.Id.Value.ToString(),
         action,
-        [new AuditFieldChange("order", null, row.OrderId.ToString())],
+        [
+            row.OpeningAdvanceId is { } advance
+                ? new AuditFieldChange("openingAdvance", null, advance.ToString())
+                : new AuditFieldChange("order", null, row.OrderId.ToString()),
+        ],
         tenant.UserId,
         tenant.Current?.Value,
         clock.UtcNow,

@@ -19,21 +19,54 @@ export type ShortFigures = {
   otherStates?: StockShortage['otherStates']
   /** The short goods are a series: another series of them may have enough. */
   series?: boolean
-  /** Keys of other short lines changed or removed since the refusal: what they now take of the same goods is not left (GH #1776). */
-  taken?: string[]
+  /** What the lines of these goods had between them when the sale was refused: `available` and what the lines before this one took. */
+  stock: string
 }
 
 const sameGoods = (a: LineDraft, b: LineDraft) => a.productId === b.productId && a.series?.id === b.series?.id
 
-/** What is still left for a short line. In table order, as the server takes them; a line that asks for more than is left takes nothing. */
-export function stillLeft(short: ShortFigures, lines: LineDraft[], line: LineDraft): string {
-  let left = short.available
-  for (const other of lines) {
-    if (!short.taken?.includes(other.key) || !sameGoods(other, line)) continue
-    const rest = addDecimals([left, `-${normalizeDecimal(other.quantity.trim())}`])
-    if (rest !== null && !rest.startsWith('-')) left = trimZeros(rest)
+/** A line's quantity as `addDecimals` reads it: the box keeps `.5` and `5.` as typed and the server takes both. What is no number takes nothing. */
+function quantityOf(line: LineDraft): string {
+  const text = normalizeDecimal(line.quantity.trim()).replace(/^\./, '0.').replace(/\.$/, '')
+  return addDecimals([text]) ?? '0'
+}
+
+/** What is left of `stock` after `taken`; `null` when it is not enough. */
+function without(stock: string, taken: string): string | null {
+  const rest = addDecimals([stock, `-${taken}`])
+  return rest === null || rest.startsWith('-') ? null : rest
+}
+
+/** What the lines of the same goods had between them: what the server left for `line`, and what the lines before it took. */
+export function stockOf(available: string, lines: LineDraft[], line: LineDraft, short: ReadonlySet<string>): string {
+  const before = lines.slice(0, lines.indexOf(line)).filter((other) => !short.has(other.key) && sameGoods(other, line))
+  return addDecimals([available, ...before.map(quantityOf)]) ?? available
+}
+
+/**
+ * The marks with what is left for each short line as the lines now stand: what every other line of the same goods takes, before or
+ * after it, is not left (GH #1776, GH #1795). In table order, as the server takes them; a line that is short, or asks for more than
+ * is left, takes nothing. A short line that now has enough loses its mark and takes its quantity like any other.
+ */
+export function leftNow(marks: Refused[], lines: LineDraft[]): Refused[] {
+  const figures = new Map(marks.flatMap((mark) => ('key' in mark && mark.short ? [[mark.key, mark.short] as const] : [])))
+  if (figures.size === 0) return marks
+  const short = new Set(figures.keys())
+  const leftFor = (line: LineDraft, stock: string) =>
+    lines
+      .filter((other) => !short.has(other.key) && sameGoods(other, line))
+      .reduce((left, other) => without(left, quantityOf(other)) ?? left, stock)
+
+  for (const line of lines) {
+    const figure = figures.get(line.key)
+    if (figure && without(leftFor(line, figure.stock), figure.requested) !== null) short.delete(line.key)
   }
-  return left
+  return marks.flatMap((mark) => {
+    if (!('key' in mark) || !mark.short) return [mark]
+    if (!short.has(mark.key)) return []
+    const line = lines.find((one) => one.key === mark.key)
+    return [line ? { ...mark, short: { ...mark.short, available: trimZeros(leftFor(line, mark.short.stock)) } } : mark]
+  })
 }
 
 /** A field above or beside the lines; `date` is the document's own. */
@@ -91,7 +124,7 @@ const marked = (line: LineDraft, field: RefusedField) =>
 
 /** The marks that still stand after an edit: one goes when the value it is on changes, or its row does. */
 export function stillRefused(refused: Refused[], before: Draft, after: Draft): Refused[] {
-  const kept = refused.filter((one) => {
+  return refused.filter((one) => {
     if (!('key' in one)) return before[HEADER_VALUES[one.field]] === after[HEADER_VALUES[one.field]]
     const was = before.lines.find((line) => line.key === one.key)
     const now = after.lines.find((line) => line.key === one.key)
@@ -99,12 +132,6 @@ export function stillRefused(refused: Refused[], before: Draft, after: Draft): R
     // The short words are about these goods in this warehouse: another of either makes them stale.
     return !one.short || (before.warehouseId === after.warehouseId && was.productId === now.productId && was.series?.id === now.series?.id)
   })
-  // A short line that was changed or removed: the other short lines count what it takes from now on.
-  const gone = refused.flatMap((one) => ('key' in one && one.short && !kept.includes(one) ? [one.key] : []))
-  if (gone.length === 0) return kept
-  return kept.map((one) =>
-    'key' in one && one.short ? { ...one, short: { ...one.short, taken: [...(one.short.taken ?? []), ...gone] } } : one,
-  )
 }
 
 /** The marks of short goods, which the live check sets. */

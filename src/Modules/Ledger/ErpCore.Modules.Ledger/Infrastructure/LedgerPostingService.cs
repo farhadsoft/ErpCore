@@ -237,6 +237,23 @@ internal sealed partial class LedgerPostingService(
             message.ReversalDate,
             cancellationToken);
 
+    Task<Result> ILedgerPosting.PostAsync(CustomerOpeningAdvanceRecorded message, CancellationToken cancellationToken) =>
+        PostAsync(message, PostingRules.OpeningAdvance, message.AdvanceId, PostingRules.For, cancellationToken);
+
+    Task<Result> ILedgerPosting.PostAsync(CustomerOpeningAdvanceReversed message, CancellationToken cancellationToken) =>
+        PostOpeningAdvanceReversalAsync(message, cancellationToken);
+
+    /// <summary>An old advance taken back: its own entry, mirrored.</summary>
+    public Task<Result> PostOpeningAdvanceReversalAsync(CustomerOpeningAdvanceReversed message, CancellationToken cancellationToken) =>
+        PostReversalAsync(
+            message,
+            PostingRules.OpeningAdvance,
+            message.OriginalAdvanceId,
+            PostingRules.OpeningAdvanceReversal,
+            message.ReversalId,
+            message.ReversalDate,
+            cancellationToken);
+
     Task<Result> ILedgerPosting.PostAsync(SupplierPaid message, CancellationToken cancellationToken) =>
         PostAsync(message, PostingRules.SupplierPayment, message.PaymentId, PostingRules.For, cancellationToken);
 
@@ -274,6 +291,7 @@ internal sealed partial class LedgerPostingService(
     {
         StockMoved moved when PostingRules.IsOpening(moved.Kind) => [ChartProvisioner.OpeningBalanceRole],
         OpeningMoneyRecorded or CustomerOpeningDebtRecorded or SupplierOpeningDebtRecorded => [ChartProvisioner.OpeningBalanceRole],
+        CustomerOpeningAdvanceRecorded => [ChartProvisioner.OpeningBalanceRole, PostingRules.CustomerAdvances],
         ExpenseRecorded expense => [PostingRules.ExpenseRole(expense.Category)],
         OwnerMoneyRecorded => [PostingRules.OwnerMoneyRole],
         AdvanceReceived or AdvanceRefunded or AdvanceApplied => [PostingRules.CustomerAdvances],

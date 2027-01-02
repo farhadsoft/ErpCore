@@ -20,7 +20,12 @@ function translated(intl: IntlShape, key: string): string | null {
   return Object.hasOwn(en, key) ? intl.formatMessage(message(key as MessageKey)) : null
 }
 
+/** The price rule stores one field per line it let through, named by the line's number (`sales.price_limit`). */
+const LINE = /^line (\d+)$/
+
 export function fieldName(intl: IntlShape, field: string): string {
+  const line = LINE.exec(field)
+  if (line) return intl.formatMessage(message('audit.field.line'), { number: line[1] })
   return translated(intl, FIELD + field) ?? field
 }
 

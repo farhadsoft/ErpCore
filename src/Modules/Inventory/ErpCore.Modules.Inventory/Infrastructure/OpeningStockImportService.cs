@@ -312,6 +312,7 @@ internal sealed partial class OpeningStockImportService(
         }
 
         var seesCost = await costs.CanReadAsync(cancellationToken);
+        var keepsSeries = await UsesCharacteristicsAsync(cancellationToken);
         var memory = await memories.ReadAsync(ImportKinds.OpeningStock, cancellationToken);
         var read = Opened(content, isCsv, choice.Columns, memory, sheet =>
         {
@@ -324,7 +325,7 @@ internal sealed partial class OpeningStockImportService(
                     table.HeaderRow,
                     table.LeftOut,
                     columns.Remembers,
-                    OpeningFileReader.New(memory, sheet, choice.Columns, seesCost)))
+                    OpeningFileReader.New(memory, sheet, choice.Columns, seesCost, keepsSeries)))
                 : Result.Failure<ReadTable>(rows.Error!);
         });
         if (read.IsFailure)
@@ -413,7 +414,7 @@ internal sealed partial class OpeningStockImportService(
     private async Task<IReadOnlyList<OpeningCheckedRow>> CheckAsync(OpeningFile file, CancellationToken cancellationToken) =>
         OpeningFileCheck.Run(
             file.Rows,
-            await stock.OpeningStateAsync([.. file.Rows.Where(row => row.Errors.Count == 0)], file.AsOf, cancellationToken));
+            await stock.OpeningStateAsync([.. file.Rows.Where(row => row.IsPlaced)], file.AsOf, cancellationToken));
 
     private static Result<OpeningFileLoad> Refused(IReadOnlyList<OpeningCheckedRow> rows, bool seesCost) =>
         Result.Failure<OpeningFileLoad>(new Error(

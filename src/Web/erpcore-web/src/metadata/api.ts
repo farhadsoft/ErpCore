@@ -176,6 +176,23 @@ function countsOf(counts: unknown): CountedOn[] {
   })
 }
 
+/** A payment to a supplier by its number and date, never its amount. */
+export type PaymentName = { number: string; date: string }
+
+/** The payments to reverse before a paid receipt is cancelled, and how many there are in all; only for who may open their list. */
+export type PaidBy = { payments: PaymentName[]; count: number }
+
+/** The payments a refused cancellation names, or undefined when it names none or one of them is not well formed. */
+function paidByOf(body: unknown): PaidBy | undefined {
+  const facts = body as { code?: unknown; payments?: unknown; paymentCount?: unknown } | null
+  if (facts?.code !== 'inventory.cancel_paid' || !Array.isArray(facts.payments) || facts.payments.length === 0) return undefined
+  // A payment has the same two facts as a count.
+  const payments = countsOf(facts.payments)
+  if (payments.length !== facts.payments.length) return undefined
+  const { paymentCount } = facts
+  return { payments, count: typeof paymentCount === 'number' && paymentCount > payments.length ? paymentCount : payments.length }
+}
+
 /** What a refused price rule says about itself (GH #841): names as stored, the price and dates as the wire sends them. */
 export type PriceFacts =
   | { code: 'sales.price_change_not_allowed'; productCode: string; productName: string; listName: string; listPrice: string; all?: PriceLine[] }
@@ -211,6 +228,8 @@ export type PriceFacts =
       receiptByDate: boolean
     })
   | { code: 'identity.period_closed'; closedUntil: string }
+  // The same day, met by the posting of a return draft (ERPCO-1070).
+  | { code: 'sales.credit_note_period_closed'; closedUntil: string }
   // The same day, met by the cancellation of a goods receipt (ERPCO-713).
   | { code: 'inventory.cancel_period_closed'; closedUntil: string }
   // More cash than the till holds (decision 193); `available` only for a member who may read payments.
@@ -219,7 +238,7 @@ export type PriceFacts =
   | { code: 'payments.before_start_date'; startDate: string }
   | { code: 'payments.start_has_earlier_rows' | 'payments.till_earlier_than_company'; earliest: string }
   // The counter sale (ERPCO-512): which retail buyer, which days a payment may carry, what is still owed.
-  | { code: 'sales.retail_buyer_other_shop' | 'sales.retail_buyer_not_offered' | 'payments.retail_buyer_no_debt'; customerName: string }
+  | { code: 'sales.retail_buyer_other_shop' | 'sales.retail_buyer_not_offered' | 'payments.retail_buyer_no_debt' | 'payments.retail_buyer_no_advance'; customerName: string }
   | { code: 'sales.retail_payment_date_invalid'; from: string; to: string }
   // A saved draft whose customer was switched off since.
   | { code: 'sales.invoice_customer_off'; customerName: string; fromOrder: boolean }
@@ -243,6 +262,28 @@ export type PriceFacts =
   | { code: 'payments.amount_mark'; typed: string; whole: string; fraction?: string }
   // The most that may still go back in cash (decision 159); sent only to who may read payments.
   | { code: 'payments.cash_above_taken'; most: string; currency: string }
+  // An advance from the old program (ERPCO-1076): which advance, whose, and the invoices it paid or was to pay.
+  // `givenBackOn`: the days its money was given back to the customer; a server before 0.1.18 does not send it.
+  | { code: 'payments.opening_advance_in_use'; advance: string; customer: string; invoices: string[]; givenBackOn?: string[] }
+  | { code: 'payments.opening_advance_other_customer'; advance: string; customer: string; invoice: string; invoiceCustomer: string }
+  // `aboveInvoice`: the amount is also more than the invoice still owes.
+  | {
+      code: 'payments.opening_advance_exceeds_invoice'
+      advance: string
+      customer: string
+      invoice: string
+      aboveInvoice: boolean
+    }
+  | {
+      code: 'payments.opening_advance_exceeds_left'
+      advance: string
+      customer: string
+      invoice?: string
+      aboveInvoice?: boolean
+      cashRefused?: boolean
+    }
+  // Giving the money back names no invoice. `cashRefused`: cash also needs the right to undo payments.
+  | { code: 'payments.opening_advance_cash_right'; advance: string; customer: string; cashRefused: boolean }
   // The code of an account that is missing from the chart or switched off.
   | { code: 'ledger.account_unknown'; account: string }
 
@@ -265,10 +306,13 @@ const price = (value: unknown) => typeof value === 'string' && value.length <= 4
 const currencyCode = (value: unknown) => typeof value === 'string' && /^[A-Z]{3}$/.test(value)
 
 const flag = (value: unknown) => typeof value === 'boolean'
+const optionalFlag = (value: unknown) => value === undefined || flag(value)
 const optionalDay = (value: unknown) => value === undefined || day(value)
 const signedQuantity = (value: unknown) => typeof value === 'string' && value.length <= 40 && /^-?\d+(\.\d+)?$/.test(value)
 const orNull = (valid: (value: unknown) => boolean) => (value: unknown) => value === null || valid(value)
 const SALE_DATE_FACTS = { productCode: name(128), productName: name(400), characteristic: orNull(name(400)), issueDate: day, creditNote: flag }
+
+const OLD_ADVANCE = { advance: name(128), customer: name(400) }
 
 const PRICE_FACTS = {
   'inventory.sold_before_count': { ...SALE_DATE_FACTS, countedOn: day, countedToday: flag },
@@ -298,6 +342,7 @@ const PRICE_FACTS = {
   'inventory.counted_since': { productCode: name(128), productName: name(400), countedOn: day },
   'inventory.opened_since': { productCode: name(128), productName: name(400), openedOn: day },
   'identity.period_closed': { closedUntil: day },
+  'sales.credit_note_period_closed': { closedUntil: day },
   'inventory.cancel_period_closed': { closedUntil: day },
   'payments.till_not_enough': {
     shopName: name(400),
@@ -316,6 +361,7 @@ const PRICE_FACTS = {
   'sales.retail_buyer_other_shop': { customerName: name(400) },
   'sales.retail_buyer_not_offered': { customerName: name(400) },
   'payments.retail_buyer_no_debt': { customerName: name(400) },
+  'payments.retail_buyer_no_advance': { customerName: name(400) },
   'sales.invoice_customer_off': { customerName: name(400), fromOrder: flag },
   'sales.retail_payment_date_invalid': { from: day, to: day },
   'payments.retail_buyer_full_amount_required': { owed: price },
@@ -325,6 +371,20 @@ const PRICE_FACTS = {
   'ledger.account_unknown': { account: name(40) },
   'payments.exceeds_outstanding': { most: price, date: (value: unknown) => value === undefined || day(value) },
   'payments.cash_above_taken': { most: price, currency: currencyCode },
+  'payments.opening_advance_in_use': {
+    ...OLD_ADVANCE,
+    invoices: (value: unknown) => Array.isArray(value) && value.every(name(128)),
+    givenBackOn: (value: unknown) => value === undefined || (Array.isArray(value) && value.every(day)),
+  },
+  'payments.opening_advance_other_customer': { ...OLD_ADVANCE, invoice: name(128), invoiceCustomer: name(400) },
+  'payments.opening_advance_exceeds_left': {
+    ...OLD_ADVANCE,
+    invoice: (value: unknown) => value === undefined || name(128)(value),
+    aboveInvoice: optionalFlag,
+    cashRefused: optionalFlag,
+  },
+  'payments.opening_advance_cash_right': { ...OLD_ADVANCE, cashRefused: flag },
+  'payments.opening_advance_exceeds_invoice': { ...OLD_ADVANCE, invoice: name(128), aboveInvoice: flag },
   'payments.amount_mark': {
     typed: (value: unknown) => typeof value === 'string' && /^\+?\d{1,3}[.,]\d{3}$/.test(value),
     whole: price,
@@ -439,18 +499,34 @@ export function priceFaultsOf(body: unknown): PriceFault[] | undefined {
 }
 
 /** One of several wrong lines of a refused save: its place from 0, the field, the code of what is wrong and that code's facts. */
-export type LineFault = { index: number; field: string; code: string; price: PriceFacts | undefined }
+export type LineFault = {
+  index: number
+  field: string
+  code: string
+  price: PriceFacts | undefined
+  /** The largest quantity the line may hold, where it is too large. */
+  max: string | undefined
+  /** The number, from 1, of the line this one repeats. */
+  first: number | undefined
+}
 
 /** The wrong lines a refusal lists, or undefined when it lists none or one of them is not well formed. */
 function lineFaultsOf(body: unknown): LineFault[] | undefined {
   const sent = (body as { lineFaults?: unknown } | null)?.lineFaults
   if (!Array.isArray(sent) || sent.length === 0) return undefined
   const faults: LineFault[] = []
-  for (const item of sent as ({ line?: unknown; field?: unknown; code?: unknown } | null)[]) {
-    const { line, field, code } = item ?? {}
+  for (const item of sent as ({ line?: unknown; field?: unknown; code?: unknown; max?: unknown; first?: unknown } | null)[]) {
+    const { line, field, code, max, first } = item ?? {}
     if (typeof line !== 'number' || !Number.isInteger(line) || line < 1) return undefined
     if (typeof field !== 'string' || typeof code !== 'string') return undefined
-    faults.push({ index: line - 1, field, code, price: priceOf(item) })
+    faults.push({
+      index: line - 1,
+      field,
+      code,
+      price: priceOf(item),
+      max: typeof max === 'string' ? max : undefined,
+      first: typeof first === 'number' && Number.isInteger(first) && first > 0 ? first : undefined,
+    })
   }
   return faults
 }
@@ -500,6 +576,8 @@ export class ProblemError extends Error {
   readonly refusedField: RefusedField | undefined
   /** The documents that keep a product's unit as it is. */
   readonly unitUses: UnitUse[] | undefined
+  /** The payments that keep a paid receipt from being cancelled. */
+  readonly paidBy: PaidBy | undefined
 
   constructor(
     status: number,
@@ -528,6 +606,7 @@ export class ProblemError extends Error {
     unitLines?: UnitLine[],
     refusedField?: RefusedField,
     unitUses?: UnitUse[],
+    paidBy?: PaidBy,
   ) {
     super(title)
     this.name = 'ProblemError'
@@ -556,6 +635,7 @@ export class ProblemError extends Error {
     this.unitLines = unitLines
     this.refusedField = refusedField
     this.unitUses = unitUses
+    this.paidBy = paidBy
   }
 }
 
@@ -597,24 +677,34 @@ function refusedFieldOf(body: unknown): RefusedField | undefined {
   return { name: facts.name, type: known(facts.type), earlierType: known(facts.earlierType), option: known(facts.option) }
 }
 
-/** The documents of one kind that hold a product's unit; none are listed for a caller who may not read them. */
-export type UnitUse = { kind: string; documents: { number?: string; date?: string; warehouse?: string }[]; more: boolean }
+/**
+ * The documents of one kind that hold a product's unit; none are listed for a caller who may not read them. `unseen` says that others
+ * exist which the caller may not read.
+ */
+export type UnitUse = {
+  kind: string
+  documents: { number?: string; date?: string; warehouse?: string; marked: boolean }[]
+  more: boolean
+  unseen: boolean
+}
 
 function unitUsesOf(body: unknown): UnitUse[] | undefined {
   const facts = body as { code?: unknown; uses?: unknown } | null
   if (facts?.code !== 'catalog.unit_in_use' || !Array.isArray(facts.uses) || facts.uses.length === 0) return undefined
   const text = (value: unknown) => (typeof value === 'string' && value !== '' ? value : undefined)
   const uses: UnitUse[] = []
-  for (const item of facts.uses as ({ kind?: unknown; documents?: unknown; more?: unknown } | null)[]) {
-    const { kind, documents, more } = item ?? {}
+  for (const item of facts.uses as ({ kind?: unknown; documents?: unknown; more?: unknown; unseen?: unknown } | null)[]) {
+    const { kind, documents, more, unseen } = item ?? {}
     if (typeof kind !== 'string' || !Array.isArray(documents)) return undefined
     uses.push({
       kind,
       more: more === true,
-      documents: (documents as ({ number?: unknown; date?: unknown; warehouse?: unknown } | null)[]).map((document) => ({
+      unseen: unseen === true,
+      documents: (documents as ({ number?: unknown; date?: unknown; warehouse?: unknown; marked?: unknown } | null)[]).map((document) => ({
         number: text(document?.number),
         date: text(document?.date),
         warehouse: text(document?.warehouse),
+        marked: document?.marked === true,
       })),
     })
   }
@@ -696,7 +786,7 @@ export async function readProblem(response: Response): Promise<ProblemError> {
   const { status, title, code, traceId, body } = await readProblemBody(response)
   const errors = status < 500 && typeof body?.errors === 'object' && body.errors !== null ? (body.errors as FieldErrors) : {}
   const fieldRules = typeof body?.fieldRules === 'object' && body.fieldRules !== null ? (body.fieldRules as FieldRules) : {}
-  return new ProblemError(status, title, code, errors, shortageOf(body), fieldRules, limitOf(body), traceId, priceOf(body), movedOf(body), seriesBlockOf(body), toPayOf(body), refusedProductsOf(body), priceFaultsOf(body), openTransfersOf(body), priceHoldsOf(body), staleLinesOf(body), movedByOf(body), sameArticleOf(body), doubleArticlesOf(body), lineFaultsOf(body), partyOf(body), holderOf(body), unitLinesOf(body), refusedFieldOf(body), unitUsesOf(body))
+  return new ProblemError(status, title, code, errors, shortageOf(body), fieldRules, limitOf(body), traceId, priceOf(body), movedOf(body), seriesBlockOf(body), toPayOf(body), refusedProductsOf(body), priceFaultsOf(body), openTransfersOf(body), priceHoldsOf(body), staleLinesOf(body), movedByOf(body), sameArticleOf(body), doubleArticlesOf(body), lineFaultsOf(body), partyOf(body), holderOf(body), unitLinesOf(body), refusedFieldOf(body), unitUsesOf(body), paidByOf(body))
 }
 
 /** How many posted documents stand on a price document, the rows of it they took, and the rows of each named one (from 0). */

@@ -212,6 +212,8 @@ You need `payments.write` (roles Admin, Accountant, Cashier, Sales and Shop mana
 
 **Sales > Payment receipts** lists the payments, the money returned to buyers, and the money taken and given back on customer orders with the order's number. Whoever may read customers also sees the customer's name; others see a dash.
 
+If the customer has an advance from the old program, the invoice can be [paid from it](old-debts.md#pay-an-invoice-from-the-advance).
+
 ## Print a payment receipt
 
 The receipt is the paper for money a buyer paid. It is one A4 page with two identical copies, **Buyer’s copy** and **Shop’s copy**, each with lines to sign. With a long list of goods or documents it is two pages. It is not a cash register receipt (`PaymentReceipt.tsx`, `PaymentReceipt.test.tsx`).
@@ -274,7 +276,7 @@ You need `payments.read` (roles Admin, Accountant, Cashier, Sales and Shop manag
 1. Open **Sales > Day total** (it is also the **Day total** tab of **Payment receipts**). It starts at today; change the date with the arrows, the date box or **Today**.
 2. With one warehouse the day total is that warehouse's. With more, the screen opens on the till last chosen in this browser, and on **All** if none was ever chosen; choose another in **Till**. Under **All**, for today, members with `payments.out` see **Should be in the tills (cash)**: what each till holds, and a tap on a till chooses it. A member limited to some warehouses always has one of their own chosen and cannot choose all tills together; with only one warehouse the screen says **Till:** and its name.
 3. On a phone this part is folded when what should be in a till stands above it; tap the heading to open it. Under **Money recorded today** (or **Money recorded for** the date) the screen shows **Money in**, **Returned to buyers**, **Undone** and **Result** for cash, card and bank, the same figures by person and till, and then the entries of the date. Entries recorded that day for another date are listed apart and are not in the total. Money taken on a customer order counts on the day it was taken.
-4. **Paid from advances** lists the orders whose money an invoice used on that date. It is not added to the totals, because the money was counted when it was taken.
+4. **Paid from advances** lists the orders whose money an invoice used on that date. It is not added to the totals, because the money was counted when it was taken. Under **All** it also lists the [advances from the old program](old-debts.md#pay-an-invoice-from-the-advance) that paid an invoice that day.
 
 **The end of one shop's day.** When one till is chosen, two more parts stand above the money:
 
@@ -297,7 +299,7 @@ The money by method is not the cash in the drawer: there is no opening balance, 
 
 ## Money on orders
 
-You need `payments.read`. In **Sales > Payment receipts** choose the **Money on orders** tab: it lists the customer orders that hold money at the end of the chosen day, and the total. Click an order to open it. If you work in some warehouses only, you see the orders of those.
+You need `payments.read`. In **Sales > Payment receipts** choose the **Money on orders** tab: it lists the customer orders that hold money at the end of the chosen day, and the total. Click an order to open it. After the orders come the [advances from the old program](old-debts.md#advances-customers-paid-before-you-started). If you work in some warehouses only, you see the orders of those and no such advance.
 
 ## Reverse a record entered by mistake
 
@@ -316,7 +318,7 @@ A posting that needs more than the warehouse holds is refused. The message names
 
 Lower the quantity or, if the wrong warehouse is chosen, choose the right one, then post again. If the goods are in the warehouse but not in stock, they have to be received (`inventory.write`). To a member without that right (a Cashier, for example) the sales screen says to ask the warehouse keeper or an administrator.
 
-In the version after 0.1.16, if you may post the sale, a short line says so under its product as soon as the goods are added or the quantity is typed; stock is checked again when you post. On the invoice, a post refused for stock opens no window: the cursor goes to the first short line. The words are **{available} left, {requested} asked.**, or **None left in stock. Available: {available}.** **Make it {available}** writes what is left into the quantity, and **Delete line** takes the line out (on a phone, **Undo** puts it back until your next change). When several short lines hold the same goods and you lower or remove one, the others count what it now takes. When nothing is left of any short product, the message does not offer to lower the quantity. The words under a line go away when you change its quantity or product, or the warehouse, and stock is asked again. When the goods are in stock in another condition, the words say so too; for goods kept by series they advise writing the rest on a separate line from another series. Under the first short line stands what else can be done: choose another warehouse or receive the goods, or, without the right to receive them, whom to ask.
+In the version after 0.1.16, if you may post the sale, a short line says so under its product as soon as the goods are added or the quantity is typed; stock is checked again when you post. On the invoice, a post refused for stock opens no window: the cursor goes to the first short line. The words are **{available} left, {requested} asked.**, or **None left in stock. Available: {available}.** **Make it {available}** writes what is left into the quantity, and **Delete line** takes the line out (on a phone, **Undo** puts it back until your next change). What the other lines of the same goods take, above or below, is not offered to a short line, and this follows as you change or remove those lines. When nothing is left of any short product, the message does not offer to lower the quantity. The words under a line go away when you change its quantity or product, or the warehouse, and stock is asked again. When the goods are in stock in another condition, the words say so too; for goods kept by series they advise writing the rest on a separate line from another series. Under the first short line stands what else can be done: choose another warehouse or receive the goods, or, without the right to receive them, whom to ask.
 
 On a sales invoice the goods are checked as soon as you press **Post**: when some are short, the window that takes the money does not open and no message appears: the line says it, as above. On 0.1.16 the message appears in a window. A sale stopped by this early check is not saved by it: a new sale stays unsaved. A sale refused later, at posting, stays saved as a draft, and the screen says so: under the first short line when it was refused for stock, otherwise in the message. The totals under the sales list and the credit note list count posted documents only.
 

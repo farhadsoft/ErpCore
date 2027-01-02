@@ -58,7 +58,7 @@ function api(sold: object = SOLD) {
           people: [],
           rows: [],
           otherDate: [],
-          paidFromAdvances: { total: '0.00', orders: [] },
+          paidFromAdvances: { total: '0.00', orders: [], openingAdvances: [] },
         })
       if (url.pathname === '/api/payments/day-totals/till') return json(TILL)
       if (url.pathname === '/api/payments/day-totals/unpaid') return json({ ...sold, date: url.searchParams.get('date') ?? TODAY })

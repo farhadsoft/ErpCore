@@ -33,7 +33,7 @@ const ACTIONS: ReadonlyArray<[string, MessageKey]> = [
   ['refresh_denied', 'audit.action.refreshDenied'],
   ['sent', 'audit.action.invitationSent'],
   ['accepted', 'audit.action.invitationAccepted'],
-  ['revoked', 'audit.action.invitationRevoked'],
+  ['revoked', 'audit.action.revoked'],
   ['profile_updated', 'audit.action.profileUpdated'],
   ['logo_updated', 'audit.action.logoUpdated'],
   ['format_updated', 'audit.action.formatUpdated'],
@@ -44,7 +44,28 @@ const ACTIONS: ReadonlyArray<[string, MessageKey]> = [
   ['lifetime_updated', 'audit.action.lifetimeUpdated'],
   ['legal_updated', 'audit.action.legalUpdated'],
   ['Erased', 'audit.action.erased'],
+  ['revoked_all', 'audit.action.allSessionsRevoked'],
+  ['worker_created', 'audit.action.workerCreated'],
+  ['password_given', 'audit.action.passwordGiven'],
+  ['password_chosen', 'audit.action.passwordChosen'],
+  ['below_floor', 'audit.action.belowFloor'],
+  ['order.transfer', 'audit.action.orderTransfer'],
+  ['order.partsale', 'audit.action.orderPartSale'],
+  ['advance.take', 'audit.action.advanceTake'],
+  ['advance.giveback', 'audit.action.advanceGiveBack'],
+  ['advance.undo', 'audit.action.advanceUndo'],
+  ['advance.apply', 'audit.action.advanceApply'],
+  ['advance.unapply', 'audit.action.advanceUnapply'],
 ]
+
+/**
+ * Two kinds of record store `revoked`: a withdrawn invitation and a member's ended sessions. A row says which; the filter asks
+ * the server for both.
+ */
+const REVOKED: Partial<Record<string, MessageKey>> = {
+  'identity.invitation': 'audit.action.invitationRevoked',
+  'identity.session': 'audit.action.sessionsRevoked',
+}
 
 const FORMATS = [
   ['csv', 'CSV'],
@@ -211,9 +232,9 @@ export function AuditLog() {
 
   const userName = (id: string | null) =>
     id === null ? intl.formatMessage(message('audit.system')) : (members?.find((m) => m.userId === id)?.email ?? id)
-  const actionName = (action: string) => {
-    const known = ACTIONS.find(([value]) => value === action)
-    return known ? intl.formatMessage(message(known[1])) : action
+  const actionName = ({ action, entityType }: { action: string; entityType: string }) => {
+    const key = (action === 'revoked' ? REVOKED[entityType] : undefined) ?? ACTIONS.find(([value]) => value === action)?.[1]
+    return key ? intl.formatMessage(message(key)) : action
   }
   const shownValue = (stored: string | null) =>
     stored === null
@@ -367,7 +388,7 @@ export function AuditLog() {
                     </td>
                     <td className="date">{time}</td>
                     <td data-label={intl.formatMessage(message('audit.filter.user'))}>{userName(entry.userId)}</td>
-                    <td data-label={intl.formatMessage(message('audit.filter.action'))}>{actionName(entry.action)}</td>
+                    <td data-label={intl.formatMessage(message('audit.filter.action'))}>{actionName(entry)}</td>
                     <td data-label={intl.formatMessage(message('audit.filter.entityType'))}>{recordTypeName(intl, entry.entityType)}</td>
                     <td
                       className="audit-record-id"

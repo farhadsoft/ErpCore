@@ -111,10 +111,8 @@ beforeEach(() => {
       if (pathname === '/api/inventory/counts/c-1') return json(200, stored)
       if (pathname === '/api/inventory/warehouses') return json(200, [{ id: 'w-1', code: 'MAIN', name: 'Əsas anbar', isActive: true, version: 1 }])
       // The count's question reads the warehouse (ERPCO-805): 116 filters and no oil.
-      if (pathname === '/api/metadata/records/product') {
-        return json(200, { items: [{ id: 'p-filter', version: 1, data: { code: 'FL-1', name: 'Filtr YF-104', unit: 'C62' } }], nextCursor: null })
-      }
-      if (pathname === '/api/inventory/stock') return json(200, [{ productId: 'p-filter', warehouseId: 'w-1', quantity: '116.0000' }])
+      if (pathname === '/api/inventory/stock/goods')
+        return json(200, [{ productId: 'p-filter', code: 'FL-1', name: 'Filtr YF-104', unit: 'C62', quantity: '116.0000' }])
       return json(404, { title: 'Not stubbed' })
     }),
   )

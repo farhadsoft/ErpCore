@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore;
 namespace ErpCore.Modules.Payments.Infrastructure;
 
 /// <summary>
-/// The payments, refunds, expenses, transfers, owner's money, supplier payments, opening debts to suppliers, advances, uses of an advance on an invoice, opening figures and old debts of customers the journal should have, each undo as
+/// The payments, refunds, expenses, transfers, owner's money, supplier payments, opening debts to suppliers, advances, uses of an advance on an invoice, opening figures, old debts and old advances of customers the journal should have, each undo as
 /// a row of its own. An opening figure of zero books nothing, and neither does cash moved between two tills. <c>created_at</c> is the clock time in all of them; the payment's own date may be days earlier.
 /// </summary>
 internal sealed class PaymentsJournalDue(PaymentsDbContext db) : IJournalDueQuery
@@ -48,6 +48,10 @@ internal sealed class PaymentsJournalDue(PaymentsDbContext db) : IJournalDueQuer
             .Where(debt => debt.CreatedAt < before && (from == null || debt.CreatedAt >= from))
             .Select(debt => new { debt.Id, debt.CreatedAt, debt.OldNumber, Undo = debt.ReversesDebtId != null })
             .ToListAsync(cancellationToken);
+        var oldAdvances = await db.CustomerOpeningAdvances.AsNoTracking()
+            .Where(advance => advance.CreatedAt < before && (from == null || advance.CreatedAt >= from))
+            .Select(advance => new { advance.Id, advance.CreatedAt, advance.OldNumber, Undo = advance.ReversesId != null })
+            .ToListAsync(cancellationToken);
 
         return
         [
@@ -80,6 +84,9 @@ internal sealed class PaymentsJournalDue(PaymentsDbContext db) : IJournalDueQuer
             .. debts.Select(row => row.Undo
                 ? new JournalDue(typeof(CustomerOpeningDebtReversed), LedgerSourceTypes.OpeningReceivableReversal, row.Id.Value, row.CreatedAt, row.OldNumber)
                 : new JournalDue(typeof(CustomerOpeningDebtRecorded), LedgerSourceTypes.OpeningReceivable, row.Id.Value, row.CreatedAt, row.OldNumber)),
+            .. oldAdvances.Select(row => row.Undo
+                ? new JournalDue(typeof(CustomerOpeningAdvanceReversed), LedgerSourceTypes.OpeningAdvanceReversal, row.Id.Value, row.CreatedAt, row.OldNumber)
+                : new JournalDue(typeof(CustomerOpeningAdvanceRecorded), LedgerSourceTypes.OpeningAdvance, row.Id.Value, row.CreatedAt, row.OldNumber)),
         ];
     }
 

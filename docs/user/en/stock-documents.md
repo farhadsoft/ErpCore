@@ -18,8 +18,8 @@ Post stock in, out and between warehouses, post a stock count, and know what to 
 - Filters: **Period** (by the document date) and **Warehouse**. For a transfer the warehouse matches either side.
 - To open a posted document, click its number, double-click the row, or select the row and press Enter or **Open**.
 - **Create** (Ins) starts a new document.
-- The drafts of receipts and transfers stand above the posted documents, on the first page, whatever **Period** says. A draft has the mark **Draft**, "—" as its number ("No number yet" on a phone) and the day it was last saved as its date. One not saved for more than a month also says for how many days it has been a draft. Nothing removes a draft by itself.
-- Receipts and transfers have a **Status** filter. **Draft** and **Marked for deletion** show those drafts alone, and then **Period** applies to them by the day they were last saved; **Posted** hides the drafts. The counts under **Before closing** on **Month end** open these lists already filtered.
+- The drafts of receipts and transfers stand above the posted documents, on the first page, whatever **Period** says. A draft has the mark **Draft**, "—" as its number ("No number yet" on a phone) and its date: a receipt shows the date it was saved with, a transfer the day it was last saved. One not saved for more than a month also says for how many days it has been a draft. Nothing removes a draft by itself.
+- Receipts and transfers have a **Status** filter. **Draft** and **Marked for deletion** show those drafts alone, and then **Period** applies to them by that date; **Posted** hides the drafts. The counts under **Before closing** on **Month end** open these lists already filtered.
 - There is no **Copy**, **Post**, **Mark for deletion** or **Print** on these journals yet. A draft has **Post** and **Mark for deletion** in its own window; a posted goods receipt and a posted transfer have their own **Print** button.
 - A document posted before numbering was added shows "—" as its number. An old document whose movements are not all of one kind is in none of the three journals. Use **Stock movements**.
 
@@ -63,7 +63,7 @@ Press **Save** (Ctrl+S). The document stays open and says "Saved. Not in stock y
 - Only the warehouse is needed to save (for a transfer, **From warehouse**). The rest can wait: the supplier, a quantity, a cost. A line with nothing in it is not saved. A line with a quantity or a cost needs its product.
 - To go on, open the draft from the journal. Any member who may write stock can change it, on any device. The draft keeps the **Employee** it was saved with, also when a colleague opens it, unless you choose another or that name was switched off.
 - **Post** and **Post and close** save what is on screen first, then post. The question before posting is the same. If posting is refused, the draft stays as it was saved.
-- The date of a receipt is not saved. If you choose another day than today, choose it again when you post.
+- A receipt keeps its date. A saved receipt opens on the date it was saved with, not on today, and is posted on it unless you choose another. When that date is not today, the form says "The draft is saved with the date …", and **Put today’s date** changes it to today. A member limited to shops writes a receipt on today's date only, so for them it opens on today.
 - **Mark for deletion** marks a draft you do not need. It stays in the journal and cannot be posted. **Unmark** makes it an ordinary draft again.
 - If a colleague saved the draft after you opened it, your save is refused with "The draft was changed meanwhile." What you typed stays on screen; close the window and open the draft again to see theirs. If a colleague posted it, you are told that it is posted.
 - Without the right to see costs, a cost already in the draft reads "A cost is entered". It is kept unless you type another. Such a member sees no sum.

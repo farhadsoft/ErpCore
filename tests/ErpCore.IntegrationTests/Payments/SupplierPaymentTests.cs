@@ -348,6 +348,33 @@ public sealed class SupplierPaymentTests(PostgresFixture postgres, RefundHost ho
     }
 
     [Fact]
+    public async Task The_list_of_opening_debts_says_what_is_paid_and_left_of_each()
+    {
+        await using var company = await BuyerAsync("owe-paid");
+        var sales = company.Sales;
+        var (alfa, beta) = (await sales.SupplierAsync(), await sales.SupplierAsync("Beta MMC"));
+        await sales.OwedBeforeAsync(alfa, "100.00");
+        await sales.OwedBeforeAsync(beta, "40.00");
+        await sales.BoughtAsync(company.Shop, company.Product, alfa, "1000.00", Text(Today.AddDays(-2)));
+        Assert.Equal(["100.00 0.00 100.00", "40.00 0.00 40.00"], await PaidAndLeftAsync(company));
+
+        var part = await sales.PaidSupplierAsync(alfa, "30.00", "1100.00");
+        Assert.Equal(["100.00 30.00 70.00", "40.00 0.00 40.00"], await PaidAndLeftAsync(company));
+
+        // More than what is left of the opening debt: the rest went to the receipt, and the debt is paid, not overpaid.
+        var rest = await sales.PaidSupplierAsync(alfa, "500.00", "1070.00");
+        Assert.Equal(["100.00 100.00 0.00", "40.00 0.00 40.00"], await PaidAndLeftAsync(company));
+
+        await sales.MoveUndoneAsync(SupplierPayments, rest);
+        await sales.MoveUndoneAsync(SupplierPayments, part);
+        Assert.Equal(["100.00 0.00 100.00", "40.00 0.00 40.00"], await PaidAndLeftAsync(company));
+    }
+
+    private static async Task<string[]> PaidAndLeftAsync(RefundCompany company) =>
+        [.. (await OpeningsAsync(company)).Select(row => string.Join(
+            ' ', row.GetProperty("amount").GetString(), row.GetProperty("paid").GetString(), row.GetProperty("remaining").GetString()))];
+
+    [Fact]
     public async Task Opening_debts_need_the_start_date_an_open_period_and_an_amount_and_hold_the_date()
     {
         await using var company = await OpenAsync(host, "owe-start");
